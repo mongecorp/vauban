@@ -1,0 +1,12 @@
+[package]
+name = "vauban-federation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+vauban-ports.workspace = true
+vauban-telemetry.workspace = true
