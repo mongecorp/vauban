@@ -11,7 +11,7 @@
     "e2e:ui": "playwright test --ui-host=0.0.0.0 --ui-port=8123",
     "e2e:a11y": "playwright test e2e/a11y",
     "ui:add": "ng g @spartan-ng/cli:ui",
-    "format": "prettier --write \"src/**/*.{ts,html,css}\""
+    "format": "prettier --write \"src/**/*.{ts,html,css}\" \"e2e/**/*.ts\""
   },
   "private": true,
   "packageManager": "pnpm@11.22.0",
