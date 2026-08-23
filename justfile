@@ -49,23 +49,19 @@ crate-rules:
     set -euo pipefail
     found=$(cargo metadata --format-version 1 --no-deps | jq -r '
       ([.packages[] | {key: .name,
-                       value: (.manifest_path | capture("crates/(?<r>[^/]+)/").r)}]
-        | from_entries) as $ring
-      | {core:     ["core"],
-         inbound:  ["core","inbound"],
-         outbound: ["core","outbound"],
-         infra:    ["infra"]} as $ok
-      | ["vauban-telemetry"] as $crosscut
-      | ["vauban-registry -> vauban-outbox"] as $named
+                       value: (.manifest_path | capture("crates/(?<b>[^/]+)/").b)}]
+        | from_entries) as $bucket
+      | {contexts: ["contexts","shared"],
+         shared:   ["shared"],
+         adapters: ["shared"]} as $ok
       | .packages[]
-      | .name as $from | ($ring[$from]) as $fr
-      | select($ok[$fr] != null)            # the composition root is exempt
-      | .dependencies[] | .name as $to | ($ring[$to]) as $tr
-      | select($tr != null)
-      | select($crosscut | index($to) | not)
-      | select($named | index("\($from) -> \($to)") | not)
-      | select($ok[$fr] | index($tr) | not)
-      | "FORBIDDEN: \($fr)/\($from) -> \($tr)/\($to)"')
+      | .name as $from | ($bucket[$from]) as $fb
+      | select($ok[$fb] != null)            # the composition root is exempt
+      | .dependencies[] | .name as $to | ($bucket[$to]) as $tb
+      | select($tb != null)
+      | select($to | endswith("-contract") | not)
+      | select($ok[$fb] | index($tb) | not)
+      | "FORBIDDEN: \($fb)/\($from) -> \($tb)/\($to)"')
     if [[ -n "$found" ]]; then echo "$found"; exit 1; fi
 
 conformance:

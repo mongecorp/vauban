@@ -56,11 +56,13 @@ One image, four entry points by subcommand: `serve` (registry protocols, verdict
 `migrate` (forward-only, N-1 compatible, run as a Helm hook).
 
 ```
-crates/core/**            the hexagon: registry · storage · composition · intel · policy ·
-                          ecosystem · ports — one crate per bounded context
-crates/inbound/**         vauban-api — HTTP. No core crate may depend on it
-crates/outbound/**        vauban-federation — the core. Only the binary may depend on it
-crates/infra/**           outbox · telemetry — crosscutting, not contexts
+crates/contexts/**        one crate per bounded context: registry · storage · composition ·
+                          intel · policy · ecosystem · identity. Inside each, four modules —
+                          contract · domain · application · infrastructure
+crates/shared/**          outbox · telemetry — crosscutting, and not contexts
+crates/adapters/**        vauban-api (HTTP) · vauban-federation (the core). Only the
+                          binary may depend on either
+crates/architecture/**    the architecture rules, as tests
 crates/vauban/**          the binary and the composition root: the only file that chooses
                           local or federated adapters
 contract/**               openapi.json generated from the axum handlers, plus the generated
@@ -77,17 +79,30 @@ deploy/local/**           compose: PostgreSQL + MinIO, and the three database ro
 Dockerfile                one image, four entry points, the SPA baked in
 ```
 
-Crates are grouped by hexagonal ring because the ring is visible in `cargo metadata`'s
-`manifest_path` — which turns the dependency rules into one path-based check that also governs
-crates not yet written. Crate names stay flat: `vauban-policy` is still `vauban-policy`.
+A module is a bounded context, and hexagonal is what happens *inside* one: the domain
+implements in-ports and calls out-ports, infrastructure implements them, and the composition
+root is the only place that picks an implementation. Contexts stay few and coarse; the rules
+that keep them honest are checked rather than documented.
 
-| Ring | May depend on | May **not** depend on |
+Between crates, from `cargo metadata` — `just crate-rules`:
+
+| Bucket | May depend on | May **not** depend on |
 | --- | --- | --- |
-| `core/*` | `core/*`, `infra/*` | `inbound/*`, `outbound/*` |
-| `inbound/*` | `core/*`, `infra/*` | `outbound/*` |
-| `outbound/*` | `core/*`, `infra/*` | `inbound/*` |
-| `infra/*` | `infra/*` | everything else |
+| `contexts/*` | `contexts/*`, `shared/*` | `adapters/*` |
+| `shared/*` | `shared/*` | everything else |
+| `adapters/*` | `shared/*`, any `*-contract` | a context's own crate |
 | `vauban` (bin) | everything | — |
+
+Inside a crate, from the source — `cargo test -p vauban-architecture`:
+
+| Rule | Fails when |
+| --- | --- |
+| Domain purity | `contract`, `domain` or `application` names `sqlx`, `axum`, `reqwest`, `hyper`, `tower`, `utoipa` — or performs I/O |
+| Ports only | the domain imports anything from `application` but `port`, or anything from `infrastructure` |
+| Layer direction | the application imports infrastructure |
+| Contract purity | a contract imports a domain, an application or an infrastructure |
+| Context isolation | a cross-context import resolves past `vauban_<other>::contract` |
+| Four layers | a context is missing one of the four modules |
 
 ## The gates that are architecture, not hygiene
 

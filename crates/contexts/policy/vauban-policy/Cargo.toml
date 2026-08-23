@@ -11,5 +11,5 @@ publish.workspace = true
 [dependencies]
 vauban-composition.workspace = true
 vauban-intel.workspace = true
-vauban-ports.workspace = true
+vauban-identity-contract.workspace = true
 vauban-telemetry.workspace = true
