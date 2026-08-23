@@ -22,24 +22,32 @@ Three properties follow, and each is enforced rather than intended:
 - **Unevaluable is a state.** `Verdict` is a three-variant sum type and `NonCompliant` cannot be
   constructed without a `Denial`. An outage never looks like a policy refusal.
 
-> **Status.** Being scaffolded from [GETTING-STARTED-Vauban.md](../docs/GETTING-STARTED-Vauban.md),
-> which is the runbook for everything below. `web/` is scaffolded; `crates/`, the migrations, the
-> chart and the justfile are not yet. Work is sequenced by risk in that document's §16 — the
-> re-evaluation spike (`spikes/reevaluation/`) is step 0 and gates 1.0.
+> **Status — scaffolded, empty, and gated.** Every gate below runs; almost nothing is
+> implemented behind them, which is the intended order. Twelve crates compile as stubs, one
+> route (`/health`) generates the contract, the migration engine runs with no migrations yet,
+> and the air-gap gate is real.
+>
+> Each piece arrives with the first change that needs it, not before: the schema with the
+> first repository, the chart with the first deployment, the primitives with the first screen.
+> Work is sequenced by risk rather than by layer, and two questions gate 1.0 before anything
+> else commits to it — whether re-evaluation holds at corpus scale, and whether composition
+> extraction is tractable in Rust.
 
 ## Getting started
 
 ```bash
-just up             # PostgreSQL + MinIO, then create the database and migrate
+just up             # PostgreSQL + MinIO, then migrate — the same path the chart's hook takes
 just serve          # cargo watch on the serve entry point
 just                # lint + test — what you run before pushing
 just ci             # every gate, exactly as CI runs it
 ```
 
-`web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm theme:check`, `pnpm e2e`.
+`web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm e2e`.
 
-The devcontainer at `../.devcontainer/` serves both repositories. It needs `just` and `k3d` added —
-see §3.2 of the runbook.
+Three roles, not one: `deploy/local/initdb/` creates them, and only `vauban_migration` holds
+DDL. `just migrate` runs the binary, not the sqlx CLI, so CI proves the path production takes.
+
+The devcontainer at `../.devcontainer/` serves both repositories.
 
 ## Layout
 
@@ -57,10 +65,16 @@ crates/vauban/**          the binary and the composition root: the only file tha
                           local or federated adapters
 contract/**               openapi.json generated from the axum handlers, plus the generated
                           TypeScript client. Committed and diff-checked
+migrations/**             sqlx, forward-only, N-1 compatible. Embedded in the binary; empty
+                          until a repository needs a table
 web/libs/ui/**            vendored spartan primitives — never edited, regenerable
+web/src/styles.css        the design tokens, light and dark. The only place they are defined
 web/e2e/**                journeys, and AXE over every route. Mandatory
-deploy/chart/vauban/**    own chart, own release, own namespace
-deploy/local/**           compose: PostgreSQL + MinIO
+tests/airgap/**           serve with egress blocked, in a namespace with loopback only
+tests/conformance/**      the OCI suite. Turns itself on when /v2/ reaches the contract
+deploy/chart/vauban/**    own chart, own release, own namespace — with the first deployment
+deploy/local/**           compose: PostgreSQL + MinIO, and the three database roles
+Dockerfile                one image, four entry points, the SPA baked in
 ```
 
 Crates are grouped by hexagonal ring because the ring is visible in `cargo metadata`'s
@@ -90,20 +104,17 @@ otherwise decay into a convention:
 | `airgap-test` | Anything reaches the network with egress blocked — a font, an icon, a telemetry call |
 | `conformance` | An OCI distribution conformance assertion regresses |
 
-`pnpm theme:check` is the seventh and covers the colour half of WCAG AA; a Monge contrast failure is
-a build failure. It does not cover focus order, labels or roles — that is `e2e`'s half, which is why
-they are two gates.
+AXE covers the colour half of WCAG AA as well as focus order, labels and roles, so `e2e` is the
+only gate standing behind the accessibility commitment. A separate contrast check belongs here
+once the tokens are a deliberate palette rather than the scaffold's.
 
 Two more are ordinary hygiene with teeth: `check-sql` re-prepares the committed `.sqlx/` metadata and
 fails on a diff, so a query that drifts from the schema fails the build rather than the deploy.
 
 ## Licence
 
-**EUPL-1.2**, complete — see [LICENCE](./LICENCE). The vendored spartan source under `web/libs/ui`
+**EUPL-1.2**, complete — see [LICENSE](./LICENSE). The vendored spartan source under `web/libs/ui`
 is MIT and attributed in [NOTICE](./NOTICE); that attribution is only maintainable while the tree
 carries no local edits, which is a build-system rule and not a convention.
 
-This is its own repository, nested inside `monge/` and excluded from its index, because the licence
-tier boundary is a repository boundary. The four documents that specify it — PRD, SAD, UX, DDD —
-live one `../` away in [`../docs/`](../docs/), alongside the LikeC4 model. The rules an agent needs
-before touching this tree are in [CLAUDE.md](./CLAUDE.md).
+Vauban is its own repository because the licence tier boundary is a repository boundary.

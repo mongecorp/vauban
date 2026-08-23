@@ -1,59 +1,25 @@
-# Vauban Web
+# vauban-web
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.1.5.
-
-## Development server
-
-To start a local development server, run:
+The UI. Angular, **no SSR and no Node runtime**: the bundle is static bytes that
+`vauban serve` hands out.
 
 ```bash
-ng serve
+pnpm start          # ng serve on :4200
+pnpm test           # unit, vitest via the Angular builder
+pnpm e2e            # Playwright: journeys + AXE. Starts its own dev server
+pnpm ui:add <name>  # vendor a spartan primitive into libs/ui
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+Set `VAUBAN_URL` to point `pnpm e2e` at a running deployment instead of a dev server.
 
-## Code scaffolding
+## The rules that are not preferences
 
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
+- **Never edit `libs/ui`** — vendored spartan, regenerable, MIT-attributed in `../NOTICE`. A
+  primitive needing different behaviour gets wrapped in `src/app`, never forked.
+- **Never name a colour outside the token layer.** No `bg-blue-500`, no hex, no `dark:*`
+  literals. `--destructive` is a text colour: `text-destructive` over `bg-destructive/10`.
+- **The tokens live in `src/styles.css`** and nowhere else. One definition, light and dark.
 
-```bash
-ng generate component component-name
-```
-
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
-
-```bash
-ng generate --help
-```
-
-## Building
-
-To build the project run:
-
-```bash
-ng build
-```
-
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
-
-## Running unit tests
-
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+`e2e/` is mandatory: `a11y/` sweeps every route in `e2e/routes.ts`, `journeys/` walks the three
+user journeys, `fixtures/` seeds the non-happy states through the API rather than by mocking,
+and `checklists/` holds the dated manual keyboard and screen-reader passes.
