@@ -1,0 +1,66 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Vauban",
+    "description": "Supply chain and registry. OCI, npm and Maven, with policy enforced at promotion and on the pull path.",
+    "contact": {
+      "name": "Thomas V."
+    },
+    "license": {
+      "name": "EUPL-1.2",
+      "identifier": "EUPL-1.2"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Liveness.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "The process is serving",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Health": {
+        "type": "object",
+        "required": [
+          "status",
+          "version"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "`ok` when the process is serving. Readiness is a separate route.",
+            "example": "ok"
+          },
+          "version": {
+            "type": "string",
+            "example": "0.1.0"
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "operations",
+      "description": "Liveness, readiness and build identity."
+    }
+  ]
+}
