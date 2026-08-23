@@ -14,7 +14,4 @@ serde.workspace = true
 tower-http = { version = "0.7.0", features = ["fs"] }
 utoipa = { version = "5.5.0", features = ["axum_extras", "uuid", "chrono"] }
 utoipa-axum = "0.2.0"
-vauban-policy.workspace = true
-vauban-ports.workspace = true
-vauban-registry.workspace = true
 vauban-telemetry.workspace = true

@@ -1,10 +1,10 @@
 [workspace]
 resolver = "3"
 members  = [
-  "crates/core/*",
-  "crates/inbound/*",
-  "crates/outbound/*",
-  "crates/infra/*",
+  "crates/contexts/*/*",
+  "crates/shared/*",
+  "crates/adapters/*",
+  "crates/architecture",
   "crates/vauban",
 ]
 
@@ -18,17 +18,18 @@ repository   = "https://github.com/mongecorp/vauban"
 publish      = false
 
 [workspace.dependencies]
-vauban-registry    = { path = "crates/core/vauban-registry" }
-vauban-storage     = { path = "crates/core/vauban-storage" }
-vauban-composition = { path = "crates/core/vauban-composition" }
-vauban-intel       = { path = "crates/core/vauban-intel" }
-vauban-policy      = { path = "crates/core/vauban-policy" }
-vauban-ecosystem   = { path = "crates/core/vauban-ecosystem" }
-vauban-ports       = { path = "crates/core/vauban-ports" }
-vauban-api         = { path = "crates/inbound/vauban-api" }
-vauban-federation  = { path = "crates/outbound/vauban-federation" }
-vauban-outbox      = { path = "crates/infra/vauban-outbox" }
-vauban-telemetry   = { path = "crates/infra/vauban-telemetry" }
+vauban-registry           = { path = "crates/contexts/registry/vauban-registry" }
+vauban-storage            = { path = "crates/contexts/storage/vauban-storage" }
+vauban-composition        = { path = "crates/contexts/composition/vauban-composition" }
+vauban-intel              = { path = "crates/contexts/intel/vauban-intel" }
+vauban-policy             = { path = "crates/contexts/policy/vauban-policy" }
+vauban-ecosystem          = { path = "crates/contexts/ecosystem/vauban-ecosystem" }
+vauban-identity           = { path = "crates/contexts/identity/vauban-identity" }
+vauban-identity-contract  = { path = "crates/contexts/identity/vauban-identity-contract" }
+vauban-api                = { path = "crates/adapters/vauban-api" }
+vauban-federation         = { path = "crates/adapters/vauban-federation" }
+vauban-outbox             = { path = "crates/shared/vauban-outbox" }
+vauban-telemetry          = { path = "crates/shared/vauban-telemetry" }
 
 tokio      = { version = "1",  features = ["rt-multi-thread", "macros", "signal"] }
 axum       = { version = "0.8" }
