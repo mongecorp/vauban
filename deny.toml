@@ -4,13 +4,20 @@ all-features = true
 [advisories]
 version = 2
 yanked  = "deny"
+ignore = [
+  { id = "RUSTSEC-2024-0436", reason = "unmaintained build-time dep of utoipa-axum 0.2; no fixed version exists" },
+]
 
 [licenses]
 version = 2
 # EUPL is copyleft; everything linked in must be compatible with distributing under it.
 allow = ["Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib"]
 confidence-threshold = 0.9
+private = { ignore = true }
 
 [bans]
 multiple-versions = "warn"
 wildcards         = "deny"
+# Intra-workspace `path` deps carry no version by design (nothing is published),
+# which reads as a wildcard. Still denied for anything from a registry.
+allow-wildcard-paths = true
