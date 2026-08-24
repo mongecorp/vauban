@@ -28,6 +28,8 @@ jobs:
       - uses: extractions/setup-just@v3
       - uses: taiki-e/install-action@v2
         with: { tool: cargo-deny, checksum: true }
+      - uses: taiki-e/install-action@v2
+        with: { tool: sqlx-cli@0.9.0 }
 
       - name: install oasdiff
         env: { OASDIFF_VERSION: 1.29.1 }
