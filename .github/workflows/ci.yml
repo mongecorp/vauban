@@ -15,17 +15,17 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with: { package_json_file: web/package.json }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
 
-      - uses: extractions/setup-just@v3
+      - uses: extractions/setup-just@v4
       - uses: taiki-e/install-action@v2
         with: { tool: cargo-deny, checksum: true }
       - uses: taiki-e/install-action@v2
@@ -60,7 +60,7 @@ jobs:
 
       - run: just ci
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with: { name: playwright-report, path: web/playwright-report/, retention-days: 7 }
 
@@ -73,11 +73,11 @@ jobs:
       id-token: write
       packages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: extractions/setup-just@v3
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: extractions/setup-just@v4
+      - uses: pnpm/action-setup@v6
         with: { package_json_file: web/package.json }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
       - uses: sigstore/cosign-installer@v3
       - uses: anchore/sbom-action/download-syft@v0
