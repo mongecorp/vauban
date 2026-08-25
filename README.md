@@ -42,7 +42,23 @@ just                # lint + test — what you run before pushing
 just ci             # every gate, exactly as CI runs it
 ```
 
-`web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm e2e`.
+Every recipe is in the justfile, and CI invokes these same names:
+
+| Recipe | What it does |
+| --- | --- |
+| `up` · `down` · `migrate` | the local services, their volumes, and the schema |
+| `serve` | `cargo watch` on the `serve` entry point |
+| `lint` | `cargo fmt --check`, clippy denying warnings, prettier over `web/src` |
+| `test` | `cargo test --workspace`, then the web unit suite |
+| `e2e` | Playwright: journeys and AXE. Starts its own dev server |
+| `api-spec` · `api-check` | regenerate `contract/`, then fail on drift or a breaking diff |
+| `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
+| `licence-check` · `crate-rules` | the EUPL boundary, and the dependency table below |
+| `conformance` · `airgap-test` | the OCI suite, and serve with egress blocked |
+| `build` · `sbom` · `sign` | release: binary, bundle, image — then CycloneDX and cosign |
+| `pg-floor` | the oldest PostgreSQL major supported; CI runs the gates against it |
+
+`web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm e2e` — see [web/README.md](./web/README.md).
 
 Three roles, not one: `deploy/local/initdb/` creates them, and only `vauban_migration` holds
 DDL. `just migrate` runs the binary, not the sqlx CLI, so CI proves the path production takes.
@@ -51,32 +67,46 @@ The devcontainer at `../.devcontainer/` serves both repositories.
 
 ## Layout
 
-One image, four entry points by subcommand: `serve` (registry protocols, verdict API, static UI),
-`work` (outbox consumer — extraction, verification, matching), `maintain` (feed sync, GC, retention),
-`migrate` (forward-only, N-1 compatible, run as a Helm hook).
+The tree carries the architecture twice. Read it from the top and it is the **system**: one
+image, four entry points by subcommand — `serve` (registry protocols, verdict API, static UI),
+`work` (outbox consumer — extraction, verification, matching), `maintain` (feed sync, GC,
+retention), `migrate` (forward-only, N-1 compatible, run as a Helm hook). Descend into a
+context and it is the **software**: four modules, one hexagon, no exceptions. A directory that
+does not answer to one of those two readings does not belong.
 
 ```
-crates/contexts/**        one crate per bounded context: registry · storage · composition ·
-                          intel · policy · ecosystem · identity. Inside each, four modules —
-                          contract · domain · application · infrastructure
-crates/shared/**          outbox · telemetry — crosscutting, and not contexts
-crates/adapters/**        vauban-api (HTTP) · vauban-federation (the core). Only the
-                          binary may depend on either
-crates/architecture/**    the architecture rules, as tests
-crates/vauban/**          the binary and the composition root: the only file that chooses
-                          local or federated adapters
-contract/**               openapi.json generated from the axum handlers, plus the generated
-                          TypeScript client. Committed and diff-checked
-migrations/**             sqlx, forward-only, N-1 compatible. Embedded in the binary; empty
-                          until a repository needs a table
-web/libs/ui/**            vendored spartan primitives — never edited, regenerable
-web/src/styles.css        the design tokens, light and dark. The only place they are defined
-web/e2e/**                journeys, and AXE over every route. Mandatory
-tests/airgap/**           serve with egress blocked, in a namespace with loopback only
-tests/conformance/**      the OCI suite. Turns itself on when /v2/ reaches the contract
-deploy/chart/vauban/**    own chart, own release, own namespace — with the first deployment
-deploy/local/**           compose: PostgreSQL + MinIO, and the three database roles
-Dockerfile                one image, four entry points, the SPA baked in
+crates/
+├─ contexts/             registry · storage · composition · intel · policy · ecosystem · identity
+│  └─ <ctx>/vauban-<ctx>/src/
+│     ├─ contract/       all another context may import — types and events, and nothing else
+│     ├─ domain/         entities, value objects, domain services. No I/O, no framework
+│     ├─ application/    use cases, in-ports and out-ports
+│     └─ infrastructure/ out-port implementations: sqlx, object storage, HTTP clients
+├─ shared/               vauban-outbox · vauban-telemetry — crosscutting, and not contexts
+├─ adapters/             vauban-api (axum + utoipa) · vauban-federation (the core).
+│                        Only the binary may depend on either
+├─ architecture/         the rules below, as tests
+└─ vauban/src/main.rs    the binary and the composition root: the four subcommands, and the
+                         only file that chooses a local or a federated adapter
+contract/                openapi.json generated from the axum handlers, plus the generated
+                         TypeScript client. Committed, diff-checked, never hand-edited
+migrations/              sqlx, forward-only, N-1 compatible. Embedded in the binary; empty
+                         until a repository needs a table
+web/                     the SPA — its own pnpm workspace, baked into the image
+├─ src/styles.css        the design tokens, light and dark. The only place they are defined
+├─ libs/ui/              vendored spartan primitives — never edited, regenerable
+└─ e2e/                  journeys, and AXE over every route. Mandatory
+tests/
+├─ airgap/run.sh         serve with egress blocked, in a namespace with loopback only
+└─ conformance/run.sh    the OCI suite. Turns itself on when /v2/ reaches the contract
+deploy/
+├─ chart/vauban/         own chart, own release, own namespace — with the first deployment
+└─ local/                compose: PostgreSQL + MinIO, and the three database roles
+justfile                 every gate. CI invokes these recipes and adds no logic of its own
+deny.toml                the licence boundary, as cargo-deny reads it
+.sqlx/                   offline query metadata, re-prepared and diff-checked by check-sql
+rust-toolchain.toml      the pinned toolchain — one version, local and CI
+Dockerfile               one image, four entry points, the SPA baked in
 ```
 
 A module is a bounded context, and hexagonal is what happens *inside* one: the domain
