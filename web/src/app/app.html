@@ -1,5 +1,6 @@
-<main class="mx-auto flex min-h-svh max-w-2xl flex-col justify-center gap-4 px-6">
-  <h1 class="text-3xl font-semibold tracking-tight">{{ title() }}</h1>
-  <p>Supply chain and registry. Composition is stored, verdicts are computed.</p>
-  <router-outlet />
-</main>
+<div class="[--header-height:calc(var(--spacing)*12+1px)] flex h-svh flex-col overflow-hidden">
+  <vb-topbar />
+  <vb-sidebar>
+    <router-outlet />
+  </vb-sidebar>
+</div>
