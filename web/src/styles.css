@@ -19,32 +19,49 @@
     monospace;
 
   --radius: 0.875rem;
+  --radius-sm: calc(var(--radius) - 6px); /* 8px  — badges, chips, inline code */
+  --radius-md: calc(var(--radius) - 4px); /* 10px — buttons, inputs, selects */
+  --radius-lg: var(--radius); /* 14px — cards, panels, dialogs */
+
   --background: oklch(0.9818 0.0054 95.0986);
   --foreground: oklch(0.3438 0.0269 95.7226);
   --card: oklch(0.9818 0.0054 95.0986);
   --card-foreground: oklch(0.1908 0.002 106.5859);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.2671 0.0196 98.939);
-  --primary: oklch(0.6171 0.1375 39.0427);
+  --primary: oklch(0.575 0.1375 39.0427);
   --primary-foreground: oklch(1 0 0);
   --secondary: oklch(0.9245 0.0138 92.9892);
   --secondary-foreground: oklch(0.4334 0.0177 98.6048);
   --muted: oklch(0.9341 0.0153 90.239);
-  --muted-foreground: oklch(0.6059 0.0075 97.4233);
+  --muted-foreground: oklch(0.545 0.0075 97.4233);
   --accent: oklch(0.9245 0.0138 92.9892);
   --accent-foreground: oklch(0.2671 0.0196 98.939);
   --destructive: oklch(0.6368 0.2078 25.3313);
   --border: oklch(0.8847 0.0069 97.3627);
   --input: oklch(0.7621 0.0156 98.3528);
-  --ring: oklch(0.6171 0.1375 39.0427);
+  --ring: oklch(0.575 0.1375 39.0427);
   --sidebar: oklch(0.9663 0.008 98.8792);
-  --sidebar-foreground: oklch(0.359 0.0051 106.6524);
-  --sidebar-primary: oklch(0.6171 0.1375 39.0427);
+  --sidebar-foreground: oklch(0.325 0.0051 106.6524);
+  --sidebar-primary: oklch(0.575 0.1375 39.0427);
   --sidebar-primary-foreground: oklch(0.9881 0 0);
   --sidebar-accent: oklch(0.9245 0.0138 92.9892);
   --sidebar-accent-foreground: oklch(0.325 0 0);
   --sidebar-border: oklch(0.9401 0 0);
   --sidebar-ring: oklch(0.7731 0 0);
+
+  /* status: verdicts, not actions. Warm and low-chroma to match the palette. */
+  --refused: oklch(0.4581 0.1447 30.5); /* #9f2d1e */
+  --refused-surface: oklch(0.9394 0.0155 27); /* #f8ebe7 */
+  --refused-border: oklch(0.8419 0.0397 30); /* #e6c3ba */
+
+  --compliant: oklch(0.5237 0.0752 150.5); /* #3f6f4f */
+  --compliant-surface: oklch(0.9633 0.0122 155); /* #eef5f0 */
+  --compliant-border: oklch(0.8492 0.0289 152); /* #bfd4c4 */
+
+  --undetermined: oklch(0.4791 0.0997 70); /* #8a5a13 */
+  --undetermined-surface: oklch(0.9755 0.0166 88); /* #fdf6ea */
+  --undetermined-border: oklch(0.8595 0.0472 84); /* #e3cfa8 */
 }
 
 :root.dark {
