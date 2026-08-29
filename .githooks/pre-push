@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+[[ -n ${VAUBAN_SKIP_HOOKS:-} ]] && exit 0
+
+PUSHING=0
+while read -r _ local_sha _ _; do
+  [[ $local_sha =~ ^0+$ ]] || PUSHING=1
+done
+(( PUSHING )) || exit 0
+
+if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
+  warn "the worktree is dirty — these gates run against it, not against what you are pushing"
+fi
+
+run "just lint"          just lint
+run "just crate-rules"   just crate-rules
+run "just licence-check" just licence-check
+run "just test"          just test
+
+(( FAILED )) || ok "static gates green — check-sql, api-check, e2e, conformance and airgap remain to CI"
+
+finish

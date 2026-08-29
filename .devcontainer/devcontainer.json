@@ -25,10 +25,11 @@
 		},
 		"ghcr.io/devcontainers-extra/features/cosign:1": {},
 		"ghcr.io/devcontainers-extra/features/syft:1": {},
+		"ghcr.io/devcontainers-extra/features/gitleaks:1": {},
 	},
 
 	"runArgs": [
 		"--network=host",
 	],
-	"postCreateCommand": "sudo chmod -R g+w /usr/local/cargo/registry && mkdir -p ~/.kube && npm install --global likec4 playwright && npx -y playwright install chromium chromium-headless-shell && sudo -E env PATH=$PATH npx -y playwright install-deps chromium && curl -sSfL https://github.com/oasdiff/oasdiff/releases/download/v1.29.1/oasdiff_1.29.1_linux_amd64.tar.gz | tar -xz -C /tmp oasdiff && sudo install -m755 /tmp/oasdiff /usr/local/bin/oasdiff"
+	"postCreateCommand": "sudo chmod -R g+w /usr/local/cargo/registry && mkdir -p ~/.kube && npm install --global likec4 playwright && npx -y playwright install chromium chromium-headless-shell && sudo -E env PATH=$PATH npx -y playwright install-deps chromium && curl -sSfL https://github.com/oasdiff/oasdiff/releases/download/v1.29.1/oasdiff_1.29.1_linux_amd64.tar.gz | tar -xz -C /tmp oasdiff && sudo install -m755 /tmp/oasdiff /usr/local/bin/oasdiff && just hooks"
 }
