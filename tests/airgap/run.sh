@@ -45,6 +45,20 @@ unshare -rn bash -euo pipefail -c '
     exit 1
   }
   echo "  /health: ok"
+
+  curl -sf -m 5 "http://127.0.0.1:${PORT}/reference" >/tmp/vauban-airgap-reference.html || {
+    echo "FAIL: /reference did not render with egress blocked" >&2
+    exit 1
+  }
+  if grep -q "cdn\." /tmp/vauban-airgap-reference.html; then
+    echo "FAIL: /reference asks a CDN for its bundle" >&2
+    exit 1
+  fi
+  curl -sf -m 10 -o /dev/null "http://127.0.0.1:${PORT}/reference/scalar.js" || {
+    echo "FAIL: the reference bundle is not served by the binary" >&2
+    exit 1
+  }
+  echo "  /reference: ok"
 '
 
 echo "airgap: pass"
