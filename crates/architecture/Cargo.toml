@@ -12,5 +12,5 @@ publish.workspace = true
 
 [dev-dependencies]
 proc-macro2 = { version = "1", features = ["span-locations"] }
-syn = { version = "2", features = ["full", "visit", "parsing"] }
+syn = { version = "3", features = ["full", "visit", "parsing"] }
 walkdir = "2"
