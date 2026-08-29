@@ -87,7 +87,11 @@ sign:
 ci: lint licence-check crate-rules check-sql api-check test e2e conformance airgap-test
 
 # ── development ──────────────────────────────────────────────────────────────
-up: && migrate
+hooks:
+    git config core.hooksPath .githooks
+    @echo "core.hooksPath = $(git config core.hooksPath)"
+
+up: hooks && migrate
     docker compose -f deploy/local/compose.yaml up -d --wait
 
 migrate:

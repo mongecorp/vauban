@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+[[ -n ${VAUBAN_SKIP_HOOKS:-} ]] && exit 0
+
+mapfile -t STAGED < <(git diff --cached --name-only --diff-filter=ACMR)
+(( ${#STAGED[@]} )) || exit 0
+
+mapfile -t UNSTAGED < <(git diff --name-only --diff-filter=ACMR)
+
+staged_any() { printf '%s\n' "${STAGED[@]}" | grep -qE "$1"; }
+is_partial() { printf '%s\n' "${UNSTAGED[@]:-}" | grep -qxF "$1"; }
+
+RS=(); WEB=()
+for f in "${STAGED[@]}"; do
+  case "$f" in
+    *.rs)                                              RS+=("$f") ;;
+    web/src/*.ts|web/src/*.html|web/src/*.css|web/e2e/*.ts) WEB+=("$f") ;;
+  esac
+done
+
+# ── guards ───────────────────────────────────────────────────────────────────
+for f in "${STAGED[@]}"; do
+  [[ -f $f ]] || continue
+  if grep -qE '^(<{7}|>{7}) ' -- "$f"; then
+    die "conflict markers in $f"
+  fi
+done
+
+if have gitleaks; then
+  step "gitleaks git --staged"
+  gitleaks git --staged --redact --no-banner --log-level warn || die "staged changes contain a secret"
+else
+  warn "gitleaks not installed — staged changes were not scanned for secrets"
+fi
+
+for f in "${WEB[@]}"; do
+  case "$f" in *.spec.ts|web/e2e/*) ;; *) continue ;; esac
+  [[ -f $f ]] || continue
+  if grep -nE '\.only[[:space:]]*\(|\bfdescribe[[:space:]]*\(|\bfit[[:space:]]*\(' -- "$f"; then
+    die "focused test in $f — it would green the pipeline without running the suite"
+  fi
+done
+
+if staged_any '^crates/adapters/vauban-api/' && ! staged_any '^contract/'; then
+  die "vauban-api changed but contract/ is not staged — run 'just api-spec' and stage the result"
+fi
+
+# ── formatting ───────────────────────────────────────────────────────────────
+if (( ${#RS[@]} )); then
+  run "cargo fmt" cargo fmt --all
+fi
+
+if (( ${#WEB[@]} )); then
+  if [[ -d web/node_modules ]]; then
+    step "prettier --write"
+    ( cd web && pnpm exec prettier --write --log-level warn -- "${WEB[@]#web/}" ) || die "prettier"
+  else
+    warn "web/node_modules missing — run 'pnpm install' in web/; prettier was skipped"
+  fi
+fi
+
+EDITION=$(sed -n 's/^[[:space:]]*edition[[:space:]]*=[[:space:]]*"\([0-9]*\)".*/\1/p' Cargo.toml | head -1)
+
+staged_is_formatted() {
+  local f=$1 out
+  case "$f" in
+    *.rs) out=$(git show ":$f" | rustfmt --edition "${EDITION:-2024}" --check 2>&1) ;;
+    *)    [[ -d web/node_modules ]] || return 0
+          out=$(git show ":$f" | ( cd web && pnpm exec prettier --check --stdin-filepath "${f#web/}" ) 2>&1) ;;
+  esac
+  [[ -z $out ]]
+}
+
+RESTAGE=("${RS[@]}" "${WEB[@]}")
+for f in "${RESTAGE[@]:-}"; do
+  [[ -n $f && -f $f ]] || continue
+  if is_partial "$f"; then
+    if staged_is_formatted "$f"; then
+      warn "$f is partially staged — reformatted in the worktree, but what you are committing is clean"
+    else
+      die "$f is partially staged and the part you are committing is not formatted — stage the whole file, or 'git add -p' the formatted hunks"
+    fi
+    continue
+  fi
+  git add -- "$f"
+done
+
+# ── static gates ─────────────────────────────────────────────────────────────
+if staged_any '(^|/)Cargo\.(toml|lock)$'; then
+  run "just crate-rules" just crate-rules
+  have cargo-deny && run "cargo deny check licenses bans" cargo deny check licenses bans
+fi
+
+if (( ${#RS[@]} )); then
+  run "cargo clippy" cargo clippy --workspace --all-targets -- -D warnings
+fi
+
+finish
