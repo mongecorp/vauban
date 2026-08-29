@@ -33,6 +33,27 @@
           }
         }
       }
+    },
+    "/openapi.json": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "The OpenAPI document.",
+        "operationId": "openapi_document",
+        "responses": {
+          "200": {
+            "description": "The OpenAPI document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

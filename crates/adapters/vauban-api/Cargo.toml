@@ -10,8 +10,14 @@ publish.workspace = true
 
 [dependencies]
 axum.workspace = true
+scalar_api_reference = { version = "0.2.2", features = ["axum"] }
 serde.workspace = true
+serde_json.workspace = true
 tower-http = { version = "0.7.0", features = ["fs"] }
 utoipa = { version = "5.5.0", features = ["axum_extras", "uuid", "chrono"] }
 utoipa-axum = "0.2.0"
 vauban-telemetry.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+tower = { version = "0.5.2", features = ["util"] }

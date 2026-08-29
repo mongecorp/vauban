@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use syn::UseTree;
 use walkdir::WalkDir;
 
-const INFRASTRUCTURE_ONLY: [&str; 9] = [
+const INFRASTRUCTURE_ONLY: [&str; 10] = [
     "sqlx",
     "axum",
+    "scalar_api_reference",
     "reqwest",
     "hyper",
     "tower",
