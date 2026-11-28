@@ -106,6 +106,7 @@ justfile                 every gate. CI invokes these recipes and adds no logic 
 deny.toml                the licence boundary, as cargo-deny reads it
 .sqlx/                   offline query metadata, re-prepared and diff-checked by check-sql
 rust-toolchain.toml      the pinned toolchain — one version, local and CI
+.claude/cloud-setup.sh   the tools a Claude Code cloud session needs, as its environment's setup script
 Dockerfile               one image, four entry points, the SPA baked in
 ```
 
