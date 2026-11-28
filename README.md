@@ -57,6 +57,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `licence-check` · `crate-rules` | the EUPL boundary, and the dependency table below |
 | `conformance` · `airgap-test` | the OCI suite, and serve with egress blocked |
 | `build` · `sbom` · `sign` | release: binary, bundle, image — then CycloneDX and cosign |
+| `publish` | CI on `main`: push the image and the chart to GHCR, for Argo CD to roll out |
 | `pg-floor` | the oldest PostgreSQL major supported; CI runs the gates against it |
 
 `web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm e2e` — see [web/README.md](./web/README.md).
