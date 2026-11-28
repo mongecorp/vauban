@@ -43,7 +43,7 @@ api-check: api-spec
     oasdiff breaking contract/openapi.base.json contract/openapi.json --fail-on ERR
 
 chart-check:
-    helm lint --strict deploy/chart/vauban --values deploy/environments/dogfood/values.yaml
+    helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml
 
 # ── the architecture checks ────────────────────────────────────────────
 licence-check:
