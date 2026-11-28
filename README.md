@@ -103,7 +103,6 @@ tests/
 └─ conformance/run.sh    the OCI suite. Turns itself on when /v2/ reaches the contract
 deploy/
 ├─ chart/vauban/         own chart, own release, own namespace: serve, the migrate hook, ingress
-├─ environments/dogfood/ vauban.core.build — the Argo CD applications, its values, its database
 └─ local/                compose: PostgreSQL + MinIO, and the three database roles
 justfile                 every gate. CI invokes these recipes and adds no logic of its own
 deny.toml                the licence boundary, as cargo-deny reads it
