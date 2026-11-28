@@ -108,4 +108,6 @@ tool directly when a recipe wraps it — CI runs the recipes, so anything else p
 - `just api-spec` after touching a handler, `just check-sql` after touching a query — both are
   gates that fail on drift, so regenerate in the same commit.
 - `cargo test -p vauban-architecture` inside a crate, `just crate-rules` between them.
+- `just chart-check` after touching `deploy/`. `main` deploys itself: CI runs `just publish`,
+  and Argo CD rolls the dogfood install — see `deploy/environments/dogfood/README.md`.
 - In `web/`: `pnpm start`, `pnpm test`, `pnpm e2e`, and `pnpm ui:add <name>` to vendor a primitive.

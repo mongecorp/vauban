@@ -23,6 +23,9 @@ RUN cargo build --release --locked --bin vauban
 # ── the image ───────────────────────────────────────────────────────────────────────────────
 FROM debian:bookworm-slim AS runtime
 
+LABEL org.opencontainers.image.source="https://github.com/mongecorp/vauban" \
+      org.opencontainers.image.licenses="EUPL-1.2"
+
 RUN apt-get update \
  && apt-get install --no-install-recommends -y ca-certificates \
  && rm -rf /var/lib/apt/lists/*
