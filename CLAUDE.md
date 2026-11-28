@@ -44,7 +44,7 @@ The tree is the architecture: the top level is the system — one image, four en
 | a route | `web/src/app/app.routes.ts` **and** `web/e2e/routes.ts` |
 | a build step | the `justfile` — CI invokes recipes and adds nothing |
 | a Kubernetes object Vauban ships | `deploy/chart/vauban/templates/`, with the first change that needs it |
-| how one cluster runs Vauban | `deploy/environments/<env>/` — Argo CD reconciles it from `main` |
+| how one cluster runs Vauban | not here — the repository that defines that cluster installs the published chart |
 
 `contract/` and `web/libs/ui/` are generated: regenerate them, never edit them.
 
@@ -105,7 +105,7 @@ Written to be understood on first read, by someone who knows the domain and not 
   decision, the document is updated in the product documents by its own pull request, from the same
   thread, each linking the other.
 - **Secrets never enter Git.** A Secret the cluster must hold is named in the chart values, and
-  the command that creates it goes in `deploy/environments/dogfood/README.md`.
+  the pull request that introduces it gives the command that creates it.
 - **Commits:** gitmoji, one concern each, `just ci` green.
 - **Pull requests:** one concern, branched from `main`, titled with a gitmoji and an imperative
   summary, opened once `just ci` is green. Before opening, read the diff as its reviewer: cut
@@ -124,5 +124,5 @@ tool directly when a recipe wraps it — CI runs the recipes, so anything else p
   gates that fail on drift, so regenerate in the same commit.
 - `cargo test -p vauban-architecture` inside a crate, `just crate-rules` between them.
 - `just chart-check` after touching `deploy/`. `main` deploys itself: CI runs `just publish`,
-  and Argo CD rolls the dogfood install — see `deploy/environments/dogfood/README.md`.
+  and the dogfood install's Argo CD rolls the newest chart.
 - In `web/`: `pnpm start`, `pnpm test`, `pnpm e2e`, and `pnpm ui:add <name>` to vendor a primitive.
