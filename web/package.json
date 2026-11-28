@@ -24,13 +24,12 @@
     "@angular/platform-browser": "^22.3.0",
     "@angular/router": "^22.3.0",
     "@ng-icons/core": "^35.0.1",
-    "@ng-icons/remixicon": "^35.0.1",
     "@ng-icons/lucide": "^35.0.1",
+    "@ng-icons/remixicon": "^35.0.1",
     "@spartan-ng/brain": "^1.10.1",
     "class-variance-authority": "^0.7.0",
-    "clsx": "^2.1.1",
+    "cn": "^0.5.2",
     "rxjs": "~7.8.2",
-    "tailwind-merge": "^3.7.1",
     "tslib": "^2.9.1"
   },
   "devDependencies": {
