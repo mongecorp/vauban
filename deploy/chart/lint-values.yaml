@@ -1,0 +1,18 @@
+# Turns every optional branch of the chart on, for `just chart-check`.
+image:
+  registry: registry.example
+
+imagePullSecrets:
+  - name: registry-pull
+
+migrate:
+  databaseSecret:
+    name: vauban-db-app
+
+ingress:
+  enabled: true
+  className: nginx
+  host: vauban.example
+  tlsSecret: vauban-tls
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
