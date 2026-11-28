@@ -66,12 +66,35 @@ The tree is the architecture: the top level is the system — one image, four en
   the call and return the typed payload — no mapping, no rules, no state.
 - **No colour outside the token layer**, and state is never signalled by colour alone.
 
+## Code
+
+Written to be understood on first read, by someone who knows the domain and not the change.
+
+- **Names carry the meaning.** The ubiquitous language, spelled out — no abbreviation the
+  ecosystems don't use themselves (OCI, SBOM, PURL are fine). Types are nouns, functions verbs,
+  booleans predicates (`is_`, `has_`, `can_`). Never `Manager`, `Helper`, `Util`, `data`, `info`.
+- **Comments are rare.** A doc comment only when the name and signature cannot say it, in one
+  line. No rationale — the "why" belongs in the commit message. Never restate the code, narrate
+  a change or leave code commented out.
+- **Small and flat.** A function does one thing at one level of abstraction and reads without
+  scrolling; return early rather than nest. A file that takes on a second responsibility splits.
+- **Errors are typed.** `thiserror` in libraries, `?` to propagate. No `unwrap`; `expect` only on
+  an invariant, with the invariant as its message.
+- **Tests read as specifications.** Named for the behaviour
+  (`refuses_a_pull_when_the_verdict_is_non_compliant`), one behaviour each, no logic in the test.
+- **The diff is the change.** No drive-by renames, reformatting or refactors; no parameter,
+  flag or abstraction for a case that does not exist yet.
+
 ## Working
 
 - **TDD:** a failing test at the highest layer that can express the behaviour, then the
   smallest code that passes it.
-- **No rationale comments in code.** The "why" belongs in the commit message.
 - **Commits:** gitmoji, one concern each, `just ci` green.
+- **Pull requests:** one concern, branched from `main`. The description says what changed and
+  why in a few lines, and cites the requirement or decision it implements (`VFR-n`, `VADR-n`).
+- **Product documents** — PRD, SAD, DDD, UX, Getting Started — are not in this repository:
+  `../docs/` locally, `/mnt/project-files/` in a cloud thread. Never copy them in. The SAD wins
+  over the PRD; this file and the code win over both on layout and conventions.
 
 ## Commands
 
