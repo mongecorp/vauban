@@ -52,6 +52,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `test` | `cargo test --workspace`, then the web unit suite |
 | `e2e` | Playwright: journeys and AXE. Starts its own dev server |
 | `api-spec` · `api-check` | regenerate `contract/`, then fail on drift or a breaking diff |
+| `chart-check` | `helm lint --strict` on the chart, with the dogfood values |
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `crate-rules` | the EUPL boundary, and the dependency table below |
 | `conformance` · `airgap-test` | the OCI suite, and serve with egress blocked |
@@ -100,7 +101,8 @@ tests/
 ├─ airgap/run.sh         serve with egress blocked, in a namespace with loopback only
 └─ conformance/run.sh    the OCI suite. Turns itself on when /v2/ reaches the contract
 deploy/
-├─ chart/vauban/         own chart, own release, own namespace — with the first deployment
+├─ chart/vauban/         own chart, own release, own namespace: serve, the migrate hook, ingress
+├─ environments/dogfood/ vauban.monge.build — the Argo CD applications, its values, its database
 └─ local/                compose: PostgreSQL + MinIO, and the three database roles
 justfile                 every gate. CI invokes these recipes and adds no logic of its own
 deny.toml                the licence boundary, as cargo-deny reads it

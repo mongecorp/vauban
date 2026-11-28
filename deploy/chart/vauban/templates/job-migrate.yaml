@@ -1,0 +1,33 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-migrate
+  labels:
+    {{- include "vauban.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        {{- include "vauban.labels" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      {{- include "vauban.podDefaults" . | nindent 6 }}
+      containers:
+        - name: migrate
+          image: {{ include "vauban.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [migrate]
+          env:
+            - name: VAUBAN_MIGRATION_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "migrate.databaseSecret.name must name the Secret holding the migration role's URL" .Values.migrate.databaseSecret.name }}
+                  key: {{ .Values.migrate.databaseSecret.key }}
+          securityContext:
+            {{- include "vauban.containerSecurityContext" . | nindent 12 }}

@@ -1,0 +1,25 @@
+image:
+  registry: ""
+  repository: vauban
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+serve:
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+migrate:
+  databaseSecret:
+    name: ""
+    key: uri
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  annotations: {}
+  tlsSecret: ""
