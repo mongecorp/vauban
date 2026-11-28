@@ -40,6 +40,9 @@ api-check: api-spec
     fi
     oasdiff breaking contract/openapi.base.json contract/openapi.json --fail-on ERR
 
+chart-check:
+    helm lint --strict deploy/chart/vauban --values deploy/environments/dogfood/values.yaml
+
 # ── the architecture checks ────────────────────────────────────────────
 licence-check:
     cargo deny check licenses advisories bans
@@ -84,7 +87,7 @@ sign:
     cosign sign --yes vauban:latest
     cosign attest --yes --predicate dist/sbom-image.json --type cyclonedx vauban:latest
 
-ci: lint licence-check crate-rules check-sql api-check test e2e conformance airgap-test
+ci: lint licence-check crate-rules chart-check check-sql api-check test e2e conformance airgap-test
 
 # ── development ──────────────────────────────────────────────────────────────
 hooks:

@@ -43,6 +43,8 @@ The tree is the architecture: the top level is the system — one image, four en
 | a colour | `web/src/styles.css`, and nowhere else |
 | a route | `web/src/app/app.routes.ts` **and** `web/e2e/routes.ts` |
 | a build step | the `justfile` — CI invokes recipes and adds nothing |
+| a Kubernetes object Vauban ships | `deploy/chart/vauban/templates/`, with the first change that needs it |
+| how one cluster runs Vauban | `deploy/environments/<env>/` — Argo CD reconciles it from `main` |
 
 `contract/` and `web/libs/ui/` are generated: regenerate them, never edit them.
 
