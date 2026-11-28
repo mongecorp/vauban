@@ -1,0 +1,8 @@
+apiVersion: v2
+name: vauban
+description: Supply chain and registry — OCI, npm and Maven, with policy enforced at promotion and on the pull path.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+sources:
+  - https://github.com/mongecorp/vauban

@@ -1,0 +1,17 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vauban-database
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:mongecorp/vauban.git
+    targetRevision: main
+    path: deploy/environments/dogfood/database
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: vauban
+  syncPolicy:
+    automated: { selfHeal: true }
+    syncOptions: [CreateNamespace=true]
