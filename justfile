@@ -8,6 +8,8 @@ export VAUBAN_MIGRATION_DATABASE_URL := env_var_or_default("VAUBAN_MIGRATION_DAT
 
 PG_FLOOR := "14"
 
+REGISTRY := env_var_or_default("VAUBAN_REGISTRY", "ghcr.io/mongecorp")
+
 default: lint test
 
 # ── gates ────────────────────────────────────────────────────────────────────
@@ -39,6 +41,9 @@ api-check: api-spec
       exit 1
     fi
     oasdiff breaking contract/openapi.base.json contract/openapi.json --fail-on ERR
+
+chart-check:
+    helm lint --strict deploy/chart/vauban --values deploy/environments/dogfood/values.yaml
 
 # ── the architecture checks ────────────────────────────────────────────
 licence-check:
@@ -84,7 +89,18 @@ sign:
     cosign sign --yes vauban:latest
     cosign attest --yes --predicate dist/sbom-image.json --type cyclonedx vauban:latest
 
-ci: lint licence-check crate-rules check-sql api-check test e2e conformance airgap-test
+publish build_number:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tag="sha-$(git rev-parse --short=12 HEAD)"
+    chart_version="$(helm show chart deploy/chart/vauban | sed -n 's/^version: //p')-main.{{ build_number }}"
+    docker buildx build --push --tag "{{ REGISTRY }}/vauban:$tag" \
+      --cache-from "type=registry,ref={{ REGISTRY }}/vauban:buildcache" \
+      --cache-to "type=registry,ref={{ REGISTRY }}/vauban:buildcache,mode=max" .
+    helm package deploy/chart/vauban --version "$chart_version" --app-version "$tag" --destination dist
+    helm push "dist/vauban-$chart_version.tgz" "oci://{{ REGISTRY }}/charts"
+
+ci: lint licence-check crate-rules chart-check check-sql api-check test e2e conformance airgap-test
 
 # ── development ──────────────────────────────────────────────────────────────
 hooks:

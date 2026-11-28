@@ -43,6 +43,8 @@ The tree is the architecture: the top level is the system — one image, four en
 | a colour | `web/src/styles.css`, and nowhere else |
 | a route | `web/src/app/app.routes.ts` **and** `web/e2e/routes.ts` |
 | a build step | the `justfile` — CI invokes recipes and adds nothing |
+| a Kubernetes object Vauban ships | `deploy/chart/vauban/templates/`, with the first change that needs it |
+| how one cluster runs Vauban | `deploy/environments/<env>/` — Argo CD reconciles it from `main` |
 
 `contract/` and `web/libs/ui/` are generated: regenerate them, never edit them.
 
@@ -66,12 +68,50 @@ The tree is the architecture: the top level is the system — one image, four en
   the call and return the typed payload — no mapping, no rules, no state.
 - **No colour outside the token layer**, and state is never signalled by colour alone.
 
+## Code
+
+Written to be understood on first read, by someone who knows the domain and not the change.
+
+- **Names carry the meaning.** The ubiquitous language, spelled out — no abbreviation the
+  ecosystems don't use themselves (OCI, SBOM, PURL are fine). Types are nouns, functions verbs,
+  booleans predicates (`is_`, `has_`, `can_`). Never `Manager`, `Helper`, `Util`, `data`, `info`.
+- **Comments are rare.** A doc comment only when the name and signature cannot say it, in one
+  line. No rationale — the "why" belongs in the commit message. Never restate the code, narrate
+  a change or leave code commented out.
+- **Small and flat.** A function does one thing at one level of abstraction and reads without
+  scrolling; return early rather than nest. A file that takes on a second responsibility splits.
+- **Errors are typed.** `thiserror` in libraries, `?` to propagate. No `unwrap`; `expect` only on
+  an invariant, with the invariant as its message.
+- **Tests read as specifications.** Named for the behaviour
+  (`refuses_a_pull_when_the_verdict_is_non_compliant`), one behaviour each, no logic in the test.
+- **The diff is the change.** No drive-by renames, reformatting or refactors; no parameter,
+  flag or abstraction for a case that does not exist yet.
+
 ## Working
 
+- **Read before writing.** The product documents — PRD, SAD, DDD, UX, Getting Started — live in
+  the private `mongecorp/docs` repository, `../docs/` locally. Its README says which one answers
+  which question and which wins; read the sections a change touches. Cite them by id (`VFR-n`,
+  `VAC-n`, `VADR-n`, `QS-n`) and never copy them in: this repository will be public. This file
+  and the code win over them on layout and conventions.
+- **Order of work:** `GETTING-STARTED-Vauban.md` §16, unless the task says otherwise.
 - **TDD:** a failing test at the highest layer that can express the behaviour, then the
   smallest code that passes it.
-- **No rationale comments in code.** The "why" belongs in the commit message.
+- **Gates are not negotiable.** A gate that cannot run where you are is named in the pull
+  request — never skipped silently, never weakened to get green.
+- **Silence in the documents is a finding.** Take the smallest choice that keeps every gate
+  green and list it under open questions in the pull request; never invent product behaviour.
+- **Documents follow decisions.** When the code proves a document wrong, or a change alters a
+  decision, the document is updated in `mongecorp/docs` by its own pull request, from the same
+  thread, each linking the other.
+- **Secrets never enter Git.** A Secret the cluster must hold is named in the chart values, and
+  the command that creates it goes in `deploy/environments/dogfood/README.md`.
 - **Commits:** gitmoji, one concern each, `just ci` green.
+- **Pull requests:** one concern, branched from `main`, titled with a gitmoji and an imperative
+  summary, opened once `just ci` is green. Before opening, read the diff as its reviewer: cut
+  what the change does not need, rename what needs explaining. The description, in a few lines:
+  what changed, why (with ids), how it was tested, open questions, and what must be done or
+  checked in the cluster after merge.
 
 ## Commands
 
@@ -83,4 +123,6 @@ tool directly when a recipe wraps it — CI runs the recipes, so anything else p
 - `just api-spec` after touching a handler, `just check-sql` after touching a query — both are
   gates that fail on drift, so regenerate in the same commit.
 - `cargo test -p vauban-architecture` inside a crate, `just crate-rules` between them.
+- `just chart-check` after touching `deploy/`. `main` deploys itself: CI runs `just publish`,
+  and Argo CD rolls the dogfood install — see `deploy/environments/dogfood/README.md`.
 - In `web/`: `pnpm start`, `pnpm test`, `pnpm e2e`, and `pnpm ui:add <name>` to vendor a primitive.

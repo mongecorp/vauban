@@ -52,10 +52,12 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `test` | `cargo test --workspace`, then the web unit suite |
 | `e2e` | Playwright: journeys and AXE. Starts its own dev server |
 | `api-spec` · `api-check` | regenerate `contract/`, then fail on drift or a breaking diff |
+| `chart-check` | `helm lint --strict` on the chart, with the dogfood values |
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `crate-rules` | the EUPL boundary, and the dependency table below |
 | `conformance` · `airgap-test` | the OCI suite, and serve with egress blocked |
 | `build` · `sbom` · `sign` | release: binary, bundle, image — then CycloneDX and cosign |
+| `publish` | CI on `main`: push the image and the chart to GHCR, for Argo CD to roll out |
 | `pg-floor` | the oldest PostgreSQL major supported; CI runs the gates against it |
 
 `web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm e2e` — see [web/README.md](./web/README.md).
@@ -100,12 +102,14 @@ tests/
 ├─ airgap/run.sh         serve with egress blocked, in a namespace with loopback only
 └─ conformance/run.sh    the OCI suite. Turns itself on when /v2/ reaches the contract
 deploy/
-├─ chart/vauban/         own chart, own release, own namespace — with the first deployment
+├─ chart/vauban/         own chart, own release, own namespace: serve, the migrate hook, ingress
+├─ environments/dogfood/ vauban.monge.build — the Argo CD applications, its values, its database
 └─ local/                compose: PostgreSQL + MinIO, and the three database roles
 justfile                 every gate. CI invokes these recipes and adds no logic of its own
 deny.toml                the licence boundary, as cargo-deny reads it
 .sqlx/                   offline query metadata, re-prepared and diff-checked by check-sql
 rust-toolchain.toml      the pinned toolchain — one version, local and CI
+.claude/cloud-setup.sh   the tools a Claude Code cloud session needs, as its environment's setup script
 Dockerfile               one image, four entry points, the SPA baked in
 ```
 
