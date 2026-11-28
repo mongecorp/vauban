@@ -89,14 +89,29 @@ Written to be understood on first read, by someone who knows the domain and not 
 
 ## Working
 
+- **Read before writing.** The product documents — PRD, SAD, DDD, UX, Getting Started — live in
+  the private the product documents. Its README says which one answers
+  which question and which wins; read the sections a change touches. Cite them by id (`VFR-n`,
+  `VAC-n`, `VADR-n`, `QS-n`) and never copy them in: this repository will be public. This file
+  and the code win over them on layout and conventions.
+- **Order of work:** the plan, unless the task says otherwise.
 - **TDD:** a failing test at the highest layer that can express the behaviour, then the
   smallest code that passes it.
+- **Gates are not negotiable.** A gate that cannot run where you are is named in the pull
+  request — never skipped silently, never weakened to get green.
+- **Silence in the documents is a finding.** Take the smallest choice that keeps every gate
+  green and list it under open questions in the pull request; never invent product behaviour.
+- **Documents follow decisions.** When the code proves a document wrong, or a change alters a
+  decision, the document is updated in the product documents by its own pull request, from the same
+  thread, each linking the other.
+- **Secrets never enter Git.** A Secret the cluster must hold is named in the chart values, and
+  the command that creates it goes in `deploy/environments/dogfood/README.md`.
 - **Commits:** gitmoji, one concern each, `just ci` green.
-- **Pull requests:** one concern, branched from `main`. The description says what changed and
-  why in a few lines, and cites the requirement or decision it implements (`VFR-n`, `VADR-n`).
-- **Product documents** — PRD, SAD, DDD, UX, Getting Started — are not in this repository:
-  `../docs/` locally, `/mnt/project-files/` in a cloud thread. Never copy them in. The SAD wins
-  over the PRD; this file and the code win over both on layout and conventions.
+- **Pull requests:** one concern, branched from `main`, titled with a gitmoji and an imperative
+  summary, opened once `just ci` is green. Before opening, read the diff as its reviewer: cut
+  what the change does not need, rename what needs explaining. The description, in a few lines:
+  what changed, why (with ids), how it was tested, open questions, and what must be done or
+  checked in the cluster after merge.
 
 ## Commands
 
