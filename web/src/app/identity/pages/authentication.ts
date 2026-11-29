@@ -10,7 +10,7 @@ import { LoginForm } from '../components/login-form';
   providers: [provideIcons({ lucideShield })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="grid min-h-svh lg:grid-cols-2">
+    <main class="grid min-h-svh lg:grid-cols-2">
       <div class="flex flex-col gap-4 p-6 md:p-10">
         <div class="flex justify-center gap-2 md:justify-start">
           <a routerLink="." class="flex items-center gap-2 font-medium">
@@ -35,7 +35,7 @@ import { LoginForm } from '../components/login-form';
           class="absolute inset-0 h-full w-full object-cover brightness-80 dark:brightness-[0.3] dark:grayscale"
         />
       </div>
-    </div>
+    </main>
   `,
 })
 export class AuthenticationPage {

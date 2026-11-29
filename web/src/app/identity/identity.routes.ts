@@ -5,7 +5,6 @@ export const ROUTES: Routes = [
     path: '',
     loadComponent: () => import('./pages/authentication').then((m) => m.AuthenticationPage),
     children: [
-      { path: '', redirectTo: 'login', pathMatch: 'full' },
       {
         path: 'login',
         title: 'Login',

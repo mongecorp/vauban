@@ -1,2 +1,14 @@
 /** Every route the a11y sweep covers. Add each one as it is routed. */
-export const ROUTES = ['/'] as const;
+export const ROUTES = [
+  '/login',
+  '/signup',
+  '/supply',
+  '/supply/artefacts',
+  '/supply/affected',
+  '/supply/findings',
+  '/supply/policies',
+  '/supply/waivers',
+  '/supply/repositories',
+  '/supply/audit',
+  '/supply/settings',
+] as const;
