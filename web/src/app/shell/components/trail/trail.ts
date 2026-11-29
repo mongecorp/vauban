@@ -1,0 +1,58 @@
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRouteSnapshot, NavigationEnd, Router, RouterLink } from '@angular/router';
+import { filter, map, startWith } from 'rxjs';
+
+interface Crumb {
+  readonly label: string;
+  readonly path: string;
+}
+
+/** The screen's place under its application, from each route's `trail` data. */
+@Component({
+  selector: 'vb-trail',
+  imports: [RouterLink],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <nav aria-label="Breadcrumb">
+      <ol class="text-muted-foreground flex items-center gap-1.5 text-sm">
+        @for (crumb of crumbs(); track crumb.path; let last = $last) {
+          <li class="flex items-center gap-1.5">
+            @if (last) {
+              <span class="text-foreground" aria-current="page">{{ crumb.label }}</span>
+            } @else {
+              <a class="hover:text-foreground" [routerLink]="crumb.path">{{ crumb.label }}</a>
+              <span aria-hidden="true">/</span>
+            }
+          </li>
+        }
+      </ol>
+    </nav>
+  `,
+})
+export class Trail {
+  private readonly router = inject(Router);
+
+  protected readonly crumbs = toSignal(
+    this.router.events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      startWith(null),
+      map(() => crumbsOf(this.router.routerState.snapshot.root)),
+    ),
+    { initialValue: [] },
+  );
+}
+
+function crumbsOf(route: ActivatedRouteSnapshot): Crumb[] {
+  const crumbs: Crumb[] = [];
+  let path = '';
+  for (let current: ActivatedRouteSnapshot | null = route; current; current = current.firstChild) {
+    const segments = current.url.map((segment) => segment.path).join('/');
+    path = segments ? `${path}/${segments}` : path;
+    const label = current.routeConfig?.data?.['trail'];
+    if (typeof label === 'string') {
+      crumbs.push({ label, path: path || '/' });
+    }
+  }
+  return crumbs;
+}
