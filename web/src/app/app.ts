@@ -1,10 +1,8 @@
 import { Component, signal } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
-import { Topbar } from './shell/components/topbar/topbar';
-import { Sidebar } from './shell/components/sidebar/sidebar';
 
 @Component({
-  imports: [RouterOutlet, Topbar, Sidebar],
+  imports: [RouterOutlet],
   selector: 'vb-root',
   styleUrl: './app.css',
   templateUrl: './app.html',
