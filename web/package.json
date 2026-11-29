@@ -24,7 +24,7 @@
     "@angular/platform-browser": "^22.3.0",
     "@angular/router": "^22.3.0",
     "@ng-icons/core": "^36.1.0",
-    "@ng-icons/lucide": "^35.0.1",
+    "@ng-icons/lucide": "^36.1.0",
     "@ng-icons/remixicon": "^35.0.1",
     "@spartan-ng/brain": "^1.10.1",
     "class-variance-authority": "^0.7.0",
