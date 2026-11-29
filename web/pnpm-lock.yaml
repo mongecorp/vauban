@@ -36,8 +36,8 @@ importers:
         specifier: ^36.1.0
         version: 36.1.0(@ng-icons/core@36.1.0(@angular-devkit/schematics@22.3.0(chokidar@6.0.0))(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(@schematics/angular@22.3.0(chokidar@6.0.0))(rxjs@7.8.2))
       '@ng-icons/remixicon':
-        specifier: ^35.0.1
-        version: 35.0.1
+        specifier: ^36.1.0
+        version: 36.1.0(@ng-icons/core@36.1.0(@angular-devkit/schematics@22.3.0(chokidar@6.0.0))(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(@schematics/angular@22.3.0(chokidar@6.0.0))(rxjs@7.8.2))
       '@spartan-ng/brain':
         specifier: ^1.10.1
         version: 1.10.1(93103e39ad4ddb169a256526a68234b3)
@@ -1677,8 +1677,10 @@ packages:
     peerDependencies:
       '@ng-icons/core': ^36.1.0
 
-  '@ng-icons/remixicon@35.0.1':
-    resolution: {integrity: sha512-plNj94O98T4R6PIvkpI8DeXn9zTuieyijx71e+irGyaDMvOP506rfwzK81LZNfbL8ZBKfd2vbfKzEc2hhRYQ8A==}
+  '@ng-icons/remixicon@36.1.0':
+    resolution: {integrity: sha512-qUP+YDnA/t+fUwQ5Zh8YV8voqT2LBspdmNomd22adMfvkeEwR/qKQ+rmyvyDIBt2Uvcj+pc0IXyRXPHS+RDJeQ==}
+    peerDependencies:
+      '@ng-icons/core': ^36.1.0
 
   '@nodelib/fs.scandir@2.1.5':
     resolution: {integrity: sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g==}
@@ -7634,8 +7636,9 @@ snapshots:
       '@ng-icons/core': 36.1.0(@angular-devkit/schematics@22.3.0(chokidar@6.0.0))(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(@schematics/angular@22.3.0(chokidar@6.0.0))(rxjs@7.8.2)
       tslib: 2.9.1
 
-  '@ng-icons/remixicon@35.0.1':
+  '@ng-icons/remixicon@36.1.0(@ng-icons/core@36.1.0(@angular-devkit/schematics@22.3.0(chokidar@6.0.0))(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(@schematics/angular@22.3.0(chokidar@6.0.0))(rxjs@7.8.2))':
     dependencies:
+      '@ng-icons/core': 36.1.0(@angular-devkit/schematics@22.3.0(chokidar@6.0.0))(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(@schematics/angular@22.3.0(chokidar@6.0.0))(rxjs@7.8.2)
       tslib: 2.9.1
 
   '@nodelib/fs.scandir@2.1.5':
