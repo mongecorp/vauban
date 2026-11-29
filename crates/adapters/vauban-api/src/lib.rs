@@ -24,8 +24,8 @@ struct ApiDoc;
 
 type Document = Bytes;
 
-const REFERENCE_PATH: &str = "/reference";
-const DOCUMENT_PATH: &str = "/openapi.json";
+const REFERENCE_PATH: &str = "/api/reference";
+const DOCUMENT_PATH: &str = "/api/openapi.json";
 
 #[derive(Serialize, ToSchema)]
 pub struct Health {
@@ -134,7 +134,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_specification_is_served_over_http() {
-        let (status, content_type, body) = get("/openapi.json").await;
+        let (status, content_type, body) = get("/api/openapi.json").await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(content_type.as_deref(), Some("application/json"));
@@ -150,7 +150,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_reference_reaches_no_network_to_render() {
-        let (status, content_type, body) = get("/reference").await;
+        let (status, content_type, body) = get("/api/reference").await;
 
         assert_eq!(status, StatusCode::OK);
         assert!(
@@ -165,10 +165,17 @@ mod tests {
 
     #[tokio::test]
     async fn the_reference_bundle_comes_out_of_the_binary() {
-        let (status, content_type, _) = get("/reference/scalar.js").await;
+        let (status, content_type, _) = get("/api/reference/scalar.js").await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(content_type.as_deref(), Some("application/javascript"));
+    }
+
+    #[tokio::test]
+    async fn vaubans_own_surfaces_are_not_served_outside_the_api_prefix() {
+        let (status, _, _) = get("/openapi.json").await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[test]

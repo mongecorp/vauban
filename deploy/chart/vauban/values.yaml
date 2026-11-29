@@ -11,8 +11,8 @@ serve:
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }
-  # The paths the router answers; every other path is the SPA's (VADR-022).
-  pathPrefixes: [/v2, /health, /openapi.json, /reference]
+  # The prefixes the ingress sends to the backend; every other path is the SPA's (VADR-023).
+  pathPrefixes: [/api, /v2]
 
 web:
   repository: vauban-web

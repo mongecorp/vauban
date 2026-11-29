@@ -13,6 +13,27 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/openapi.json": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "The OpenAPI document.",
+        "operationId": "openapi_document",
+        "responses": {
+          "200": {
+            "description": "The OpenAPI document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -27,27 +48,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Health"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/openapi.json": {
-      "get": {
-        "tags": [
-          "operations"
-        ],
-        "summary": "The OpenAPI document.",
-        "operationId": "openapi_document",
-        "responses": {
-          "200": {
-            "description": "The OpenAPI document",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
                 }
               }
             }
