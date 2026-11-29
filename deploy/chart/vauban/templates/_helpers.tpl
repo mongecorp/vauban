@@ -16,6 +16,12 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{ $reference }}:{{ .Values.image.tag | default .Chart.AppVersion }}
 {{- end }}
 
+{{- define "vauban.webImage" -}}
+{{- $reference := .Values.web.repository -}}
+{{- with .Values.image.registry }}{{ $reference = printf "%s/%s" . $reference }}{{ end -}}
+{{ $reference }}:{{ .Values.image.tag | default .Chart.AppVersion }}
+{{- end }}
+
 {{- define "vauban.podDefaults" -}}
 automountServiceAccountToken: false
 {{- with .Values.imagePullSecrets }}

@@ -1,5 +1,4 @@
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
 
 use axum::Router;
 use clap::Parser;
@@ -8,13 +7,10 @@ use sqlx::postgres::PgPoolOptions;
 #[derive(clap::Parser)]
 #[command(name = "vauban", version)]
 enum Cmd {
-    /// HTTP: registry protocols, verdict API, static UI. N replicas, HPA on network I/O.
+    /// HTTP: registry protocols and the APIs. N replicas, HPA on network I/O.
     Serve {
         #[arg(long, env = "VAUBAN_LISTEN", default_value = "0.0.0.0:8080")]
         listen: SocketAddr,
-        /// The built SPA bundle. Absent in development, always present in the image.
-        #[arg(long, env = "VAUBAN_STATIC_DIR")]
-        static_dir: Option<PathBuf>,
     },
     /// Outbox consumer: extraction, verification, matching, finding writes.
     Work,
@@ -33,7 +29,7 @@ enum Cmd {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match Cmd::parse() {
-        Cmd::Serve { listen, static_dir } => serve(listen, static_dir.as_deref()).await,
+        Cmd::Serve { listen } => serve(listen).await,
         Cmd::Work => Err("`work` is not implemented yet".into()),
         Cmd::Maintain => Err("`maintain` is not implemented yet".into()),
         Cmd::Migrate { database_url } => migrate(&database_url).await,
@@ -41,11 +37,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
-async fn serve(
-    listen: SocketAddr,
-    static_dir: Option<&Path>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let app: Router = vauban_api::router_with_ui(static_dir);
+async fn serve(listen: SocketAddr) -> Result<(), Box<dyn std::error::Error>> {
+    let app: Router = vauban_api::router();
 
     let listener = tokio::net::TcpListener::bind(listen).await?;
     println!("vauban serve listening on {}", listener.local_addr()?);

@@ -75,19 +75,34 @@ conformance:
 airgap-test:
     ./tests/airgap/run.sh
 
+# The SPA's server — cache rules and no shell for an unknown asset.
+web-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    docker build -t vauban-web:check web
+    container=$(docker run -d --rm -p 127.0.0.1::8080 vauban-web:check)
+    trap 'docker stop "$container" >/dev/null' EXIT
+    port=$(docker port "$container" 8080/tcp | head -1 | cut -d: -f2)
+    for _ in $(seq 30); do curl -fs "http://127.0.0.1:$port/" >/dev/null && break; sleep 0.5; done
+    ./tests/web/run.sh "http://127.0.0.1:$port"
+
 # ── release ───────────────────────────────────────────────────────────
 build:
     cargo build --release --workspace
     cd web && pnpm build
     docker build -t vauban:{{ `git describe --tags --always` }} -t vauban:latest .
+    docker build -t vauban-web:{{ `git describe --tags --always` }} -t vauban-web:latest web
 
 sbom:
     syft scan dir:. -o cyclonedx-json=dist/sbom-source.json
     syft scan docker:vauban:latest -o cyclonedx-json=dist/sbom-image.json
+    syft scan docker:vauban-web:latest -o cyclonedx-json=dist/sbom-web-image.json
 
 sign:
     cosign sign --yes vauban:latest
     cosign attest --yes --predicate dist/sbom-image.json --type cyclonedx vauban:latest
+    cosign sign --yes vauban-web:latest
+    cosign attest --yes --predicate dist/sbom-web-image.json --type cyclonedx vauban-web:latest
 
 publish build_number:
     #!/usr/bin/env bash
@@ -97,10 +112,13 @@ publish build_number:
     docker buildx build --push --tag "{{ REGISTRY }}/vauban:$tag" \
       --cache-from "type=registry,ref={{ REGISTRY }}/vauban:buildcache" \
       --cache-to "type=registry,ref={{ REGISTRY }}/vauban:buildcache,mode=max" .
+    docker buildx build --push --tag "{{ REGISTRY }}/vauban-web:$tag" \
+      --cache-from "type=registry,ref={{ REGISTRY }}/vauban-web:buildcache" \
+      --cache-to "type=registry,ref={{ REGISTRY }}/vauban-web:buildcache,mode=max" web
     helm package deploy/chart/vauban --version "$chart_version" --app-version "$tag" --destination dist
     helm push "dist/vauban-$chart_version.tgz" "oci://{{ REGISTRY }}/charts"
 
-ci: lint licence-check crate-rules chart-check check-sql api-check test e2e conformance airgap-test
+ci: lint licence-check crate-rules chart-check check-sql api-check test e2e web-check conformance airgap-test
 
 # ── development ──────────────────────────────────────────────────────────────
 hooks:

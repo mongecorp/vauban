@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
@@ -7,7 +5,6 @@ use axum::extract::State;
 use axum::http::header;
 use axum::response::IntoResponse;
 use serde::Serialize;
-use tower_http::services::{ServeDir, ServeFile};
 use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -98,19 +95,6 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
 pub fn router() -> Router {
     api().0
-}
-
-/// Unknown paths fall back to `index.html`; a missing directory serves the API alone.
-pub fn router_with_ui(static_dir: Option<&Path>) -> Router {
-    let router = router();
-
-    match static_dir.filter(|dir| dir.is_dir()) {
-        Some(dir) => {
-            let index = dir.join("index.html");
-            router.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)))
-        }
-        None => router,
-    }
 }
 
 #[cfg(test)]
