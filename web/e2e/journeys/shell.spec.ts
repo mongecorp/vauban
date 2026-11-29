@@ -58,11 +58,76 @@ test('the sign-up screen stands alone, without the supply frame', async ({ page 
   await expect(page.locator('[data-slot="sidebar-wrapper"]')).toHaveCount(0);
 });
 
-test('every rail icon is registered, so none renders empty', async ({ page }) => {
+test('the rail names its group and parts the questions from the working surfaces', async ({
+  page,
+}) => {
   await page.goto('/supply');
 
-  const icons = page.getByRole('navigation', { name: 'Supply' }).locator('ng-icon svg');
-  await expect(icons).toHaveCount(RAIL.length);
+  const rail = page.getByRole('navigation', { name: 'Supply' });
+  await expect(rail.getByText('Supply', { exact: true })).toBeVisible();
+  await expect(rail.locator('[data-sidebar="separator"]')).toHaveCount(1);
+});
+
+test('at full width the rail shows its labels, without icons', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/supply');
+
+  const rail = page.getByRole('navigation', { name: 'Supply' });
+  await expect(rail.getByText('Artefacts')).toBeVisible();
+  await expect(rail.locator('ng-icon').first()).toBeHidden();
+});
+
+test('between 640 and 1024 pixels the rail collapses to icons that keep their names', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.goto('/supply');
+
+  const rail = page.getByRole('navigation', { name: 'Supply' });
+  await expect(rail.locator('ng-icon svg')).toHaveCount(RAIL.length);
+  await expect(rail.locator('ng-icon').first()).toBeVisible();
+  await rail.getByRole('link', { name: 'Policies' }).click();
+  await expect(page).toHaveURL(/\/supply\/policies$/);
+});
+
+test('below 640 pixels the rail opens from the top bar', async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 800 });
+  await page.goto('/supply');
+
+  await expect(page.getByRole('navigation', { name: 'Supply' })).toBeHidden();
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await expect(page.getByRole('navigation', { name: 'Supply' })).toBeVisible();
+});
+
+test('the trail names the screen under its application', async ({ page }) => {
+  await page.goto('/supply/artefacts');
+
+  const trail = page.getByRole('navigation', { name: 'Breadcrumb' });
+  await expect(trail.getByRole('link', { name: 'Supply' })).toHaveAttribute('href', '/supply');
+  await expect(trail.getByText('Artefacts')).toHaveAttribute('aria-current', 'page');
+});
+
+test('on the overview the trail is the application alone', async ({ page }) => {
+  await page.goto('/supply');
+
+  const trail = page.getByRole('navigation', { name: 'Breadcrumb' });
+  await expect(trail.getByRole('listitem')).toHaveText(['Supply']);
+});
+
+test('the application switcher names the current application', async ({ page }) => {
+  await page.goto('/supply/findings');
+
+  await page.getByRole('button', { name: 'Application: Supply' }).click();
+  await page.getByRole('menuitem', { name: 'Supply' }).click();
+  await expect(page).toHaveURL(/\/supply$/);
+});
+
+test('jump to opens any screen of the rail', async ({ page }) => {
+  await page.goto('/supply');
+
+  await page.getByRole('button', { name: 'Jump to' }).click();
+  await page.getByRole('menuitem', { name: 'Repositories' }).click();
+  await expect(page).toHaveURL(/\/supply\/repositories$/);
 });
 
 test('the token layer is applied, not merely imported', async ({ page }) => {

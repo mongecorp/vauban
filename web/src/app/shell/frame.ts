@@ -1,19 +1,28 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, DOCUMENT, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
-import { HlmSidebarImports } from '@spartan-ng/helm/sidebar';
+import {
+  HlmSidebarImports,
+  HlmSidebarService,
+  provideHlmSidebarConfig,
+} from '@spartan-ng/helm/sidebar';
 import { Rail } from './components/rail/rail';
 import { Topbar } from './components/topbar/topbar';
 
-/** The authenticated frame under /supply, mounted once: top bar, rail, and the screen. */
+/** The authenticated frame under /supply, mounted once: top bar, rail, and the screen. UX §8.6:
+ * the rail collapses to icons below 1024 px and becomes a sheet below 640 px. */
 @Component({
   selector: 'vb-frame',
   imports: [HlmSidebarImports, RouterOutlet, Rail, Topbar],
+  providers: [provideHlmSidebarConfig({ mobileBreakpoint: '639.98px' }), HlmSidebarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="[--header-height:calc(var(--spacing)*12+1px)] flex h-svh flex-col overflow-hidden">
       <vb-topbar />
       <div hlmSidebarWrapper class="min-h-0 flex-1 [--sidebar-width:calc(var(--spacing)*64)]">
         <hlm-sidebar
+          collapsible="icon"
+          srOnlySheetTitle="Navigation"
+          srOnlySheetDescription="The screens of Supply."
           sidebarContainerClass="top-(--header-height) h-[calc(100svh-var(--header-height))]"
         >
           <div hlmSidebarContent>
@@ -27,4 +36,13 @@ import { Topbar } from './components/topbar/topbar';
     </div>
   `,
 })
-export class Frame {}
+export class Frame {
+  constructor() {
+    const sidebar = inject(HlmSidebarService);
+    const narrow = inject(DOCUMENT).defaultView?.matchMedia('(max-width: 1023.98px)');
+    const collapseWhenNarrow = () => sidebar.setOpen(!narrow?.matches);
+    collapseWhenNarrow();
+    narrow?.addEventListener('change', collapseWhenNarrow);
+    inject(DestroyRef).onDestroy(() => narrow?.removeEventListener('change', collapseWhenNarrow));
+  }
+}
