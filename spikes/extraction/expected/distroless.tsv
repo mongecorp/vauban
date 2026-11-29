@@ -1,0 +1,5 @@
+deb	base-files	12.4+deb12u15	amd64
+deb	ca-certificates	20250419~deb12u1	all
+deb	media-types	10.0.0	all
+deb	netbase	6.4	all
+deb	tzdata	2026b-0+deb12u1	all

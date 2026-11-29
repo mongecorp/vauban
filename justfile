@@ -121,3 +121,10 @@ down:
 
 serve:
     cargo watch -x 'run --bin vauban -- serve'
+
+# ── the spikes: SAD §10.3–§10.4, go/no-go before 1.0 commits ─────────────────
+# Each is its own Cargo workspace, outside every product gate.
+
+spike-extraction corpus="spikes/extraction/corpus":
+    spikes/extraction/fetch-corpus.sh {{ corpus }}
+    cd spikes/extraction && EXTRACTION_CORPUS={{ absolute_path(corpus) }} cargo test --release
