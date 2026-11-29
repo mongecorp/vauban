@@ -1,13 +1,3 @@
-# ── the SPA ─────────────────────────────────────────────────────────────────────────────────
-FROM node:22-slim AS web
-WORKDIR /web
-
-RUN corepack enable
-COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
-COPY web/ ./
-RUN pnpm build
-
 # ── the binary ──────────────────────────────────────────────────────────────────────────────
 # Keep in step with rust-toolchain.toml.
 FROM rust:1.98-slim-bookworm AS build
@@ -33,10 +23,8 @@ RUN apt-get update \
 RUN useradd --system --uid 65532 --user-group --no-create-home --shell /usr/sbin/nologin vauban
 
 COPY --from=build /src/target/release/vauban /usr/local/bin/vauban
-COPY --from=web   /web/dist/vauban-web/browser /srv/vauban/ui
 
-ENV VAUBAN_STATIC_DIR=/srv/vauban/ui \
-    VAUBAN_LISTEN=0.0.0.0:8080
+ENV VAUBAN_LISTEN=0.0.0.0:8080
 
 USER 65532:65532
 EXPOSE 8080

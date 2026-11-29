@@ -94,7 +94,7 @@ contract/                openapi.json generated from the axum handlers, plus the
                          TypeScript client. Committed, diff-checked, never hand-edited
 migrations/              sqlx, forward-only, N-1 compatible. Embedded in the binary; empty
                          until a repository needs a table
-web/                     the SPA — its own pnpm workspace, baked into the image
+web/                     the SPA — its own pnpm workspace and its own image
 ├─ src/styles.css        the design tokens, light and dark. The only place they are defined
 ├─ libs/ui/              vendored spartan primitives — never edited, regenerable
 └─ e2e/                  journeys, and AXE over every route. Mandatory
@@ -102,14 +102,15 @@ tests/
 ├─ airgap/run.sh         serve with egress blocked, in a namespace with loopback only
 └─ conformance/run.sh    the OCI suite. Turns itself on when /v2/ reaches the contract
 deploy/
-├─ chart/vauban/         own chart, own release, own namespace: serve, the migrate hook, ingress
+├─ chart/vauban/         own chart, own release, own namespace: serve, web, the migrate hook, ingress
 └─ local/                compose: PostgreSQL + MinIO, and the three database roles
 justfile                 every gate. CI invokes these recipes and adds no logic of its own
 deny.toml                the licence boundary, as cargo-deny reads it
 .sqlx/                   offline query metadata, re-prepared and diff-checked by check-sql
 rust-toolchain.toml      the pinned toolchain — one version, local and CI
 .claude/cloud-setup.sh   the tools a Claude Code cloud session needs, as its environment's setup script
-Dockerfile               one image, four entry points, the SPA baked in
+Dockerfile               the backend image: one binary, four entry points
+web/Dockerfile           the SPA's image: the static bundle behind an unprivileged nginx
 ```
 
 A module is a bounded context, and hexagonal is what happens *inside* one: the domain

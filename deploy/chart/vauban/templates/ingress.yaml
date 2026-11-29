@@ -22,10 +22,18 @@ spec:
     - host: {{ required "ingress.host is required when the ingress is enabled" .Values.ingress.host | quote }}
       http:
         paths:
+          {{- range .Values.serve.pathPrefixes }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $.Release.Name }}-serve
+                port: { name: http }
+          {{- end }}
           - path: /
             pathType: Prefix
             backend:
               service:
-                name: {{ .Release.Name }}-serve
+                name: {{ .Release.Name }}-web
                 port: { name: http }
 {{- end }}

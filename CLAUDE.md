@@ -22,8 +22,9 @@
 
 ## Layout
 
-The tree is the architecture: the top level is the system — one image, four entry points
-(`serve`, `work`, `maintain`, `migrate`) — and the inside of a context is the hexagon.
+The tree is the architecture: the top level is the system — one backend image with four entry
+points (`serve`, `work`, `maintain`, `migrate`), and the SPA in its own static web-server image
+(`web/Dockerfile`) — and the inside of a context is the hexagon.
 `crates/vauban/src/main.rs` is the only composition root; the `justfile` is the only build logic.
 
 | Adding | Goes in |
