@@ -1,0 +1,19 @@
+[package]
+name         = "reevaluation-spike"
+version      = "0.0.0"
+edition      = "2024"
+rust-version = "1.98"
+license      = "EUPL-1.2"
+publish      = false
+
+[workspace]
+
+[dependencies]
+postgres = "0.19"
+rand     = { version = "0.9", features = ["small_rng"] }
+rand_distr = "0.5"
+clap     = { version = "4", features = ["derive", "env"] }
+uuid     = "1"
+
+[profile.release]
+debug = 1
