@@ -56,9 +56,12 @@ struct RegistrySettings {
     s3_access_key_id: Option<String>,
     #[arg(long, env = "VAUBAN_S3_SECRET_ACCESS_KEY", hide_env_values = true)]
     s3_secret_access_key: Option<String>,
-    /// Bytes the per-replica read cache claims at startup; zero runs without one.
-    #[arg(long, env = "VAUBAN_CACHE_SIZE", default_value_t = 0)]
-    cache_size: u64,
+    /// Bytes of memory the read cache keeps small entries in; zero runs without the tier.
+    #[arg(long, env = "VAUBAN_CACHE_MEMORY_SIZE", default_value_t = 0)]
+    cache_memory_size: u64,
+    /// Bytes of disk the read cache claims at startup; zero runs without the tier.
+    #[arg(long, env = "VAUBAN_CACHE_DISK_SIZE", default_value_t = 0)]
+    cache_disk_size: u64,
     #[arg(
         long,
         env = "VAUBAN_CACHE_DIRECTORY",
@@ -120,7 +123,8 @@ async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std:
         store,
         ReadCacheSettings {
             directory: settings.cache_directory,
-            size: settings.cache_size,
+            memory_size: settings.cache_memory_size,
+            disk_size: settings.cache_disk_size,
         },
     )
     .await?;
