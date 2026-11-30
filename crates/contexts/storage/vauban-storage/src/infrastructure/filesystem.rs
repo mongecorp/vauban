@@ -7,7 +7,7 @@ use tokio::fs::{self, File};
 use tokio::io::{AsyncRead, AsyncWriteExt};
 
 use super::content::{read_up_to, verify_without_storing};
-use crate::application::port::{BlobContent, BlobStore, BlobStoreError, Stored};
+use crate::application::port::{Blob, BlobStore, BlobStoreError, Stored};
 use crate::domain::{ContentVerifier, Digest};
 
 const CHUNK: usize = 64 * 1024;
@@ -109,9 +109,12 @@ impl BlobStore for FilesystemBlobStore {
         Ok(Stored::Written)
     }
 
-    async fn get(&self, digest: &Digest) -> Result<Option<BlobContent>, BlobStoreError> {
+    async fn get(&self, digest: &Digest) -> Result<Option<Blob>, BlobStoreError> {
         match File::open(self.path_of(digest)).await {
-            Ok(file) => Ok(Some(Box::pin(file))),
+            Ok(file) => Ok(Some(Blob {
+                size: file.metadata().await.map_err(unavailable)?.len(),
+                content: Box::pin(file),
+            })),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(unavailable(error)),
         }

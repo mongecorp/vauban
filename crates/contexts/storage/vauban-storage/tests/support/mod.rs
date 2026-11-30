@@ -25,9 +25,9 @@ pub fn digest_of(content: &[u8]) -> Digest {
 }
 
 pub async fn read_back(store: &impl BlobStore, digest: &Digest) -> Option<Vec<u8>> {
-    let mut content = store.get(digest).await.expect("the store answers")?;
+    let mut blob = store.get(digest).await.expect("the store answers")?;
     let mut bytes = Vec::new();
-    content
+    blob.content
         .read_to_end(&mut bytes)
         .await
         .expect("stored bytes are readable");
@@ -39,6 +39,13 @@ pub async fn stores_a_blob_and_serves_its_bytes(store: &impl BlobStore) {
     let stored = store.put(&digest, content.as_slice()).await.unwrap();
     assert_eq!(stored, Stored::Written);
     assert_eq!(read_back(store, &digest).await, Some(content));
+}
+
+pub async fn tells_the_size_of_a_blob_it_serves(store: &impl BlobStore) {
+    let (digest, content) = blob(1024);
+    store.put(&digest, content.as_slice()).await.unwrap();
+    let served = store.get(&digest).await.unwrap().expect("the blob is held");
+    assert_eq!(served.size, 1024);
 }
 
 pub async fn refuses_a_blob_whose_bytes_do_not_match_its_digest(store: &impl BlobStore) {
@@ -103,6 +110,7 @@ macro_rules! durable_store_specification {
     ($open:expr) => {
         $crate::durable_store_specification!(@tests $open;
             stores_a_blob_and_serves_its_bytes,
+            tells_the_size_of_a_blob_it_serves,
             refuses_a_blob_whose_bytes_do_not_match_its_digest,
             refuses_a_large_blob_whose_bytes_do_not_match_its_digest,
             stores_a_blob_larger_than_one_part,
