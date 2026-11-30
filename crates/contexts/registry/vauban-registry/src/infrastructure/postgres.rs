@@ -1,0 +1,99 @@
+//! Repositories kept in PostgreSQL.
+
+use sqlx::PgPool;
+use vauban_ecosystem::contract::Ecosystem;
+
+use crate::application::port::{Repositories, RepositoriesError};
+use crate::domain::{Repository, RepositoryId, RepositoryKind, RepositoryName};
+
+const UNIQUE_VIOLATION: &str = "23505";
+
+pub struct PostgresRepositories {
+    pool: PgPool,
+}
+
+impl PostgresRepositories {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+impl Repositories for PostgresRepositories {
+    async fn create(&self, repository: &Repository) -> Result<(), RepositoriesError> {
+        let inserted = sqlx::query!(
+            "INSERT INTO repository (id, name, kind, ecosystem, is_enforcement_enabled)
+             VALUES ($1, $2, $3, $4, $5)",
+            repository.id().as_uuid(),
+            repository.name().to_string(),
+            kind_text(repository.kind()),
+            ecosystem_text(repository.ecosystem()),
+            repository.is_enforcement_enabled(),
+        )
+        .execute(&self.pool)
+        .await;
+        match inserted {
+            Ok(_) => Ok(()),
+            Err(sqlx::Error::Database(error))
+                if error.code().as_deref() == Some(UNIQUE_VIOLATION) =>
+            {
+                Err(RepositoriesError::NameTaken(repository.name().clone()))
+            }
+            Err(error) => Err(unavailable(error)),
+        }
+    }
+
+    async fn find(&self, name: &RepositoryName) -> Result<Option<Repository>, RepositoriesError> {
+        let row = sqlx::query!(
+            "SELECT id, name, kind, ecosystem, is_enforcement_enabled
+             FROM repository WHERE name = $1",
+            name.to_string(),
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        Ok(Some(Repository::restore(
+            RepositoryId::from_uuid(row.id),
+            row.name.parse().map_err(unavailable)?,
+            kind_from(&row.kind)?,
+            ecosystem_from(&row.ecosystem)?,
+            row.is_enforcement_enabled,
+        )))
+    }
+}
+
+fn kind_text(kind: RepositoryKind) -> &'static str {
+    match kind {
+        RepositoryKind::Local => "local",
+    }
+}
+
+fn kind_from(text: &str) -> Result<RepositoryKind, RepositoriesError> {
+    match text {
+        "local" => Ok(RepositoryKind::Local),
+        unknown => Err(unrecognised("repository kind", unknown)),
+    }
+}
+
+fn ecosystem_text(ecosystem: Ecosystem) -> &'static str {
+    match ecosystem {
+        Ecosystem::Oci => "oci",
+    }
+}
+
+fn ecosystem_from(text: &str) -> Result<Ecosystem, RepositoriesError> {
+    match text {
+        "oci" => Ok(Ecosystem::Oci),
+        unknown => Err(unrecognised("ecosystem", unknown)),
+    }
+}
+
+fn unrecognised(what: &str, text: &str) -> RepositoriesError {
+    RepositoriesError::Unavailable(format!("unrecognised {what} `{text}` in the database").into())
+}
+
+fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> RepositoriesError {
+    RepositoriesError::Unavailable(Box::new(error))
+}
