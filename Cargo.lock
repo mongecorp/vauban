@@ -2776,10 +2776,12 @@ name = "vauban-storage"
 version = "0.1.0"
 dependencies = [
  "aws-sdk-s3",
+ "rustix",
  "sha2",
  "tempfile",
  "thiserror",
  "tokio",
+ "tracing",
  "uuid",
  "vauban-telemetry",
 ]
