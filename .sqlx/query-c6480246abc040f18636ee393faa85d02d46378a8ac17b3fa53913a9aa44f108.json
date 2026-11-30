@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT tag.name\n               FROM tag\n               JOIN repository ON repository.id = tag.repository_id\n               WHERE repository.name = $1\n                 AND ($2::text IS NULL OR tag.name COLLATE \"C\" > $2)\n               ORDER BY tag.name COLLATE \"C\"\n               LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tag",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c6480246abc040f18636ee393faa85d02d46378a8ac17b3fa53913a9aa44f108"
+}

@@ -1,4 +1,5 @@
 mod support;
+mod upload_support;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -171,6 +172,7 @@ async fn open_store() -> (ReadCache<FilesystemBlobStore>, TempDir) {
 }
 
 durable_store_specification!(open_store());
+blob_uploads_specification!(open_store());
 
 fn occupancy(directory: &Path) -> u64 {
     std::fs::read_dir(directory)
