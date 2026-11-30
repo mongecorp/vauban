@@ -8,8 +8,8 @@ use std::time::Duration;
 use tempfile::TempDir;
 use tokio::io::AsyncRead;
 use tokio::sync::Semaphore;
-use vauban_storage::application::port::{Blob, BlobStore, BlobStoreError, Stored};
-use vauban_storage::domain::Digest;
+use vauban_storage::contract::Digest;
+use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, Stored};
 use vauban_storage::infrastructure::filesystem::FilesystemBlobStore;
 use vauban_storage::infrastructure::read_cache::{ReadCache, ReadCacheError, ReadCacheSettings};
 

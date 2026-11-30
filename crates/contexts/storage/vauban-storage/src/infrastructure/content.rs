@@ -1,7 +1,8 @@
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-use crate::application::port::BlobStoreError;
-use crate::domain::{ContentVerifier, Digest};
+use crate::contract::BlobStoreError;
+use crate::contract::Digest;
+use crate::domain::ContentVerifier;
 
 /// Replaces `buffer` with up to `limit` bytes of `content`, hashing them; fewer means it ended.
 pub(super) async fn read_up_to(
