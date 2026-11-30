@@ -2,7 +2,7 @@
 
 mod support;
 
-use vauban_storage::application::port::BlobStore;
+use vauban_storage::contract::BlobStore;
 use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings};
 
 fn setting(name: &str, development_default: &str) -> String {

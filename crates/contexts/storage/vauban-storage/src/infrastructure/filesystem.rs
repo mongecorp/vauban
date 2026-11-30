@@ -7,8 +7,9 @@ use tokio::fs::{self, File};
 use tokio::io::{AsyncRead, AsyncWriteExt};
 
 use super::content::{read_up_to, verify_without_storing};
-use crate::application::port::{Blob, BlobStore, BlobStoreError, Stored};
-use crate::domain::{ContentVerifier, Digest};
+use crate::contract::Digest;
+use crate::contract::{Blob, BlobStore, BlobStoreError, Stored};
+use crate::domain::ContentVerifier;
 
 const CHUNK: usize = 64 * 1024;
 

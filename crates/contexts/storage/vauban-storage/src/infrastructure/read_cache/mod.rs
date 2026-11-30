@@ -12,8 +12,8 @@ use tokio::io::AsyncRead;
 
 use self::disk_store::{DiskStore, FillError};
 use self::flights::{Flight, Flights, landed};
-use crate::application::port::{Blob, BlobStore, BlobStoreError, Stored};
-use crate::domain::Digest;
+use crate::contract::Digest;
+use crate::contract::{Blob, BlobStore, BlobStoreError, Stored};
 
 /// Consecutive cache failures after which the cache is disabled until restart.
 const FAILURES_BEFORE_DISABLING: u32 = 5;

@@ -1,18 +1,11 @@
 use sha2::{Digest as _, Sha256};
 
-use super::Digest;
+use crate::contract::{Digest, DigestMismatch};
 
 /// Hashes content as it streams past and judges it against the digest it claims.
 pub struct ContentVerifier {
     expected: Digest,
     hasher: Sha256,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("content does not match {expected}: it hashes to {actual}")]
-pub struct DigestMismatch {
-    pub expected: Digest,
-    pub actual: Digest,
 }
 
 impl ContentVerifier {
