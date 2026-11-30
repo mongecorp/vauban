@@ -33,7 +33,7 @@ points (`serve`, `work`, `maintain`, `migrate`), and the SPA in its own static w
 | an entity, value object or domain service | `…/src/domain/` — no I/O, no framework |
 | a use case, an in-port or an out-port | `…/src/application/` |
 | an out-port implementation — sqlx, object storage, an HTTP client | `…/src/infrastructure/` |
-| an HTTP handler | `crates/adapters/vauban-api/` — never inside a context |
+| an HTTP handler | `…/src/infrastructure/http/` of the context that answers it; `crates/adapters/vauban-api/` only assembles the routers and the spec |
 | a call into the core | `crates/adapters/vauban-federation/`, wired only in `crates/vauban/` |
 | a crosscutting concern | `crates/shared/` — outbox and telemetry, nothing context-shaped |
 | an architecture rule | `crates/architecture/tests/rules.rs`, or `just crate-rules` if cross-crate |
