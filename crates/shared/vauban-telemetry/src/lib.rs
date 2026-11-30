@@ -1,5 +1,37 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
+//! Signals Vauban exports: for now, metrics in the Prometheus text format.
+
+/// One metric at the moment it is scraped.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sample {
+    pub name: &'static str,
+    pub help: &'static str,
+    pub kind: Kind,
+    pub value: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Counter,
+    Gauge,
+}
+
+/// The samples in the Prometheus text exposition format.
+pub fn prometheus_text(samples: &[Sample]) -> String {
+    samples
+        .iter()
+        .map(|sample| {
+            let kind = match sample.kind {
+                Kind::Counter => "counter",
+                Kind::Gauge => "gauge",
+            };
+            format!(
+                "# HELP {name} {help}\n# TYPE {name} {kind}\n{name} {value}\n",
+                name = sample.name,
+                help = sample.help,
+                value = sample.value,
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -7,8 +39,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
+    fn writes_a_counter_with_its_help_and_type() {
+        let text = prometheus_text(&[Sample {
+            name: "vauban_read_cache_hits_total",
+            help: "Reads served from the read cache.",
+            kind: Kind::Counter,
+            value: 3.0,
+        }]);
+        assert_eq!(
+            text,
+            "# HELP vauban_read_cache_hits_total Reads served from the read cache.\n\
+             # TYPE vauban_read_cache_hits_total counter\n\
+             vauban_read_cache_hits_total 3\n"
+        );
+    }
+
+    #[test]
+    fn writes_a_gauge() {
+        let text = prometheus_text(&[Sample {
+            name: "vauban_read_cache_disabled",
+            help: "1 when repeated failures disabled the read cache.",
+            kind: Kind::Gauge,
+            value: 1.0,
+        }]);
+        assert!(text.contains("# TYPE vauban_read_cache_disabled gauge\n"));
+        assert!(text.ends_with("vauban_read_cache_disabled 1\n"));
+    }
+
+    #[test]
+    fn writes_nothing_for_no_samples() {
+        assert_eq!(prometheus_text(&[]), "");
     }
 }

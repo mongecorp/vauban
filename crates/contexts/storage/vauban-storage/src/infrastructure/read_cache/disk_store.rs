@@ -11,14 +11,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rustix::fs::{FallocateFlags, fallocate, fstatvfs};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
-use super::ReadCacheError;
+use super::{ADMISSION_SHARE, ReadCacheError};
 use crate::contract::BlobStoreError;
 use crate::contract::Digest;
 use crate::domain::ContentVerifier;
 use crate::infrastructure::content::read_up_to;
 
-/// An entry may take at most this fraction of the store, so one large pull cannot flush it.
-const ADMISSION_SHARE: u64 = 8;
 const CHUNK: usize = 64 * 1024;
 const ENTRIES: &str = "entries";
 const STAGING: &str = "staging";

@@ -2,20 +2,28 @@
 
 mod disk_store;
 mod flights;
+mod memory_tier;
 
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use tokio::fs::File;
-use tokio::io::AsyncRead;
+use tokio::io::{AsyncRead, AsyncReadExt};
+use vauban_telemetry::{Kind, Sample};
 
 use self::disk_store::{DiskStore, FillError};
 use self::flights::{Flight, Flights, landed};
+use self::memory_tier::MemoryTier;
 use crate::contract::Digest;
 use crate::contract::{
     Blob, BlobStore, BlobStoreError, BlobUploads, Stored, UploadError, UploadId,
 };
+use crate::domain::ContentVerifier;
+
+/// An entry may take at most this fraction of a tier, so one large pull cannot flush it.
+const ADMISSION_SHARE: u64 = 8;
 
 /// Consecutive cache failures after which the cache is disabled until restart.
 const FAILURES_BEFORE_DISABLING: u32 = 5;
@@ -23,8 +31,10 @@ const FAILURES_BEFORE_DISABLING: u32 = 5;
 #[derive(Debug, Clone)]
 pub struct ReadCacheSettings {
     pub directory: PathBuf,
-    /// Bytes claimed at startup; zero runs without a cache.
-    pub size: u64,
+    /// Bytes of memory for small entries, manifests in practice; zero runs without the tier.
+    pub memory_size: u64,
+    /// Bytes of disk claimed at startup; zero runs without the tier.
+    pub disk_size: u64,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -53,8 +63,49 @@ pub struct ReadCacheStatistics {
     pub is_disabled: bool,
 }
 
+impl ReadCacheStatistics {
+    /// The signals worth watching; occupancy is not one, since a full cache is a healthy cache.
+    pub fn samples(&self) -> Vec<Sample> {
+        let counter = |name, help, value: u64| Sample {
+            name,
+            help,
+            kind: Kind::Counter,
+            value: value as f64,
+        };
+        vec![
+            counter(
+                "vauban_read_cache_hits_total",
+                "Reads served from the read cache.",
+                self.hits,
+            ),
+            counter(
+                "vauban_read_cache_misses_total",
+                "Reads the read cache did not hold.",
+                self.misses,
+            ),
+            counter(
+                "vauban_read_cache_evictions_total",
+                "Entries evicted to admit others.",
+                self.evictions,
+            ),
+            counter(
+                "vauban_read_cache_bypasses_total",
+                "Reads served around a read-cache error.",
+                self.bypasses,
+            ),
+            Sample {
+                name: "vauban_read_cache_disabled",
+                help: "1 when repeated failures disabled the read cache until restart.",
+                kind: Kind::Gauge,
+                value: f64::from(u8::from(self.is_disabled)),
+            },
+        ]
+    }
+}
+
 pub struct ReadCache<D> {
     durable: D,
+    memory: Option<MemoryTier>,
     disk: Option<DiskStore>,
     flights: Flights,
     consecutive_failures: AtomicU32,
@@ -71,12 +122,14 @@ enum Lookup {
 
 impl<D: BlobStore> ReadCache<D> {
     pub async fn open(durable: D, settings: ReadCacheSettings) -> Result<Self, ReadCacheError> {
-        let disk = match settings.size {
+        let disk = match settings.disk_size {
             0 => None,
             size => Some(DiskStore::open(&settings.directory, size)?),
         };
+        let memory = (settings.memory_size > 0).then(|| MemoryTier::new(settings.memory_size));
         Ok(Self {
             durable,
+            memory,
             disk,
             flights: Flights::default(),
             consecutive_failures: AtomicU32::default(),
@@ -90,7 +143,8 @@ impl<D: BlobStore> ReadCache<D> {
         ReadCacheStatistics {
             hits: self.hits.load(Ordering::Relaxed),
             misses: self.misses.load(Ordering::Relaxed),
-            evictions: self.disk.as_ref().map_or(0, DiskStore::evictions),
+            evictions: self.disk.as_ref().map_or(0, DiskStore::evictions)
+                + self.memory.as_ref().map_or(0, MemoryTier::evictions),
             bypasses: self.bypasses.load(Ordering::Relaxed),
             is_disabled: self.is_disabled(),
         }
@@ -186,6 +240,17 @@ impl<D: BlobStore> ReadCache<D> {
         }
     }
 
+    async fn get_from_disk(&self, digest: &Digest) -> Result<Option<Blob>, BlobStoreError> {
+        let Some(disk) = &self.disk else {
+            return self.durable.get(digest).await;
+        };
+        if self.is_disabled() {
+            self.bypasses.fetch_add(1, Ordering::Relaxed);
+            return self.durable.get(digest).await;
+        }
+        self.get_through(disk, digest).await
+    }
+
     fn hit(&self, blob: Blob) -> Blob {
         self.hits.fetch_add(1, Ordering::Relaxed);
         blob
@@ -218,14 +283,21 @@ impl<D: BlobStore> BlobStore for ReadCache<D> {
     }
 
     async fn get(&self, digest: &Digest) -> Result<Option<Blob>, BlobStoreError> {
-        let Some(disk) = &self.disk else {
-            return self.durable.get(digest).await;
+        let Some(memory) = &self.memory else {
+            return self.get_from_disk(digest).await;
         };
-        if self.is_disabled() {
-            self.bypasses.fetch_add(1, Ordering::Relaxed);
-            return self.durable.get(digest).await;
+        if let Some(bytes) = memory.get(digest) {
+            return Ok(Some(self.hit(in_memory(bytes))));
         }
-        self.get_through(disk, digest).await
+        let Some(blob) = self.get_from_disk(digest).await? else {
+            return Ok(None);
+        };
+        if !memory.admits(blob.size) {
+            return Ok(Some(blob));
+        }
+        let bytes = verified(digest, blob).await?;
+        memory.insert(digest, bytes.clone());
+        Ok(Some(in_memory(bytes)))
     }
 
     async fn exists(&self, digest: &Digest) -> Result<bool, BlobStoreError> {
@@ -234,6 +306,9 @@ impl<D: BlobStore> BlobStore for ReadCache<D> {
 
     async fn delete(&self, digest: &Digest) -> Result<(), BlobStoreError> {
         self.durable.delete(digest).await?;
+        if let Some(memory) = &self.memory {
+            memory.discard(digest);
+        }
         if let Some(disk) = &self.disk {
             disk.discard(digest);
         }
@@ -266,5 +341,26 @@ impl<D: BlobStore + BlobUploads> BlobUploads for ReadCache<D> {
 
     async fn cancel(&self, upload: UploadId) -> Result<(), UploadError> {
         self.durable.cancel(upload).await
+    }
+}
+
+/// Reads a small blob whole, and keeps it only if it hashes to its digest.
+async fn verified(digest: &Digest, blob: Blob) -> Result<Arc<[u8]>, BlobStoreError> {
+    let mut bytes = Vec::with_capacity(blob.size as usize);
+    let mut content = blob.content;
+    content
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(BlobStoreError::UnreadableContent)?;
+    let mut verifier = ContentVerifier::new(digest);
+    verifier.update(&bytes);
+    verifier.finish()?;
+    Ok(bytes.into())
+}
+
+fn in_memory(bytes: Arc<[u8]>) -> Blob {
+    Blob {
+        size: bytes.len() as u64,
+        content: Box::pin(std::io::Cursor::new(bytes)),
     }
 }
