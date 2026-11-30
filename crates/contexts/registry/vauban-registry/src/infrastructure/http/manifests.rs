@@ -35,9 +35,21 @@ where
     let document: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|_| OciError::ManifestInvalid)?;
     let media_type = media_type_of(headers, &document)?;
-    for referenced in references(&document) {
-        let referenced: Digest = referenced.parse().map_err(|_| OciError::ManifestInvalid)?;
-        if !oci.store.exists(&referenced).await.map_err(unavailable)? {
+    for blob in digests_of(&document, &["layers"], true)? {
+        if !oci.store.exists(&blob).await.map_err(unavailable)? {
+            return Err(OciError::ManifestBlobUnknown);
+        }
+    }
+    for manifest in digests_of(&document, &["manifests"], false)? {
+        let pushed_here = oci
+            .manifests
+            .media_type(&repository, &manifest)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "the manifests failed a request");
+                OciError::Unavailable
+            })?;
+        if pushed_here.is_none() {
             return Err(OciError::ManifestBlobUnknown);
         }
     }
@@ -228,15 +240,25 @@ fn media_type_of(headers: &HeaderMap, document: &serde_json::Value) -> Result<St
         .ok_or(OciError::ManifestInvalid)
 }
 
-/// The digests a manifest or an index points at.
-fn references(document: &serde_json::Value) -> Vec<&str> {
-    let config = document["config"]["digest"].as_str();
-    let listed = ["layers", "manifests"]
-        .into_iter()
-        .filter_map(|field| document[field].as_array())
+/// The digests listed under `fields`, and the config's when `with_config`.
+fn digests_of(
+    document: &serde_json::Value,
+    fields: &[&str],
+    with_config: bool,
+) -> Result<Vec<Digest>, OciError> {
+    let config = with_config
+        .then(|| document["config"]["digest"].as_str())
+        .flatten();
+    let listed = fields
+        .iter()
+        .filter_map(|field| document[*field].as_array())
         .flatten()
         .filter_map(|descriptor| descriptor["digest"].as_str());
-    config.into_iter().chain(listed).collect()
+    config
+        .into_iter()
+        .chain(listed)
+        .map(|digest| digest.parse().map_err(|_| OciError::ManifestInvalid))
+        .collect()
 }
 
 fn unavailable(error: BlobStoreError) -> OciError {
