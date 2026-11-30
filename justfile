@@ -116,17 +116,37 @@ sign:
     cosign sign --yes vauban-web:latest
     cosign attest --yes --predicate dist/sbom-web-image.json --type cyclonedx vauban-web:latest
 
+# The pull request's images, named for the content they were built from rather than the commit.
+candidates:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tree="tree-$(git rev-parse --short=12 'HEAD^{tree}')"
+    for image in vauban:. vauban-web:web; do
+      name="${image%%:*}"
+      docker buildx build --push --tag "{{ REGISTRY }}/$name-ci:$tree" \
+        --cache-from "type=registry,ref={{ REGISTRY }}/$name:buildcache" "${image#*:}"
+    done
+
+# Re-tags the candidate CI built for this exact tree; builds only when there is none.
 publish build_number:
     #!/usr/bin/env bash
     set -euo pipefail
     tag="sha-$(git rev-parse --short=12 HEAD)"
+    tree="tree-$(git rev-parse --short=12 'HEAD^{tree}')"
     chart_version="$(helm show chart deploy/chart/vauban | sed -n 's/^version: //p')-main.{{ build_number }}"
-    docker buildx build --push --tag "{{ REGISTRY }}/vauban:$tag" \
-      --cache-from "type=registry,ref={{ REGISTRY }}/vauban:buildcache" \
-      --cache-to "type=registry,ref={{ REGISTRY }}/vauban:buildcache,mode=max" .
-    docker buildx build --push --tag "{{ REGISTRY }}/vauban-web:$tag" \
-      --cache-from "type=registry,ref={{ REGISTRY }}/vauban-web:buildcache" \
-      --cache-to "type=registry,ref={{ REGISTRY }}/vauban-web:buildcache,mode=max" web
+    for image in vauban:. vauban-web:web; do
+      name="${image%%:*}"
+      candidate="{{ REGISTRY }}/$name-ci:$tree"
+      if docker buildx imagetools inspect "$candidate" >/dev/null 2>&1; then
+        echo "→ $name: reusing $candidate"
+        docker buildx imagetools create --tag "{{ REGISTRY }}/$name:$tag" "$candidate"
+        continue
+      fi
+      echo "→ $name: no candidate for $tree, building"
+      docker buildx build --push --tag "{{ REGISTRY }}/$name:$tag" \
+        --cache-from "type=registry,ref={{ REGISTRY }}/$name:buildcache" \
+        --cache-to "type=registry,ref={{ REGISTRY }}/$name:buildcache,mode=max" "${image#*:}"
+    done
     helm package deploy/chart/vauban --version "$chart_version" --app-version "$tag" --destination dist
     helm push "dist/vauban-$chart_version.tgz" "oci://{{ REGISTRY }}/charts"
 
