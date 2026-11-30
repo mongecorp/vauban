@@ -1,3 +1,5 @@
+#![allow(dead_code, reason = "each test binary uses part of the fixture")]
+
 //! A registry over a real database and an in-memory store, and a client to talk to it.
 
 mod memory_store;
@@ -52,6 +54,10 @@ pub struct Response {
 impl Response {
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name).and_then(|value| value.to_str().ok())
+    }
+
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::from_slice(&self.body).expect("a JSON body")
     }
 
     pub fn error_code(&self) -> Option<String> {
@@ -169,5 +175,27 @@ impl Registry {
         .fetch_all(&self.pool)
         .await
         .expect("the outbox is readable")
+    }
+
+    /// Pushes a fresh manifest under `tag` and returns its bytes and digest.
+    pub async fn pushed_manifest(&self, tag: &str) -> (Vec<u8>, String) {
+        let (manifest, digest) = self.image_manifest().await;
+        let uri = format!("/v2/{}/manifests/{tag}", self.name);
+        let response = self
+            .send(
+                Method::PUT,
+                &uri,
+                &[("content-type", OCI_MANIFEST)],
+                manifest.clone(),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::CREATED);
+        (manifest, digest)
+    }
+
+    /// The tag list, with `query` appended as written.
+    pub async fn tag_list(&self, query: &str) -> Response {
+        let uri = format!("/v2/{}/tags/list{query}", self.name);
+        self.send(Method::GET, &uri, &[], Vec::new()).await
     }
 }

@@ -47,6 +47,33 @@ impl Manifests for PostgresManifests {
             .transpose()
     }
 
+    async fn tags(
+        &self,
+        repository: &RepositoryName,
+        after: Option<&TagName>,
+        limit: Option<u32>,
+    ) -> Result<Vec<TagName>, ManifestsError> {
+        let names = sqlx::query_scalar!(
+            r#"SELECT tag.name
+               FROM tag
+               JOIN repository ON repository.id = tag.repository_id
+               WHERE repository.name = $1
+                 AND ($2::text IS NULL OR tag.name COLLATE "C" > $2)
+               ORDER BY tag.name COLLATE "C"
+               LIMIT $3"#,
+            repository.to_string(),
+            after.map(TagName::to_string),
+            limit.map(i64::from),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        names
+            .into_iter()
+            .map(|name| name.parse().map_err(unavailable))
+            .collect()
+    }
+
     async fn media_type(
         &self,
         repository: &RepositoryName,

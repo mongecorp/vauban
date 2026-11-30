@@ -4,7 +4,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use sha2::{Digest as _, Sha256};
-use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
+use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, BlobUploads, Digest};
 
 use super::Oci;
 use super::error::OciError;
@@ -79,6 +79,40 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
 {
+    let (digest, media_type, blob) = locate(oci, name, reference).await?;
+    let mut bytes = Vec::new();
+    let mut content = blob.content;
+    tokio::io::AsyncReadExt::read_to_end(&mut content, &mut bytes)
+        .await
+        .map_err(|error| unavailable(BlobStoreError::UnreadableContent(error)))?;
+    Ok((described(&digest, media_type, blob.size), bytes).into_response())
+}
+
+/// What a manifest read would answer, without its bytes.
+pub(super) async fn head<R, M, S>(
+    oci: &Oci<R, M, S>,
+    name: &str,
+    reference: &str,
+) -> Result<Response, OciError>
+where
+    R: Repositories,
+    M: Manifests,
+    S: BlobStore + BlobUploads,
+{
+    let (digest, media_type, blob) = locate(oci, name, reference).await?;
+    Ok((described(&digest, media_type, blob.size), Body::empty()).into_response())
+}
+
+async fn locate<R, M, S>(
+    oci: &Oci<R, M, S>,
+    name: &str,
+    reference: &str,
+) -> Result<(Digest, String, Blob), OciError>
+where
+    R: Repositories,
+    M: Manifests,
+    S: BlobStore + BlobUploads,
+{
     let repository = oci.declared(name).await?;
     let digest = resolve(oci, &repository, reference).await?;
     let media_type = oci
@@ -91,26 +125,19 @@ where
         })?
         .ok_or(OciError::ManifestUnknown)?;
     let blob = oci.store.get(&digest).await.map_err(unavailable)?;
-    let mut bytes = Vec::new();
-    let mut content = blob.ok_or(OciError::ManifestUnknown)?.content;
-    tokio::io::AsyncReadExt::read_to_end(&mut content, &mut bytes)
-        .await
-        .map_err(|error| {
-            unavailable(vauban_storage::contract::BlobStoreError::UnreadableContent(
-                error,
-            ))
-        })?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, media_type),
-            (
-                header::HeaderName::from_static("docker-content-digest"),
-                digest.to_string(),
-            ),
-        ],
-        bytes,
-    )
-        .into_response())
+    let blob = blob.ok_or(OciError::ManifestUnknown)?;
+    Ok((digest, media_type, blob))
+}
+
+fn described(digest: &Digest, media_type: String, size: u64) -> [(header::HeaderName, String); 3] {
+    [
+        (header::CONTENT_TYPE, media_type),
+        (header::CONTENT_LENGTH, size.to_string()),
+        (
+            header::HeaderName::from_static("docker-content-digest"),
+            digest.to_string(),
+        ),
+    ]
 }
 
 async fn resolve<R, M: Manifests, S>(
@@ -178,7 +205,7 @@ fn references(document: &serde_json::Value) -> Vec<&str> {
     config.into_iter().chain(listed).collect()
 }
 
-fn unavailable(error: vauban_storage::contract::BlobStoreError) -> OciError {
+fn unavailable(error: BlobStoreError) -> OciError {
     tracing::error!(%error, "the blob store failed a request");
     OciError::Unavailable
 }
