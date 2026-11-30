@@ -3,6 +3,7 @@
 mod blobs;
 mod error;
 mod manifests;
+mod referrers;
 mod route;
 mod tags;
 
@@ -115,6 +116,9 @@ where
             manifests::head(&oci, name, reference).await
         }
         (Endpoint::Tags { name }, Method::GET) => tags::list(&oci, name, &query).await,
+        (Endpoint::Referrers { name, subject }, Method::GET) => {
+            referrers::list(&oci, name, subject, &query).await
+        }
         (Endpoint::Manifest { name, reference }, Method::PUT) => {
             manifests::put(&oci, name, reference, &headers, body).await
         }

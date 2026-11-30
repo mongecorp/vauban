@@ -21,6 +21,8 @@ use memory_store::MemoryStore;
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
 pub const OCI_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
+pub const OCI_INDEX: &str = "application/vnd.oci.image.index.v1+json";
+const OCI_EMPTY: &str = "application/vnd.oci.empty.v1+json";
 
 pub struct Registry {
     pub name: String,
@@ -79,6 +81,25 @@ pub fn blob_digest(content: &[u8]) -> String {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     format!("sha256:{hex}")
+}
+
+/// An artifact manifest that refers to `subject`, typed `artifact_type`, over the empty config.
+pub fn referrer_manifest(
+    subject: &[u8],
+    subject_digest: &str,
+    artifact_type: &str,
+    empty_config: &str,
+) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": OCI_MANIFEST,
+        "artifactType": artifact_type,
+        "config": { "mediaType": OCI_EMPTY, "digest": empty_config, "size": 2 },
+        "layers": [{ "mediaType": OCI_EMPTY, "digest": empty_config, "size": 2 }],
+        "subject": { "mediaType": OCI_MANIFEST, "digest": subject_digest, "size": subject.len() },
+        "annotations": { "org.example.nonce": uuid::Uuid::now_v7().to_string() },
+    }))
+    .expect("a manifest serialises")
 }
 
 impl Registry {
@@ -196,6 +217,46 @@ impl Registry {
     /// The tag list, with `query` appended as written.
     pub async fn tag_list(&self, query: &str) -> Response {
         let uri = format!("/v2/{}/tags/list{query}", self.name);
+        self.send(Method::GET, &uri, &[], Vec::new()).await
+    }
+
+    /// The empty JSON object, stored as the blob artifact manifests use for their config.
+    pub async fn empty_config(&self) -> String {
+        let digest = blob_digest(b"{}");
+        let parsed: Digest = digest.parse().expect("a valid digest");
+        self.store
+            .put(&parsed, b"{}".as_slice())
+            .await
+            .expect("the blob is stored");
+        digest
+    }
+
+    /// Pushes a referrer to `subject` by digest and returns its bytes and digest.
+    pub async fn pushed_referrer(
+        &self,
+        subject: &[u8],
+        subject_digest: &str,
+        artifact_type: &str,
+    ) -> (Vec<u8>, String) {
+        let config = self.empty_config().await;
+        let referrer = referrer_manifest(subject, subject_digest, artifact_type, &config);
+        let digest = blob_digest(&referrer);
+        let uri = format!("/v2/{}/manifests/{digest}", self.name);
+        let response = self
+            .send(
+                Method::PUT,
+                &uri,
+                &[("content-type", OCI_MANIFEST)],
+                referrer.clone(),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::CREATED);
+        (referrer, digest)
+    }
+
+    /// The referrers of `subject`, with `query` appended as written.
+    pub async fn referrers(&self, subject: &str, query: &str) -> Response {
+        let uri = format!("/v2/{}/referrers/{subject}{query}", self.name);
         self.send(Method::GET, &uri, &[], Vec::new()).await
     }
 }

@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO referrer\n                 (repository_id, subject_digest, artefact_id, media_type, size, artifact_type, annotations)\n             SELECT repository.id, $3, artefact.id, $4, $5, $6, $7\n             FROM repository, artefact\n             WHERE repository.name = $1 AND artefact.digest = $2\n             ON CONFLICT (repository_id, subject_digest, artefact_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e77f2847fe4c66338c50ee1e7b0f123f0183f0863c5b5f7afd024a5c265793cb"
+}

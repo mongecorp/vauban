@@ -9,7 +9,7 @@ use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, BlobUploads, Dig
 use super::Oci;
 use super::error::OciError;
 use crate::application::port::{Manifests, Repositories};
-use crate::domain::{PushedManifest, RepositoryName, TagName};
+use crate::domain::{PushedManifest, Referrer, RepositoryName, TagName};
 
 /// The size registries commonly accept for one manifest.
 const LARGEST_MANIFEST: usize = 4 * 1024 * 1024;
@@ -45,17 +45,19 @@ where
         .put(&digest, bytes.as_ref())
         .await
         .map_err(unavailable)?;
+    let subject = subject_of(&document, &digest, &media_type, bytes.len())?;
     let pushed = PushedManifest {
         repository,
         digest: digest.clone(),
         media_type,
         tag,
+        subject,
     };
     oci.manifests.record(&pushed).await.map_err(|error| {
         tracing::error!(%error, "the manifests failed a request");
         OciError::Unavailable
     })?;
-    Ok((
+    let mut response = (
         StatusCode::CREATED,
         [
             (header::LOCATION, format!("/v2/{name}/manifests/{digest}")),
@@ -65,7 +67,39 @@ where
             ),
         ],
     )
-        .into_response())
+        .into_response();
+    if let Some((subject, _)) = &pushed.subject {
+        let value = header::HeaderValue::from_str(&subject.to_string())
+            .expect("a digest is a valid header value");
+        response.headers_mut().insert("oci-subject", value);
+    }
+    Ok(response)
+}
+
+/// The subject a manifest names, and how it is listed among that subject's referrers.
+fn subject_of(
+    document: &serde_json::Value,
+    digest: &Digest,
+    media_type: &str,
+    size: usize,
+) -> Result<Option<(Digest, Referrer)>, OciError> {
+    let Some(subject) = document["subject"]["digest"].as_str() else {
+        return Ok(None);
+    };
+    let subject = subject.parse().map_err(|_| OciError::ManifestInvalid)?;
+    let artifact_type = document["artifactType"]
+        .as_str()
+        .or_else(|| document["config"]["mediaType"].as_str())
+        .map(str::to_owned);
+    let annotations = serde_json::from_value(document["annotations"].clone()).unwrap_or_default();
+    let referrer = Referrer {
+        digest: digest.clone(),
+        media_type: media_type.to_owned(),
+        size: size as u64,
+        artifact_type,
+        annotations,
+    };
+    Ok(Some((subject, referrer)))
 }
 
 /// A manifest read back by tag or digest.
