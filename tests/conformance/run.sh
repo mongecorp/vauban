@@ -10,11 +10,14 @@ PORT="${VAUBAN_CONFORMANCE_PORT:-18081}"
 
 echo "→ serving on 127.0.0.1:${PORT}"
 cargo build --quiet --bin vauban
+CACHE_DIRECTORY="$(mktemp -d)"
 VAUBAN_OCI_ENABLED=true \
+VAUBAN_CACHE_SIZE=$((64 * 1024 * 1024)) \
+VAUBAN_CACHE_DIRECTORY="${CACHE_DIRECTORY}" \
 VAUBAN_REPOSITORIES="conformance/vauban,conformance/vauban-crossmount" \
   ./target/debug/vauban serve --listen "127.0.0.1:${PORT}" &
 pid=$!
-trap 'kill ${pid} 2>/dev/null || true' EXIT
+trap 'kill ${pid} 2>/dev/null || true; rm -rf "${CACHE_DIRECTORY}"' EXIT
 
 for _ in $(seq 50); do
   curl -sf -m 2 "http://127.0.0.1:${PORT}/health" >/dev/null && break
@@ -26,7 +29,7 @@ docker run --rm --network host \
   -e OCI_ROOT_URL="http://127.0.0.1:${PORT}" \
   -e OCI_NAMESPACE="conformance/vauban" \
   -e OCI_CROSSMOUNT_NAMESPACE="conformance/vauban-crossmount" \
-  -e OCI_TEST_PULL=0 \
+  -e OCI_TEST_PULL=1 \
   -e OCI_TEST_PUSH=1 \
   -e OCI_TEST_CONTENT_DISCOVERY=0 \
   -e OCI_TEST_CONTENT_MANAGEMENT=0 \

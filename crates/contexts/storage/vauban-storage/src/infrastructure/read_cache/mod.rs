@@ -13,7 +13,9 @@ use tokio::io::AsyncRead;
 use self::disk_store::{DiskStore, FillError};
 use self::flights::{Flight, Flights, landed};
 use crate::contract::Digest;
-use crate::contract::{Blob, BlobStore, BlobStoreError, Stored};
+use crate::contract::{
+    Blob, BlobStore, BlobStoreError, BlobUploads, Stored, UploadError, UploadId,
+};
 
 /// Consecutive cache failures after which the cache is disabled until restart.
 const FAILURES_BEFORE_DISABLING: u32 = 5;
@@ -236,5 +238,33 @@ impl<D: BlobStore> BlobStore for ReadCache<D> {
             disk.discard(digest);
         }
         Ok(())
+    }
+}
+
+/// Uploads go straight to the durable store: the cache only ever holds what is already durable.
+impl<D: BlobStore + BlobUploads> BlobUploads for ReadCache<D> {
+    async fn start(&self) -> Result<UploadId, UploadError> {
+        self.durable.start().await
+    }
+
+    async fn append(
+        &self,
+        upload: UploadId,
+        offset: u64,
+        content: impl AsyncRead + Unpin + Send,
+    ) -> Result<u64, UploadError> {
+        self.durable.append(upload, offset, content).await
+    }
+
+    async fn received(&self, upload: UploadId) -> Result<u64, UploadError> {
+        self.durable.received(upload).await
+    }
+
+    async fn finish(&self, upload: UploadId, digest: &Digest) -> Result<Stored, UploadError> {
+        self.durable.finish(upload, digest).await
+    }
+
+    async fn cancel(&self, upload: UploadId) -> Result<(), UploadError> {
+        self.durable.cancel(upload).await
     }
 }

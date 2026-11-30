@@ -4,6 +4,7 @@ mod blobs;
 mod error;
 mod manifests;
 mod route;
+mod tags;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -110,6 +111,10 @@ where
         (Endpoint::Manifest { name, reference }, Method::GET) => {
             manifests::get(&oci, name, reference).await
         }
+        (Endpoint::Manifest { name, reference }, Method::HEAD) => {
+            manifests::head(&oci, name, reference).await
+        }
+        (Endpoint::Tags { name }, Method::GET) => tags::list(&oci, name, &query).await,
         (Endpoint::Manifest { name, reference }, Method::PUT) => {
             manifests::put(&oci, name, reference, &headers, body).await
         }
