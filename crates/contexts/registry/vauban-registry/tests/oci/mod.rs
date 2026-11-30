@@ -280,4 +280,13 @@ impl Registry {
         let uri = format!("/v2/{}/referrers/{subject}{query}", self.name);
         self.send(Method::GET, &uri, &[], Vec::new()).await
     }
+
+    /// The manifests port over the registry's database.
+    pub fn manifests(&self) -> PostgresManifests {
+        PostgresManifests::new(self.pool.clone())
+    }
+
+    pub fn repository(&self) -> RepositoryName {
+        self.name.parse().expect("a valid repository name")
+    }
 }
