@@ -106,6 +106,10 @@ where
             blobs::cancel(&oci, name, upload).await
         }
         (Endpoint::Blob { name, digest }, Method::HEAD) => blobs::exists(&oci, name, digest).await,
+        (Endpoint::Blob { name, digest }, Method::GET) => blobs::fetch(&oci, name, digest).await,
+        (Endpoint::Manifest { name, reference }, Method::GET) => {
+            manifests::get(&oci, name, reference).await
+        }
         (Endpoint::Manifest { name, reference }, Method::PUT) => {
             manifests::put(&oci, name, reference, &headers, body).await
         }

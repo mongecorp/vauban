@@ -46,7 +46,7 @@ pub fn image_manifest(config: &str, layers: &[&str]) -> Vec<u8> {
 pub struct Response {
     pub status: StatusCode,
     headers: axum::http::HeaderMap,
-    body: Vec<u8>,
+    pub body: Vec<u8>,
 }
 
 impl Response {

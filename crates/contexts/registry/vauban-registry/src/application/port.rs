@@ -1,6 +1,8 @@
 use std::future::Future;
 
-use crate::domain::{PushedManifest, Repository, RepositoryName};
+use vauban_storage::contract::Digest;
+
+use crate::domain::{PushedManifest, Repository, RepositoryName, TagName};
 
 /// Where repositories are kept, found by name.
 pub trait Repositories: Send + Sync {
@@ -31,6 +33,20 @@ pub trait Manifests: Send + Sync {
         &self,
         manifest: &PushedManifest,
     ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// The digest `tag` points at in `repository`, if the tag exists.
+    fn tagged(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+    ) -> impl Future<Output = Result<Option<Digest>, ManifestsError>> + Send;
+
+    /// The media type of a manifest pushed to `repository`, if one was.
+    fn media_type(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Option<String>, ManifestsError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
