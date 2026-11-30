@@ -1,0 +1,237 @@
+//! The S3-compatible durable store: the system of record in production.
+
+use std::fmt;
+
+use aws_sdk_s3::Client;
+use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
+use aws_sdk_s3::primitives::ByteStream;
+use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
+use tokio::io::AsyncRead;
+
+use super::content::{read_up_to, verify_without_storing};
+use crate::application::port::{BlobContent, BlobStore, BlobStoreError, Stored};
+use crate::domain::{ContentVerifier, Digest};
+
+/// Above S3's 5 MiB minimum for every multipart part but the last.
+const PART_SIZE: usize = 8 * 1024 * 1024;
+
+#[derive(Clone)]
+pub struct S3Settings {
+    pub endpoint: String,
+    pub region: String,
+    pub bucket: String,
+    pub access_key_id: String,
+    pub secret_access_key: String,
+}
+
+impl fmt::Debug for S3Settings {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("S3Settings")
+            .field("endpoint", &self.endpoint)
+            .field("region", &self.region)
+            .field("bucket", &self.bucket)
+            .field("access_key_id", &self.access_key_id)
+            .field("secret_access_key", &"<redacted>")
+            .finish()
+    }
+}
+
+pub struct S3BlobStore {
+    client: Client,
+    bucket: String,
+}
+
+impl S3BlobStore {
+    pub fn connect(settings: S3Settings) -> Self {
+        let credentials = Credentials::new(
+            settings.access_key_id,
+            settings.secret_access_key,
+            None,
+            None,
+            "vauban",
+        );
+        let config = aws_sdk_s3::Config::builder()
+            .behavior_version(BehaviorVersion::latest())
+            .endpoint_url(settings.endpoint)
+            .region(Region::new(settings.region))
+            .credentials_provider(credentials)
+            .force_path_style(true)
+            .build();
+        Self {
+            client: Client::from_conf(config),
+            bucket: settings.bucket,
+        }
+    }
+
+    fn key_of(digest: &Digest) -> String {
+        format!("blobs/sha256/{}", digest.encoded())
+    }
+
+    async fn put_whole(&self, digest: &Digest, content: Vec<u8>) -> Result<(), BlobStoreError> {
+        self.client
+            .put_object()
+            .bucket(&self.bucket)
+            .key(Self::key_of(digest))
+            .body(ByteStream::from(content))
+            .send()
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
+
+    /// Completes the upload only once every byte is verified; anything else aborts it.
+    async fn put_in_parts(
+        &self,
+        digest: &Digest,
+        first_part: Vec<u8>,
+        content: impl AsyncRead + Unpin,
+        verifier: ContentVerifier,
+    ) -> Result<(), BlobStoreError> {
+        let key = Self::key_of(digest);
+        let upload_id = self
+            .client
+            .create_multipart_upload()
+            .bucket(&self.bucket)
+            .key(&key)
+            .send()
+            .await
+            .map_err(unavailable)?
+            .upload_id
+            .ok_or_else(|| unavailable_because("no upload id in the multipart response"))?;
+        let uploaded = self
+            .upload_parts(&key, &upload_id, first_part, content, verifier)
+            .await;
+        if uploaded.is_err() {
+            let _ = self
+                .client
+                .abort_multipart_upload()
+                .bucket(&self.bucket)
+                .key(&key)
+                .upload_id(&upload_id)
+                .send()
+                .await;
+        }
+        uploaded
+    }
+
+    async fn upload_parts(
+        &self,
+        key: &str,
+        upload_id: &str,
+        mut part: Vec<u8>,
+        mut content: impl AsyncRead + Unpin,
+        mut verifier: ContentVerifier,
+    ) -> Result<(), BlobStoreError> {
+        let mut completed = Vec::new();
+        while !part.is_empty() {
+            let part_number = completed.len() as i32 + 1;
+            let uploaded = self
+                .client
+                .upload_part()
+                .bucket(&self.bucket)
+                .key(key)
+                .upload_id(upload_id)
+                .part_number(part_number)
+                .body(ByteStream::from(std::mem::take(&mut part)))
+                .send()
+                .await
+                .map_err(unavailable)?;
+            completed.push(
+                CompletedPart::builder()
+                    .set_e_tag(uploaded.e_tag)
+                    .part_number(part_number)
+                    .build(),
+            );
+            read_up_to(&mut content, &mut verifier, &mut part, PART_SIZE).await?;
+        }
+        verifier.finish()?;
+        self.client
+            .complete_multipart_upload()
+            .bucket(&self.bucket)
+            .key(key)
+            .upload_id(upload_id)
+            .multipart_upload(
+                CompletedMultipartUpload::builder()
+                    .set_parts(Some(completed))
+                    .build(),
+            )
+            .send()
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
+}
+
+impl BlobStore for S3BlobStore {
+    async fn put(
+        &self,
+        digest: &Digest,
+        mut content: impl AsyncRead + Unpin + Send,
+    ) -> Result<Stored, BlobStoreError> {
+        if self.exists(digest).await? {
+            verify_without_storing(digest, content).await?;
+            return Ok(Stored::AlreadyPresent);
+        }
+        let mut verifier = ContentVerifier::new(digest);
+        let mut first_part = Vec::with_capacity(PART_SIZE);
+        read_up_to(&mut content, &mut verifier, &mut first_part, PART_SIZE).await?;
+        if first_part.len() < PART_SIZE {
+            verifier.finish()?;
+            self.put_whole(digest, first_part).await?;
+        } else {
+            self.put_in_parts(digest, first_part, content, verifier)
+                .await?;
+        }
+        Ok(Stored::Written)
+    }
+
+    async fn get(&self, digest: &Digest) -> Result<Option<BlobContent>, BlobStoreError> {
+        let fetched = self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(Self::key_of(digest))
+            .send()
+            .await;
+        match fetched {
+            Ok(object) => Ok(Some(Box::pin(object.body.into_async_read()))),
+            Err(error) if error.as_service_error().is_some_and(|e| e.is_no_such_key()) => Ok(None),
+            Err(error) => Err(unavailable(error)),
+        }
+    }
+
+    async fn exists(&self, digest: &Digest) -> Result<bool, BlobStoreError> {
+        let head = self
+            .client
+            .head_object()
+            .bucket(&self.bucket)
+            .key(Self::key_of(digest))
+            .send()
+            .await;
+        match head {
+            Ok(_) => Ok(true),
+            Err(error) if error.as_service_error().is_some_and(|e| e.is_not_found()) => Ok(false),
+            Err(error) => Err(unavailable(error)),
+        }
+    }
+
+    async fn delete(&self, digest: &Digest) -> Result<(), BlobStoreError> {
+        self.client
+            .delete_object()
+            .bucket(&self.bucket)
+            .key(Self::key_of(digest))
+            .send()
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
+}
+
+fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> BlobStoreError {
+    BlobStoreError::Unavailable(Box::new(error))
+}
+
+fn unavailable_because(reason: &'static str) -> BlobStoreError {
+    BlobStoreError::Unavailable(reason.into())
+}
