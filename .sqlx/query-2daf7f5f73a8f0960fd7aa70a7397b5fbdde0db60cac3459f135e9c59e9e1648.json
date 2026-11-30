@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT artefact.digest\n             FROM tag\n             JOIN repository ON repository.id = tag.repository_id\n             JOIN artefact ON artefact.id = tag.artefact_id\n             WHERE repository.name = $1 AND tag.name = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2daf7f5f73a8f0960fd7aa70a7397b5fbdde0db60cac3459f135e9c59e9e1648"
+}

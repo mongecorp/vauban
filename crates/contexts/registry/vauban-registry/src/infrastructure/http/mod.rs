@@ -1,0 +1,124 @@
+//! The OCI distribution protocol at `/v2`, verbatim (VADR-021).
+
+mod blobs;
+mod error;
+mod manifests;
+mod route;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, get};
+use axum::{Json, Router};
+use futures_util::TryStreamExt;
+use tokio::io::AsyncRead;
+use tokio_util::io::StreamReader;
+use vauban_storage::contract::{BlobStore, BlobUploads};
+
+use self::error::OciError;
+use self::route::Endpoint;
+use crate::application::port::{Manifests, Repositories};
+use crate::domain::RepositoryName;
+
+/// What the protocol answers from: the declared repositories, their manifests and the blobs.
+pub struct Oci<R, M, S> {
+    repositories: R,
+    manifests: M,
+    store: Arc<S>,
+}
+
+impl<R, M, S> Oci<R, M, S> {
+    pub fn new(repositories: R, manifests: M, store: Arc<S>) -> Self {
+        Self {
+            repositories,
+            manifests,
+            store,
+        }
+    }
+}
+
+impl<R: Repositories, M, S> Oci<R, M, S> {
+    /// The repository a request names, if configuration declared it.
+    async fn declared(&self, name: &str) -> Result<RepositoryName, OciError> {
+        let name: RepositoryName = name.parse().map_err(|_| OciError::NameInvalid)?;
+        match self.repositories.find(&name).await {
+            Ok(Some(_)) => Ok(name),
+            Ok(None) => Err(OciError::NameUnknown),
+            Err(error) => {
+                tracing::error!(%error, "the repositories failed a request");
+                Err(OciError::Unavailable)
+            }
+        }
+    }
+}
+
+pub fn router<R, M, S>(oci: Oci<R, M, S>) -> Router
+where
+    R: Repositories + 'static,
+    M: Manifests + 'static,
+    S: BlobStore + BlobUploads + 'static,
+{
+    Router::new()
+        .route("/v2/", get(version_check))
+        .route("/v2/{*path}", any(dispatch::<R, M, S>))
+        .with_state(Arc::new(oci))
+}
+
+async fn version_check() -> impl IntoResponse {
+    (
+        [("docker-distribution-api-version", "registry/2.0")],
+        Json(serde_json::json!({})),
+    )
+}
+
+async fn dispatch<R, M, S>(
+    State(oci): State<Arc<Oci<R, M, S>>>,
+    method: Method,
+    Path(path): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response
+where
+    R: Repositories,
+    M: Manifests,
+    S: BlobStore + BlobUploads,
+{
+    let Some(endpoint) = route::endpoint(&path) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let answer = match (endpoint, method) {
+        (Endpoint::Uploads { name }, Method::POST) => blobs::start(&oci, name, &query, body).await,
+        (Endpoint::Upload { name, upload }, Method::PATCH) => {
+            blobs::append(&oci, name, upload, &headers, body).await
+        }
+        (Endpoint::Upload { name, upload }, Method::PUT) => {
+            blobs::close(&oci, name, upload, &query, body).await
+        }
+        (Endpoint::Upload { name, upload }, Method::GET) => {
+            blobs::progress(&oci, name, upload).await
+        }
+        (Endpoint::Upload { name, upload }, Method::DELETE) => {
+            blobs::cancel(&oci, name, upload).await
+        }
+        (Endpoint::Blob { name, digest }, Method::HEAD) => blobs::exists(&oci, name, digest).await,
+        (Endpoint::Blob { name, digest }, Method::GET) => blobs::fetch(&oci, name, digest).await,
+        (Endpoint::Manifest { name, reference }, Method::GET) => {
+            manifests::get(&oci, name, reference).await
+        }
+        (Endpoint::Manifest { name, reference }, Method::PUT) => {
+            manifests::put(&oci, name, reference, &headers, body).await
+        }
+        _ => Err(OciError::Unsupported),
+    };
+    answer.unwrap_or_else(IntoResponse::into_response)
+}
+
+/// A request body as the byte stream the blob store reads.
+fn content(body: Body) -> impl AsyncRead + Unpin + Send {
+    StreamReader::new(body.into_data_stream().map_err(std::io::Error::other))
+}
