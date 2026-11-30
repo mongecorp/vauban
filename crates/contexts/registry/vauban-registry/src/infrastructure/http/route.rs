@@ -6,10 +6,14 @@ pub(super) enum Endpoint<'a> {
     Upload { name: &'a str, upload: &'a str },
     Blob { name: &'a str, digest: &'a str },
     Manifest { name: &'a str, reference: &'a str },
+    Tags { name: &'a str },
 }
 
 /// The endpoint for the path after `/v2/`, read from its end.
 pub(super) fn endpoint(path: &str) -> Option<Endpoint<'_>> {
+    if let Some(name) = path.strip_suffix("/tags/list") {
+        return Some(Endpoint::Tags { name });
+    }
     if let Some((name, upload)) = path.rsplit_once("/blobs/uploads/") {
         return match upload {
             "" => Some(Endpoint::Uploads { name }),
@@ -81,6 +85,16 @@ mod tests {
             Some(Endpoint::Manifest {
                 name: "blobs",
                 reference: "v1"
+            })
+        );
+    }
+
+    #[test]
+    fn reads_a_tag_list() {
+        assert_eq!(
+            endpoint("library/app/tags/list"),
+            Some(Endpoint::Tags {
+                name: "library/app"
             })
         );
     }

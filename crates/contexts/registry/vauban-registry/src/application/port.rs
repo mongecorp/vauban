@@ -41,6 +41,14 @@ pub trait Manifests: Send + Sync {
         tag: &TagName,
     ) -> impl Future<Output = Result<Option<Digest>, ManifestsError>> + Send;
 
+    /// Up to `limit` of the repository's tags in lexical order, starting after `after`.
+    fn tags(
+        &self,
+        repository: &RepositoryName,
+        after: Option<&TagName>,
+        limit: Option<u32>,
+    ) -> impl Future<Output = Result<Vec<TagName>, ManifestsError>> + Send;
+
     /// The media type of a manifest pushed to `repository`, if one was.
     fn media_type(
         &self,
