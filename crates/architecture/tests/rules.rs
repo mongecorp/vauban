@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use syn::UseTree;
+use syn::visit::{self, Visit};
 use walkdir::WalkDir;
 
 const INFRASTRUCTURE_ONLY: [&str; 10] = [
@@ -42,7 +43,7 @@ struct SourceFile {
     krate: String,
     bucket: Bucket,
     layer: Layer,
-    uses: Vec<(usize, String)>,
+    references: Vec<(usize, String)>,
 }
 
 fn workspace_root() -> PathBuf {
@@ -119,6 +120,37 @@ fn flatten(tree: &UseTree, prefix: &mut Vec<String>, out: &mut Vec<String>) {
     }
 }
 
+/// Every path the file names, with its line: imports and inline paths alike.
+fn references(parsed: &syn::File) -> Vec<(usize, String)> {
+    let mut collector = References::default();
+    collector.visit_file(parsed);
+    collector.found
+}
+
+#[derive(Default)]
+struct References {
+    found: Vec<(usize, String)>,
+}
+
+impl<'ast> Visit<'ast> for References {
+    fn visit_item_use(&mut self, item_use: &'ast syn::ItemUse) {
+        let line = item_use.use_token.span.start().line;
+        let mut collected = Vec::new();
+        flatten(&item_use.tree, &mut Vec::new(), &mut collected);
+        self.found
+            .extend(collected.into_iter().map(|path| (line, path)));
+    }
+
+    fn visit_path(&mut self, path: &'ast syn::Path) {
+        if let Some(first) = path.segments.first() {
+            let segments: Vec<_> = path.segments.iter().map(|s| s.ident.to_string()).collect();
+            self.found
+                .push((first.ident.span().start().line, segments.join("::")));
+        }
+        visit::visit_path(self, path);
+    }
+}
+
 fn sources() -> Vec<SourceFile> {
     let root = workspace_root();
     let mut files = Vec::new();
@@ -141,22 +173,14 @@ fn sources() -> Vec<SourceFile> {
         let text = std::fs::read_to_string(&path).expect("readable source");
         let parsed = syn::parse_file(&text).expect("parsable source");
 
-        let mut uses = Vec::new();
-        for item in &parsed.items {
-            if let syn::Item::Use(item_use) = item {
-                let line = item_use.use_token.span.start().line;
-                let mut collected = Vec::new();
-                flatten(&item_use.tree, &mut Vec::new(), &mut collected);
-                uses.extend(collected.into_iter().map(|u| (line, u)));
-            }
-        }
+        let references = references(&parsed);
 
         files.push(SourceFile {
             layer: layer_of(&path, &crate_dir, &krate),
             bucket: bucket_of(&relative),
             path: relative,
             krate,
-            uses,
+            references,
         });
     }
 
@@ -190,7 +214,7 @@ fn the_domain_stays_pure() {
             Layer::Contract | Layer::Domain | Layer::Application
         )
     }) {
-        for (line, path) in &file.uses {
+        for (line, path) in &file.references {
             let head = path.split("::").next().unwrap_or_default();
             if INFRASTRUCTURE_ONLY.contains(&head) {
                 violations.push(format!(
@@ -222,7 +246,7 @@ fn the_domain_depends_on_ports_only() {
     let mut violations = Vec::new();
 
     for file in files.iter().filter(|f| f.layer == Layer::Domain) {
-        for (line, path) in &file.uses {
+        for (line, path) in &file.references {
             let segments: Vec<_> = path.split("::").collect();
             if segments.contains(&"infrastructure") {
                 violations.push(format!(
@@ -252,7 +276,7 @@ fn the_application_never_reaches_into_infrastructure() {
     let mut violations = Vec::new();
 
     for file in files.iter().filter(|f| f.layer == Layer::Application) {
-        for (line, path) in &file.uses {
+        for (line, path) in &file.references {
             if path.split("::").any(|s| s == "infrastructure") {
                 violations.push(format!(
                     "{}:{} application imports infrastructure via `{}`",
@@ -273,7 +297,7 @@ fn a_contract_carries_no_implementation() {
     let mut violations = Vec::new();
 
     for file in files.iter().filter(|f| f.layer == Layer::Contract) {
-        for (line, path) in &file.uses {
+        for (line, path) in &file.references {
             if path
                 .split("::")
                 .any(|s| matches!(s, "domain" | "application" | "infrastructure"))
@@ -301,7 +325,7 @@ fn contexts_integrate_through_published_contracts() {
         .iter()
         .filter(|f| !matches!(f.bucket, Bucket::Binary | Bucket::Architecture))
     {
-        for (line, path) in &file.uses {
+        for (line, path) in &file.references {
             let segments: Vec<_> = path.split("::").collect();
             let head = segments.first().copied().unwrap_or_default();
 
@@ -350,4 +374,33 @@ fn every_context_declares_the_four_layers() {
     }
 
     report(violations);
+}
+
+fn referenced_paths(source: &str) -> Vec<String> {
+    let parsed = syn::parse_file(source).expect("parsable source");
+    references(&parsed)
+        .into_iter()
+        .map(|(_, path)| path)
+        .collect()
+}
+
+#[test]
+fn an_inline_path_counts_as_a_reference() {
+    let paths = referenced_paths("fn load() { let _ = std::fs::read(\"blob\"); }");
+    assert!(paths.contains(&"std::fs::read".to_owned()), "{paths:?}");
+}
+
+#[test]
+fn a_macro_counts_as_a_reference() {
+    let paths = referenced_paths("fn load() { sqlx::query!(\"SELECT 1\"); }");
+    assert!(paths.contains(&"sqlx::query".to_owned()), "{paths:?}");
+}
+
+#[test]
+fn an_import_inside_a_function_counts_as_a_reference() {
+    let paths = referenced_paths("fn load() { use std::net::TcpStream; }");
+    assert!(
+        paths.contains(&"std::net::TcpStream".to_owned()),
+        "{paths:?}"
+    );
 }
