@@ -6,7 +6,7 @@ use crate::application::port::{Manifests, ManifestsError};
 use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested};
 use vauban_storage::contract::Digest;
 
-use crate::domain::{PushedManifest, Referrer, RepositoryName, TagName};
+use crate::domain::{PushedManifest, Referrer, RepositoryName, TagMove, TagName};
 
 pub struct PostgresManifests {
     pool: PgPool,
@@ -71,6 +71,34 @@ impl Manifests for PostgresManifests {
         names
             .into_iter()
             .map(|name| name.parse().map_err(unavailable))
+            .collect()
+    }
+
+    async fn tag_history(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+    ) -> Result<Vec<TagMove>, ManifestsError> {
+        let rows = sqlx::query!(
+            "SELECT artefact.digest, tag_move.moved_at
+             FROM tag_move
+             JOIN repository ON repository.id = tag_move.repository_id
+             JOIN artefact ON artefact.id = tag_move.artefact_id
+             WHERE repository.name = $1 AND tag_move.tag = $2
+             ORDER BY tag_move.id",
+            repository.to_string(),
+            tag.to_string(),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(TagMove {
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    moved_at: row.moved_at.into(),
+                })
+            })
             .collect()
     }
 
@@ -167,6 +195,19 @@ async fn record(
             repository,
             digest,
             tag.to_string(),
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        sqlx::query!(
+            "INSERT INTO tag_move (id, repository_id, tag, artefact_id)
+             SELECT $4, repository.id, $3, artefact.id
+             FROM repository, artefact
+             WHERE repository.name = $1 AND artefact.digest = $2",
+            repository,
+            digest,
+            tag.to_string(),
+            uuid::Uuid::now_v7(),
         )
         .execute(&mut *transaction)
         .await

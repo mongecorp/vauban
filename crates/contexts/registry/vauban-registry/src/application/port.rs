@@ -2,7 +2,7 @@ use std::future::Future;
 
 use vauban_storage::contract::Digest;
 
-use crate::domain::{PushedManifest, Referrer, Repository, RepositoryName, TagName};
+use crate::domain::{PushedManifest, Referrer, Repository, RepositoryName, TagMove, TagName};
 
 /// Where repositories are kept, found by name.
 pub trait Repositories: Send + Sync {
@@ -48,6 +48,13 @@ pub trait Manifests: Send + Sync {
         after: Option<&TagName>,
         limit: Option<u32>,
     ) -> impl Future<Output = Result<Vec<TagName>, ManifestsError>> + Send;
+
+    /// Every manifest `tag` has pointed at in `repository`, oldest first.
+    fn tag_history(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+    ) -> impl Future<Output = Result<Vec<TagMove>, ManifestsError>> + Send;
 
     /// What refers to `subject` in `repository`, of `artifact_type` when one is given.
     fn referrers(
