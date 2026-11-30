@@ -1,14 +1,29 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
+//! The transactional outbox: an event is written in the caller's transaction, or not at all.
+
+use serde::Serialize;
+use sqlx::PgConnection;
+
+/// Records `payload` under `topic`, to be delivered once the caller's transaction commits.
+pub async fn enqueue(
+    transaction: &mut PgConnection,
+    topic: &str,
+    payload: &impl Serialize,
+) -> Result<(), OutboxError> {
+    sqlx::query!(
+        "INSERT INTO outbox (id, topic, payload) VALUES ($1, $2, $3)",
+        uuid::Uuid::now_v7(),
+        topic,
+        serde_json::to_value(payload)?,
+    )
+    .execute(transaction)
+    .await?;
+    Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
+#[derive(Debug, thiserror::Error)]
+pub enum OutboxError {
+    #[error("the event cannot be serialised: {0}")]
+    Unserialisable(#[from] serde_json::Error),
+    #[error("the outbox is unavailable: {0}")]
+    Unavailable(#[from] sqlx::Error),
 }
