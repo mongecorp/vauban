@@ -127,6 +127,31 @@ candidates:
         --cache-from "type=registry,ref={{ REGISTRY }}/$name:buildcache" "${image#*:}"
     done
 
+# Deletes candidate images nobody has pushed to for `days`; released images live in other packages.
+prune-candidates days="14":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    owner="$(basename "{{ REGISTRY }}")"
+    cutoff=$(( $(date +%s) - {{ days }} * 86400 ))
+    for package in vauban-ci vauban-web-ci; do
+      versions="orgs/$owner/packages/container/$package/versions"
+      if ! gh api "orgs/$owner/packages/container/$package" >/dev/null 2>&1; then
+        echo "→ $package: not published yet"
+        continue
+      fi
+      expired=()
+      for page in $(seq 1 100); do
+        listed=$(gh api "$versions?per_page=100&page=$page")
+        [[ $(jq length <<<"$listed") == 0 ]] && break
+        expired+=($(jq -r --argjson cutoff "$cutoff" \
+          '.[] | select((.updated_at | fromdateiso8601) < $cutoff) | .id' <<<"$listed"))
+      done
+      for id in "${expired[@]}"; do
+        gh api -X DELETE "$versions/$id"
+      done
+      echo "→ $package: pruned ${#expired[@]}"
+    done
+
 # Re-tags the candidate CI built for this exact tree; builds only when there is none.
 publish build_number:
     #!/usr/bin/env bash
