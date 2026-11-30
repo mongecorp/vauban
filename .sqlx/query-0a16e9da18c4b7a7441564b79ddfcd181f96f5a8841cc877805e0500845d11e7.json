@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO manifest (repository_id, artefact_id, media_type)\n         SELECT repository.id, artefact.id, $3\n         FROM repository, artefact\n         WHERE repository.name = $1 AND artefact.digest = $2\n         ON CONFLICT (repository_id, artefact_id) DO NOTHING\n         RETURNING repository_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "repository_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "manifest",
+            "name": "repository_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0a16e9da18c4b7a7441564b79ddfcd181f96f5a8841cc877805e0500845d11e7"
+}

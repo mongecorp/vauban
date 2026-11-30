@@ -1,14 +1,19 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use clap::Parser;
+use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use vauban_registry::application::declare_repositories;
 use vauban_registry::domain::RepositoryName;
 use vauban_registry::infrastructure::http::{self as oci, Oci};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
+use vauban_storage::domain::collect_garbage;
+use vauban_storage::infrastructure::blob_ledger::PostgresBlobLedger;
+use vauban_storage::infrastructure::custody::Custody;
 use vauban_storage::infrastructure::read_cache::{ReadCache, ReadCacheSettings};
 use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings};
 
@@ -25,7 +30,13 @@ enum Cmd {
     /// Outbox consumer: extraction, verification, matching, finding writes.
     Work,
     /// CronJob: feed sync, garbage collection, retention.
-    Maintain,
+    Maintain {
+        #[command(flatten)]
+        durable: DurableSettings,
+        /// How long a blob stays unreferenced before collection may take it.
+        #[arg(long, env = "VAUBAN_GC_GRACE_SECONDS", default_value_t = 24 * 60 * 60)]
+        gc_grace_seconds: u64,
+    },
     /// Helm hook Job: forward-only migrations.
     Migrate {
         /// Connect as the migration role — the only one holding DDL.
@@ -41,21 +52,11 @@ enum Cmd {
 struct RegistrySettings {
     #[arg(long, env = "VAUBAN_OCI_ENABLED")]
     oci_enabled: bool,
-    #[arg(long, env = "DATABASE_URL")]
-    database_url: Option<String>,
+    #[command(flatten)]
+    durable: DurableSettings,
     /// The local OCI repositories to declare, comma-separated.
     #[arg(long, env = "VAUBAN_REPOSITORIES", value_delimiter = ',')]
     repositories: Vec<String>,
-    #[arg(long, env = "VAUBAN_S3_ENDPOINT")]
-    s3_endpoint: Option<String>,
-    #[arg(long, env = "VAUBAN_S3_REGION")]
-    s3_region: Option<String>,
-    #[arg(long, env = "VAUBAN_S3_BUCKET")]
-    s3_bucket: Option<String>,
-    #[arg(long, env = "VAUBAN_S3_ACCESS_KEY_ID")]
-    s3_access_key_id: Option<String>,
-    #[arg(long, env = "VAUBAN_S3_SECRET_ACCESS_KEY", hide_env_values = true)]
-    s3_secret_access_key: Option<String>,
     /// Bytes of memory the read cache keeps small entries in; zero runs without the tier.
     #[arg(long, env = "VAUBAN_CACHE_MEMORY_SIZE", default_value_t = 0)]
     cache_memory_size: u64,
@@ -70,12 +71,49 @@ struct RegistrySettings {
     cache_directory: PathBuf,
 }
 
+/// Where custody lives: the database that counts references, and the S3 durable store.
+#[derive(clap::Args)]
+struct DurableSettings {
+    #[arg(long, env = "DATABASE_URL")]
+    database_url: Option<String>,
+    #[arg(long, env = "VAUBAN_S3_ENDPOINT")]
+    s3_endpoint: Option<String>,
+    #[arg(long, env = "VAUBAN_S3_REGION")]
+    s3_region: Option<String>,
+    #[arg(long, env = "VAUBAN_S3_BUCKET")]
+    s3_bucket: Option<String>,
+    #[arg(long, env = "VAUBAN_S3_ACCESS_KEY_ID")]
+    s3_access_key_id: Option<String>,
+    #[arg(long, env = "VAUBAN_S3_SECRET_ACCESS_KEY", hide_env_values = true)]
+    s3_secret_access_key: Option<String>,
+}
+
+impl DurableSettings {
+    async fn pool(&self) -> Result<PgPool, Box<dyn std::error::Error>> {
+        let database_url = required(self.database_url.clone(), "DATABASE_URL")?;
+        Ok(PgPoolOptions::new().connect(&database_url).await?)
+    }
+
+    fn store(self) -> Result<S3BlobStore, String> {
+        Ok(S3BlobStore::connect(S3Settings {
+            endpoint: required(self.s3_endpoint, "VAUBAN_S3_ENDPOINT")?,
+            region: required(self.s3_region, "VAUBAN_S3_REGION")?,
+            bucket: required(self.s3_bucket, "VAUBAN_S3_BUCKET")?,
+            access_key_id: required(self.s3_access_key_id, "VAUBAN_S3_ACCESS_KEY_ID")?,
+            secret_access_key: required(self.s3_secret_access_key, "VAUBAN_S3_SECRET_ACCESS_KEY")?,
+        }))
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match Cmd::parse() {
         Cmd::Serve { listen, registry } => serve(listen, *registry).await,
         Cmd::Work => Err("`work` is not implemented yet".into()),
-        Cmd::Maintain => Err("`maintain` is not implemented yet".into()),
+        Cmd::Maintain {
+            durable,
+            gc_grace_seconds,
+        } => maintain(durable, Duration::from_secs(gc_grace_seconds)).await,
         Cmd::Migrate { database_url } => migrate(&database_url).await,
         Cmd::DumpOpenapi => dump_openapi(),
     }
@@ -103,8 +141,7 @@ async fn serve(
 }
 
 async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std::error::Error>> {
-    let database_url = required(settings.database_url, "DATABASE_URL")?;
-    let pool = PgPoolOptions::new().connect(&database_url).await?;
+    let pool = settings.durable.pool().await?;
     let repositories = PostgresRepositories::new(pool.clone());
     let names = settings
         .repositories
@@ -112,16 +149,10 @@ async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std:
         .map(|name| name.parse())
         .collect::<Result<Vec<RepositoryName>, _>>()?;
     declare_repositories(&repositories, &names).await?;
-    let store = S3BlobStore::connect(S3Settings {
-        endpoint: required(settings.s3_endpoint, "VAUBAN_S3_ENDPOINT")?,
-        region: required(settings.s3_region, "VAUBAN_S3_REGION")?,
-        bucket: required(settings.s3_bucket, "VAUBAN_S3_BUCKET")?,
-        access_key_id: required(settings.s3_access_key_id, "VAUBAN_S3_ACCESS_KEY_ID")?,
-        secret_access_key: required(settings.s3_secret_access_key, "VAUBAN_S3_SECRET_ACCESS_KEY")?,
-    });
+    let store = settings.durable.store()?;
     let cache = Arc::new(
         ReadCache::open(
-            store,
+            Custody::new(store, pool.clone()),
             ReadCacheSettings {
                 directory: settings.cache_directory,
                 memory_size: settings.cache_memory_size,
@@ -138,6 +169,34 @@ async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std:
 
 fn required(value: Option<String>, name: &str) -> Result<String, String> {
     value.ok_or_else(|| format!("{name} must be set when VAUBAN_OCI_ENABLED is"))
+}
+
+/// One garbage collection; any failure fails the run, so the CronJob's failure pages (SAD §7.6).
+async fn maintain(
+    durable: DurableSettings,
+    grace: Duration,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let ledger = PostgresBlobLedger::new(durable.pool().await?);
+    let store = durable.store()?;
+    let collection = collect_garbage(&ledger, &store, grace).await;
+    println!(
+        "vauban maintain: collected {} blobs",
+        collection.collected.len()
+    );
+    if collection.failures.is_empty() {
+        return Ok(());
+    }
+    for (digest, reason) in &collection.failures {
+        let blob = digest
+            .as_ref()
+            .map_or_else(|| "the candidates".to_owned(), ToString::to_string);
+        eprintln!("vauban maintain: could not collect {blob}: {reason}");
+    }
+    Err(format!(
+        "{} garbage collection steps failed",
+        collection.failures.len()
+    )
+    .into())
 }
 
 async fn migrate(database_url: &str) -> Result<(), Box<dyn std::error::Error>> {

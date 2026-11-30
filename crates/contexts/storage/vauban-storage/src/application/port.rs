@@ -1,0 +1,27 @@
+use std::future::Future;
+use std::time::SystemTime;
+
+use crate::contract::Digest;
+
+/// The record of durable blobs and their reference counts (VADR-007, DDD-3).
+pub trait BlobLedger: Send + Sync {
+    /// Unreferenced since before `cutoff`, or claimed by a collection that did not finish.
+    fn collectable(
+        &self,
+        cutoff: SystemTime,
+    ) -> impl Future<Output = Result<Vec<Digest>, BlobLedgerError>> + Send;
+
+    /// Re-checks under lock that the blob is still collectable, and marks it as being collected.
+    fn claim(
+        &self,
+        digest: &Digest,
+        cutoff: SystemTime,
+    ) -> impl Future<Output = Result<bool, BlobLedgerError>> + Send;
+
+    /// Drops the record of a claimed blob once its bytes are gone.
+    fn forget(&self, digest: &Digest) -> impl Future<Output = Result<(), BlobLedgerError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the blob ledger is unavailable: {0}")]
+pub struct BlobLedgerError(#[source] pub Box<dyn std::error::Error + Send + Sync>);

@@ -33,7 +33,7 @@ vauban-telemetry          = { path = "crates/shared/vauban-telemetry" }
 
 tokio      = { version = "1",  features = ["rt-multi-thread", "macros", "signal"] }
 axum       = { version = "0.8" }
-sqlx       = { version = "0.9", features = ["runtime-tokio", "postgres", "uuid", "chrono", "json"] }
+sqlx       = { version = "0.9", features = ["runtime-tokio", "postgres", "uuid", "time", "json"] }
 serde      = { version = "1",  features = ["derive"] }
 serde_json = { version = "1" }
 uuid       = { version = "1",  features = ["v7", "serde"] }
