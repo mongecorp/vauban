@@ -12,8 +12,9 @@ use rustix::fs::{FallocateFlags, fallocate, fstatvfs};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 use super::ReadCacheError;
-use crate::application::port::BlobStoreError;
-use crate::domain::{ContentVerifier, Digest};
+use crate::contract::BlobStoreError;
+use crate::contract::Digest;
+use crate::domain::ContentVerifier;
 use crate::infrastructure::content::read_up_to;
 
 /// An entry may take at most this fraction of the store, so one large pull cannot flush it.

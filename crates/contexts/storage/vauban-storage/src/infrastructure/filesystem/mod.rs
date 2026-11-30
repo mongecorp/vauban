@@ -7,8 +7,11 @@ use tokio::fs::{self, File};
 use tokio::io::{AsyncRead, AsyncWriteExt};
 
 use super::content::{read_up_to, verify_without_storing};
-use crate::application::port::{Blob, BlobStore, BlobStoreError, Stored};
-use crate::domain::{ContentVerifier, Digest};
+use crate::contract::Digest;
+use crate::contract::{Blob, BlobStore, BlobStoreError, Stored, UploadId};
+use crate::domain::ContentVerifier;
+
+mod uploads;
 
 const CHUNK: usize = 64 * 1024;
 
@@ -34,7 +37,7 @@ impl FilesystemBlobStore {
         let store = Self {
             root: root.to_owned(),
         };
-        for directory in [store.blobs(), store.staging()] {
+        for directory in [store.blobs(), store.staging(), store.uploads()] {
             fs::create_dir_all(&directory).await.map_err(|source| {
                 FilesystemStoreError::Unprepared {
                     path: directory,
@@ -51,6 +54,14 @@ impl FilesystemBlobStore {
 
     fn staging(&self) -> PathBuf {
         self.root.join("staging")
+    }
+
+    fn uploads(&self) -> PathBuf {
+        self.root.join("uploads")
+    }
+
+    fn upload_path(&self, upload: UploadId) -> PathBuf {
+        self.uploads().join(upload.to_string())
     }
 
     fn path_of(&self, digest: &Digest) -> PathBuf {

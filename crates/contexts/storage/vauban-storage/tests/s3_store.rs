@@ -1,8 +1,9 @@
 //! Runs against the S3-compatible store `just up` starts (Garage); override with VAUBAN_TEST_S3_*.
 
 mod support;
+mod upload_support;
 
-use vauban_storage::application::port::BlobStore;
+use vauban_storage::contract::BlobStore;
 use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings};
 
 fn setting(name: &str, development_default: &str) -> String {
@@ -28,6 +29,7 @@ async fn open() -> (S3BlobStore, ()) {
 }
 
 durable_store_specification!(open());
+blob_uploads_specification!(open());
 
 #[tokio::test]
 async fn a_stored_blob_is_read_back_by_a_store_connected_afterwards() {

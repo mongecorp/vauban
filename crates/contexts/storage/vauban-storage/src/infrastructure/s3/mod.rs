@@ -9,8 +9,11 @@ use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
 use tokio::io::AsyncRead;
 
 use super::content::{read_up_to, verify_without_storing};
-use crate::application::port::{Blob, BlobStore, BlobStoreError, Stored};
-use crate::domain::{ContentVerifier, Digest};
+use crate::contract::Digest;
+use crate::contract::{Blob, BlobStore, BlobStoreError, Stored};
+use crate::domain::ContentVerifier;
+
+mod uploads;
 
 /// Above S3's 5 MiB minimum for every multipart part but the last.
 const PART_SIZE: usize = 8 * 1024 * 1024;

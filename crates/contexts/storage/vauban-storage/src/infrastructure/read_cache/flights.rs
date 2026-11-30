@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use tokio::sync::watch;
 
-use crate::domain::Digest;
+use crate::contract::Digest;
 
 #[derive(Default)]
 pub(super) struct Flights {

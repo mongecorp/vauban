@@ -2,8 +2,8 @@
 
 use sha2::{Digest as _, Sha256};
 use tokio::io::AsyncReadExt;
-use vauban_storage::application::port::{BlobStore, BlobStoreError, Stored};
-use vauban_storage::domain::Digest;
+use vauban_storage::contract::Digest;
+use vauban_storage::contract::{BlobStore, BlobStoreError, Stored};
 
 /// Larger than one S3 multipart part, so a store that splits uploads is exercised.
 pub const LARGER_THAN_ONE_PART: usize = 20 * 1024 * 1024;

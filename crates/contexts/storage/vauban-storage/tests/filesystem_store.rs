@@ -1,7 +1,8 @@
 mod support;
+mod upload_support;
 
 use tempfile::TempDir;
-use vauban_storage::application::port::BlobStore;
+use vauban_storage::contract::BlobStore;
 use vauban_storage::infrastructure::filesystem::{FilesystemBlobStore, FilesystemStoreError};
 
 async fn open() -> (FilesystemBlobStore, TempDir) {
@@ -13,6 +14,7 @@ async fn open() -> (FilesystemBlobStore, TempDir) {
 }
 
 durable_store_specification!(open());
+blob_uploads_specification!(open());
 
 #[tokio::test]
 async fn refuses_to_open_with_more_than_one_replica() {
