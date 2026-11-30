@@ -3,7 +3,7 @@
 mod oci;
 
 use axum::http::{Method, StatusCode, header};
-use oci::{Registry, blob};
+use oci::{OCI_MANIFEST, Registry, blob};
 
 #[tokio::test]
 async fn answers_the_version_check() {
@@ -197,4 +197,138 @@ async fn tells_whether_it_holds_a_blob() {
         )
         .await;
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn stores_a_manifest_under_a_tag() {
+    let registry = Registry::start().await;
+    let (manifest, digest) = registry.image_manifest().await;
+    let uri = format!("/v2/{}/manifests/latest", registry.name);
+    let response = registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_MANIFEST)],
+            manifest,
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::CREATED);
+    assert_eq!(
+        response.header("location"),
+        Some(format!("/v2/{}/manifests/{digest}", registry.name).as_str())
+    );
+    assert_eq!(
+        response.header("docker-content-digest"),
+        Some(digest.as_str())
+    );
+}
+
+#[tokio::test]
+async fn stores_a_manifest_by_its_digest() {
+    let registry = Registry::start().await;
+    let (manifest, digest) = registry.image_manifest().await;
+    let uri = format!("/v2/{}/manifests/{digest}", registry.name);
+    let response = registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_MANIFEST)],
+            manifest,
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn refuses_a_manifest_that_references_a_blob_it_does_not_hold() {
+    let registry = Registry::start().await;
+    let (missing, _) = blob(512);
+    let (config, _) = registry.stored_blob(64).await;
+    let manifest = oci::image_manifest(&config, &[&missing]);
+    let uri = format!("/v2/{}/manifests/latest", registry.name);
+    let response = registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_MANIFEST)],
+            manifest,
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        response.error_code(),
+        Some("MANIFEST_BLOB_UNKNOWN".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_manifest_whose_digest_is_not_the_one_named() {
+    let registry = Registry::start().await;
+    let (manifest, _) = registry.image_manifest().await;
+    let (other, _) = blob(16);
+    let uri = format!("/v2/{}/manifests/{other}", registry.name);
+    let response = registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_MANIFEST)],
+            manifest,
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::BAD_REQUEST);
+    assert_eq!(response.error_code(), Some("DIGEST_INVALID".to_owned()));
+}
+
+#[tokio::test]
+async fn refuses_a_body_that_is_not_a_manifest() {
+    let registry = Registry::start().await;
+    let uri = format!("/v2/{}/manifests/latest", registry.name);
+    let response = registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_MANIFEST)],
+            b"not json".to_vec(),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::BAD_REQUEST);
+    assert_eq!(response.error_code(), Some("MANIFEST_INVALID".to_owned()));
+}
+
+#[tokio::test]
+async fn records_a_pushed_artefact_for_analysis() {
+    let registry = Registry::start().await;
+    let (manifest, digest) = registry.image_manifest().await;
+    let uri = format!("/v2/{}/manifests/latest", registry.name);
+    registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_MANIFEST)],
+            manifest,
+        )
+        .await;
+    let events = registry.ingested(&digest).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["repository"], registry.name.as_str());
+    assert_eq!(events[0]["media_type"], OCI_MANIFEST);
+}
+
+#[tokio::test]
+async fn records_nothing_for_a_refused_manifest() {
+    let registry = Registry::start().await;
+    let (missing, _) = blob(512);
+    let (config, _) = registry.stored_blob(64).await;
+    let manifest = oci::image_manifest(&config, &[&missing]);
+    let digest = oci::blob_digest(&manifest);
+    let uri = format!("/v2/{}/manifests/latest", registry.name);
+    registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_MANIFEST)],
+            manifest,
+        )
+        .await;
+    assert!(registry.ingested(&digest).await.is_empty());
 }

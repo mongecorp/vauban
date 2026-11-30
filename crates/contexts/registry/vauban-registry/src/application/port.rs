@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use crate::domain::{Repository, RepositoryName};
+use crate::domain::{PushedManifest, Repository, RepositoryName};
 
 /// Where repositories are kept, found by name.
 pub trait Repositories: Send + Sync {
@@ -23,3 +23,16 @@ pub enum RepositoriesError {
     #[error("the repositories are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
+
+/// Where pushed manifests and their tags are recorded.
+pub trait Manifests: Send + Sync {
+    /// Records the manifest, its tag if it has one, and `artefact.ingested`: all of them or none.
+    fn record(
+        &self,
+        manifest: &PushedManifest,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the manifests are unavailable: {0}")]
+pub struct ManifestsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);

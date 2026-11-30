@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO manifest (repository_id, artefact_id, media_type)\n         SELECT repository.id, artefact.id, $3\n         FROM repository, artefact\n         WHERE repository.name = $1 AND artefact.digest = $2\n         ON CONFLICT (repository_id, artefact_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0dd8defe89e9647c75b1746b10e6ce39ac22f10f8f17082093142572449b2678"
+}
