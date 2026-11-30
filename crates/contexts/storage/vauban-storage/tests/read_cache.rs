@@ -521,3 +521,26 @@ async fn keeps_a_blob_large_relative_to_memory_out_of_it() {
     );
     assert_eq!(fixture.durable.reads(), 2);
 }
+
+#[tokio::test]
+async fn exports_its_hits_misses_evictions_and_bypasses_but_never_its_occupancy() {
+    let fixture = Fixture::with_store_of(STORE_SIZE).await;
+    let (digest, _) = fixture.stored_blob(SMALL).await;
+    support::read_back(&*fixture.cache, &digest).await;
+    support::read_back(&*fixture.cache, &digest).await;
+    let samples = fixture.cache.statistics().samples();
+    let exported: Vec<(&str, f64)> = samples
+        .iter()
+        .map(|sample| (sample.name, sample.value))
+        .collect();
+    assert_eq!(
+        exported,
+        vec![
+            ("vauban_read_cache_hits_total", 1.0),
+            ("vauban_read_cache_misses_total", 1.0),
+            ("vauban_read_cache_evictions_total", 0.0),
+            ("vauban_read_cache_bypasses_total", 0.0),
+            ("vauban_read_cache_disabled", 0.0),
+        ]
+    );
+}
