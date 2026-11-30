@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::Router;
@@ -8,6 +9,7 @@ use vauban_registry::application::declare_repositories;
 use vauban_registry::domain::RepositoryName;
 use vauban_registry::infrastructure::http::{self as oci, Oci};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
+use vauban_storage::infrastructure::read_cache::{ReadCache, ReadCacheSettings};
 use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings};
 
 #[derive(clap::Parser)]
@@ -18,7 +20,7 @@ enum Cmd {
         #[arg(long, env = "VAUBAN_LISTEN", default_value = "0.0.0.0:8080")]
         listen: SocketAddr,
         #[command(flatten)]
-        registry: RegistrySettings,
+        registry: Box<RegistrySettings>,
     },
     /// Outbox consumer: extraction, verification, matching, finding writes.
     Work,
@@ -54,12 +56,21 @@ struct RegistrySettings {
     s3_access_key_id: Option<String>,
     #[arg(long, env = "VAUBAN_S3_SECRET_ACCESS_KEY", hide_env_values = true)]
     s3_secret_access_key: Option<String>,
+    /// Bytes the per-replica read cache claims at startup; zero runs without one.
+    #[arg(long, env = "VAUBAN_CACHE_SIZE", default_value_t = 0)]
+    cache_size: u64,
+    #[arg(
+        long,
+        env = "VAUBAN_CACHE_DIRECTORY",
+        default_value = "/var/cache/vauban"
+    )]
+    cache_directory: PathBuf,
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match Cmd::parse() {
-        Cmd::Serve { listen, registry } => serve(listen, registry).await,
+        Cmd::Serve { listen, registry } => serve(listen, *registry).await,
         Cmd::Work => Err("`work` is not implemented yet".into()),
         Cmd::Maintain => Err("`maintain` is not implemented yet".into()),
         Cmd::Migrate { database_url } => migrate(&database_url).await,
@@ -105,11 +116,19 @@ async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std:
         access_key_id: required(settings.s3_access_key_id, "VAUBAN_S3_ACCESS_KEY_ID")?,
         secret_access_key: required(settings.s3_secret_access_key, "VAUBAN_S3_SECRET_ACCESS_KEY")?,
     });
+    let cache = ReadCache::open(
+        store,
+        ReadCacheSettings {
+            directory: settings.cache_directory,
+            size: settings.cache_size,
+        },
+    )
+    .await?;
     let manifests = PostgresManifests::new(pool);
     Ok(oci::router(Oci::new(
         repositories,
         manifests,
-        Arc::new(store),
+        Arc::new(cache),
     )))
 }
 
