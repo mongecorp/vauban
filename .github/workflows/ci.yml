@@ -14,6 +14,9 @@ concurrency:
 jobs:
   gate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v7
 
@@ -38,6 +41,9 @@ jobs:
             "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
           tar -xzf /tmp/oasdiff.tar.gz -C /tmp oasdiff
           sudo install -m755 /tmp/oasdiff /usr/local/bin/oasdiff
+
+      - uses: docker/login-action@v4
+        with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
 
       - name: allow unprivileged user namespaces
         run: sudo sysctl -e -w kernel.apparmor_restrict_unprivileged_userns=0

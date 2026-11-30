@@ -91,7 +91,8 @@ airgap-test:
 web-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    docker build -t vauban-web:check web
+    docker buildx build --load --tag vauban-web:check \
+      --cache-from "type=registry,ref={{ REGISTRY }}/vauban-web:buildcache" web
     container=$(docker run -d --rm -p 127.0.0.1::8080 vauban-web:check)
     trap 'docker stop "$container" >/dev/null' EXIT
     port=$(docker port "$container" 8080/tcp | head -1 | cut -d: -f2)
