@@ -134,6 +134,32 @@ where
     Ok((described(&digest, media_type, blob.size), bytes).into_response())
 }
 
+/// Deletes a manifest by digest; a tag is not deleted through this URL.
+pub(super) async fn delete<R, M, S>(
+    oci: &Oci<R, M, S>,
+    name: &str,
+    reference: &str,
+) -> Result<Response, OciError>
+where
+    R: Repositories,
+    M: Manifests,
+{
+    let repository = oci.declared(name).await?;
+    let digest: Digest = reference.parse().map_err(|_| OciError::Unsupported)?;
+    let deleted = oci
+        .manifests
+        .delete(&repository, &digest)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "the manifests failed a request");
+            OciError::Unavailable
+        })?;
+    match deleted {
+        true => Ok(StatusCode::ACCEPTED.into_response()),
+        false => Err(OciError::ManifestUnknown),
+    }
+}
+
 /// What a manifest read would answer, without its bytes.
 pub(super) async fn head<R, M, S>(
     oci: &Oci<R, M, S>,
