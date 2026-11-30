@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE blob\n         SET reference_count = blob.reference_count - 1,\n             unreferenced_since = CASE WHEN blob.reference_count = 1 THEN now() END\n         FROM manifest_reference, repository, artefact\n         WHERE blob.digest = manifest_reference.blob_digest\n           AND manifest_reference.repository_id = repository.id\n           AND manifest_reference.artefact_id = artefact.id\n           AND repository.name = $1 AND artefact.digest = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4b9d013287062ff5af410d4fd3ad6ccbfdf1246123967aefae2ba928d1b01a22"
+}

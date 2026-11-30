@@ -9,10 +9,30 @@ use vauban_storage::contract::{
     UploadId,
 };
 
-#[derive(Default)]
+/// Records each durable blob as custody does, so manifests can count it.
 pub struct MemoryStore {
     blobs: Mutex<HashMap<Digest, Vec<u8>>>,
     uploads: Mutex<HashMap<UploadId, Vec<u8>>>,
+    pool: sqlx::PgPool,
+}
+
+impl MemoryStore {
+    pub fn recording_into(pool: sqlx::PgPool) -> Self {
+        Self {
+            blobs: Mutex::default(),
+            uploads: Mutex::default(),
+            pool,
+        }
+    }
+
+    async fn record(&self, digest: &Digest) -> Result<(), BlobStoreError> {
+        sqlx::query("INSERT INTO blob (digest) VALUES ($1) ON CONFLICT (digest) DO NOTHING")
+            .bind(digest.to_string())
+            .execute(&self.pool)
+            .await
+            .map_err(|error| BlobStoreError::Unavailable(Box::new(error)))?;
+        Ok(())
+    }
 }
 
 async fn read_all(mut content: impl AsyncRead + Unpin) -> Result<Vec<u8>, BlobStoreError> {
@@ -43,11 +63,12 @@ impl BlobStore for MemoryStore {
             }
             .into());
         }
-        let mut blobs = self.blobs.lock().unwrap();
-        match blobs.insert(digest.clone(), bytes) {
-            Some(_) => Ok(Stored::AlreadyPresent),
-            None => Ok(Stored::Written),
-        }
+        let stored = match self.blobs.lock().unwrap().insert(digest.clone(), bytes) {
+            Some(_) => Stored::AlreadyPresent,
+            None => Stored::Written,
+        };
+        self.record(digest).await?;
+        Ok(stored)
     }
 
     async fn get(&self, digest: &Digest) -> Result<Option<Blob>, BlobStoreError> {

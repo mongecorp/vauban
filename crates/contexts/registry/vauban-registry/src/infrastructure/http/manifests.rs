@@ -8,7 +8,7 @@ use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, BlobUploads, Dig
 
 use super::Oci;
 use super::error::OciError;
-use crate::application::port::{Manifests, Repositories};
+use crate::application::port::{Manifests, ManifestsError, Repositories};
 use crate::domain::{PushedManifest, Referrer, RepositoryName, TagName};
 
 /// The size registries commonly accept for one manifest.
@@ -35,15 +35,17 @@ where
     let document: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|_| OciError::ManifestInvalid)?;
     let media_type = media_type_of(headers, &document)?;
-    for blob in digests_of(&document, &["layers"], true)? {
-        if !oci.store.exists(&blob).await.map_err(unavailable)? {
+    let blobs = digests_of(&document, &["layers"], true)?;
+    let children = digests_of(&document, &["manifests"], false)?;
+    for blob in &blobs {
+        if !oci.store.exists(blob).await.map_err(unavailable)? {
             return Err(OciError::ManifestBlobUnknown);
         }
     }
-    for manifest in digests_of(&document, &["manifests"], false)? {
+    for manifest in &children {
         let pushed_here = oci
             .manifests
-            .media_type(&repository, &manifest)
+            .media_type(&repository, manifest)
             .await
             .map_err(|error| {
                 tracing::error!(%error, "the manifests failed a request");
@@ -64,11 +66,18 @@ where
         media_type,
         tag,
         subject,
+        references: blobs.into_iter().chain(children).collect(),
     };
-    oci.manifests.record(&pushed).await.map_err(|error| {
-        tracing::error!(%error, "the manifests failed a request");
-        OciError::Unavailable
-    })?;
+    oci.manifests
+        .record(&pushed)
+        .await
+        .map_err(|error| match error {
+            ManifestsError::BlobNotHeld(_) => OciError::ManifestBlobUnknown,
+            ManifestsError::Unavailable(_) => {
+                tracing::error!(%error, "the manifests failed a request");
+                OciError::Unavailable
+            }
+        })?;
     let mut response = (
         StatusCode::CREATED,
         [

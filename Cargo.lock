@@ -2808,6 +2808,7 @@ dependencies = [
  "aws-sdk-s3",
  "rustix",
  "sha2",
+ "sqlx",
  "tempfile",
  "thiserror",
  "tokio",
