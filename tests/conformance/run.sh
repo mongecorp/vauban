@@ -31,7 +31,7 @@ docker run --rm --network host \
   -e OCI_CROSSMOUNT_NAMESPACE="conformance/vauban-crossmount" \
   -e OCI_TEST_PULL=1 \
   -e OCI_TEST_PUSH=1 \
-  -e OCI_TEST_CONTENT_DISCOVERY=0 \
+  -e OCI_TEST_CONTENT_DISCOVERY=1 \
   -e OCI_TEST_CONTENT_MANAGEMENT=0 \
   -e OCI_HIDE_SKIPPED_WORKFLOWS=1 \
   -e OCI_DEBUG=0 \

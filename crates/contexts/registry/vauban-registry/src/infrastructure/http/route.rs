@@ -7,12 +7,16 @@ pub(super) enum Endpoint<'a> {
     Blob { name: &'a str, digest: &'a str },
     Manifest { name: &'a str, reference: &'a str },
     Tags { name: &'a str },
+    Referrers { name: &'a str, subject: &'a str },
 }
 
 /// The endpoint for the path after `/v2/`, read from its end.
 pub(super) fn endpoint(path: &str) -> Option<Endpoint<'_>> {
     if let Some(name) = path.strip_suffix("/tags/list") {
         return Some(Endpoint::Tags { name });
+    }
+    if let Some((name, subject)) = path.rsplit_once("/referrers/") {
+        return is_segment(subject).then_some(Endpoint::Referrers { name, subject });
     }
     if let Some((name, upload)) = path.rsplit_once("/blobs/uploads/") {
         return match upload {
@@ -95,6 +99,17 @@ mod tests {
             endpoint("library/app/tags/list"),
             Some(Endpoint::Tags {
                 name: "library/app"
+            })
+        );
+    }
+
+    #[test]
+    fn reads_the_referrers_of_a_subject() {
+        assert_eq!(
+            endpoint("library/app/referrers/sha256:ab"),
+            Some(Endpoint::Referrers {
+                name: "library/app",
+                subject: "sha256:ab"
             })
         );
     }
