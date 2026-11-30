@@ -115,6 +115,9 @@ where
         (Endpoint::Manifest { name, reference }, Method::HEAD) => {
             manifests::head(&oci, name, reference).await
         }
+        (Endpoint::Manifest { name, reference }, Method::DELETE) => {
+            manifests::delete(&oci, name, reference).await
+        }
         (Endpoint::Tags { name }, Method::GET) => tags::list(&oci, name, &query).await,
         (Endpoint::Referrers { name, subject }, Method::GET) => {
             referrers::list(&oci, name, subject, &query).await

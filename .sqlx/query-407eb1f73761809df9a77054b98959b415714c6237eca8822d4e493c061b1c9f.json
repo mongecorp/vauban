@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT reference_count = 0 AND (is_deleting OR unreferenced_since < $2) AS \"is_collectable!\"\n               FROM blob WHERE digest = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_collectable!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "407eb1f73761809df9a77054b98959b415714c6237eca8822d4e493c061b1c9f"
+}

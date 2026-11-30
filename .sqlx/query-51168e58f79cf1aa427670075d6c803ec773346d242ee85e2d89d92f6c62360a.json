@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM tag USING repository, artefact\n         WHERE tag.repository_id = repository.id AND tag.artefact_id = artefact.id\n           AND repository.name = $1 AND artefact.digest = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "51168e58f79cf1aa427670075d6c803ec773346d242ee85e2d89d92f6c62360a"
+}

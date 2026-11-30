@@ -25,6 +25,17 @@ impl Manifests for PostgresManifests {
         transaction.commit().await.map_err(unavailable)
     }
 
+    async fn delete(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> Result<bool, ManifestsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let deleted = delete(&mut transaction, repository, digest).await?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(deleted)
+    }
+
     async fn tagged(
         &self,
         repository: &RepositoryName,
@@ -171,19 +182,23 @@ async fn record(
     .execute(&mut *transaction)
     .await
     .map_err(unavailable)?;
-    sqlx::query!(
+    let inserted = sqlx::query_scalar!(
         "INSERT INTO manifest (repository_id, artefact_id, media_type)
          SELECT repository.id, artefact.id, $3
          FROM repository, artefact
          WHERE repository.name = $1 AND artefact.digest = $2
-         ON CONFLICT (repository_id, artefact_id) DO NOTHING",
+         ON CONFLICT (repository_id, artefact_id) DO NOTHING
+         RETURNING repository_id",
         repository,
         digest,
         manifest.media_type,
     )
-    .execute(&mut *transaction)
+    .fetch_optional(&mut *transaction)
     .await
     .map_err(unavailable)?;
+    if inserted.is_some() {
+        count_references(transaction, manifest).await?;
+    }
     if let Some(tag) = &manifest.tag {
         sqlx::query!(
             "INSERT INTO tag (repository_id, name, artefact_id)
@@ -244,6 +259,112 @@ async fn record(
         .map_err(unavailable)
 }
 
+/// Counts the manifest and everything it points at, in digest order so that concurrent pushes
+/// over shared blobs lock them in the same order.
+async fn count_references(
+    transaction: &mut PgConnection,
+    manifest: &PushedManifest,
+) -> Result<(), ManifestsError> {
+    let mut counted: Vec<&Digest> = manifest
+        .references
+        .iter()
+        .chain([&manifest.digest])
+        .collect();
+    counted.sort_by_key(|digest| digest.to_string());
+    counted.dedup();
+    for blob in counted {
+        let held = sqlx::query!(
+            "UPDATE blob SET reference_count = reference_count + 1, unreferenced_since = NULL
+             WHERE digest = $1 AND NOT is_deleting",
+            blob.to_string(),
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        if held.rows_affected() == 0 {
+            return Err(ManifestsError::BlobNotHeld(blob.clone()));
+        }
+        sqlx::query!(
+            "INSERT INTO manifest_reference (repository_id, artefact_id, blob_digest)
+             SELECT repository.id, artefact.id, $3
+             FROM repository, artefact
+             WHERE repository.name = $1 AND artefact.digest = $2",
+            manifest.repository.to_string(),
+            manifest.digest.to_string(),
+            blob.to_string(),
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+    }
+    Ok(())
+}
+
+async fn delete(
+    transaction: &mut PgConnection,
+    repository: &RepositoryName,
+    digest: &Digest,
+) -> Result<bool, ManifestsError> {
+    let (repository, digest) = (repository.to_string(), digest.to_string());
+    sqlx::query!(
+        "DELETE FROM tag USING repository, artefact
+         WHERE tag.repository_id = repository.id AND tag.artefact_id = artefact.id
+           AND repository.name = $1 AND artefact.digest = $2",
+        repository,
+        digest,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    sqlx::query!(
+        "DELETE FROM referrer USING repository, artefact
+         WHERE referrer.repository_id = repository.id AND referrer.artefact_id = artefact.id
+           AND repository.name = $1 AND artefact.digest = $2",
+        repository,
+        digest,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    sqlx::query!(
+        "UPDATE blob
+         SET reference_count = blob.reference_count - 1,
+             unreferenced_since = CASE WHEN blob.reference_count = 1 THEN now() END
+         FROM manifest_reference, repository, artefact
+         WHERE blob.digest = manifest_reference.blob_digest
+           AND manifest_reference.repository_id = repository.id
+           AND manifest_reference.artefact_id = artefact.id
+           AND repository.name = $1 AND artefact.digest = $2",
+        repository,
+        digest,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    sqlx::query!(
+        "DELETE FROM manifest_reference USING repository, artefact
+         WHERE manifest_reference.repository_id = repository.id
+           AND manifest_reference.artefact_id = artefact.id
+           AND repository.name = $1 AND artefact.digest = $2",
+        repository,
+        digest,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    let deleted = sqlx::query!(
+        "DELETE FROM manifest USING repository, artefact
+         WHERE manifest.repository_id = repository.id AND manifest.artefact_id = artefact.id
+           AND repository.name = $1 AND artefact.digest = $2",
+        repository,
+        digest,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    Ok(deleted.rows_affected() > 0)
+}
+
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> ManifestsError {
-    ManifestsError(Box::new(error))
+    ManifestsError::Unavailable(Box::new(error))
 }

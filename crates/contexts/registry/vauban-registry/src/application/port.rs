@@ -34,6 +34,13 @@ pub trait Manifests: Send + Sync {
         manifest: &PushedManifest,
     ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
 
+    /// Removes the manifest from `repository` with the tags on it; false when it was never there.
+    fn delete(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
     /// The digest `tag` points at in `repository`, if the tag exists.
     fn tagged(
         &self,
@@ -73,5 +80,9 @@ pub trait Manifests: Send + Sync {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the manifests are unavailable: {0}")]
-pub struct ManifestsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+pub enum ManifestsError {
+    #[error("the manifest references {0}, which is not held or is being collected")]
+    BlobNotHeld(Digest),
+    #[error("the manifests are unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}

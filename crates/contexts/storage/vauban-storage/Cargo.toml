@@ -12,7 +12,9 @@ publish.workspace = true
 aws-sdk-s3 = { version = "1.163", default-features = false, features = ["rt-tokio", "behavior-version-latest", "default-https-client"] }
 rustix = { version = "1.1", features = ["fs"] }
 sha2 = "0.11"
+sqlx.workspace = true
 thiserror.workspace = true
+time = "0.3"
 tracing.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "sync"] }
 uuid.workspace = true
