@@ -1,4 +1,5 @@
 mod support;
+mod upload_support;
 
 use tempfile::TempDir;
 use vauban_storage::contract::BlobStore;
@@ -13,6 +14,7 @@ async fn open() -> (FilesystemBlobStore, TempDir) {
 }
 
 durable_store_specification!(open());
+blob_uploads_specification!(open());
 
 #[tokio::test]
 async fn refuses_to_open_with_more_than_one_replica() {

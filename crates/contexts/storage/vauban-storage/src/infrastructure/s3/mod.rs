@@ -13,6 +13,8 @@ use crate::contract::Digest;
 use crate::contract::{Blob, BlobStore, BlobStoreError, Stored};
 use crate::domain::ContentVerifier;
 
+mod uploads;
+
 /// Above S3's 5 MiB minimum for every multipart part but the last.
 const PART_SIZE: usize = 8 * 1024 * 1024;
 
