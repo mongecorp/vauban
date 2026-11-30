@@ -4,7 +4,7 @@ use std::pin::Pin;
 
 use tokio::io::AsyncRead;
 
-use crate::domain::{Digest, DigestMismatch};
+use super::{Digest, DigestMismatch};
 
 pub type BlobContent = Pin<Box<dyn AsyncRead + Send>>;
 

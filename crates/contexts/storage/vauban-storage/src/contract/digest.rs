@@ -15,6 +15,13 @@ pub enum DigestError {
     Malformed(String),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("content does not match {expected}: it hashes to {actual}")]
+pub struct DigestMismatch {
+    pub expected: Digest,
+    pub actual: Digest,
+}
+
 impl Digest {
     pub(crate) fn from_sha256(bytes: &[u8]) -> Self {
         let encoded = bytes.iter().map(|byte| format!("{byte:02x}")).collect();

@@ -1,7 +1,7 @@
 mod support;
 
 use tempfile::TempDir;
-use vauban_storage::application::port::BlobStore;
+use vauban_storage::contract::BlobStore;
 use vauban_storage::infrastructure::filesystem::{FilesystemBlobStore, FilesystemStoreError};
 
 async fn open() -> (FilesystemBlobStore, TempDir) {
