@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use tokio::fs::File;
 use tokio::io::{AsyncRead, AsyncReadExt};
+use vauban_telemetry::{Kind, Sample};
 
 use self::disk_store::{DiskStore, FillError};
 use self::flights::{Flight, Flights, landed};
@@ -60,6 +61,46 @@ pub struct ReadCacheStatistics {
     pub evictions: u64,
     pub bypasses: u64,
     pub is_disabled: bool,
+}
+
+impl ReadCacheStatistics {
+    /// The signals worth watching; occupancy is not one, since a full cache is a healthy cache.
+    pub fn samples(&self) -> Vec<Sample> {
+        let counter = |name, help, value: u64| Sample {
+            name,
+            help,
+            kind: Kind::Counter,
+            value: value as f64,
+        };
+        vec![
+            counter(
+                "vauban_read_cache_hits_total",
+                "Reads served from the read cache.",
+                self.hits,
+            ),
+            counter(
+                "vauban_read_cache_misses_total",
+                "Reads the read cache did not hold.",
+                self.misses,
+            ),
+            counter(
+                "vauban_read_cache_evictions_total",
+                "Entries evicted to admit others.",
+                self.evictions,
+            ),
+            counter(
+                "vauban_read_cache_bypasses_total",
+                "Reads served around a read-cache error.",
+                self.bypasses,
+            ),
+            Sample {
+                name: "vauban_read_cache_disabled",
+                help: "1 when repeated failures disabled the read cache until restart.",
+                kind: Kind::Gauge,
+                value: f64::from(u8::from(self.is_disabled)),
+            },
+        ]
+    }
 }
 
 pub struct ReadCache<D> {

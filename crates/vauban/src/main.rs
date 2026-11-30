@@ -119,21 +119,21 @@ async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std:
         access_key_id: required(settings.s3_access_key_id, "VAUBAN_S3_ACCESS_KEY_ID")?,
         secret_access_key: required(settings.s3_secret_access_key, "VAUBAN_S3_SECRET_ACCESS_KEY")?,
     });
-    let cache = ReadCache::open(
-        store,
-        ReadCacheSettings {
-            directory: settings.cache_directory,
-            memory_size: settings.cache_memory_size,
-            disk_size: settings.cache_disk_size,
-        },
-    )
-    .await?;
+    let cache = Arc::new(
+        ReadCache::open(
+            store,
+            ReadCacheSettings {
+                directory: settings.cache_directory,
+                memory_size: settings.cache_memory_size,
+                disk_size: settings.cache_disk_size,
+            },
+        )
+        .await?,
+    );
     let manifests = PostgresManifests::new(pool);
-    Ok(oci::router(Oci::new(
-        repositories,
-        manifests,
-        Arc::new(cache),
-    )))
+    let observed = cache.clone();
+    Ok(oci::router(Oci::new(repositories, manifests, cache))
+        .merge(vauban_api::metrics(move || observed.statistics().samples())))
 }
 
 fn required(value: Option<String>, name: &str) -> Result<String, String> {
