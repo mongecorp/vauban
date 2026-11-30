@@ -1,3 +1,4 @@
+pub mod blob_ledger;
 mod content;
 pub mod custody;
 pub mod filesystem;
