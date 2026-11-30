@@ -83,6 +83,27 @@ pub fn blob_digest(content: &[u8]) -> String {
     format!("sha256:{hex}")
 }
 
+/// An image index over platform manifests, each given as its bytes and digest.
+pub fn image_index(manifests: &[(&[u8], &str)]) -> Vec<u8> {
+    let listed: Vec<_> = manifests
+        .iter()
+        .map(|(bytes, digest)| {
+            serde_json::json!({
+                "mediaType": OCI_MANIFEST,
+                "digest": digest,
+                "size": bytes.len(),
+                "platform": { "architecture": "amd64", "os": "linux" },
+            })
+        })
+        .collect();
+    serde_json::to_vec(&serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": OCI_INDEX,
+        "manifests": listed,
+    }))
+    .expect("an index serialises")
+}
+
 /// An artifact manifest that refers to `subject`, typed `artifact_type`, over the empty config.
 pub fn referrer_manifest(
     subject: &[u8],
