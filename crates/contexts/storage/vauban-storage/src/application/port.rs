@@ -8,6 +8,11 @@ use crate::domain::{Digest, DigestMismatch};
 
 pub type BlobContent = Pin<Box<dyn AsyncRead + Send>>;
 
+pub struct Blob {
+    pub size: u64,
+    pub content: BlobContent,
+}
+
 /// The durable store: the system of record for blob bytes, addressed by digest.
 pub trait BlobStore: Send + Sync {
     /// Returns once the bytes are durable. Bytes that do not hash to `digest` are never stored.
@@ -20,7 +25,7 @@ pub trait BlobStore: Send + Sync {
     fn get(
         &self,
         digest: &Digest,
-    ) -> impl Future<Output = Result<Option<BlobContent>, BlobStoreError>> + Send;
+    ) -> impl Future<Output = Result<Option<Blob>, BlobStoreError>> + Send;
 
     fn exists(&self, digest: &Digest) -> impl Future<Output = Result<bool, BlobStoreError>> + Send;
 

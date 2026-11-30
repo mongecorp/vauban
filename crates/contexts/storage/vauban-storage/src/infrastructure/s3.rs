@@ -9,7 +9,7 @@ use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
 use tokio::io::AsyncRead;
 
 use super::content::{read_up_to, verify_without_storing};
-use crate::application::port::{BlobContent, BlobStore, BlobStoreError, Stored};
+use crate::application::port::{Blob, BlobStore, BlobStoreError, Stored};
 use crate::domain::{ContentVerifier, Digest};
 
 /// Above S3's 5 MiB minimum for every multipart part but the last.
@@ -186,7 +186,7 @@ impl BlobStore for S3BlobStore {
         Ok(Stored::Written)
     }
 
-    async fn get(&self, digest: &Digest) -> Result<Option<BlobContent>, BlobStoreError> {
+    async fn get(&self, digest: &Digest) -> Result<Option<Blob>, BlobStoreError> {
         let fetched = self
             .client
             .get_object()
@@ -195,7 +195,16 @@ impl BlobStore for S3BlobStore {
             .send()
             .await;
         match fetched {
-            Ok(object) => Ok(Some(Box::pin(object.body.into_async_read()))),
+            Ok(object) => {
+                let size = object
+                    .content_length
+                    .and_then(|length| u64::try_from(length).ok())
+                    .ok_or_else(|| unavailable_because("the store did not tell the blob's size"))?;
+                Ok(Some(Blob {
+                    size,
+                    content: Box::pin(object.body.into_async_read()),
+                }))
+            }
             Err(error) if error.as_service_error().is_some_and(|e| e.is_no_such_key()) => Ok(None),
             Err(error) => Err(unavailable(error)),
         }
