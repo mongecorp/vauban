@@ -8,6 +8,7 @@ ENV SQLX_OFFLINE=true
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates/ crates/
 COPY migrations/ migrations/
+COPY .sqlx/ .sqlx/
 RUN cargo build --release --locked --bin vauban
 
 # ── the image ───────────────────────────────────────────────────────────────────────────────
