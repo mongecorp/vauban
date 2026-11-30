@@ -9,3 +9,5 @@ CREATE SCHEMA vauban AUTHORIZATION vauban_migration;
 ALTER ROLE vauban_migration    SET search_path = vauban;
 ALTER ROLE vauban_app          SET search_path = vauban;
 ALTER ROLE vauban_audit_writer SET search_path = vauban;
+
+GRANT USAGE ON SCHEMA vauban TO vauban_app;

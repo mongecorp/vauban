@@ -3,6 +3,9 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 export DATABASE_URL := env_var_or_default("DATABASE_URL", \
   "postgres://vauban_app:app_pw@localhost:5432/vauban")
 
+# Builds read the committed .sqlx metadata, so the binary that migrates compiles before the schema exists.
+export SQLX_OFFLINE := "true"
+
 export VAUBAN_MIGRATION_DATABASE_URL := env_var_or_default("VAUBAN_MIGRATION_DATABASE_URL", \
   "postgres://vauban_migration:migration_pw@localhost:5432/vauban")
 
