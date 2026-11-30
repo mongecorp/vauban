@@ -2,6 +2,7 @@
 
 mod blobs;
 mod error;
+mod manifests;
 mod route;
 
 use std::collections::HashMap;
@@ -20,25 +21,27 @@ use vauban_storage::contract::{BlobStore, BlobUploads};
 
 use self::error::OciError;
 use self::route::Endpoint;
-use crate::application::port::Repositories;
+use crate::application::port::{Manifests, Repositories};
 use crate::domain::RepositoryName;
 
-/// What the protocol answers from: the declared repositories and the blobs.
-pub struct Oci<R, S> {
+/// What the protocol answers from: the declared repositories, their manifests and the blobs.
+pub struct Oci<R, M, S> {
     repositories: R,
+    manifests: M,
     store: Arc<S>,
 }
 
-impl<R, S> Oci<R, S> {
-    pub fn new(repositories: R, store: Arc<S>) -> Self {
+impl<R, M, S> Oci<R, M, S> {
+    pub fn new(repositories: R, manifests: M, store: Arc<S>) -> Self {
         Self {
             repositories,
+            manifests,
             store,
         }
     }
 }
 
-impl<R: Repositories, S> Oci<R, S> {
+impl<R: Repositories, M, S> Oci<R, M, S> {
     /// The repository a request names, if configuration declared it.
     async fn declared(&self, name: &str) -> Result<RepositoryName, OciError> {
         let name: RepositoryName = name.parse().map_err(|_| OciError::NameInvalid)?;
@@ -53,14 +56,15 @@ impl<R: Repositories, S> Oci<R, S> {
     }
 }
 
-pub fn router<R, S>(oci: Oci<R, S>) -> Router
+pub fn router<R, M, S>(oci: Oci<R, M, S>) -> Router
 where
     R: Repositories + 'static,
+    M: Manifests + 'static,
     S: BlobStore + BlobUploads + 'static,
 {
     Router::new()
         .route("/v2/", get(version_check))
-        .route("/v2/{*path}", any(dispatch::<R, S>))
+        .route("/v2/{*path}", any(dispatch::<R, M, S>))
         .with_state(Arc::new(oci))
 }
 
@@ -71,8 +75,8 @@ async fn version_check() -> impl IntoResponse {
     )
 }
 
-async fn dispatch<R, S>(
-    State(oci): State<Arc<Oci<R, S>>>,
+async fn dispatch<R, M, S>(
+    State(oci): State<Arc<Oci<R, M, S>>>,
     method: Method,
     Path(path): Path<String>,
     Query(query): Query<HashMap<String, String>>,
@@ -81,6 +85,7 @@ async fn dispatch<R, S>(
 ) -> Response
 where
     R: Repositories,
+    M: Manifests,
     S: BlobStore + BlobUploads,
 {
     let Some(endpoint) = route::endpoint(&path) else {
@@ -101,6 +106,9 @@ where
             blobs::cancel(&oci, name, upload).await
         }
         (Endpoint::Blob { name, digest }, Method::HEAD) => blobs::exists(&oci, name, digest).await,
+        (Endpoint::Manifest { name, reference }, Method::PUT) => {
+            manifests::put(&oci, name, reference, &headers, body).await
+        }
         _ => Err(OciError::Unsupported),
     };
     answer.unwrap_or_else(IntoResponse::into_response)
