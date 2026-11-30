@@ -9,6 +9,7 @@ use vauban_registry::application::declare_repositories;
 use vauban_registry::domain::RepositoryName;
 use vauban_registry::infrastructure::http::{self as oci, Oci};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
+use vauban_storage::infrastructure::custody::Custody;
 use vauban_storage::infrastructure::read_cache::{ReadCache, ReadCacheSettings};
 use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings};
 
@@ -121,7 +122,7 @@ async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std:
     });
     let cache = Arc::new(
         ReadCache::open(
-            store,
+            Custody::new(store, pool.clone()),
             ReadCacheSettings {
                 directory: settings.cache_directory,
                 memory_size: settings.cache_memory_size,

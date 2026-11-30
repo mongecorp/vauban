@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO manifest_reference (repository_id, artefact_id, blob_digest)\n             SELECT repository.id, artefact.id, $3\n             FROM repository, artefact\n             WHERE repository.name = $1 AND artefact.digest = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "69ff0b17bdc8631f2ce87e75d207ce78c3f844ddc88f8f1469e371951a9e8b9e"
+}

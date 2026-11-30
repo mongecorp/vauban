@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO blob (digest) VALUES ($1)\n             ON CONFLICT (digest) DO UPDATE SET unreferenced_since = now()\n             WHERE blob.reference_count = 0 AND NOT blob.is_deleting",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5a7d58674100d26bab5710a809052610bf1b496d61a2b967d2af01f6a2fe520f"
+}

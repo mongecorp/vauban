@@ -11,4 +11,6 @@ pub struct PushedManifest {
     pub tag: Option<TagName>,
     /// The digest this manifest refers to, and how it is listed among that subject's referrers.
     pub subject: Option<(Digest, Referrer)>,
+    /// The blobs and manifests it points at, each counted once while it is kept.
+    pub references: Vec<Digest>,
 }

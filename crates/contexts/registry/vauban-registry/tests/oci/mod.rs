@@ -135,7 +135,7 @@ impl Registry {
         declare_repositories(&repositories, &[declared])
             .await
             .expect("the repository is declared");
-        let store = std::sync::Arc::new(MemoryStore::default());
+        let store = std::sync::Arc::new(MemoryStore::recording_into(pool.clone()));
         let manifests = PostgresManifests::new(pool.clone());
         let router = router(Oci::new(repositories, manifests, store.clone()));
         Self {
@@ -288,5 +288,53 @@ impl Registry {
 
     pub fn repository(&self) -> RepositoryName {
         self.name.parse().expect("a valid repository name")
+    }
+
+    /// Pushes a manifest over `layer` and a fresh config under `tag`; returns its bytes and digest.
+    pub async fn pushed_manifest_over(&self, layer: &str, tag: &str) -> (Vec<u8>, String) {
+        let (config, _) = self.stored_blob(64).await;
+        let manifest = image_manifest(&config, &[layer]);
+        let digest = blob_digest(&manifest);
+        let uri = format!("/v2/{}/manifests/{tag}", self.name);
+        let response = self
+            .send(
+                Method::PUT,
+                &uri,
+                &[("content-type", OCI_MANIFEST)],
+                manifest.clone(),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::CREATED);
+        (manifest, digest)
+    }
+
+    pub async fn deleted_manifest(&self, digest: &str) {
+        let uri = format!("/v2/{}/manifests/{digest}", self.name);
+        let response = self.send(Method::DELETE, &uri, &[], Vec::new()).await;
+        assert_eq!(response.status, StatusCode::ACCEPTED);
+    }
+
+    pub async fn reference_count(&self, digest: &str) -> Option<i64> {
+        sqlx::query_scalar("SELECT reference_count FROM blob WHERE digest = $1")
+            .bind(digest)
+            .fetch_optional(&self.pool)
+            .await
+            .expect("the blob table is readable")
+    }
+
+    pub async fn is_unreferenced(&self, digest: &str) -> bool {
+        sqlx::query_scalar("SELECT unreferenced_since IS NOT NULL FROM blob WHERE digest = $1")
+            .bind(digest)
+            .fetch_one(&self.pool)
+            .await
+            .expect("the blob is recorded")
+    }
+
+    pub async fn mark_being_collected(&self, digest: &str) {
+        sqlx::query("UPDATE blob SET is_deleting = true WHERE digest = $1")
+            .bind(digest)
+            .execute(&self.pool)
+            .await
+            .expect("the blob is recorded");
     }
 }

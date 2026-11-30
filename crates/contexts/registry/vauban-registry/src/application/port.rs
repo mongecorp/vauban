@@ -80,5 +80,9 @@ pub trait Manifests: Send + Sync {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the manifests are unavailable: {0}")]
-pub struct ManifestsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+pub enum ManifestsError {
+    #[error("the manifest references {0}, which is not held or is being collected")]
+    BlobNotHeld(Digest),
+    #[error("the manifests are unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
