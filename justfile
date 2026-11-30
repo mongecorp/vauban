@@ -127,6 +127,7 @@ hooks:
 
 up: hooks && migrate
     docker compose -f deploy/local/compose.yaml up -d --wait
+    ./deploy/local/garage-bootstrap.sh
 
 migrate:
     cargo run --bin vauban -- migrate

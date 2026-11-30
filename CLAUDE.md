@@ -120,7 +120,7 @@ Written to be understood on first read, by someone who knows the domain and not 
 tool directly when a recipe wraps it — CI runs the recipes, so anything else proves nothing.
 
 - `just` — lint + test, the loop. `just ci` — every gate, in CI's order, before pushing.
-- `just up` / `just down` — PostgreSQL + MinIO, migrated. `just serve` — watch mode.
+- `just up` / `just down` — PostgreSQL + Garage (S3), migrated. `just serve` — watch mode.
 - `just api-spec` after touching a handler, `just check-sql` after touching a query — both are
   gates that fail on drift, so regenerate in the same commit.
 - `cargo test -p vauban-architecture` inside a crate, `just crate-rules` between them.

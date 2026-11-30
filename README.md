@@ -36,7 +36,7 @@ Three properties follow, and each is enforced rather than intended:
 ## Getting started
 
 ```bash
-just up             # PostgreSQL + MinIO, then migrate — the same path the chart's hook takes
+just up             # PostgreSQL + Garage (S3), then migrate — the same path the chart's hook takes
 just serve          # cargo watch on the serve entry point
 just                # lint + test — what you run before pushing
 just ci             # every gate, exactly as CI runs it
@@ -103,7 +103,7 @@ tests/
 └─ conformance/run.sh    the OCI suite. Turns itself on when /v2/ reaches the contract
 deploy/
 ├─ chart/vauban/         own chart, own release, own namespace: serve, web, the migrate hook, ingress
-└─ local/                compose: PostgreSQL + MinIO, and the three database roles
+└─ local/                compose: PostgreSQL + Garage (S3), and the three database roles
 justfile                 every gate. CI invokes these recipes and adds no logic of its own
 deny.toml                the licence boundary, as cargo-deny reads it
 .sqlx/                   offline query metadata, re-prepared and diff-checked by check-sql

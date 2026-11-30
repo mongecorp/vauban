@@ -53,6 +53,11 @@ jobs:
             sleep 1
           done
 
+      - name: the S3-compatible durable store
+        run: |
+          docker compose -f deploy/local/compose.yaml up -d --wait garage
+          ./deploy/local/garage-bootstrap.sh
+
       - run: just migrate
 
       - run: cd web && pnpm install --frozen-lockfile
