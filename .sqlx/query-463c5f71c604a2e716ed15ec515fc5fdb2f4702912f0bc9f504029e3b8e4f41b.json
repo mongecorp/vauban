@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO tag (repository_id, name, artefact_id)\n             SELECT repository.id, $3, artefact.id\n             FROM repository, artefact\n             WHERE repository.name = $1 AND artefact.digest = $2\n             ON CONFLICT (repository_id, name)\n             DO UPDATE SET artefact_id = EXCLUDED.artefact_id, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "463c5f71c604a2e716ed15ec515fc5fdb2f4702912f0bc9f504029e3b8e4f41b"
+}

@@ -1,6 +1,8 @@
 use std::future::Future;
 
-use crate::domain::{Repository, RepositoryName};
+use vauban_storage::contract::Digest;
+
+use crate::domain::{PushedManifest, Repository, RepositoryName, TagName};
 
 /// Where repositories are kept, found by name.
 pub trait Repositories: Send + Sync {
@@ -23,3 +25,30 @@ pub enum RepositoriesError {
     #[error("the repositories are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
+
+/// Where pushed manifests and their tags are recorded.
+pub trait Manifests: Send + Sync {
+    /// Records the manifest, its tag if it has one, and `artefact.ingested`: all of them or none.
+    fn record(
+        &self,
+        manifest: &PushedManifest,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// The digest `tag` points at in `repository`, if the tag exists.
+    fn tagged(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+    ) -> impl Future<Output = Result<Option<Digest>, ManifestsError>> + Send;
+
+    /// The media type of a manifest pushed to `repository`, if one was.
+    fn media_type(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Option<String>, ManifestsError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the manifests are unavailable: {0}")]
+pub struct ManifestsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
