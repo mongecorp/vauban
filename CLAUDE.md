@@ -108,6 +108,8 @@ Written to be understood on first read, by someone who knows the domain and not 
 - **Secrets never enter Git.** A Secret the cluster must hold is named in the chart values, and
   the pull request that introduces it gives the command that creates it.
 - **Commits:** gitmoji, one concern each, `just ci` green.
+- **Nothing is pushed to `main`.** Every change, however small, lands through a pull request
+  from a branch — even when a session was told otherwise earlier. Merging is the maintainer's.
 - **Pull requests:** one concern, branched from `main`, titled with a gitmoji and an imperative
   summary, opened once `just ci` is green. Before opening, read the diff as its reviewer: cut
   what the change does not need, rename what needs explaining. The description, in a few lines:
