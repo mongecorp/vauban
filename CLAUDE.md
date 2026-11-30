@@ -96,8 +96,11 @@ Written to be understood on first read, by someone who knows the domain and not 
   `VAC-n`, `VADR-n`, `QS-n`) and never copy them in: this repository will be public. This file
   and the code win over them on layout and conventions.
 - **Order of work:** `GETTING-STARTED-Vauban.md` §16, unless the task says otherwise.
-- **TDD:** a failing test at the highest layer that can express the behaviour, then the
-  smallest code that passes it.
+- **Test first, every step.** A change is cut into small steps, and each step begins with
+  the test cases for the business behaviour it adds — named in the ubiquitous language, at the
+  highest layer that can express it — run and seen to fail for the expected reason. Then the
+  smallest code that makes them pass, then refactor with them green. No production code
+  without a failing test that asked for it; a bug fix starts with the test that reproduces it.
 - **Gates are not negotiable.** A gate that cannot run where you are is named in the pull
   request — never skipped silently, never weakened to get green.
 - **Silence in the documents is a finding.** Take the smallest choice that keeps every gate
