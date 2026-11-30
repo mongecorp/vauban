@@ -1,0 +1,200 @@
+//! The push half of the OCI distribution specification, spoken over HTTP.
+
+mod oci;
+
+use axum::http::{Method, StatusCode, header};
+use oci::{Registry, blob};
+
+#[tokio::test]
+async fn answers_the_version_check() {
+    let registry = Registry::start().await;
+    let response = registry.send(Method::GET, "/v2/", &[], Vec::new()).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(
+        response.header("docker-distribution-api-version"),
+        Some("registry/2.0")
+    );
+}
+
+#[tokio::test]
+async fn stores_a_blob_pushed_in_one_request() {
+    let registry = Registry::start().await;
+    let (digest, content) = blob(1024);
+    let uri = format!("/v2/{}/blobs/uploads/?digest={digest}", registry.name);
+    let response = registry.send(Method::POST, &uri, &[], content).await;
+    assert_eq!(response.status, StatusCode::CREATED);
+    assert_eq!(
+        response.header("location"),
+        Some(format!("/v2/{}/blobs/{digest}", registry.name).as_str())
+    );
+    assert_eq!(
+        response.header("docker-content-digest"),
+        Some(digest.as_str())
+    );
+    assert!(registry.holds_blob(&digest).await);
+}
+
+#[tokio::test]
+async fn stores_a_blob_pushed_in_chunks() {
+    let registry = Registry::start().await;
+    let (digest, content) = blob(3000);
+    let location = registry.start_upload().await;
+    let first = registry
+        .send(
+            Method::PATCH,
+            &location,
+            &[("content-range", "0-1999")],
+            content[..2000].to_vec(),
+        )
+        .await;
+    assert_eq!(first.status, StatusCode::ACCEPTED);
+    assert_eq!(first.header("range"), Some("0-1999"));
+    let location = first.header("location").expect("a location").to_owned();
+    let last = registry
+        .send(
+            Method::PATCH,
+            &location,
+            &[("content-range", "2000-2999")],
+            content[2000..].to_vec(),
+        )
+        .await;
+    let location = last.header("location").expect("a location").to_owned();
+    let closed = registry
+        .send(
+            Method::PUT,
+            &format!("{location}?digest={digest}"),
+            &[],
+            Vec::new(),
+        )
+        .await;
+    assert_eq!(closed.status, StatusCode::CREATED);
+    assert!(registry.holds_blob(&digest).await);
+}
+
+#[tokio::test]
+async fn stores_a_blob_whose_last_chunk_comes_with_the_digest() {
+    let registry = Registry::start().await;
+    let (digest, content) = blob(3000);
+    let location = registry.start_upload().await;
+    registry
+        .send(Method::PATCH, &location, &[], content[..1000].to_vec())
+        .await;
+    let closed = registry
+        .send(
+            Method::PUT,
+            &format!("{location}?digest={digest}"),
+            &[],
+            content[1000..].to_vec(),
+        )
+        .await;
+    assert_eq!(closed.status, StatusCode::CREATED);
+    assert!(registry.holds_blob(&digest).await);
+}
+
+#[tokio::test]
+async fn refuses_a_chunk_out_of_order() {
+    let registry = Registry::start().await;
+    let location = registry.start_upload().await;
+    let response = registry
+        .send(
+            Method::PATCH,
+            &location,
+            &[("content-range", "5-9")],
+            vec![0; 5],
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::RANGE_NOT_SATISFIABLE);
+}
+
+#[tokio::test]
+async fn reports_how_much_of_an_upload_it_holds() {
+    let registry = Registry::start().await;
+    let location = registry.start_upload().await;
+    registry
+        .send(Method::PATCH, &location, &[], vec![0; 100])
+        .await;
+    let response = registry.send(Method::GET, &location, &[], Vec::new()).await;
+    assert_eq!(response.status, StatusCode::NO_CONTENT);
+    assert_eq!(response.header("range"), Some("0-99"));
+}
+
+#[tokio::test]
+async fn refuses_a_blob_whose_bytes_do_not_match_its_digest() {
+    let registry = Registry::start().await;
+    let (digest, _) = blob(1024);
+    let (_, other_content) = blob(1024);
+    let uri = format!("/v2/{}/blobs/uploads/?digest={digest}", registry.name);
+    let response = registry.send(Method::POST, &uri, &[], other_content).await;
+    assert_eq!(response.status, StatusCode::BAD_REQUEST);
+    assert_eq!(response.error_code(), Some("DIGEST_INVALID".to_owned()));
+    assert!(!registry.holds_blob(&digest).await);
+}
+
+#[tokio::test]
+async fn refuses_a_push_to_a_repository_nobody_declared() {
+    let registry = Registry::start().await;
+    let response = registry
+        .send(
+            Method::POST,
+            "/v2/undeclared/name/blobs/uploads/",
+            &[],
+            Vec::new(),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    assert_eq!(response.error_code(), Some("NAME_UNKNOWN".to_owned()));
+}
+
+#[tokio::test]
+async fn mounts_a_blob_already_stored_without_its_bytes() {
+    let registry = Registry::start().await;
+    let (digest, _) = registry.stored_blob(1024).await;
+    let uri = format!(
+        "/v2/{}/blobs/uploads/?mount={digest}&from=elsewhere",
+        registry.name
+    );
+    let response = registry.send(Method::POST, &uri, &[], Vec::new()).await;
+    assert_eq!(response.status, StatusCode::CREATED);
+    assert_eq!(
+        response.header("docker-content-digest"),
+        Some(digest.as_str())
+    );
+}
+
+#[tokio::test]
+async fn starts_an_upload_when_the_blob_to_mount_is_unknown() {
+    let registry = Registry::start().await;
+    let (digest, _) = blob(1024);
+    let uri = format!(
+        "/v2/{}/blobs/uploads/?mount={digest}&from=elsewhere",
+        registry.name
+    );
+    let response = registry.send(Method::POST, &uri, &[], Vec::new()).await;
+    assert_eq!(response.status, StatusCode::ACCEPTED);
+}
+
+#[tokio::test]
+async fn tells_whether_it_holds_a_blob() {
+    let registry = Registry::start().await;
+    let (digest, _) = registry.stored_blob(1024).await;
+    let (unknown, _) = blob(1024);
+    let held = registry
+        .send(
+            Method::HEAD,
+            &format!("/v2/{}/blobs/{digest}", registry.name),
+            &[],
+            Vec::new(),
+        )
+        .await;
+    assert_eq!(held.status, StatusCode::OK);
+    assert_eq!(held.header(header::CONTENT_LENGTH.as_str()), Some("1024"));
+    let missing = registry
+        .send(
+            Method::HEAD,
+            &format!("/v2/{}/blobs/{unknown}", registry.name),
+            &[],
+            Vec::new(),
+        )
+        .await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+}

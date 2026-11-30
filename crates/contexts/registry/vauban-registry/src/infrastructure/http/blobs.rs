@@ -1,0 +1,210 @@
+//! Blob uploads, monolithic or chunked, cross-repository mounts, and blob existence.
+
+use std::collections::HashMap;
+
+use axum::body::Body;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use vauban_storage::contract::{
+    BlobStore, BlobStoreError, BlobUploads, Digest, UploadError, UploadId,
+};
+
+use super::error::OciError;
+use super::{Oci, content};
+use crate::application::port::Repositories;
+
+type Answer = Result<Response, OciError>;
+
+pub(super) async fn start<R: Repositories, S: BlobStore + BlobUploads>(
+    oci: &Oci<R, S>,
+    name: &str,
+    query: &HashMap<String, String>,
+    body: Body,
+) -> Answer {
+    oci.declared(name).await?;
+    if let Some(mounted) = query.get("mount") {
+        let digest = parse_digest(mounted)?;
+        if oci.store.exists(&digest).await.map_err(unavailable)? {
+            return Ok(created(name, &digest));
+        }
+    }
+    let upload = oci.store.start().await.map_err(upload_error)?;
+    let Some(closing) = query.get("digest") else {
+        return Ok(accepted(name, upload, 0));
+    };
+    let digest = parse_digest(closing)?;
+    oci.store
+        .append(upload, 0, content(body))
+        .await
+        .map_err(upload_error)?;
+    finish(oci, name, upload, &digest).await
+}
+
+pub(super) async fn append<R: Repositories, S: BlobStore + BlobUploads>(
+    oci: &Oci<R, S>,
+    name: &str,
+    upload: &str,
+    headers: &HeaderMap,
+    body: Body,
+) -> Answer {
+    oci.declared(name).await?;
+    let upload = parse_upload(upload)?;
+    let received = oci.store.received(upload).await.map_err(upload_error)?;
+    let offset = match headers.get(header::CONTENT_RANGE) {
+        Some(range) => range_start(range).ok_or(OciError::BlobUploadInvalid)?,
+        None => received,
+    };
+    match oci.store.append(upload, offset, content(body)).await {
+        Ok(received) => Ok(accepted(name, upload, received)),
+        Err(UploadError::OutOfOrder { expected }) => Ok(not_satisfiable(name, upload, expected)),
+        Err(error) => Err(upload_error(error)),
+    }
+}
+
+pub(super) async fn close<R: Repositories, S: BlobStore + BlobUploads>(
+    oci: &Oci<R, S>,
+    name: &str,
+    upload: &str,
+    query: &HashMap<String, String>,
+    body: Body,
+) -> Answer {
+    oci.declared(name).await?;
+    let upload = parse_upload(upload)?;
+    let digest = parse_digest(query.get("digest").ok_or(OciError::DigestInvalid)?)?;
+    let received = oci.store.received(upload).await.map_err(upload_error)?;
+    oci.store
+        .append(upload, received, content(body))
+        .await
+        .map_err(upload_error)?;
+    finish(oci, name, upload, &digest).await
+}
+
+pub(super) async fn progress<R: Repositories, S: BlobStore + BlobUploads>(
+    oci: &Oci<R, S>,
+    name: &str,
+    upload: &str,
+) -> Answer {
+    oci.declared(name).await?;
+    let upload = parse_upload(upload)?;
+    let received = oci.store.received(upload).await.map_err(upload_error)?;
+    let mut response = accepted(name, upload, received);
+    *response.status_mut() = StatusCode::NO_CONTENT;
+    Ok(response)
+}
+
+pub(super) async fn cancel<R: Repositories, S: BlobStore + BlobUploads>(
+    oci: &Oci<R, S>,
+    name: &str,
+    upload: &str,
+) -> Answer {
+    oci.declared(name).await?;
+    let upload = parse_upload(upload)?;
+    oci.store.cancel(upload).await.map_err(upload_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+pub(super) async fn exists<R: Repositories, S: BlobStore + BlobUploads>(
+    oci: &Oci<R, S>,
+    name: &str,
+    digest: &str,
+) -> Answer {
+    oci.declared(name).await?;
+    let digest = parse_digest(digest)?;
+    let blob = oci.store.get(&digest).await.map_err(unavailable)?;
+    let blob = blob.ok_or(OciError::BlobUnknown)?;
+    Ok((
+        [
+            (header::CONTENT_LENGTH, blob.size.to_string()),
+            (
+                header::HeaderName::from_static("docker-content-digest"),
+                digest.to_string(),
+            ),
+        ],
+        Body::empty(),
+    )
+        .into_response())
+}
+
+async fn finish<R: Repositories, S: BlobStore + BlobUploads>(
+    oci: &Oci<R, S>,
+    name: &str,
+    upload: UploadId,
+    digest: &Digest,
+) -> Answer {
+    oci.store
+        .finish(upload, digest)
+        .await
+        .map_err(upload_error)?;
+    Ok(created(name, digest))
+}
+
+fn created(name: &str, digest: &Digest) -> Response {
+    (
+        StatusCode::CREATED,
+        [
+            (header::LOCATION, format!("/v2/{name}/blobs/{digest}")),
+            (
+                header::HeaderName::from_static("docker-content-digest"),
+                digest.to_string(),
+            ),
+        ],
+    )
+        .into_response()
+}
+
+fn accepted(name: &str, upload: UploadId, received: u64) -> Response {
+    (
+        StatusCode::ACCEPTED,
+        [
+            (
+                header::LOCATION,
+                format!("/v2/{name}/blobs/uploads/{upload}"),
+            ),
+            (header::RANGE, range(received)),
+            (
+                header::HeaderName::from_static("docker-upload-uuid"),
+                upload.to_string(),
+            ),
+        ],
+    )
+        .into_response()
+}
+
+fn not_satisfiable(name: &str, upload: UploadId, received: u64) -> Response {
+    let mut response = accepted(name, upload, received);
+    *response.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
+    response
+}
+
+/// The inclusive byte range received, as the specification writes it.
+fn range(received: u64) -> String {
+    format!("0-{}", received.saturating_sub(1))
+}
+
+fn range_start(range: &header::HeaderValue) -> Option<u64> {
+    let (start, _) = range.to_str().ok()?.split_once('-')?;
+    start.parse().ok()
+}
+
+fn parse_digest(text: &str) -> Result<Digest, OciError> {
+    text.parse().map_err(|_| OciError::DigestInvalid)
+}
+
+fn parse_upload(text: &str) -> Result<UploadId, OciError> {
+    text.parse().map_err(|_| OciError::BlobUploadUnknown)
+}
+
+fn upload_error(error: UploadError) -> OciError {
+    match error {
+        UploadError::UnknownUpload => OciError::BlobUploadUnknown,
+        UploadError::OutOfOrder { .. } => OciError::BlobUploadInvalid,
+        UploadError::Store(BlobStoreError::DigestMismatch(_)) => OciError::DigestInvalid,
+        UploadError::Store(BlobStoreError::UnreadableContent(_)) => OciError::BlobUploadInvalid,
+        UploadError::Store(error) => unavailable(error),
+    }
+}
+
+fn unavailable(error: BlobStoreError) -> OciError {
+    tracing::error!(%error, "the blob store failed a request");
+    OciError::Unavailable
+}
