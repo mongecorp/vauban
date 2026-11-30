@@ -28,6 +28,7 @@ struct ObservedDurableStore {
     reads: Arc<AtomicUsize>,
     gate: Arc<Semaphore>,
     breaks_reads: Arc<AtomicBool>,
+    corrupts_reads: Arc<AtomicBool>,
 }
 
 impl ObservedDurableStore {
@@ -41,6 +42,10 @@ impl ObservedDurableStore {
 
     fn release_reads(&self) {
         self.gate.add_permits(UNLIMITED);
+    }
+
+    fn corrupt_reads(&self, is_corrupt: bool) {
+        self.corrupts_reads.store(is_corrupt, Ordering::SeqCst);
     }
 
     fn break_reads_halfway(&self, is_broken: bool) {
@@ -63,6 +68,18 @@ impl BlobStore for ObservedDurableStore {
         let Some(blob) = self.inner.get(digest).await? else {
             return Ok(None);
         };
+        if self.corrupts_reads.load(Ordering::SeqCst) {
+            let mut bytes = Vec::new();
+            let mut content = blob.content;
+            tokio::io::AsyncReadExt::read_to_end(&mut content, &mut bytes)
+                .await
+                .map_err(BlobStoreError::UnreadableContent)?;
+            bytes[0] ^= 0xff;
+            return Ok(Some(Blob {
+                size: blob.size,
+                content: Box::pin(std::io::Cursor::new(bytes)),
+            }));
+        }
         if !self.breaks_reads.load(Ordering::SeqCst) {
             return Ok(Some(blob));
         }
@@ -106,6 +123,10 @@ struct Fixture {
 
 impl Fixture {
     async fn with_store_of(size: u64) -> Self {
+        Self::with_tiers(0, size).await
+    }
+
+    async fn with_tiers(memory_size: u64, disk_size: u64) -> Self {
         let root = TempDir::new().expect("a temporary directory");
         let durable = ObservedDurableStore {
             inner: Arc::new(
@@ -116,9 +137,10 @@ impl Fixture {
             reads: Arc::default(),
             gate: Arc::new(Semaphore::new(UNLIMITED)),
             breaks_reads: Arc::default(),
+            corrupts_reads: Arc::default(),
         };
         let directory = root.path().join("cache");
-        let cache = Arc::new(open_cache(durable.clone(), &directory, size).await);
+        let cache = Arc::new(open_cache(durable.clone(), &directory, memory_size, disk_size).await);
         Self {
             durable,
             cache,
@@ -135,7 +157,8 @@ impl Fixture {
 
     async fn reopened(self) -> Self {
         drop(self.cache);
-        let cache = Arc::new(open_cache(self.durable.clone(), &self.directory, STORE_SIZE).await);
+        let cache =
+            Arc::new(open_cache(self.durable.clone(), &self.directory, 0, STORE_SIZE).await);
         Self { cache, ..self }
     }
 }
@@ -143,13 +166,15 @@ impl Fixture {
 async fn open_cache(
     durable: ObservedDurableStore,
     directory: &Path,
-    size: u64,
+    memory_size: u64,
+    disk_size: u64,
 ) -> ReadCache<ObservedDurableStore> {
     ReadCache::open(
         durable,
         ReadCacheSettings {
             directory: directory.to_owned(),
-            size,
+            memory_size,
+            disk_size,
         },
     )
     .await
@@ -163,7 +188,8 @@ async fn open_store() -> (ReadCache<FilesystemBlobStore>, TempDir) {
         .expect("one replica is allowed");
     let settings = ReadCacheSettings {
         directory: root.path().join("cache"),
-        size: 64 * 1024 * 1024,
+        memory_size: 1024 * 1024,
+        disk_size: 64 * 1024 * 1024,
     };
     let cache = ReadCache::open(durable, settings)
         .await
@@ -210,7 +236,8 @@ async fn a_volume_too_small_for_the_store_fails_at_startup_naming_the_shortfall(
         .unwrap();
     let settings = ReadCacheSettings {
         directory: root.path().join("cache"),
-        size: 1 << 60,
+        memory_size: 0,
+        disk_size: 1 << 60,
     };
     let refused = ReadCache::open(durable, settings).await;
     let Err(error @ ReadCacheError::VolumeTooSmall { .. }) = refused else {
@@ -401,4 +428,119 @@ async fn repeated_cache_failures_disable_the_cache() {
         "a disabled cache stays out of the way"
     );
     assert!(fixture.cache.statistics().is_disabled);
+}
+
+#[tokio::test]
+async fn serves_a_small_blob_from_memory_after_its_first_read() {
+    let fixture = Fixture::with_tiers(STORE_SIZE, 0).await;
+    let (digest, content) = fixture.stored_blob(SMALL).await;
+    assert_eq!(
+        support::read_back(&*fixture.cache, &digest).await,
+        Some(content.clone())
+    );
+    assert_eq!(
+        support::read_back(&*fixture.cache, &digest).await,
+        Some(content)
+    );
+    assert_eq!(fixture.durable.reads(), 1);
+    assert!(!fixture.directory.exists(), "no disk tier was claimed");
+}
+
+#[tokio::test]
+async fn leaves_a_blob_too_large_for_memory_to_the_disk() {
+    let fixture = Fixture::with_tiers(16 * 1024, STORE_SIZE).await;
+    let (digest, content) = fixture.stored_blob(SMALL).await;
+    support::read_back(&*fixture.cache, &digest).await;
+    assert_eq!(
+        support::read_back(&*fixture.cache, &digest).await,
+        Some(content)
+    );
+    assert_eq!(fixture.durable.reads(), 1);
+    assert!(
+        fixture
+            .directory
+            .join("entries")
+            .join(digest.encoded())
+            .exists()
+    );
+}
+
+#[tokio::test]
+async fn memory_evicts_the_least_recently_used_blob_to_admit_another() {
+    let fixture = Fixture::with_tiers(STORE_SIZE, 0).await;
+    let mut held = Vec::new();
+    for _ in 0..8 {
+        let (digest, _) = fixture.stored_blob(LARGEST_ADMITTED).await;
+        support::read_back(&*fixture.cache, &digest).await;
+        held.push(digest);
+    }
+    support::read_back(&*fixture.cache, &held[0]).await;
+    let (newcomer, _) = fixture.stored_blob(LARGEST_ADMITTED).await;
+    support::read_back(&*fixture.cache, &newcomer).await;
+    let reads_before = fixture.durable.reads();
+
+    support::read_back(&*fixture.cache, &held[0]).await;
+    assert_eq!(
+        fixture.durable.reads(),
+        reads_before,
+        "the recently used blob stays"
+    );
+    support::read_back(&*fixture.cache, &held[1]).await;
+    assert_eq!(
+        fixture.durable.reads(),
+        reads_before + 1,
+        "the least recently used goes"
+    );
+}
+
+#[tokio::test]
+async fn never_keeps_in_memory_bytes_that_miss_their_digest() {
+    let fixture = Fixture::with_tiers(STORE_SIZE, 0).await;
+    let (digest, content) = fixture.stored_blob(SMALL).await;
+    fixture.durable.corrupt_reads(true);
+    assert!(matches!(
+        fixture.cache.get(&digest).await,
+        Err(BlobStoreError::DigestMismatch(_))
+    ));
+    fixture.durable.corrupt_reads(false);
+    assert_eq!(
+        support::read_back(&*fixture.cache, &digest).await,
+        Some(content)
+    );
+    assert_eq!(fixture.durable.reads(), 2);
+}
+
+#[tokio::test]
+async fn keeps_a_blob_large_relative_to_memory_out_of_it() {
+    let fixture = Fixture::with_tiers(16 * 1024, 0).await;
+    let (digest, content) = fixture.stored_blob(SMALL).await;
+    support::read_back(&*fixture.cache, &digest).await;
+    assert_eq!(
+        support::read_back(&*fixture.cache, &digest).await,
+        Some(content)
+    );
+    assert_eq!(fixture.durable.reads(), 2);
+}
+
+#[tokio::test]
+async fn exports_its_hits_misses_evictions_and_bypasses_but_never_its_occupancy() {
+    let fixture = Fixture::with_store_of(STORE_SIZE).await;
+    let (digest, _) = fixture.stored_blob(SMALL).await;
+    support::read_back(&*fixture.cache, &digest).await;
+    support::read_back(&*fixture.cache, &digest).await;
+    let samples = fixture.cache.statistics().samples();
+    let exported: Vec<(&str, f64)> = samples
+        .iter()
+        .map(|sample| (sample.name, sample.value))
+        .collect();
+    assert_eq!(
+        exported,
+        vec![
+            ("vauban_read_cache_hits_total", 1.0),
+            ("vauban_read_cache_misses_total", 1.0),
+            ("vauban_read_cache_evictions_total", 0.0),
+            ("vauban_read_cache_bypasses_total", 0.0),
+            ("vauban_read_cache_disabled", 0.0),
+        ]
+    );
 }

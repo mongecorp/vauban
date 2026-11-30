@@ -42,8 +42,11 @@ for f in "${WEB[@]}"; do
   fi
 done
 
-if staged_any '^crates/adapters/vauban-api/' && ! staged_any '^contract/'; then
-  die "vauban-api changed but contract/ is not staged — run 'just api-spec' and stage the result"
+if staged_any '^crates/adapters/vauban-api/'; then
+  run "just api-spec" just api-spec
+  if ! git diff --quiet -- contract/; then
+    die "contract/ does not match the handlers — stage what 'just api-spec' wrote"
+  fi
 fi
 
 # ── formatting ───────────────────────────────────────────────────────────────

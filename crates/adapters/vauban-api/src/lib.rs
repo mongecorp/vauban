@@ -7,6 +7,7 @@ use axum::response::IntoResponse;
 use serde::Serialize;
 use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
+use vauban_telemetry::Sample;
 
 #[derive(OpenApi)]
 #[openapi(
@@ -87,6 +88,18 @@ pub fn api() -> (Router, utoipa::openapi::OpenApi) {
         router.with_state(Bytes::from(document)).merge(reference()),
         spec,
     )
+}
+
+/// The Prometheus scrape target, rendering what `read` returns at each scrape.
+pub fn metrics<F>(read: F) -> Router
+where
+    F: Fn() -> Vec<Sample> + Clone + Send + Sync + 'static,
+{
+    let scrape = move || {
+        let text = vauban_telemetry::prometheus_text(&read());
+        async move { ([(header::CONTENT_TYPE, "text/plain; version=0.0.4")], text) }
+    };
+    Router::new().route("/metrics", axum::routing::get(scrape))
 }
 
 pub fn openapi() -> utoipa::openapi::OpenApi {
@@ -176,6 +189,39 @@ mod tests {
         let (status, _, _) = get("/openapi.json").await;
 
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn serves_its_samples_to_prometheus_at_metrics() {
+        let read = || {
+            vec![Sample {
+                name: "vauban_example_total",
+                help: "An example.",
+                kind: vauban_telemetry::Kind::Counter,
+                value: 2.0,
+            }]
+        };
+        let response = metrics(read)
+            .oneshot(
+                Request::builder()
+                    .uri("/metrics")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .map(|value| value.to_str().expect("header")),
+            Some("text/plain; version=0.0.4")
+        );
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        assert!(String::from_utf8_lossy(&body).contains("vauban_example_total 2\n"));
     }
 
     #[test]
