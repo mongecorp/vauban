@@ -1,0 +1,58 @@
+name: Bug
+description: Something Vauban does differently from what it should.
+title: "🐛 "
+labels: [bug]
+body:
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened
+      description: What you saw, with the exact error or screenshot.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce
+      placeholder: |
+        1. Open /supply/artefacts
+        2. …
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where
+      options:
+        - Web UI
+        - Vauban API (/api)
+        - Registry protocol (OCI, npm, Maven)
+        - Background work (feed sync, re-evaluation)
+        - Chart or deployment
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The chart version or image tag running, e.g. 0.1.0-main.78 or sha-71519e6ad738.
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      description: For a Web UI bug — browser, version and window width.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant lines from the serve or work pod. Remove anything secret first.
+      render: text
