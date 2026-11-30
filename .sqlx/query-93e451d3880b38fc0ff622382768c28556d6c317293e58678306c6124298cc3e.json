@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM manifest USING repository, artefact\n         WHERE manifest.repository_id = repository.id AND manifest.artefact_id = artefact.id\n           AND repository.name = $1 AND artefact.digest = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "93e451d3880b38fc0ff622382768c28556d6c317293e58678306c6124298cc3e"
+}

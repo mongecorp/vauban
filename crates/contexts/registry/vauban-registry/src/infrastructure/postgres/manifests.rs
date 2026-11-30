@@ -25,6 +25,17 @@ impl Manifests for PostgresManifests {
         transaction.commit().await.map_err(unavailable)
     }
 
+    async fn delete(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> Result<bool, ManifestsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let deleted = delete(&mut transaction, repository, digest).await?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(deleted)
+    }
+
     async fn tagged(
         &self,
         repository: &RepositoryName,
@@ -242,6 +253,45 @@ async fn record(
     vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
         .await
         .map_err(unavailable)
+}
+
+async fn delete(
+    transaction: &mut PgConnection,
+    repository: &RepositoryName,
+    digest: &Digest,
+) -> Result<bool, ManifestsError> {
+    let (repository, digest) = (repository.to_string(), digest.to_string());
+    sqlx::query!(
+        "DELETE FROM tag USING repository, artefact
+         WHERE tag.repository_id = repository.id AND tag.artefact_id = artefact.id
+           AND repository.name = $1 AND artefact.digest = $2",
+        repository,
+        digest,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    sqlx::query!(
+        "DELETE FROM referrer USING repository, artefact
+         WHERE referrer.repository_id = repository.id AND referrer.artefact_id = artefact.id
+           AND repository.name = $1 AND artefact.digest = $2",
+        repository,
+        digest,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    let deleted = sqlx::query!(
+        "DELETE FROM manifest USING repository, artefact
+         WHERE manifest.repository_id = repository.id AND manifest.artefact_id = artefact.id
+           AND repository.name = $1 AND artefact.digest = $2",
+        repository,
+        digest,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    Ok(deleted.rows_affected() > 0)
 }
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> ManifestsError {

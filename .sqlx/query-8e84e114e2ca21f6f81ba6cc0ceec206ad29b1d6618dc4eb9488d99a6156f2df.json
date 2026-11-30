@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM referrer USING repository, artefact\n         WHERE referrer.repository_id = repository.id AND referrer.artefact_id = artefact.id\n           AND repository.name = $1 AND artefact.digest = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8e84e114e2ca21f6f81ba6cc0ceec206ad29b1d6618dc4eb9488d99a6156f2df"
+}
