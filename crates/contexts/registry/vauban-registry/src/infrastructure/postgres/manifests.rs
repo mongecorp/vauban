@@ -6,7 +6,7 @@ use crate::application::port::{Manifests, ManifestsError};
 use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested};
 use vauban_storage::contract::Digest;
 
-use crate::domain::{PushedManifest, RepositoryName, TagName};
+use crate::domain::{PushedManifest, Referrer, RepositoryName, TagMove, TagName};
 
 pub struct PostgresManifests {
     pool: PgPool,
@@ -74,6 +74,69 @@ impl Manifests for PostgresManifests {
             .collect()
     }
 
+    async fn tag_history(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+    ) -> Result<Vec<TagMove>, ManifestsError> {
+        let rows = sqlx::query!(
+            "SELECT artefact.digest, tag_move.moved_at
+             FROM tag_move
+             JOIN repository ON repository.id = tag_move.repository_id
+             JOIN artefact ON artefact.id = tag_move.artefact_id
+             WHERE repository.name = $1 AND tag_move.tag = $2
+             ORDER BY tag_move.id",
+            repository.to_string(),
+            tag.to_string(),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(TagMove {
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    moved_at: row.moved_at.into(),
+                })
+            })
+            .collect()
+    }
+
+    async fn referrers(
+        &self,
+        repository: &RepositoryName,
+        subject: &Digest,
+        artifact_type: Option<&str>,
+    ) -> Result<Vec<Referrer>, ManifestsError> {
+        let rows = sqlx::query!(
+            "SELECT artefact.digest, referrer.media_type, referrer.size,
+                    referrer.artifact_type, referrer.annotations
+             FROM referrer
+             JOIN repository ON repository.id = referrer.repository_id
+             JOIN artefact ON artefact.id = referrer.artefact_id
+             WHERE repository.name = $1 AND referrer.subject_digest = $2
+               AND ($3::text IS NULL OR referrer.artifact_type = $3)
+             ORDER BY artefact.digest",
+            repository.to_string(),
+            subject.to_string(),
+            artifact_type,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(Referrer {
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    media_type: row.media_type,
+                    size: u64::try_from(row.size).map_err(unavailable)?,
+                    artifact_type: row.artifact_type,
+                    annotations: serde_json::from_value(row.annotations).map_err(unavailable)?,
+                })
+            })
+            .collect()
+    }
+
     async fn media_type(
         &self,
         repository: &RepositoryName,
@@ -132,6 +195,40 @@ async fn record(
             repository,
             digest,
             tag.to_string(),
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        sqlx::query!(
+            "INSERT INTO tag_move (id, repository_id, tag, artefact_id)
+             SELECT $4, repository.id, $3, artefact.id
+             FROM repository, artefact
+             WHERE repository.name = $1 AND artefact.digest = $2",
+            repository,
+            digest,
+            tag.to_string(),
+            uuid::Uuid::now_v7(),
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+    }
+    if let Some((subject, referrer)) = &manifest.subject {
+        let annotations = serde_json::to_value(&referrer.annotations).map_err(unavailable)?;
+        sqlx::query!(
+            "INSERT INTO referrer
+                 (repository_id, subject_digest, artefact_id, media_type, size, artifact_type, annotations)
+             SELECT repository.id, $3, artefact.id, $4, $5, $6, $7
+             FROM repository, artefact
+             WHERE repository.name = $1 AND artefact.digest = $2
+             ON CONFLICT (repository_id, subject_digest, artefact_id) DO NOTHING",
+            repository,
+            digest,
+            subject.to_string(),
+            referrer.media_type,
+            i64::try_from(referrer.size).map_err(unavailable)?,
+            referrer.artifact_type,
+            annotations,
         )
         .execute(&mut *transaction)
         .await

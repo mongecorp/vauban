@@ -9,7 +9,7 @@ use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, BlobUploads, Dig
 use super::Oci;
 use super::error::OciError;
 use crate::application::port::{Manifests, Repositories};
-use crate::domain::{PushedManifest, RepositoryName, TagName};
+use crate::domain::{PushedManifest, Referrer, RepositoryName, TagName};
 
 /// The size registries commonly accept for one manifest.
 const LARGEST_MANIFEST: usize = 4 * 1024 * 1024;
@@ -35,9 +35,21 @@ where
     let document: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|_| OciError::ManifestInvalid)?;
     let media_type = media_type_of(headers, &document)?;
-    for referenced in references(&document) {
-        let referenced: Digest = referenced.parse().map_err(|_| OciError::ManifestInvalid)?;
-        if !oci.store.exists(&referenced).await.map_err(unavailable)? {
+    for blob in digests_of(&document, &["layers"], true)? {
+        if !oci.store.exists(&blob).await.map_err(unavailable)? {
+            return Err(OciError::ManifestBlobUnknown);
+        }
+    }
+    for manifest in digests_of(&document, &["manifests"], false)? {
+        let pushed_here = oci
+            .manifests
+            .media_type(&repository, &manifest)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "the manifests failed a request");
+                OciError::Unavailable
+            })?;
+        if pushed_here.is_none() {
             return Err(OciError::ManifestBlobUnknown);
         }
     }
@@ -45,17 +57,19 @@ where
         .put(&digest, bytes.as_ref())
         .await
         .map_err(unavailable)?;
+    let subject = subject_of(&document, &digest, &media_type, bytes.len())?;
     let pushed = PushedManifest {
         repository,
         digest: digest.clone(),
         media_type,
         tag,
+        subject,
     };
     oci.manifests.record(&pushed).await.map_err(|error| {
         tracing::error!(%error, "the manifests failed a request");
         OciError::Unavailable
     })?;
-    Ok((
+    let mut response = (
         StatusCode::CREATED,
         [
             (header::LOCATION, format!("/v2/{name}/manifests/{digest}")),
@@ -65,7 +79,39 @@ where
             ),
         ],
     )
-        .into_response())
+        .into_response();
+    if let Some((subject, _)) = &pushed.subject {
+        let value = header::HeaderValue::from_str(&subject.to_string())
+            .expect("a digest is a valid header value");
+        response.headers_mut().insert("oci-subject", value);
+    }
+    Ok(response)
+}
+
+/// The subject a manifest names, and how it is listed among that subject's referrers.
+fn subject_of(
+    document: &serde_json::Value,
+    digest: &Digest,
+    media_type: &str,
+    size: usize,
+) -> Result<Option<(Digest, Referrer)>, OciError> {
+    let Some(subject) = document["subject"]["digest"].as_str() else {
+        return Ok(None);
+    };
+    let subject = subject.parse().map_err(|_| OciError::ManifestInvalid)?;
+    let artifact_type = document["artifactType"]
+        .as_str()
+        .or_else(|| document["config"]["mediaType"].as_str())
+        .map(str::to_owned);
+    let annotations = serde_json::from_value(document["annotations"].clone()).unwrap_or_default();
+    let referrer = Referrer {
+        digest: digest.clone(),
+        media_type: media_type.to_owned(),
+        size: size as u64,
+        artifact_type,
+        annotations,
+    };
+    Ok(Some((subject, referrer)))
 }
 
 /// A manifest read back by tag or digest.
@@ -194,15 +240,25 @@ fn media_type_of(headers: &HeaderMap, document: &serde_json::Value) -> Result<St
         .ok_or(OciError::ManifestInvalid)
 }
 
-/// The digests a manifest or an index points at.
-fn references(document: &serde_json::Value) -> Vec<&str> {
-    let config = document["config"]["digest"].as_str();
-    let listed = ["layers", "manifests"]
-        .into_iter()
-        .filter_map(|field| document[field].as_array())
+/// The digests listed under `fields`, and the config's when `with_config`.
+fn digests_of(
+    document: &serde_json::Value,
+    fields: &[&str],
+    with_config: bool,
+) -> Result<Vec<Digest>, OciError> {
+    let config = with_config
+        .then(|| document["config"]["digest"].as_str())
+        .flatten();
+    let listed = fields
+        .iter()
+        .filter_map(|field| document[*field].as_array())
         .flatten()
         .filter_map(|descriptor| descriptor["digest"].as_str());
-    config.into_iter().chain(listed).collect()
+    config
+        .into_iter()
+        .chain(listed)
+        .map(|digest| digest.parse().map_err(|_| OciError::ManifestInvalid))
+        .collect()
 }
 
 fn unavailable(error: BlobStoreError) -> OciError {

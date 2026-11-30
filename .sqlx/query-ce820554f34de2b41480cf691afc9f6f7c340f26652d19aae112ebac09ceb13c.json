@@ -1,0 +1,78 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT artefact.digest, referrer.media_type, referrer.size,\n                    referrer.artifact_type, referrer.annotations\n             FROM referrer\n             JOIN repository ON repository.id = referrer.repository_id\n             JOIN artefact ON artefact.id = referrer.artefact_id\n             WHERE repository.name = $1 AND referrer.subject_digest = $2\n               AND ($3::text IS NULL OR referrer.artifact_type = $3)\n             ORDER BY artefact.digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "media_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "referrer",
+            "name": "media_type"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "size",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "referrer",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "artifact_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "referrer",
+            "name": "artifact_type"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "annotations",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "referrer",
+            "name": "annotations"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "ce820554f34de2b41480cf691afc9f6f7c340f26652d19aae112ebac09ceb13c"
+}
