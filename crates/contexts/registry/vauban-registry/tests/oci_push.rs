@@ -332,3 +332,103 @@ async fn records_nothing_for_a_refused_manifest() {
         .await;
     assert!(registry.ingested(&digest).await.is_empty());
 }
+
+#[tokio::test]
+async fn serves_back_a_blob_it_holds() {
+    let registry = Registry::start().await;
+    let (digest, content) = registry.stored_blob(1024).await;
+    let response = registry
+        .send(
+            Method::GET,
+            &format!("/v2/{}/blobs/{digest}", registry.name),
+            &[],
+            Vec::new(),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(
+        response.header("docker-content-digest"),
+        Some(digest.as_str())
+    );
+    assert_eq!(response.body, content);
+}
+
+#[tokio::test]
+async fn answers_blob_unknown_for_a_blob_it_does_not_hold() {
+    let registry = Registry::start().await;
+    let (digest, _) = blob(1024);
+    let response = registry
+        .send(
+            Method::GET,
+            &format!("/v2/{}/blobs/{digest}", registry.name),
+            &[],
+            Vec::new(),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    assert_eq!(response.error_code(), Some("BLOB_UNKNOWN".to_owned()));
+}
+
+#[tokio::test]
+async fn serves_back_a_pushed_manifest_by_its_digest() {
+    let registry = Registry::start().await;
+    let (manifest, digest) = registry.image_manifest().await;
+    let uri = format!("/v2/{}/manifests/{digest}", registry.name);
+    registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_MANIFEST)],
+            manifest.clone(),
+        )
+        .await;
+    let response = registry.send(Method::GET, &uri, &[], Vec::new()).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.header("content-type"), Some(OCI_MANIFEST));
+    assert_eq!(
+        response.header("docker-content-digest"),
+        Some(digest.as_str())
+    );
+    assert_eq!(response.body, manifest);
+}
+
+#[tokio::test]
+async fn answers_manifest_unknown_for_a_manifest_never_pushed_here() {
+    let registry = Registry::start().await;
+    let (digest, _) = blob(64);
+    let uri = format!("/v2/{}/manifests/{digest}", registry.name);
+    let response = registry.send(Method::GET, &uri, &[], Vec::new()).await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    assert_eq!(response.error_code(), Some("MANIFEST_UNKNOWN".to_owned()));
+}
+
+#[tokio::test]
+async fn serves_back_a_pushed_manifest_by_its_tag() {
+    let registry = Registry::start().await;
+    let (manifest, digest) = registry.image_manifest().await;
+    let uri = format!("/v2/{}/manifests/v1", registry.name);
+    registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_MANIFEST)],
+            manifest.clone(),
+        )
+        .await;
+    let response = registry.send(Method::GET, &uri, &[], Vec::new()).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(
+        response.header("docker-content-digest"),
+        Some(digest.as_str())
+    );
+    assert_eq!(response.body, manifest);
+}
+
+#[tokio::test]
+async fn answers_manifest_unknown_for_a_tag_never_pushed_here() {
+    let registry = Registry::start().await;
+    let uri = format!("/v2/{}/manifests/never-pushed", registry.name);
+    let response = registry.send(Method::GET, &uri, &[], Vec::new()).await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    assert_eq!(response.error_code(), Some("MANIFEST_UNKNOWN".to_owned()));
+}

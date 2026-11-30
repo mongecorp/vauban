@@ -4,7 +4,9 @@ use sqlx::{PgConnection, PgPool};
 
 use crate::application::port::{Manifests, ManifestsError};
 use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested};
-use crate::domain::PushedManifest;
+use vauban_storage::contract::Digest;
+
+use crate::domain::{PushedManifest, RepositoryName, TagName};
 
 pub struct PostgresManifests {
     pool: PgPool,
@@ -21,6 +23,47 @@ impl Manifests for PostgresManifests {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         record(&mut transaction, manifest).await?;
         transaction.commit().await.map_err(unavailable)
+    }
+
+    async fn tagged(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+    ) -> Result<Option<Digest>, ManifestsError> {
+        let digest = sqlx::query_scalar!(
+            "SELECT artefact.digest
+             FROM tag
+             JOIN repository ON repository.id = tag.repository_id
+             JOIN artefact ON artefact.id = tag.artefact_id
+             WHERE repository.name = $1 AND tag.name = $2",
+            repository.to_string(),
+            tag.to_string(),
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        digest
+            .map(|digest| digest.parse().map_err(unavailable))
+            .transpose()
+    }
+
+    async fn media_type(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> Result<Option<String>, ManifestsError> {
+        sqlx::query_scalar!(
+            "SELECT manifest.media_type
+             FROM manifest
+             JOIN repository ON repository.id = manifest.repository_id
+             JOIN artefact ON artefact.id = manifest.artefact_id
+             WHERE repository.name = $1 AND artefact.digest = $2",
+            repository.to_string(),
+            digest.to_string(),
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)
     }
 }
 

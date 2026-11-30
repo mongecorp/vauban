@@ -14,6 +14,7 @@ pub(super) enum OciError {
     BlobUploadInvalid,
     ManifestInvalid,
     ManifestBlobUnknown,
+    ManifestUnknown,
     Unsupported,
     Unavailable,
 }
@@ -60,6 +61,11 @@ impl OciError {
                 StatusCode::BAD_REQUEST,
                 "MANIFEST_BLOB_UNKNOWN",
                 "manifest references a blob unknown to registry",
+            ),
+            Self::ManifestUnknown => (
+                StatusCode::NOT_FOUND,
+                "MANIFEST_UNKNOWN",
+                "manifest unknown to registry",
             ),
             Self::Unsupported => (
                 StatusCode::METHOD_NOT_ALLOWED,

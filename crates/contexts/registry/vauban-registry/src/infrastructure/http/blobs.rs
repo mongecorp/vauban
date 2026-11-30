@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use axum::body::Body;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use tokio_util::io::ReaderStream;
 use vauban_storage::contract::{
     BlobStore, BlobStoreError, BlobUploads, Digest, UploadError, UploadId,
 };
@@ -121,6 +122,29 @@ pub(super) async fn exists<R: Repositories, M, S: BlobStore + BlobUploads>(
             ),
         ],
         Body::empty(),
+    )
+        .into_response())
+}
+
+pub(super) async fn fetch<R: Repositories, M, S: BlobStore + BlobUploads>(
+    oci: &Oci<R, M, S>,
+    name: &str,
+    digest: &str,
+) -> Answer {
+    oci.declared(name).await?;
+    let digest = parse_digest(digest)?;
+    let blob = oci.store.get(&digest).await.map_err(unavailable)?;
+    let blob = blob.ok_or(OciError::BlobUnknown)?;
+    Ok((
+        [
+            (header::CONTENT_LENGTH, blob.size.to_string()),
+            (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
+            (
+                header::HeaderName::from_static("docker-content-digest"),
+                digest.to_string(),
+            ),
+        ],
+        Body::from_stream(ReaderStream::new(blob.content)),
     )
         .into_response())
 }

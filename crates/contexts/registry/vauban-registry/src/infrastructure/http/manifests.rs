@@ -9,7 +9,7 @@ use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
 use super::Oci;
 use super::error::OciError;
 use crate::application::port::{Manifests, Repositories};
-use crate::domain::{PushedManifest, TagName};
+use crate::domain::{PushedManifest, RepositoryName, TagName};
 
 /// The size registries commonly accept for one manifest.
 const LARGEST_MANIFEST: usize = 4 * 1024 * 1024;
@@ -66,6 +66,71 @@ where
         ],
     )
         .into_response())
+}
+
+/// A manifest read back by tag or digest.
+pub(super) async fn get<R, M, S>(
+    oci: &Oci<R, M, S>,
+    name: &str,
+    reference: &str,
+) -> Result<Response, OciError>
+where
+    R: Repositories,
+    M: Manifests,
+    S: BlobStore + BlobUploads,
+{
+    let repository = oci.declared(name).await?;
+    let digest = resolve(oci, &repository, reference).await?;
+    let media_type = oci
+        .manifests
+        .media_type(&repository, &digest)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "the manifests failed a request");
+            OciError::Unavailable
+        })?
+        .ok_or(OciError::ManifestUnknown)?;
+    let blob = oci.store.get(&digest).await.map_err(unavailable)?;
+    let mut bytes = Vec::new();
+    let mut content = blob.ok_or(OciError::ManifestUnknown)?.content;
+    tokio::io::AsyncReadExt::read_to_end(&mut content, &mut bytes)
+        .await
+        .map_err(|error| {
+            unavailable(vauban_storage::contract::BlobStoreError::UnreadableContent(
+                error,
+            ))
+        })?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, media_type),
+            (
+                header::HeaderName::from_static("docker-content-digest"),
+                digest.to_string(),
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+async fn resolve<R, M: Manifests, S>(
+    oci: &Oci<R, M, S>,
+    repository: &RepositoryName,
+    reference: &str,
+) -> Result<Digest, OciError> {
+    if let Ok(digest) = reference.parse() {
+        return Ok(digest);
+    }
+    let tag: TagName = reference.parse().map_err(|_| OciError::ManifestUnknown)?;
+    let tagged = oci
+        .manifests
+        .tagged(repository, &tag)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "the manifests failed a request");
+            OciError::Unavailable
+        })?;
+    tagged.ok_or(OciError::ManifestUnknown)
 }
 
 fn digest_of(bytes: &[u8]) -> Digest {

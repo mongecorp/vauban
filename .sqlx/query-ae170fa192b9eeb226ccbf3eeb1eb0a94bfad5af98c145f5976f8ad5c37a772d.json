@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT manifest.media_type\n             FROM manifest\n             JOIN repository ON repository.id = manifest.repository_id\n             JOIN artefact ON artefact.id = manifest.artefact_id\n             WHERE repository.name = $1 AND artefact.digest = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "media_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "manifest",
+            "name": "media_type"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ae170fa192b9eeb226ccbf3eeb1eb0a94bfad5af98c145f5976f8ad5c37a772d"
+}
