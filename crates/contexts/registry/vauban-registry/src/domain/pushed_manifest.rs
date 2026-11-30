@@ -1,6 +1,6 @@
 use vauban_storage::contract::Digest;
 
-use super::{RepositoryName, TagName};
+use super::{Referrer, RepositoryName, TagName};
 
 /// A manifest whose bytes and referenced blobs are durable, to be recorded under its repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -9,4 +9,6 @@ pub struct PushedManifest {
     pub digest: Digest,
     pub media_type: String,
     pub tag: Option<TagName>,
+    /// The digest this manifest refers to, and how it is listed among that subject's referrers.
+    pub subject: Option<(Digest, Referrer)>,
 }
