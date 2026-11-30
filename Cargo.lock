@@ -2765,6 +2765,10 @@ dependencies = [
 name = "vauban-registry"
 version = "0.1.0"
 dependencies = [
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "uuid",
  "vauban-ecosystem",
  "vauban-outbox",
  "vauban-storage",
