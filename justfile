@@ -9,6 +9,15 @@ export SQLX_OFFLINE := "true"
 export VAUBAN_MIGRATION_DATABASE_URL := env_var_or_default("VAUBAN_MIGRATION_DATABASE_URL", \
   "postgres://vauban_migration:migration_pw@localhost:5432/vauban")
 
+# Garage from `just up`; development values only.
+export VAUBAN_S3_ENDPOINT := env_var_or_default("VAUBAN_S3_ENDPOINT", "http://localhost:9000")
+export VAUBAN_S3_REGION := env_var_or_default("VAUBAN_S3_REGION", "garage")
+export VAUBAN_S3_BUCKET := env_var_or_default("VAUBAN_S3_BUCKET", "vauban")
+export VAUBAN_S3_ACCESS_KEY_ID := env_var_or_default("VAUBAN_S3_ACCESS_KEY_ID", \
+  "GK00000000000000000000000a")
+export VAUBAN_S3_SECRET_ACCESS_KEY := env_var_or_default("VAUBAN_S3_SECRET_ACCESS_KEY", \
+  "0000000000000000000000000000000000000000000000000000000000000000")
+
 PG_FLOOR := "14"
 
 REGISTRY := env_var_or_default("VAUBAN_REGISTRY", "ghcr.io/mongecorp")

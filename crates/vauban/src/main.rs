@@ -1,8 +1,14 @@
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use axum::Router;
 use clap::Parser;
 use sqlx::postgres::PgPoolOptions;
+use vauban_registry::application::declare_repositories;
+use vauban_registry::domain::RepositoryName;
+use vauban_registry::infrastructure::http::{self as oci, Oci};
+use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
+use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings};
 
 #[derive(clap::Parser)]
 #[command(name = "vauban", version)]
@@ -11,6 +17,8 @@ enum Cmd {
     Serve {
         #[arg(long, env = "VAUBAN_LISTEN", default_value = "0.0.0.0:8080")]
         listen: SocketAddr,
+        #[command(flatten)]
+        registry: RegistrySettings,
     },
     /// Outbox consumer: extraction, verification, matching, finding writes.
     Work,
@@ -26,10 +34,32 @@ enum Cmd {
     DumpOpenapi,
 }
 
+/// The OCI registry at `/v2`: off until identity guards push (epic 4).
+#[derive(clap::Args)]
+struct RegistrySettings {
+    #[arg(long, env = "VAUBAN_OCI_ENABLED")]
+    oci_enabled: bool,
+    #[arg(long, env = "DATABASE_URL")]
+    database_url: Option<String>,
+    /// The local OCI repositories to declare, comma-separated.
+    #[arg(long, env = "VAUBAN_REPOSITORIES", value_delimiter = ',')]
+    repositories: Vec<String>,
+    #[arg(long, env = "VAUBAN_S3_ENDPOINT")]
+    s3_endpoint: Option<String>,
+    #[arg(long, env = "VAUBAN_S3_REGION")]
+    s3_region: Option<String>,
+    #[arg(long, env = "VAUBAN_S3_BUCKET")]
+    s3_bucket: Option<String>,
+    #[arg(long, env = "VAUBAN_S3_ACCESS_KEY_ID")]
+    s3_access_key_id: Option<String>,
+    #[arg(long, env = "VAUBAN_S3_SECRET_ACCESS_KEY", hide_env_values = true)]
+    s3_secret_access_key: Option<String>,
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match Cmd::parse() {
-        Cmd::Serve { listen } => serve(listen).await,
+        Cmd::Serve { listen, registry } => serve(listen, registry).await,
         Cmd::Work => Err("`work` is not implemented yet".into()),
         Cmd::Maintain => Err("`maintain` is not implemented yet".into()),
         Cmd::Migrate { database_url } => migrate(&database_url).await,
@@ -37,8 +67,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
-async fn serve(listen: SocketAddr) -> Result<(), Box<dyn std::error::Error>> {
-    let app: Router = vauban_api::router();
+async fn serve(
+    listen: SocketAddr,
+    registry: RegistrySettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut app: Router = vauban_api::router();
+    if registry.oci_enabled {
+        app = app.merge(oci_registry(registry).await?);
+    }
 
     let listener = tokio::net::TcpListener::bind(listen).await?;
     println!("vauban serve listening on {}", listener.local_addr()?);
@@ -50,6 +86,35 @@ async fn serve(listen: SocketAddr) -> Result<(), Box<dyn std::error::Error>> {
         .await?;
 
     Ok(())
+}
+
+async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std::error::Error>> {
+    let database_url = required(settings.database_url, "DATABASE_URL")?;
+    let pool = PgPoolOptions::new().connect(&database_url).await?;
+    let repositories = PostgresRepositories::new(pool.clone());
+    let names = settings
+        .repositories
+        .iter()
+        .map(|name| name.parse())
+        .collect::<Result<Vec<RepositoryName>, _>>()?;
+    declare_repositories(&repositories, &names).await?;
+    let store = S3BlobStore::connect(S3Settings {
+        endpoint: required(settings.s3_endpoint, "VAUBAN_S3_ENDPOINT")?,
+        region: required(settings.s3_region, "VAUBAN_S3_REGION")?,
+        bucket: required(settings.s3_bucket, "VAUBAN_S3_BUCKET")?,
+        access_key_id: required(settings.s3_access_key_id, "VAUBAN_S3_ACCESS_KEY_ID")?,
+        secret_access_key: required(settings.s3_secret_access_key, "VAUBAN_S3_SECRET_ACCESS_KEY")?,
+    });
+    let manifests = PostgresManifests::new(pool);
+    Ok(oci::router(Oci::new(
+        repositories,
+        manifests,
+        Arc::new(store),
+    )))
+}
+
+fn required(value: Option<String>, name: &str) -> Result<String, String> {
+    value.ok_or_else(|| format!("{name} must be set when VAUBAN_OCI_ENABLED is"))
 }
 
 async fn migrate(database_url: &str) -> Result<(), Box<dyn std::error::Error>> {
