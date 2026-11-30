@@ -91,7 +91,8 @@ airgap-test:
 web-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    docker build -t vauban-web:check web
+    docker buildx build --load --tag vauban-web:check \
+      --cache-from "type=registry,ref={{ REGISTRY }}/vauban-web:buildcache" web
     container=$(docker run -d --rm -p 127.0.0.1::8080 vauban-web:check)
     trap 'docker stop "$container" >/dev/null' EXIT
     port=$(docker port "$container" 8080/tcp | head -1 | cut -d: -f2)
@@ -116,17 +117,62 @@ sign:
     cosign sign --yes vauban-web:latest
     cosign attest --yes --predicate dist/sbom-web-image.json --type cyclonedx vauban-web:latest
 
+# The pull request's images, named for the content they were built from rather than the commit.
+candidates:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tree="tree-$(git rev-parse --short=12 'HEAD^{tree}')"
+    for image in vauban:. vauban-web:web; do
+      name="${image%%:*}"
+      docker buildx build --push --tag "{{ REGISTRY }}/$name-ci:$tree" \
+        --cache-from "type=registry,ref={{ REGISTRY }}/$name:buildcache" "${image#*:}"
+    done
+
+# Deletes candidate images nobody has pushed to for `days`; released images live in other packages.
+prune-candidates days="14":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    owner="$(basename "{{ REGISTRY }}")"
+    cutoff=$(( $(date +%s) - {{ days }} * 86400 ))
+    for package in vauban-ci vauban-web-ci; do
+      versions="orgs/$owner/packages/container/$package/versions"
+      if ! gh api "orgs/$owner/packages/container/$package" >/dev/null 2>&1; then
+        echo "→ $package: not published yet"
+        continue
+      fi
+      expired=()
+      for page in $(seq 1 100); do
+        listed=$(gh api "$versions?per_page=100&page=$page")
+        [[ $(jq length <<<"$listed") == 0 ]] && break
+        expired+=($(jq -r --argjson cutoff "$cutoff" \
+          '.[] | select((.updated_at | fromdateiso8601) < $cutoff) | .id' <<<"$listed"))
+      done
+      for id in "${expired[@]}"; do
+        gh api -X DELETE "$versions/$id"
+      done
+      echo "→ $package: pruned ${#expired[@]}"
+    done
+
+# Re-tags the candidate CI built for this exact tree; builds only when there is none.
 publish build_number:
     #!/usr/bin/env bash
     set -euo pipefail
     tag="sha-$(git rev-parse --short=12 HEAD)"
+    tree="tree-$(git rev-parse --short=12 'HEAD^{tree}')"
     chart_version="$(helm show chart deploy/chart/vauban | sed -n 's/^version: //p')-main.{{ build_number }}"
-    docker buildx build --push --tag "{{ REGISTRY }}/vauban:$tag" \
-      --cache-from "type=registry,ref={{ REGISTRY }}/vauban:buildcache" \
-      --cache-to "type=registry,ref={{ REGISTRY }}/vauban:buildcache,mode=max" .
-    docker buildx build --push --tag "{{ REGISTRY }}/vauban-web:$tag" \
-      --cache-from "type=registry,ref={{ REGISTRY }}/vauban-web:buildcache" \
-      --cache-to "type=registry,ref={{ REGISTRY }}/vauban-web:buildcache,mode=max" web
+    for image in vauban:. vauban-web:web; do
+      name="${image%%:*}"
+      candidate="{{ REGISTRY }}/$name-ci:$tree"
+      if docker buildx imagetools inspect "$candidate" >/dev/null 2>&1; then
+        echo "→ $name: reusing $candidate"
+        docker buildx imagetools create --tag "{{ REGISTRY }}/$name:$tag" "$candidate"
+        continue
+      fi
+      echo "→ $name: no candidate for $tree, building"
+      docker buildx build --push --tag "{{ REGISTRY }}/$name:$tag" \
+        --cache-from "type=registry,ref={{ REGISTRY }}/$name:buildcache" \
+        --cache-to "type=registry,ref={{ REGISTRY }}/$name:buildcache,mode=max" "${image#*:}"
+    done
     helm package deploy/chart/vauban --version "$chart_version" --app-version "$tag" --destination dist
     helm push "dist/vauban-$chart_version.tgz" "oci://{{ REGISTRY }}/charts"
 

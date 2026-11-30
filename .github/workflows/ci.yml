@@ -14,6 +14,9 @@ concurrency:
 jobs:
   gate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v7
 
@@ -38,6 +41,9 @@ jobs:
             "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
           tar -xzf /tmp/oasdiff.tar.gz -C /tmp oasdiff
           sudo install -m755 /tmp/oasdiff /usr/local/bin/oasdiff
+
+      - uses: docker/login-action@v4
+        with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
 
       - name: allow unprivileged user namespaces
         run: sudo sysctl -e -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -68,6 +74,20 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: failure()
         with: { name: playwright-report, path: web/playwright-report/, retention-days: 7 }
+
+  candidates:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: extractions/setup-just@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+      - run: just candidates
 
   publish:
     needs: gate
