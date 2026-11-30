@@ -23,7 +23,7 @@ impl BlobLedger for PostgresBlobLedger {
             "SELECT digest FROM blob
              WHERE reference_count = 0 AND (is_deleting OR unreferenced_since < $1)
              ORDER BY digest",
-            chrono::DateTime::<chrono::Utc>::from(cutoff),
+            time::OffsetDateTime::from(cutoff),
         )
         .fetch_all(&self.pool)
         .await
@@ -40,7 +40,7 @@ impl BlobLedger for PostgresBlobLedger {
             r#"SELECT reference_count = 0 AND (is_deleting OR unreferenced_since < $2) AS "is_collectable!"
                FROM blob WHERE digest = $1 FOR UPDATE"#,
             digest.to_string(),
-            chrono::DateTime::<chrono::Utc>::from(cutoff),
+            time::OffsetDateTime::from(cutoff),
         )
         .fetch_optional(&mut *transaction)
         .await
