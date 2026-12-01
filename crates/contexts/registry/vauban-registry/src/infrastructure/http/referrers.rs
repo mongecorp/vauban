@@ -9,18 +9,18 @@ use vauban_storage::contract::Digest;
 
 use super::Oci;
 use super::error::OciError;
-use crate::application::port::{Manifests, Repositories};
+use crate::application::port::{Manifests, ReadAccess, Repositories};
 use crate::domain::Referrer;
 
 const OCI_INDEX: &str = "application/vnd.oci.image.index.v1+json";
 
-pub(super) async fn list<R: Repositories, M: Manifests, S, T>(
-    oci: &Oci<R, M, S, T>,
+pub(super) async fn list<R: Repositories, M: Manifests, S, T, G: ReadAccess>(
+    oci: &Oci<R, M, S, T, G>,
     name: &str,
     subject: &str,
     query: &HashMap<String, String>,
 ) -> Result<Response, OciError> {
-    let repository = oci.declared(name).await?;
+    let repository = oci.readable(name).await?;
     let repository = repository.name();
     let subject: Digest = subject.parse().map_err(|_| OciError::DigestInvalid)?;
     let artifact_type = query.get("artifactType").map(String::as_str);

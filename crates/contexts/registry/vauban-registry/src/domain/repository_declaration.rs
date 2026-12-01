@@ -11,6 +11,8 @@ pub struct RepositoryDeclaration {
     pub name: RepositoryName,
     pub kind: DeclaredKind,
     pub rules: RepositoryRules,
+    /// Whether anyone may read it without a credential; a grant, not a rule the registry keeps.
+    pub is_anonymous_readable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +34,8 @@ pub enum InvalidDeclaration {
     Rule(#[from] UnknownRule),
 }
 
+const ANONYMOUS_READ: &str = "anonymous-read";
+
 impl FromStr for RepositoryDeclaration {
     type Err = InvalidDeclaration;
 
@@ -41,10 +45,13 @@ impl FromStr for RepositoryDeclaration {
             Some((name, declared)) => (name, declared.parse()?),
             None => (repository, DeclaredKind::Local),
         };
+        let (anonymous_read, kept): (Vec<_>, Vec<_>) =
+            rules.split(';').partition(|rule| *rule == ANONYMOUS_READ);
         Ok(Self {
             name: name.parse()?,
             kind,
-            rules: rules.parse()?,
+            rules: kept.join(";").parse()?,
+            is_anonymous_readable: !anonymous_read.is_empty(),
         })
     }
 }
@@ -112,6 +119,14 @@ mod tests {
             DeclaredKind::Remote("https://registry-1.docker.io".parse().unwrap())
         );
         assert!(!declared("team/app").rules.is_immutable);
+    }
+
+    #[test]
+    fn anonymous_read_is_declared_among_the_rules_and_off_unless_it_is() {
+        let public = declared("public/app;anonymous-read;immutable");
+        assert!(public.is_anonymous_readable);
+        assert!(public.rules.is_immutable);
+        assert!(!declared("team/app;immutable").is_anonymous_readable);
     }
 
     #[test]

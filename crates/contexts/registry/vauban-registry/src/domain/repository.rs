@@ -36,6 +36,7 @@ pub struct Repository {
     upstream: Option<Upstream>,
     members: Vec<RepositoryName>,
     rules: RepositoryRules,
+    declared_by: Option<RepositoryId>,
 }
 
 impl Repository {
@@ -49,6 +50,7 @@ impl Repository {
             upstream: None,
             members: Vec::new(),
             rules: RepositoryRules::default(),
+            declared_by: None,
         }
     }
 
@@ -91,6 +93,34 @@ impl Repository {
             upstream,
             members,
             rules: RepositoryRules::default(),
+            declared_by: None,
+        }
+    }
+
+    /// The same repository, reached below `declared` and answering to its authority.
+    pub fn below(self, declared: &Repository) -> Self {
+        Self {
+            declared_by: Some(declared.authority()),
+            ..self
+        }
+    }
+
+    /// The declared repository whose grants decide who may use this one: itself, unless it was
+    /// reached below a declared remote or virtual repository.
+    pub fn authority(&self) -> RepositoryId {
+        self.declared_by.unwrap_or(self.id)
+    }
+
+    /// The declared repository this one was reached below, if any.
+    pub fn declared_by(&self) -> Option<RepositoryId> {
+        self.declared_by
+    }
+
+    /// The same repository, answering to the declared one it was kept below, if any.
+    pub fn with_declared_by(self, declared_by: Option<RepositoryId>) -> Self {
+        Self {
+            declared_by,
+            ..self
         }
     }
 
@@ -148,6 +178,39 @@ mod tests {
         assert_eq!(repository.kind(), RepositoryKind::Local);
         assert_eq!(repository.ecosystem(), Ecosystem::Oci);
         assert_eq!(repository.name().to_string(), "library/nginx");
+    }
+
+    fn dockerhub() -> Repository {
+        Repository::remote(
+            "dockerhub".parse().unwrap(),
+            Ecosystem::Oci,
+            "registry-1.docker.io".parse().unwrap(),
+        )
+    }
+
+    #[test]
+    fn a_declared_repository_is_its_own_authority() {
+        let repository = local_repository();
+        assert_eq!(repository.authority(), repository.id());
+    }
+
+    #[test]
+    fn a_repository_below_a_declared_one_answers_to_the_declared_one() {
+        let declared = dockerhub();
+        let below = Repository::remote(
+            "dockerhub/library/alpine".parse().unwrap(),
+            Ecosystem::Oci,
+            "registry-1.docker.io/library/alpine".parse().unwrap(),
+        )
+        .below(&declared);
+        assert_eq!(below.authority(), declared.id());
+    }
+
+    #[test]
+    fn a_repository_below_one_below_answers_to_the_first_declared() {
+        let declared = dockerhub();
+        let middle = local_repository().below(&declared);
+        assert_eq!(local_repository().below(&middle).authority(), declared.id());
     }
 
     #[test]

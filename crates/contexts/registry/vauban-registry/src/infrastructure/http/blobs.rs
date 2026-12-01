@@ -12,12 +12,12 @@ use vauban_storage::contract::{
 
 use super::error::OciError;
 use super::{Oci, content};
-use crate::application::port::{Manifests, Repositories};
+use crate::application::port::{Manifests, ReadAccess, Repositories};
 
 type Answer = Result<Response, OciError>;
 
-pub(super) async fn start<R: Repositories, M: Manifests, S: BlobStore + BlobUploads, T>(
-    oci: &Oci<R, M, S, T>,
+pub(super) async fn start<R: Repositories, M: Manifests, S: BlobStore + BlobUploads, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     name: &str,
     query: &HashMap<String, String>,
     body: Body,
@@ -54,8 +54,8 @@ pub(super) async fn start<R: Repositories, M: Manifests, S: BlobStore + BlobUplo
     finish(oci, name, upload, &digest).await
 }
 
-pub(super) async fn append<R: Repositories, M, S: BlobStore + BlobUploads, T>(
-    oci: &Oci<R, M, S, T>,
+pub(super) async fn append<R: Repositories, M, S: BlobStore + BlobUploads, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     name: &str,
     upload: &str,
     headers: &HeaderMap,
@@ -75,8 +75,8 @@ pub(super) async fn append<R: Repositories, M, S: BlobStore + BlobUploads, T>(
     }
 }
 
-pub(super) async fn close<R: Repositories, M, S: BlobStore + BlobUploads, T>(
-    oci: &Oci<R, M, S, T>,
+pub(super) async fn close<R: Repositories, M, S: BlobStore + BlobUploads, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     name: &str,
     upload: &str,
     query: &HashMap<String, String>,
@@ -93,8 +93,8 @@ pub(super) async fn close<R: Repositories, M, S: BlobStore + BlobUploads, T>(
     finish(oci, name, upload, &digest).await
 }
 
-pub(super) async fn progress<R: Repositories, M, S: BlobStore + BlobUploads, T>(
-    oci: &Oci<R, M, S, T>,
+pub(super) async fn progress<R: Repositories, M, S: BlobStore + BlobUploads, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     name: &str,
     upload: &str,
 ) -> Answer {
@@ -106,8 +106,8 @@ pub(super) async fn progress<R: Repositories, M, S: BlobStore + BlobUploads, T>(
     Ok(response)
 }
 
-pub(super) async fn cancel<R: Repositories, M, S: BlobStore + BlobUploads, T>(
-    oci: &Oci<R, M, S, T>,
+pub(super) async fn cancel<R: Repositories, M, S: BlobStore + BlobUploads, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     name: &str,
     upload: &str,
 ) -> Answer {
@@ -117,12 +117,12 @@ pub(super) async fn cancel<R: Repositories, M, S: BlobStore + BlobUploads, T>(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-pub(super) async fn exists<R: Repositories, M, S: BlobStore + BlobUploads, T>(
-    oci: &Oci<R, M, S, T>,
+pub(super) async fn exists<R: Repositories, M, S: BlobStore + BlobUploads, T, G: ReadAccess>(
+    oci: &Oci<R, M, S, T, G>,
     name: &str,
     digest: &str,
 ) -> Answer {
-    oci.declared(name).await?;
+    oci.readable(name).await?;
     let digest = parse_digest(digest)?;
     let blob = oci.store.get(&digest).await.map_err(unavailable)?;
     let blob = blob.ok_or(OciError::BlobUnknown)?;
@@ -139,12 +139,12 @@ pub(super) async fn exists<R: Repositories, M, S: BlobStore + BlobUploads, T>(
         .into_response())
 }
 
-pub(super) async fn fetch<R: Repositories, M, S: BlobStore + BlobUploads, T>(
-    oci: &Oci<R, M, S, T>,
+pub(super) async fn fetch<R: Repositories, M, S: BlobStore + BlobUploads, T, G: ReadAccess>(
+    oci: &Oci<R, M, S, T, G>,
     name: &str,
     digest: &str,
 ) -> Answer {
-    oci.declared(name).await?;
+    oci.readable(name).await?;
     let digest = parse_digest(digest)?;
     let blob = oci.store.get(&digest).await.map_err(unavailable)?;
     let blob = blob.ok_or(OciError::BlobUnknown)?;
@@ -162,8 +162,8 @@ pub(super) async fn fetch<R: Repositories, M, S: BlobStore + BlobUploads, T>(
         .into_response())
 }
 
-async fn finish<R: Repositories, M, S: BlobStore + BlobUploads, T>(
-    oci: &Oci<R, M, S, T>,
+async fn finish<R: Repositories, M, S: BlobStore + BlobUploads, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     name: &str,
     upload: UploadId,
     digest: &Digest,
