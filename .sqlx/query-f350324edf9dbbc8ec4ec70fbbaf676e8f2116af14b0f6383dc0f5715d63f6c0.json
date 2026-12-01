@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO upstream_divergence (repository_id, tag, cached_artefact_id, upstream_digest)\n             SELECT repository.id, $2, artefact.id, $4\n             FROM repository, artefact\n             WHERE repository.name = $1 AND artefact.digest = $3\n             ON CONFLICT (repository_id, tag, upstream_digest) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f350324edf9dbbc8ec4ec70fbbaf676e8f2116af14b0f6383dc0f5715d63f6c0"
+}

@@ -136,9 +136,9 @@ async fn dispatch<R, M, S>(
     body: Body,
 ) -> Response
 where
-    R: Repositories,
-    M: Manifests,
-    S: BlobStore + BlobUploads,
+    R: Repositories + 'static,
+    M: Manifests + 'static,
+    S: BlobStore + BlobUploads + 'static,
 {
     let Some(endpoint) = route::endpoint(&path) else {
         return StatusCode::NOT_FOUND.into_response();
@@ -160,7 +160,11 @@ where
         (Endpoint::Blob { name, digest }, Method::HEAD) => blobs::exists(&oci, name, digest).await,
         (Endpoint::Blob { name, digest }, Method::GET) => blobs::fetch(&oci, name, digest).await,
         (Endpoint::Manifest { name, reference }, Method::GET) => {
-            manifests::get(&oci, name, reference).await
+            let answer = manifests::get(&oci, name, reference).await;
+            if answer.is_ok() {
+                remote::watch_tag(oci.clone(), name.to_owned(), reference.to_owned());
+            }
+            answer
         }
         (Endpoint::Manifest { name, reference }, Method::HEAD) => {
             manifests::head(&oci, name, reference).await

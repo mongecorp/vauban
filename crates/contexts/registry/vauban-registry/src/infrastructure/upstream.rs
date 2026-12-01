@@ -66,6 +66,30 @@ impl HttpUpstream {
         Ok(Some(UpstreamManifest { media_type, bytes }))
     }
 
+    /// The digest the upstream's `tag` points at now, as its `Docker-Content-Digest` says.
+    pub async fn tagged(
+        &self,
+        upstream: &Upstream,
+        repository: &str,
+        tag: &str,
+    ) -> Result<Option<Digest>, UpstreamError> {
+        let url = format!("{}/v2/{repository}/manifests/{tag}", upstream.registry());
+        let response = self
+            .client
+            .head(url)
+            .header(reqwest::header::ACCEPT, MANIFEST_TYPES)
+            .send()
+            .await?;
+        let Some(response) = held(response)? else {
+            return Ok(None);
+        };
+        Ok(response
+            .headers()
+            .get("docker-content-digest")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|digest| digest.parse().ok()))
+    }
+
     /// The blob `digest` below `repository`, streamed, or none when the upstream does not hold it.
     pub async fn blob(
         &self,
