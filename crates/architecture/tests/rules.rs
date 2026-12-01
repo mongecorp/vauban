@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use quote::ToTokens;
 use syn::UseTree;
+use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use walkdir::WalkDir;
 
@@ -44,6 +46,8 @@ struct SourceFile {
     bucket: Bucket,
     layer: Layer,
     references: Vec<(usize, String)>,
+    /// The lines that match on an `Action` or compare one.
+    action_inspections: Vec<usize>,
 }
 
 fn workspace_root() -> PathBuf {
@@ -174,6 +178,7 @@ fn sources() -> Vec<SourceFile> {
         let parsed = syn::parse_file(&text).expect("parsable source");
 
         let references = references(&parsed);
+        let action_inspections = action_inspections(&parsed);
 
         files.push(SourceFile {
             layer: layer_of(&path, &crate_dir, &krate),
@@ -181,6 +186,7 @@ fn sources() -> Vec<SourceFile> {
             path: relative,
             krate,
             references,
+            action_inspections,
         });
     }
 
@@ -406,6 +412,104 @@ fn every_context_declares_the_four_layers() {
     }
 
     report(violations);
+}
+
+/// Where a file asks what an `Action` is: a pattern naming one, an `==` or `!=` with one, or a
+/// `matches!` over one.
+fn action_inspections(parsed: &syn::File) -> Vec<usize> {
+    let mut inspections = ActionInspections::default();
+    inspections.visit_file(parsed);
+    inspections.lines
+}
+
+#[derive(Default)]
+struct ActionInspections {
+    lines: Vec<usize>,
+}
+
+fn names_an_action(tokens: &proc_macro2::TokenStream) -> bool {
+    tokens.to_string().contains("Action ::")
+}
+
+impl<'ast> Visit<'ast> for ActionInspections {
+    fn visit_pat(&mut self, pat: &'ast syn::Pat) {
+        let tokens = pat.to_token_stream();
+        if names_an_action(&tokens) {
+            self.lines.push(pat.span().start().line);
+        }
+        visit::visit_pat(self, pat);
+    }
+
+    fn visit_expr_binary(&mut self, binary: &'ast syn::ExprBinary) {
+        let is_comparison = matches!(binary.op, syn::BinOp::Eq(_) | syn::BinOp::Ne(_));
+        if is_comparison && names_an_action(&binary.to_token_stream()) {
+            self.lines.push(binary.span().start().line);
+        }
+        visit::visit_expr_binary(self, binary);
+    }
+
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        if mac.path.is_ident("matches") && names_an_action(&mac.tokens) {
+            self.lines.push(mac.path.span().start().line);
+        }
+        visit::visit_macro(self, mac);
+    }
+}
+
+#[test]
+fn only_the_deciders_ask_what_an_action_is() {
+    let files = sources();
+    let mut violations = Vec::new();
+
+    for file in files
+        .iter()
+        .filter(|f| !DECIDERS.contains(&f.krate.as_str()))
+    {
+        for line in &file.action_inspections {
+            violations.push(format!(
+                "{}:{} decides on an `Action` — permission is the authorisation port's to decide",
+                file.path.display(),
+                line
+            ));
+        }
+    }
+
+    report(violations);
+}
+
+fn inspected(source: &str) -> Vec<usize> {
+    action_inspections(&syn::parse_file(source).expect("parsable source"))
+}
+
+#[test]
+fn a_match_on_an_action_is_an_inspection() {
+    assert_eq!(
+        inspected("fn f(a: Action) -> bool {\n match a { Action::Promote => true, _ => false } }"),
+        [2]
+    );
+}
+
+#[test]
+fn comparing_an_action_is_an_inspection() {
+    assert_eq!(
+        inspected("fn f(a: Action) -> bool {\n a == Action::Promote }"),
+        [2]
+    );
+}
+
+#[test]
+fn matches_over_an_action_is_an_inspection() {
+    assert_eq!(
+        inspected("fn f(a: Action) -> bool {\n matches!(a, Action::Write | Action::Promote) }"),
+        [2]
+    );
+}
+
+#[test]
+fn naming_the_action_asked_about_is_no_inspection() {
+    assert!(
+        inspected("async fn f(z: Z) { z.check(actor, Action::Read, resource).await; }").is_empty()
+    );
 }
 
 fn referenced_paths(source: &str) -> Vec<String> {
