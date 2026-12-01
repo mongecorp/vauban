@@ -16,6 +16,7 @@ use tower::ServiceExt;
 use vauban_registry::application::declare_repositories;
 use vauban_registry::infrastructure::http::{Oci, router};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
+use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::application::port::{BlobLedger, BlobLedgerError};
 use vauban_storage::contract::{BlobStore, Digest};
 use vauban_storage::domain::collect_garbage;
@@ -93,9 +94,12 @@ impl World {
             .expect("the migrated database `just up` starts");
         let name = format!("gc/{}", uuid::Uuid::now_v7().simple());
         let repositories = PostgresRepositories::new(pool.clone());
-        declare_repositories(&repositories, &[name.parse().expect("a repository name")])
-            .await
-            .expect("declared");
+        declare_repositories(
+            &repositories,
+            &[name.parse().expect("a repository declaration")],
+        )
+        .await
+        .expect("declared");
         let durable = FilesystemBlobStore::open(root.path(), 1)
             .await
             .expect("one replica");
@@ -104,6 +108,7 @@ impl World {
             repositories,
             PostgresManifests::new(pool.clone()),
             store.clone(),
+            HttpUpstream::new(),
         );
         let layers = (0..LAYERS)
             .map(|layer| {

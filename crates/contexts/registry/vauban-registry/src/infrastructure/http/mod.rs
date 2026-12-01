@@ -4,6 +4,7 @@ mod blobs;
 mod error;
 mod manifests;
 mod referrers;
+mod remote;
 mod route;
 mod tags;
 
@@ -24,36 +25,48 @@ use vauban_storage::contract::{BlobStore, BlobUploads};
 use self::error::OciError;
 use self::route::Endpoint;
 use crate::application::port::{Manifests, Repositories};
-use crate::domain::RepositoryName;
+use crate::domain::{Repository, RepositoryKind, RepositoryName};
+use crate::infrastructure::upstream::HttpUpstream;
 
 /// What the protocol answers from: the declared repositories, their manifests and the blobs.
 pub struct Oci<R, M, S> {
     repositories: R,
     manifests: M,
     store: Arc<S>,
+    upstream: HttpUpstream,
 }
 
 impl<R, M, S> Oci<R, M, S> {
-    pub fn new(repositories: R, manifests: M, store: Arc<S>) -> Self {
+    pub fn new(repositories: R, manifests: M, store: Arc<S>, upstream: HttpUpstream) -> Self {
         Self {
             repositories,
             manifests,
             store,
+            upstream,
         }
     }
 }
 
 impl<R: Repositories, M, S> Oci<R, M, S> {
     /// The repository a request names, if configuration declared it.
-    async fn declared(&self, name: &str) -> Result<RepositoryName, OciError> {
+    async fn declared(&self, name: &str) -> Result<Repository, OciError> {
         let name: RepositoryName = name.parse().map_err(|_| OciError::NameInvalid)?;
         match self.repositories.find(&name).await {
-            Ok(Some(_)) => Ok(name),
+            Ok(Some(repository)) => Ok(repository),
             Ok(None) => Err(OciError::NameUnknown),
             Err(error) => {
                 tracing::error!(%error, "the repositories failed a request");
                 Err(OciError::Unavailable)
             }
+        }
+    }
+
+    /// The repository a request pushes to: declared, and hosting what is pushed to it.
+    async fn declared_local(&self, name: &str) -> Result<Repository, OciError> {
+        let repository = self.declared(name).await?;
+        match repository.kind() {
+            RepositoryKind::Local => Ok(repository),
+            RepositoryKind::Remote => Err(OciError::Unsupported),
         }
     }
 }

@@ -1,0 +1,77 @@
+//! Remote repositories: pull-through of an upstream, kept durable from then on.
+
+mod oci;
+
+use axum::http::{Method, StatusCode};
+use oci::Registry;
+
+#[tokio::test]
+async fn pulls_a_manifest_through_from_its_upstream_on_first_request() {
+    let upstream = Registry::start().await;
+    let (manifest, digest) = upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    let response = mirror.manifest("v1").await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(
+        response.header("docker-content-digest"),
+        Some(digest.as_str())
+    );
+    assert_eq!(response.body, manifest);
+}
+
+#[tokio::test]
+async fn pulls_a_manifest_through_by_digest() {
+    let upstream = Registry::start().await;
+    let (manifest, digest) = upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    let response = mirror.manifest(&digest).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body, manifest);
+}
+
+#[tokio::test]
+async fn keeps_every_layer_of_a_manifest_it_pulled_through() {
+    let upstream = Registry::start().await;
+    let (layer, _) = upstream.stored_blob(512).await;
+    upstream.pushed_manifest_over(&layer, "v1").await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    mirror.manifest("v1").await;
+    assert!(mirror.holds_blob(&layer).await);
+}
+
+#[tokio::test]
+async fn serves_what_it_pulled_through_once_the_upstream_is_gone() {
+    let upstream = Registry::start().await;
+    let (manifest, _) = upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    mirror.manifest("v1").await;
+    served.stop();
+    let response = mirror.manifest("v1").await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body, manifest);
+}
+
+#[tokio::test]
+async fn answers_manifest_unknown_for_what_its_upstream_does_not_hold() {
+    let upstream = Registry::start().await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    let response = mirror.manifest("never-pushed").await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    assert_eq!(response.error_code(), Some("MANIFEST_UNKNOWN".to_owned()));
+}
+
+#[tokio::test]
+async fn refuses_a_push_to_a_remote_repository() {
+    let upstream = Registry::start().await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    let uri = format!("/v2/{}/blobs/uploads/", mirror.name);
+    let response = mirror.send(Method::POST, &uri, &[], Vec::new()).await;
+    assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(response.error_code(), Some("UNSUPPORTED".to_owned()));
+}

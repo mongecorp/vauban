@@ -11,14 +11,32 @@ use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_registry::application::declare_repositories;
-use vauban_registry::domain::RepositoryName;
+use vauban_registry::domain::{RepositoryDeclaration, RepositoryName};
 use vauban_registry::infrastructure::http::{Oci, router};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
+use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::contract::{BlobStore, Digest};
 
 use memory_store::MemoryStore;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+
+/// A registry served over TCP, as an upstream is.
+pub struct Served {
+    address: std::net::SocketAddr,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Served {
+    /// The upstream address of one of its repositories, as a remote is declared with it.
+    pub fn repository_url(&self, repository: &str) -> String {
+        format!("http://{}/{repository}", self.address)
+    }
+
+    pub fn stop(self) {
+        self.task.abort();
+    }
+}
 
 pub const OCI_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 pub const OCI_INDEX: &str = "application/vnd.oci.image.index.v1+json";
@@ -125,19 +143,34 @@ pub fn referrer_manifest(
 
 impl Registry {
     pub async fn start() -> Self {
+        let name = format!("push/{}", uuid::Uuid::now_v7().simple());
+        Self::declaring(name.clone(), &name).await
+    }
+
+    /// A registry whose one repository is a remote of `upstream`.
+    pub async fn mirroring(upstream: &str) -> Self {
+        let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
+        Self::declaring(name.clone(), &format!("{name}={upstream}")).await
+    }
+
+    async fn declaring(name: String, declaration: &str) -> Self {
         let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
         let pool = PgPool::connect(&url)
             .await
             .expect("the migrated database `just up` starts");
         let repositories = PostgresRepositories::new(pool.clone());
-        let name = format!("push/{}", uuid::Uuid::now_v7().simple());
-        let declared: RepositoryName = name.parse().expect("a valid repository name");
+        let declared: RepositoryDeclaration = declaration.parse().expect("a valid declaration");
         declare_repositories(&repositories, &[declared])
             .await
             .expect("the repository is declared");
         let store = std::sync::Arc::new(MemoryStore::recording_into(pool.clone()));
         let manifests = PostgresManifests::new(pool.clone());
-        let router = router(Oci::new(repositories, manifests, store.clone()));
+        let router = router(Oci::new(
+            repositories,
+            manifests,
+            store.clone(),
+            HttpUpstream::new(),
+        ));
         Self {
             name,
             router,
@@ -336,5 +369,26 @@ impl Registry {
             .execute(&self.pool)
             .await
             .expect("the blob is recorded");
+    }
+
+    /// Serves this registry on a local port, as an upstream.
+    pub async fn serve(&self) -> Served {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a local port");
+        let address = listener.local_addr().expect("a bound address");
+        let router = self.router.clone();
+        let task = tokio::spawn(async move {
+            axum::serve(listener, router)
+                .await
+                .expect("the upstream serves");
+        });
+        Served { address, task }
+    }
+
+    /// A manifest by tag or digest, read through this registry's repository.
+    pub async fn manifest(&self, reference: &str) -> Response {
+        let uri = format!("/v2/{}/manifests/{reference}", self.name);
+        self.send(Method::GET, &uri, &[], Vec::new()).await
     }
 }
