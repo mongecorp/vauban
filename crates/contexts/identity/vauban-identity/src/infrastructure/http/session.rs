@@ -1,0 +1,218 @@
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use super::{SessionApi, cookie};
+use crate::application::{self, Passwords, Principals, Sessions, SignInError, SignedInPrincipal};
+use crate::domain::Password;
+
+pub const PATH: &str = "/api/session";
+
+#[derive(Deserialize, ToSchema)]
+pub struct SignIn {
+    #[schema(example = "alex")]
+    pub name: String,
+    #[schema(format = Password)]
+    pub password: String,
+}
+
+/// The signed-in principal, and what it may do next.
+#[derive(Serialize, ToSchema)]
+pub struct SessionView {
+    pub principal: SessionPrincipal,
+    pub affordances: SessionAffordances,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SessionPrincipal {
+    pub id: uuid::Uuid,
+    #[schema(example = "alex")]
+    pub name: String,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionAffordances {
+    pub sign_out: Affordance,
+}
+
+/// A transition the server offers: the request that takes it.
+#[derive(Serialize, ToSchema)]
+pub struct Affordance {
+    #[schema(example = "DELETE")]
+    pub method: &'static str,
+    #[schema(example = "/api/session")]
+    pub href: &'static str,
+}
+
+/// An RFC 9457 problem: a stable `type`, and a `detail` a person can read.
+#[derive(Serialize, ToSchema)]
+pub struct Problem {
+    #[serde(rename = "type")]
+    #[schema(example = "urn:vauban:problem:session-required")]
+    pub kind: String,
+    pub detail: &'static str,
+    pub status: u16,
+}
+
+impl Problem {
+    pub fn new(status: StatusCode, kind: &str, detail: &'static str) -> Self {
+        Self {
+            kind: format!("urn:vauban:problem:{kind}"),
+            detail,
+            status: status.as_u16(),
+        }
+    }
+
+    fn session_required() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "session-required",
+            "Sign in to continue.",
+        )
+    }
+
+    fn unavailable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "identity-unavailable",
+            "Signing in is unavailable for now.",
+        )
+    }
+}
+
+impl IntoResponse for Problem {
+    fn into_response(self) -> Response {
+        let status = StatusCode::from_u16(self.status).expect("a problem carries a valid status");
+        (
+            status,
+            [(header::CONTENT_TYPE, "application/problem+json")],
+            Json(self),
+        )
+            .into_response()
+    }
+}
+
+fn view(principal: SignedInPrincipal) -> SessionView {
+    SessionView {
+        principal: SessionPrincipal {
+            id: principal.id.as_uuid(),
+            name: principal.name.to_string(),
+        },
+        affordances: SessionAffordances {
+            sign_out: Affordance {
+                method: "DELETE",
+                href: PATH,
+            },
+        },
+    }
+}
+
+fn refused() -> Response {
+    Problem::new(
+        StatusCode::UNAUTHORIZED,
+        "sign-in-refused",
+        "The name or the password is not right.",
+    )
+    .into_response()
+}
+
+/// Signs in, and sets the session cookie.
+#[utoipa::path(
+    post,
+    path = PATH,
+    tag = "session",
+    request_body = SignIn,
+    responses(
+        (status = 201, description = "Signed in; the cookie is set", body = SessionView,
+         headers(("Set-Cookie" = String, description = "The session cookie: HttpOnly, Secure, SameSite=Lax"))),
+        (status = 401, description = "The name or the password is not right", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 403, description = "Sent from another origin", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn sign_in<P: Principals, S: Sessions, H: Passwords>(
+    State(api): State<Arc<SessionApi<P, S, H>>>,
+    Json(request): Json<SignIn>,
+) -> Response {
+    let Ok(name) = request.name.parse() else {
+        return refused();
+    };
+    let password = Password::new(request.password);
+    match application::sign_in(
+        &api.principals,
+        &api.sessions,
+        &api.passwords,
+        &name,
+        &password,
+    )
+    .await
+    {
+        Ok(signed_in) => (
+            StatusCode::CREATED,
+            [(header::SET_COOKIE, cookie::set(&signed_in.secret))],
+            Json(view(signed_in.principal)),
+        )
+            .into_response(),
+        Err(SignInError::Refused) => refused(),
+        Err(SignInError::Store(_)) => Problem::unavailable().into_response(),
+    }
+}
+
+/// The session the cookie refers to.
+#[utoipa::path(
+    get,
+    path = PATH,
+    tag = "session",
+    responses(
+        (status = 200, description = "The signed-in principal", body = SessionView),
+        (status = 401, description = "No session, or one that has ended", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn read<P: Principals, S: Sessions, H: Passwords>(
+    State(api): State<Arc<SessionApi<P, S, H>>>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(secret) = cookie::secret_of(&headers) else {
+        return Problem::session_required().into_response();
+    };
+    match application::read_session(&api.sessions, api.lifetime, &secret).await {
+        Ok(Some(principal)) => Json(view(principal)).into_response(),
+        Ok(None) => Problem::session_required().into_response(),
+        Err(_) => Problem::unavailable().into_response(),
+    }
+}
+
+/// Signs out: the session ends everywhere, at once.
+#[utoipa::path(
+    delete,
+    path = PATH,
+    tag = "session",
+    responses(
+        (status = 204, description = "Signed out; the cookie is cleared"),
+        (status = 403, description = "Sent from another origin", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn sign_out<P: Principals, S: Sessions, H: Passwords>(
+    State(api): State<Arc<SessionApi<P, S, H>>>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(secret) = cookie::secret_of(&headers)
+        && application::sign_out(&api.sessions, &secret).await.is_err()
+    {
+        return Problem::unavailable().into_response();
+    }
+    (
+        StatusCode::NO_CONTENT,
+        [(header::SET_COOKIE, cookie::clear())],
+    )
+        .into_response()
+}

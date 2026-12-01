@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE session SET last_seen_at = now() WHERE identifier_hash = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1ffd8437905692310f5f094a480f6e4e7f643dcaff7f542c1f2c7c1b3ac2e2ca"
+}

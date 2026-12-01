@@ -9,14 +9,26 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-vauban-telemetry.workspace = true
+argon2 = "0.5"
+axum.workspace = true
+base64 = "0.22"
+getrandom = "0.4"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
 sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true }
+utoipa = { version = "6.0.0", features = ["axum_extras", "uuid"] }
 uuid.workspace = true
 vauban-identity-contract.workspace = true
+vauban-telemetry.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 sqlx.workspace = true
 time = "0.3"
 tokio.workspace = true
+tower = { version = "0.5.2", features = ["util"] }
 uuid.workspace = true
 vauban-storage.workspace = true

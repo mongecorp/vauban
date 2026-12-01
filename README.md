@@ -77,7 +77,9 @@ lists them. The ones an operator sets:
 
 | Variable | Read by | What it is |
 | --- | --- | --- |
-| `DATABASE_URL` | `serve` · `maintain` | PostgreSQL as `vauban_app` |
+| `DATABASE_URL` | `serve` · `maintain` | PostgreSQL as `vauban_app`. Set, `serve` answers the web session at `/api/session` |
+| `VAUBAN_BOOTSTRAP_PRINCIPAL` · `VAUBAN_BOOTSTRAP_PASSWORD` | `serve` | The operator's principal, created at startup unless it exists and never overwritten: changing the password here later changes nothing. No principal ships otherwise |
+| `VAUBAN_SESSION_IDLE_SECONDS` · `VAUBAN_SESSION_ABSOLUTE_SECONDS` | `serve` | How long a web session lives unused, eight hours by default, and at most, seven days by default |
 | `VAUBAN_MIGRATION_DATABASE_URL` | `migrate` · `maintain` | PostgreSQL as `vauban_migration`, the only role holding DDL; `maintain` uses it for the audit record's partitions |
 | `VAUBAN_AUDIT_DATABASE_URL` | `serve` (with the registry on) · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record |
 | `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped. Unset keeps everything: no period is decided yet |
