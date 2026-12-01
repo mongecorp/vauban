@@ -349,6 +349,38 @@ fn contexts_integrate_through_published_contracts() {
     report(violations);
 }
 
+/// The crates that answer *may they?*: the identity context standalone, the federation adapter
+/// federated, and the contract that defines the answer.
+const DECIDERS: [&str; 3] = [
+    "vauban_identity",
+    "vauban_identity_contract",
+    "vauban_federation",
+];
+
+#[test]
+fn only_an_authorisation_adapter_makes_a_decision() {
+    let files = sources();
+    let mut violations = Vec::new();
+
+    for file in files
+        .iter()
+        .filter(|f| !DECIDERS.contains(&f.krate.as_str()))
+    {
+        for (line, path) in &file.references {
+            if path.ends_with("Decision::permitted") || path.ends_with("Decision::denied") {
+                violations.push(format!(
+                    "{}:{} `{}` makes a decision — ask the authorisation port for one",
+                    file.path.display(),
+                    line,
+                    path
+                ));
+            }
+        }
+    }
+
+    report(violations);
+}
+
 #[test]
 fn every_context_declares_the_four_layers() {
     let root = workspace_root();
