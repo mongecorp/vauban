@@ -1,14 +1,19 @@
+use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::{SessionApi, cookie};
-use crate::application::{self, Passwords, Principals, Sessions, SignInError, SignedInPrincipal};
+use crate::application::{
+    self, Passwords, Principals, Sessions, SignInAttempt, SignInError, SignInThrottle,
+    SignedInPrincipal,
+};
 use crate::domain::Password;
 
 pub const PATH: &str = "/api/session";
@@ -134,26 +139,36 @@ fn refused() -> Response {
         (status = 401, description = "The name or the password is not right", body = Problem,
          content_type = "application/problem+json"),
         (status = 403, description = "Sent from another origin", body = Problem,
-         content_type = "application/problem+json")
+         content_type = "application/problem+json"),
+        (status = 429, description = "Too many attempts on the name or from the client; nothing was checked",
+         body = Problem, content_type = "application/problem+json",
+         headers(("Retry-After" = u64, description = "Seconds to wait"))),
+        (status = 503, description = "Every password check is in use", body = Problem,
+         content_type = "application/problem+json",
+         headers(("Retry-After" = u64, description = "Seconds to wait")))
     )
 )]
-pub async fn sign_in<P: Principals, S: Sessions, H: Passwords>(
-    State(api): State<Arc<SessionApi<P, S, H>>>,
+pub async fn sign_in<P: Principals, S: Sessions, H: Passwords, T: SignInThrottle>(
+    State(api): State<Arc<SessionApi<P, S, H, T>>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(request): Json<SignIn>,
 ) -> Response {
-    let Ok(name) = request.name.parse() else {
-        return refused();
-    };
     let password = Password::new(request.password);
-    match application::sign_in(
+    let attempt = SignInAttempt {
+        name: &request.name,
+        password: &password,
+        address: api.proxies.client(peer.ip(), &headers),
+    };
+    let signed_in = application::sign_in(
         &api.principals,
         &api.sessions,
         &api.passwords,
-        &name,
-        &password,
+        &api.throttle,
+        attempt,
     )
-    .await
-    {
+    .await;
+    match signed_in {
         Ok(signed_in) => (
             StatusCode::CREATED,
             [(header::SET_COOKIE, cookie::set(&signed_in.secret))],
@@ -161,8 +176,29 @@ pub async fn sign_in<P: Principals, S: Sessions, H: Passwords>(
         )
             .into_response(),
         Err(SignInError::Refused) => refused(),
+        Err(SignInError::Throttled(wait)) => come_back_after(
+            wait,
+            Problem::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "sign-in-throttled",
+                "Too many attempts. Wait before trying again.",
+            ),
+        ),
+        Err(SignInError::Busy) => come_back_after(
+            Duration::from_secs(1),
+            Problem::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "sign-in-busy",
+                "Signing in is busy. Try again in a moment.",
+            ),
+        ),
         Err(SignInError::Store(_)) => Problem::unavailable().into_response(),
     }
+}
+
+fn come_back_after(wait: Duration, problem: Problem) -> Response {
+    let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+    ([(header::RETRY_AFTER, seconds.to_string())], problem).into_response()
 }
 
 /// The session the cookie refers to.
@@ -176,8 +212,8 @@ pub async fn sign_in<P: Principals, S: Sessions, H: Passwords>(
          content_type = "application/problem+json")
     )
 )]
-pub async fn read<P: Principals, S: Sessions, H: Passwords>(
-    State(api): State<Arc<SessionApi<P, S, H>>>,
+pub async fn read<P: Principals, S: Sessions, H: Passwords, T: SignInThrottle>(
+    State(api): State<Arc<SessionApi<P, S, H, T>>>,
     headers: HeaderMap,
 ) -> Response {
     let Some(secret) = cookie::secret_of(&headers) else {
@@ -201,8 +237,8 @@ pub async fn read<P: Principals, S: Sessions, H: Passwords>(
          content_type = "application/problem+json")
     )
 )]
-pub async fn sign_out<P: Principals, S: Sessions, H: Passwords>(
-    State(api): State<Arc<SessionApi<P, S, H>>>,
+pub async fn sign_out<P: Principals, S: Sessions, H: Passwords, T: SignInThrottle>(
+    State(api): State<Arc<SessionApi<P, S, H, T>>>,
     headers: HeaderMap,
 ) -> Response {
     if let Some(secret) = cookie::secret_of(&headers)

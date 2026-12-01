@@ -4,7 +4,10 @@ use std::time::Duration;
 use vauban_identity_contract::PrincipalId;
 
 use super::SignedInPrincipal;
-use crate::domain::{Password, PasswordHash, PrincipalName, SessionHash};
+use crate::domain::{
+    Password, PasswordHash, PrincipalName, SessionHash, SessionLifetime, ThrottleKey,
+    ThrottlePolicy,
+};
 
 /// Where principals and their password credentials are kept, found by name.
 pub trait Principals: Send + Sync {
@@ -44,22 +47,61 @@ pub trait Sessions: Send + Sync {
         &self,
         session: &SessionHash,
     ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
+    /// Closes every session past `lifetime`; answers how many.
+    fn close_ended(
+        &self,
+        lifetime: SessionLifetime,
+    ) -> impl Future<Output = Result<u64, IdentityStoreError>> + Send;
 }
 
-/// The memory-hard hash passwords are stored and checked with.
+/// The memory-hard hash passwords are stored and checked with, at a bounded concurrency.
 pub trait Passwords: Send + Sync {
     fn hash(
         &self,
         password: &Password,
-    ) -> impl Future<Output = Result<PasswordHash, IdentityStoreError>> + Send;
+    ) -> impl Future<Output = Result<PasswordHash, PasswordsBusy>> + Send;
 
     /// Checks `password` against `stored`; with nothing stored, spends the same time and refuses.
     fn verify(
         &self,
         password: &Password,
         stored: Option<&PasswordHash>,
-    ) -> impl Future<Output = bool> + Send;
+    ) -> impl Future<Output = Result<bool, PasswordsBusy>> + Send;
 }
+
+/// Where sign-in attempts are counted, per key, across every replica.
+pub trait SignInThrottle: Send + Sync {
+    /// Counts an attempt against `key`, unless it must wait; answers the wait if it must.
+    fn attempt(
+        &self,
+        key: &ThrottleKey,
+        policy: &ThrottlePolicy,
+    ) -> impl Future<Output = Result<Option<Duration>, IdentityStoreError>> + Send;
+
+    /// Takes back one attempt counted against `key`.
+    fn refund(
+        &self,
+        key: &ThrottleKey,
+    ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
+    /// Forgets every attempt counted against `key`.
+    fn forgive(
+        &self,
+        key: &ThrottleKey,
+    ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
+    /// Forgets every key with no attempt for `quiet_period` and no wait left; answers how many.
+    fn forget_quiet(
+        &self,
+        quiet_period: Duration,
+    ) -> impl Future<Output = Result<u64, IdentityStoreError>> + Send;
+}
+
+/// Every password check is in use; the caller may try again shortly.
+#[derive(Debug, thiserror::Error)]
+#[error("every password check is in use")]
+pub struct PasswordsBusy;
 
 #[derive(Debug, Clone)]
 pub struct HeldCredential {

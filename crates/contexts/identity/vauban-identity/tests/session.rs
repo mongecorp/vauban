@@ -1,16 +1,23 @@
 //! The web session: `/api/session`, an opaque cookie over a server-side row.
 
+use std::net::SocketAddr;
+
 use axum::Router;
 use axum::body::{Body, to_bytes};
+use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
-use vauban_identity::application::bootstrap_principal;
+use vauban_identity::application::{
+    bootstrap_principal, close_ended_sessions, forget_quiet_attempts,
+};
 use vauban_identity::domain::{Password, SessionLifetime};
-use vauban_identity::infrastructure::http::{self, SessionApi};
+use vauban_identity::infrastructure::http::{self, SessionApi, TrustedProxies};
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
-use vauban_identity::infrastructure::postgres::{PostgresPrincipals, PostgresSessions};
+use vauban_identity::infrastructure::postgres::{
+    PostgresPrincipals, PostgresSessions, PostgresSignInThrottle,
+};
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const PASSWORD: &str = "correct horse battery staple";
@@ -25,6 +32,8 @@ async fn pool() -> PgPool {
 struct Install {
     app: Router,
     pool: PgPool,
+    /// A client address of its own, so tests sharing the throttle never meet.
+    client: SocketAddr,
 }
 
 async fn install() -> Install {
@@ -32,13 +41,32 @@ async fn install() -> Install {
     let api = SessionApi::new(
         PostgresPrincipals::new(pool.clone()),
         PostgresSessions::new(pool.clone()),
-        Argon2Passwords,
+        Argon2Passwords::new(4),
+        PostgresSignInThrottle::new(pool.clone()),
         SessionLifetime::default(),
+        TrustedProxies::default(),
     );
     Install {
         app: http::router(api),
         pool,
+        client: a_client_of_its_own(),
     }
+}
+
+/// A unique local IPv6 /64, which the throttle counts as one client.
+fn a_client_of_its_own() -> SocketAddr {
+    let [.., a, b, c, d] = uuid::Uuid::now_v7().as_u128().to_be_bytes();
+    let network = std::net::Ipv6Addr::new(
+        0xfd00,
+        u16::from_be_bytes([a, b]),
+        u16::from_be_bytes([c, d]),
+        0,
+        0,
+        0,
+        0,
+        1,
+    );
+    SocketAddr::new(network.into(), 40000)
 }
 
 /// A principal of its own per test, so tests sharing the database never meet.
@@ -46,7 +74,7 @@ async fn principal(install: &Install) -> String {
     let name = format!("alex-{}", uuid::Uuid::now_v7().simple());
     bootstrap_principal(
         &PostgresPrincipals::new(install.pool.clone()),
-        &Argon2Passwords,
+        &Argon2Passwords::new(1),
         &name.parse().unwrap(),
         &Password::new(PASSWORD.to_owned()),
     )
@@ -58,16 +86,22 @@ async fn principal(install: &Install) -> String {
 struct Answer {
     status: StatusCode,
     set_cookie: Option<String>,
+    retry_after: Option<String>,
     body: Value,
     text: String,
 }
 
-async fn send(install: &Install, request: Request<Body>) -> Answer {
+async fn send(install: &Install, mut request: Request<Body>) -> Answer {
+    request.extensions_mut().insert(ConnectInfo(install.client));
     let response = install.app.clone().oneshot(request).await.unwrap();
     let status = response.status();
     let set_cookie = response
         .headers()
         .get(header::SET_COOKIE)
+        .map(|value| value.to_str().unwrap().to_owned());
+    let retry_after = response
+        .headers()
+        .get(header::RETRY_AFTER)
         .map(|value| value.to_str().unwrap().to_owned());
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let text = String::from_utf8_lossy(&bytes).into_owned();
@@ -75,6 +109,7 @@ async fn send(install: &Install, request: Request<Body>) -> Answer {
     Answer {
         status,
         set_cookie,
+        retry_after,
         body,
         text,
     }
@@ -157,14 +192,16 @@ async fn signing_in_answers_the_principal_and_how_to_sign_out() {
 }
 
 #[tokio::test]
-async fn the_session_cookie_is_secure_http_only_lax_and_scoped_to_the_api() {
+async fn the_session_cookie_is_host_only_secure_http_only_and_lax() {
     let install = install().await;
     let name = principal(&install).await;
 
     let (_, answer) = sign_in(&install, &name).await;
 
     let cookie = answer.set_cookie.unwrap();
-    for attribute in ["Secure", "HttpOnly", "SameSite=Lax", "Path=/api"] {
+    assert!(cookie.starts_with("__Host-"), "{cookie}");
+    assert!(!cookie.contains("Domain"), "{cookie}");
+    for attribute in ["Secure", "HttpOnly", "SameSite=Lax", "Path=/"] {
         assert!(
             cookie.split("; ").any(|part| part == attribute),
             "{attribute} missing from {cookie}"
@@ -384,7 +421,7 @@ async fn the_operator_s_principal_is_created_once_and_never_overwritten() {
 
     let created_again = bootstrap_principal(
         &PostgresPrincipals::new(install.pool.clone()),
-        &Argon2Passwords,
+        &Argon2Passwords::new(1),
         &name.parse().unwrap(),
         &Password::new("a password set later".to_owned()),
     )
@@ -398,4 +435,137 @@ async fn the_operator_s_principal_is_created_once_and_never_overwritten() {
             .status,
         StatusCode::CREATED
     );
+}
+
+#[tokio::test]
+async fn after_five_attempts_a_name_waits_and_is_told_how_long() {
+    let install = install().await;
+    let name = principal(&install).await;
+    for _ in 0..5 {
+        send(&install, sign_in_request(&name, "wrong")).await;
+    }
+
+    let answer = send(&install, sign_in_request(&name, PASSWORD)).await;
+
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(answer.retry_after.as_deref(), Some("30"));
+}
+
+#[tokio::test]
+async fn guesses_sent_all_at_once_get_no_more_tries_than_guesses_sent_one_by_one() {
+    let install = install().await;
+    let name = principal(&install).await;
+
+    let guesses = (0..12).map(|_| send(&install, sign_in_request(&name, "wrong")));
+    let answers = futures_util::future::join_all(guesses).await;
+
+    let checked = answers
+        .iter()
+        .filter(|answer| answer.status == StatusCode::UNAUTHORIZED)
+        .count();
+    assert_eq!(checked, 5);
+}
+
+#[tokio::test]
+async fn an_unknown_name_waits_exactly_as_a_known_one_does() {
+    let install = install().await;
+    let unknown = format!("nobody-{}", uuid::Uuid::now_v7().simple());
+    for _ in 0..5 {
+        send(&install, sign_in_request(&unknown, "wrong")).await;
+    }
+
+    let answer = send(&install, sign_in_request(&unknown, "wrong")).await;
+
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn the_throttle_keeps_no_name_that_was_typed() {
+    let install = install().await;
+    let typed = format!("hunter2-{}", uuid::Uuid::now_v7().simple());
+    send(&install, sign_in_request(&typed, "wrong")).await;
+
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sign_in_throttle WHERE position(convert_to($1, 'UTF8') IN key) > 0",
+    )
+    .bind(&typed)
+    .fetch_one(&install.pool)
+    .await
+    .unwrap();
+
+    assert_eq!(kept, 0);
+}
+
+#[tokio::test]
+async fn refuses_a_sign_in_larger_than_a_name_and_a_password_need() {
+    let install = install().await;
+
+    let answer = send(&install, sign_in_request("alex", &"a".repeat(16 * 1024))).await;
+
+    assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+async fn sessions_of(install: &Install, name: &str) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM session WHERE principal_id = (SELECT id FROM principal WHERE name = $1)",
+    )
+    .bind(name)
+    .fetch_one(&install.pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn maintenance_closes_the_sessions_past_their_lifetime_and_only_those() {
+    let install = install().await;
+    let ended = principal(&install).await;
+    let live = principal(&install).await;
+    let (cookie, _) = sign_in(&install, &ended).await;
+    sign_in(&install, &live).await;
+    age_session(&install, &cookie, "9 hours", "9 hours").await;
+
+    close_ended_sessions(
+        &PostgresSessions::new(install.pool.clone()),
+        SessionLifetime::default(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(sessions_of(&install, &ended).await, 0);
+    assert_eq!(sessions_of(&install, &live).await, 1);
+}
+
+#[tokio::test]
+async fn maintenance_forgets_the_attempts_gone_quiet() {
+    let install = install().await;
+    let quiet = format!("quiet-{}", uuid::Uuid::now_v7().simple());
+    let recent = format!("recent-{}", uuid::Uuid::now_v7().simple());
+    send(&install, sign_in_request(&quiet, "wrong")).await;
+    send(&install, sign_in_request(&recent, "wrong")).await;
+    let quiet_key = vauban_identity::domain::ThrottleKey::for_name(&quiet).0;
+    sqlx::query(
+        "UPDATE sign_in_throttle SET last_attempt_at = now() - interval '16 minutes' WHERE key = $1",
+    )
+    .bind(&quiet_key[..])
+    .execute(&install.pool)
+    .await
+    .unwrap();
+
+    forget_quiet_attempts(&PostgresSignInThrottle::new(install.pool.clone()))
+        .await
+        .unwrap();
+
+    let held = |name: String| {
+        let pool = install.pool.clone();
+        async move {
+            let key = vauban_identity::domain::ThrottleKey::for_name(&name).0;
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM sign_in_throttle WHERE key = $1")
+                .bind(&key[..])
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(held(quiet).await, 0);
+    assert_eq!(held(recent).await, 1);
 }
