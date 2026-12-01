@@ -22,7 +22,7 @@ pub(super) async fn start<R: Repositories, M, S: BlobStore + BlobUploads>(
     query: &HashMap<String, String>,
     body: Body,
 ) -> Answer {
-    oci.declared(name).await?;
+    oci.declared_local(name).await?;
     if let Some(mounted) = query.get("mount") {
         let digest = parse_digest(mounted)?;
         if oci.store.exists(&digest).await.map_err(unavailable)? {
@@ -48,7 +48,7 @@ pub(super) async fn append<R: Repositories, M, S: BlobStore + BlobUploads>(
     headers: &HeaderMap,
     body: Body,
 ) -> Answer {
-    oci.declared(name).await?;
+    oci.declared_local(name).await?;
     let upload = parse_upload(upload)?;
     let received = oci.store.received(upload).await.map_err(upload_error)?;
     let offset = match headers.get(header::CONTENT_RANGE) {
@@ -69,7 +69,7 @@ pub(super) async fn close<R: Repositories, M, S: BlobStore + BlobUploads>(
     query: &HashMap<String, String>,
     body: Body,
 ) -> Answer {
-    oci.declared(name).await?;
+    oci.declared_local(name).await?;
     let upload = parse_upload(upload)?;
     let digest = parse_digest(query.get("digest").ok_or(OciError::DigestInvalid)?)?;
     let received = oci.store.received(upload).await.map_err(upload_error)?;
@@ -98,7 +98,7 @@ pub(super) async fn cancel<R: Repositories, M, S: BlobStore + BlobUploads>(
     name: &str,
     upload: &str,
 ) -> Answer {
-    oci.declared(name).await?;
+    oci.declared_local(name).await?;
     let upload = parse_upload(upload)?;
     oci.store.cancel(upload).await.map_err(upload_error)?;
     Ok(StatusCode::NO_CONTENT.into_response())

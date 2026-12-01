@@ -6,8 +6,8 @@ use axum::response::{IntoResponse, Response};
 use sha2::{Digest as _, Sha256};
 use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, BlobUploads, Digest};
 
-use super::Oci;
 use super::error::OciError;
+use super::{Oci, remote};
 use crate::application::port::{Manifests, ManifestsError, Repositories};
 use crate::domain::{PushedManifest, Referrer, RepositoryName, TagName};
 
@@ -26,58 +26,15 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
 {
-    let repository = oci.declared(name).await?;
+    let repository = oci.declared_local(name).await?;
     let bytes = to_bytes(body, LARGEST_MANIFEST)
         .await
         .map_err(|_| OciError::ManifestInvalid)?;
-    let digest = digest_of(&bytes);
-    let tag = tag_of(reference, &digest)?;
-    let document: serde_json::Value =
-        serde_json::from_slice(&bytes).map_err(|_| OciError::ManifestInvalid)?;
-    let media_type = media_type_of(headers, &document)?;
-    let blobs = digests_of(&document, &["layers"], true)?;
-    let children = digests_of(&document, &["manifests"], false)?;
-    for blob in &blobs {
-        if !oci.store.exists(blob).await.map_err(unavailable)? {
-            return Err(OciError::ManifestBlobUnknown);
-        }
-    }
-    for manifest in &children {
-        let pushed_here = oci
-            .manifests
-            .media_type(&repository, manifest)
-            .await
-            .map_err(|error| {
-                tracing::error!(%error, "the manifests failed a request");
-                OciError::Unavailable
-            })?;
-        if pushed_here.is_none() {
-            return Err(OciError::ManifestBlobUnknown);
-        }
-    }
-    oci.store
-        .put(&digest, bytes.as_ref())
-        .await
-        .map_err(unavailable)?;
-    let subject = subject_of(&document, &digest, &media_type, bytes.len())?;
-    let pushed = PushedManifest {
-        repository,
-        digest: digest.clone(),
-        media_type,
-        tag,
-        subject,
-        references: blobs.into_iter().chain(children).collect(),
-    };
-    oci.manifests
-        .record(&pushed)
-        .await
-        .map_err(|error| match error {
-            ManifestsError::BlobNotHeld(_) => OciError::ManifestBlobUnknown,
-            ManifestsError::Unavailable(_) => {
-                tracing::error!(%error, "the manifests failed a request");
-                OciError::Unavailable
-            }
-        })?;
+    let declared_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok());
+    let pushed = store(oci, repository.name(), reference, &bytes, declared_type).await?;
+    let digest = &pushed.digest;
     let mut response = (
         StatusCode::CREATED,
         [
@@ -154,10 +111,11 @@ where
     M: Manifests,
 {
     let repository = oci.declared(name).await?;
+    let repository = repository.name();
     let digest: Digest = reference.parse().map_err(|_| OciError::Unsupported)?;
     let deleted = oci
         .manifests
-        .delete(&repository, &digest)
+        .delete(repository, &digest)
         .await
         .map_err(|error| {
             tracing::error!(%error, "the manifests failed a request");
@@ -195,16 +153,17 @@ where
     S: BlobStore + BlobUploads,
 {
     let repository = oci.declared(name).await?;
-    let digest = resolve(oci, &repository, reference).await?;
-    let media_type = oci
-        .manifests
-        .media_type(&repository, &digest)
-        .await
-        .map_err(|error| {
-            tracing::error!(%error, "the manifests failed a request");
-            OciError::Unavailable
-        })?
-        .ok_or(OciError::ManifestUnknown)?;
+    let held = recorded(oci, repository.name(), reference).await?;
+    let (digest, media_type) = match (held, repository.upstream()) {
+        (Some(held), _) => held,
+        (None, Some(upstream)) => {
+            remote::pull_through(oci, repository.name(), upstream, reference).await?;
+            recorded(oci, repository.name(), reference)
+                .await?
+                .ok_or(OciError::ManifestUnknown)?
+        }
+        (None, None) => return Err(OciError::ManifestUnknown),
+    };
     let blob = oci.store.get(&digest).await.map_err(unavailable)?;
     let blob = blob.ok_or(OciError::ManifestUnknown)?;
     Ok((digest, media_type, blob))
@@ -219,6 +178,28 @@ fn described(digest: &Digest, media_type: String, size: u64) -> [(header::Header
             digest.to_string(),
         ),
     ]
+}
+
+/// The digest and media type of the manifest `reference` names in `repository`, if it was recorded there.
+async fn recorded<R, M: Manifests, S>(
+    oci: &Oci<R, M, S>,
+    repository: &RepositoryName,
+    reference: &str,
+) -> Result<Option<(Digest, String)>, OciError> {
+    let digest = match resolve(oci, repository, reference).await {
+        Ok(digest) => digest,
+        Err(OciError::ManifestUnknown) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let media_type = oci
+        .manifests
+        .media_type(repository, &digest)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "the manifests failed a request");
+            OciError::Unavailable
+        })?;
+    Ok(media_type.map(|media_type| (digest, media_type)))
 }
 
 async fn resolve<R, M: Manifests, S>(
@@ -265,14 +246,73 @@ fn tag_of(reference: &str, digest: &Digest) -> Result<Option<TagName>, OciError>
         .map_err(|_| OciError::ManifestInvalid)
 }
 
-fn media_type_of(headers: &HeaderMap, document: &serde_json::Value) -> Result<String, OciError> {
-    let declared = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok());
+fn media_type_of(declared: Option<&str>, document: &serde_json::Value) -> Result<String, OciError> {
     declared
+        .filter(|declared| !declared.is_empty())
         .or_else(|| document["mediaType"].as_str())
         .map(str::to_owned)
         .ok_or(OciError::ManifestInvalid)
+}
+
+/// Records a manifest under `repository` once everything it references is held there.
+pub(super) async fn store<R, M, S>(
+    oci: &Oci<R, M, S>,
+    repository: &RepositoryName,
+    reference: &str,
+    bytes: &[u8],
+    declared_type: Option<&str>,
+) -> Result<PushedManifest, OciError>
+where
+    R: Repositories,
+    M: Manifests,
+    S: BlobStore + BlobUploads,
+{
+    let digest = digest_of(bytes);
+    let tag = tag_of(reference, &digest)?;
+    let document: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|_| OciError::ManifestInvalid)?;
+    let media_type = media_type_of(declared_type, &document)?;
+    let blobs = digests_of(&document, &["layers"], true)?;
+    let children = digests_of(&document, &["manifests"], false)?;
+    for blob in &blobs {
+        if !oci.store.exists(blob).await.map_err(unavailable)? {
+            return Err(OciError::ManifestBlobUnknown);
+        }
+    }
+    for manifest in &children {
+        let pushed_here = oci
+            .manifests
+            .media_type(repository, manifest)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "the manifests failed a request");
+                OciError::Unavailable
+            })?;
+        if pushed_here.is_none() {
+            return Err(OciError::ManifestBlobUnknown);
+        }
+    }
+    oci.store.put(&digest, bytes).await.map_err(unavailable)?;
+    let subject = subject_of(&document, &digest, &media_type, bytes.len())?;
+    let pushed = PushedManifest {
+        repository: repository.clone(),
+        digest,
+        media_type,
+        tag,
+        subject,
+        references: blobs.into_iter().chain(children).collect(),
+    };
+    oci.manifests
+        .record(&pushed)
+        .await
+        .map_err(|error| match error {
+            ManifestsError::BlobNotHeld(_) => OciError::ManifestBlobUnknown,
+            ManifestsError::Unavailable(_) => {
+                tracing::error!(%error, "the manifests failed a request");
+                OciError::Unavailable
+            }
+        })?;
+    Ok(pushed)
 }
 
 /// The digests listed under `fields`, and the config's when `with_config`.

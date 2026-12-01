@@ -21,11 +21,12 @@ pub(super) async fn list<R: Repositories, M: Manifests, S>(
     query: &HashMap<String, String>,
 ) -> Result<Response, OciError> {
     let repository = oci.declared(name).await?;
+    let repository = repository.name();
     let subject: Digest = subject.parse().map_err(|_| OciError::DigestInvalid)?;
     let artifact_type = query.get("artifactType").map(String::as_str);
     let referrers = oci
         .manifests
-        .referrers(&repository, &subject, artifact_type)
+        .referrers(repository, &subject, artifact_type)
         .await
         .map_err(|error| {
             tracing::error!(%error, "the manifests failed a request");
