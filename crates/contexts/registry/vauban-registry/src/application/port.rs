@@ -41,6 +41,15 @@ pub trait Manifests: Send + Sync {
         digest: &Digest,
     ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
 
+    /// Records that the upstream moved `tag` to `upstream` while `repository` keeps `cached` (SAD T2).
+    fn record_divergence(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        cached: &Digest,
+        upstream: &Digest,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
     /// The digest `tag` points at in `repository`, if the tag exists.
     fn tagged(
         &self,

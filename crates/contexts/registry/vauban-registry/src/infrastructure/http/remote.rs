@@ -1,0 +1,183 @@
+//! Pull-through: a remote repository fetches on a miss, and keeps the manifest with every layer.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use sha2::{Digest as _, Sha256};
+use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
+
+use super::error::OciError;
+use super::{Oci, manifests};
+use crate::application::port::{Manifests, Repositories};
+use crate::domain::{Repository, TagName, Upstream};
+use crate::infrastructure::upstream::UpstreamError;
+
+/// Fetches what `reference` names from the upstream, layers and platform manifests first,
+/// then records it as a push would, and answers its digest.
+pub(super) fn pull_through<'a, R, M, S>(
+    oci: &'a Oci<R, M, S>,
+    repository: &'a Repository,
+    upstream: &'a Upstream,
+    reference: &'a str,
+) -> Pin<Box<dyn Future<Output = Result<Digest, OciError>> + Send + 'a>>
+where
+    R: Repositories,
+    M: Manifests,
+    S: BlobStore + BlobUploads,
+{
+    Box::pin(async move {
+        let path = upstream.repository_for("");
+        let fetched = oci
+            .upstream
+            .manifest(upstream, &path, reference)
+            .await
+            .map_err(unreachable)?
+            .ok_or(OciError::ManifestUnknown)?;
+        let document: serde_json::Value =
+            serde_json::from_slice(&fetched.bytes).map_err(|_| OciError::ManifestInvalid)?;
+        for blob in listed(&document, &["layers"], true) {
+            keep_blob(oci, upstream, &path, &blob).await?;
+        }
+        for child in listed(&document, &["manifests"], false) {
+            pull_through(oci, repository, upstream, &child.to_string()).await?;
+        }
+        if let Ok(named) = reference.parse::<Digest>()
+            && named.to_string() != digest_of(&fetched.bytes)
+        {
+            tracing::error!(%named, "the upstream served other bytes under a digest");
+            return Err(OciError::Unavailable);
+        }
+        oci.keep(repository).await?;
+        let stored = manifests::store(
+            oci,
+            repository.name(),
+            reference,
+            &fetched.bytes,
+            Some(&fetched.media_type),
+        )
+        .await?;
+        Ok(stored.digest)
+    })
+}
+
+async fn keep_blob<R, M, S>(
+    oci: &Oci<R, M, S>,
+    upstream: &Upstream,
+    path: &str,
+    digest: &Digest,
+) -> Result<(), OciError>
+where
+    S: BlobStore + BlobUploads,
+{
+    let is_held = oci.store.exists(digest).await.map_err(|error| {
+        tracing::error!(%error, "the blob store failed a request");
+        OciError::Unavailable
+    })?;
+    if is_held {
+        return Ok(());
+    }
+    let blob = oci
+        .upstream
+        .blob(upstream, path, digest)
+        .await
+        .map_err(unreachable)?
+        .ok_or(OciError::ManifestBlobUnknown)?;
+    oci.store.put(digest, blob.content).await.map_err(|error| {
+        tracing::error!(%error, %digest, "a blob pulled through could not be kept");
+        OciError::Unavailable
+    })?;
+    Ok(())
+}
+
+/// The digests listed under `fields`, and the config's when `with_config`; malformed ones are skipped.
+fn listed(document: &serde_json::Value, fields: &[&str], with_config: bool) -> Vec<Digest> {
+    let config = with_config
+        .then(|| document["config"]["digest"].as_str())
+        .flatten();
+    let entries = fields
+        .iter()
+        .filter_map(|field| document[*field].as_array())
+        .flatten()
+        .filter_map(|descriptor| descriptor["digest"].as_str());
+    config
+        .into_iter()
+        .chain(entries)
+        .filter_map(|digest| digest.parse().ok())
+        .collect()
+}
+
+fn digest_of(bytes: &[u8]) -> String {
+    let hex: String = Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("sha256:{hex}")
+}
+
+fn unreachable(error: UpstreamError) -> OciError {
+    tracing::warn!(%error, "the upstream could not answer");
+    match error {
+        UpstreamError::RateLimited { retry_after } => OciError::TooManyRequests(retry_after),
+        _ => OciError::Unavailable,
+    }
+}
+
+/// After a remote answers `tag` from what it cached, checks in the background whether the
+/// upstream has moved the tag since, and records it if so; the cached manifest stays.
+pub(super) fn watch_tag<R, M, S>(oci: Arc<Oci<R, M, S>>, name: String, tag: String)
+where
+    R: Repositories + 'static,
+    M: Manifests + 'static,
+    S: BlobStore + BlobUploads + 'static,
+{
+    tokio::spawn(async move {
+        if let Err(error) = compare_with_upstream(&oci, &name, &tag).await {
+            tracing::warn!(%error, %name, %tag, "an upstream tag could not be compared");
+        }
+    });
+}
+
+async fn compare_with_upstream<R, M, S>(
+    oci: &Oci<R, M, S>,
+    name: &str,
+    tag: &str,
+) -> Result<(), String>
+where
+    R: Repositories,
+    M: Manifests,
+    S: BlobStore + BlobUploads,
+{
+    let Ok(tag) = tag.parse::<TagName>() else {
+        return Ok(());
+    };
+    let repository = oci
+        .declared(name)
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+    let Some(upstream) = repository.upstream() else {
+        return Ok(());
+    };
+    let cached = oci
+        .manifests
+        .tagged(repository.name(), &tag)
+        .await
+        .map_err(|error| error.to_string())?;
+    let path = upstream.repository_for("");
+    let current = oci
+        .upstream
+        .tagged(upstream, &path, &tag.to_string())
+        .await
+        .map_err(|error| error.to_string())?;
+    let (Some(cached), Some(current)) = (cached, current) else {
+        return Ok(());
+    };
+    if cached == current {
+        return Ok(());
+    }
+    tracing::warn!(%cached, upstream = %current, %tag, "the upstream moved a tag a remote pinned");
+    oci.manifests
+        .record_divergence(repository.name(), &tag, &cached, &current)
+        .await
+        .map_err(|error| error.to_string())
+}

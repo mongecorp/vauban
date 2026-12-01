@@ -1,0 +1,308 @@
+//! The upstream registry a remote repository pulls through from, spoken to as an OCI client.
+
+use std::collections::HashMap;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use futures_util::TryStreamExt;
+use tokio_util::io::StreamReader;
+use vauban_storage::contract::{Blob, Digest};
+
+use crate::domain::Upstream;
+
+/// The manifest types a pull-through accepts, in the order a client would ask for them.
+const MANIFEST_TYPES: &str = "application/vnd.oci.image.index.v1+json, \
+     application/vnd.oci.image.manifest.v1+json, \
+     application/vnd.docker.distribution.manifest.list.v2+json, \
+     application/vnd.docker.distribution.manifest.v2+json";
+
+#[derive(Clone, Default)]
+pub struct HttpUpstream {
+    client: reqwest::Client,
+    /// User and password per registry host, from a Docker `config.json`.
+    credentials: HashMap<String, (String, String)>,
+}
+
+/// A manifest as the upstream served it.
+pub struct UpstreamManifest {
+    pub media_type: String,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum UpstreamError {
+    #[error("the upstream is unreachable: {0}")]
+    Unreachable(#[from] reqwest::Error),
+    #[error("the upstream refused the request with {0}")]
+    Refused(reqwest::StatusCode),
+    #[error("the upstream is rate limiting")]
+    RateLimited { retry_after: Option<String> },
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the Docker config cannot be read: {0}")]
+pub struct DockerConfigError(String);
+
+impl HttpUpstream {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Signs in to upstreams with the credentials a Docker `config.json` holds for their host.
+    pub fn with_docker_config(json: &str) -> Result<Self, DockerConfigError> {
+        let config: serde_json::Value =
+            serde_json::from_str(json).map_err(|error| DockerConfigError(error.to_string()))?;
+        let auths = config["auths"].as_object().cloned().unwrap_or_default();
+        let mut credentials = HashMap::new();
+        for (registry, entry) in auths {
+            credentials.insert(host_of(&registry), credentials_in(&entry)?);
+        }
+        Ok(Self {
+            credentials,
+            ..Self::default()
+        })
+    }
+
+    /// Sends a request, signing in once if the upstream challenges it, as Docker clients do.
+    async fn send(
+        &self,
+        method: reqwest::Method,
+        url: &str,
+        accept: Option<&str>,
+    ) -> Result<reqwest::Response, UpstreamError> {
+        let request = |authorization: Option<&str>| {
+            let mut request = self.client.request(method.clone(), url);
+            if let Some(accept) = accept {
+                request = request.header(reqwest::header::ACCEPT, accept);
+            }
+            if let Some(authorization) = authorization {
+                request = request.header(reqwest::header::AUTHORIZATION, authorization);
+            }
+            request
+        };
+        let first = request(None).send().await?;
+        if first.status() != reqwest::StatusCode::UNAUTHORIZED {
+            return Ok(first);
+        }
+        let challenge = first
+            .headers()
+            .get(reqwest::header::WWW_AUTHENTICATE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let Some(authorization) = self.answer(url, challenge.as_deref()).await? else {
+            return Ok(first);
+        };
+        Ok(request(Some(&authorization)).send().await?)
+    }
+
+    /// The `Authorization` that answers a `WWW-Authenticate` challenge, if one can be given.
+    async fn answer(
+        &self,
+        url: &str,
+        challenge: Option<&str>,
+    ) -> Result<Option<String>, UpstreamError> {
+        let credentials = self.credentials_for(url);
+        let basic = credentials.map(|(user, password)| {
+            format!("Basic {}", BASE64.encode(format!("{user}:{password}")))
+        });
+        let Some(challenge) = challenge else {
+            return Ok(None);
+        };
+        let Some(parameters) = challenge.strip_prefix("Bearer ") else {
+            return Ok(basic.filter(|_| challenge.starts_with("Basic")));
+        };
+        let parameters = parameters_of(parameters);
+        let Some(realm) = parameters.get("realm") else {
+            return Ok(None);
+        };
+        let query: Vec<(&str, &str)> = ["service", "scope"]
+            .into_iter()
+            .filter_map(|key| parameters.get(key).map(|value| (key, value.as_str())))
+            .collect();
+        let mut request = self.client.get(realm).query(&query);
+        if let Some(basic) = &basic {
+            request = request.header(reqwest::header::AUTHORIZATION, basic);
+        }
+        let response = request.send().await?;
+        if !response.status().is_success() {
+            return Err(UpstreamError::Refused(response.status()));
+        }
+        let granted: serde_json::Value =
+            serde_json::from_slice(&response.bytes().await?).unwrap_or_default();
+        let token = granted["token"]
+            .as_str()
+            .or(granted["access_token"].as_str());
+        Ok(token.map(|token| format!("Bearer {token}")))
+    }
+
+    fn credentials_for(&self, url: &str) -> Option<&(String, String)> {
+        let host = host_of(url);
+        self.credentials.get(&host).or_else(|| match host.as_str() {
+            "registry-1.docker.io" => self.credentials.get("index.docker.io"),
+            _ => None,
+        })
+    }
+
+    /// The manifest `reference` names below `repository`, or none when the upstream does not hold it.
+    pub async fn manifest(
+        &self,
+        upstream: &Upstream,
+        repository: &str,
+        reference: &str,
+    ) -> Result<Option<UpstreamManifest>, UpstreamError> {
+        let url = format!(
+            "{}/v2/{repository}/manifests/{reference}",
+            upstream.registry()
+        );
+        let response = self
+            .send(reqwest::Method::GET, &url, Some(MANIFEST_TYPES))
+            .await?;
+        let Some(response) = held(response)? else {
+            return Ok(None);
+        };
+        let media_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        let bytes = response.bytes().await?.to_vec();
+        Ok(Some(UpstreamManifest { media_type, bytes }))
+    }
+
+    /// The digest the upstream's `tag` points at now, as its `Docker-Content-Digest` says.
+    pub async fn tagged(
+        &self,
+        upstream: &Upstream,
+        repository: &str,
+        tag: &str,
+    ) -> Result<Option<Digest>, UpstreamError> {
+        let url = format!("{}/v2/{repository}/manifests/{tag}", upstream.registry());
+        let response = self
+            .send(reqwest::Method::HEAD, &url, Some(MANIFEST_TYPES))
+            .await?;
+        let Some(response) = held(response)? else {
+            return Ok(None);
+        };
+        Ok(response
+            .headers()
+            .get("docker-content-digest")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|digest| digest.parse().ok()))
+    }
+
+    /// The blob `digest` below `repository`, streamed, or none when the upstream does not hold it.
+    pub async fn blob(
+        &self,
+        upstream: &Upstream,
+        repository: &str,
+        digest: &Digest,
+    ) -> Result<Option<Blob>, UpstreamError> {
+        let url = format!("{}/v2/{repository}/blobs/{digest}", upstream.registry());
+        let Some(response) = held(self.send(reqwest::Method::GET, &url, None).await?)? else {
+            return Ok(None);
+        };
+        let size = response.content_length().unwrap_or_default();
+        let stream = response.bytes_stream().map_err(std::io::Error::other);
+        Ok(Some(Blob {
+            size,
+            content: Box::pin(StreamReader::new(stream)),
+        }))
+    }
+}
+
+fn held(response: reqwest::Response) -> Result<Option<reqwest::Response>, UpstreamError> {
+    match response.status() {
+        status if status.is_success() => Ok(Some(response)),
+        reqwest::StatusCode::NOT_FOUND => Ok(None),
+        reqwest::StatusCode::TOO_MANY_REQUESTS => Err(UpstreamError::RateLimited {
+            retry_after: response
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned),
+        }),
+        status => Err(UpstreamError::Refused(status)),
+    }
+}
+
+/// The host and port a registry URL or Docker config key names, without scheme or path.
+fn host_of(registry: &str) -> String {
+    let without_scheme = registry
+        .split_once("://")
+        .map_or(registry, |(_, rest)| rest);
+    without_scheme
+        .split('/')
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn credentials_in(entry: &serde_json::Value) -> Result<(String, String), DockerConfigError> {
+    if let (Some(user), Some(password)) = (entry["username"].as_str(), entry["password"].as_str()) {
+        return Ok((user.to_owned(), password.to_owned()));
+    }
+    let auth = entry["auth"].as_str().unwrap_or_default();
+    let decoded = BASE64
+        .decode(auth)
+        .map_err(|error| DockerConfigError(error.to_string()))?;
+    let decoded =
+        String::from_utf8(decoded).map_err(|error| DockerConfigError(error.to_string()))?;
+    let (user, password) = decoded
+        .split_once(':')
+        .ok_or_else(|| DockerConfigError("an auth that is not user:password".to_owned()))?;
+    Ok((user.to_owned(), password.to_owned()))
+}
+
+/// The `key="value"` pairs of a challenge.
+fn parameters_of(challenge: &str) -> HashMap<String, String> {
+    let mut parameters = HashMap::new();
+    let mut rest = challenge.trim();
+    while let Some((key, after)) = rest.split_once('=') {
+        let key = key.trim().trim_start_matches(',').trim().to_owned();
+        let (value, remainder) = match after.strip_prefix('"') {
+            Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
+            None => after.split_once(',').unwrap_or((after, "")),
+        };
+        parameters.insert(key, value.to_owned());
+        rest = remainder.trim_start_matches(',').trim();
+    }
+    parameters
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_parameters_of_a_bearer_challenge() {
+        let parameters = parameters_of(
+            r#"realm="https://auth.docker.io/token",service="registry.docker.io",scope="repository:library/nginx:pull""#,
+        );
+        assert_eq!(parameters["realm"], "https://auth.docker.io/token");
+        assert_eq!(parameters["service"], "registry.docker.io");
+        assert_eq!(parameters["scope"], "repository:library/nginx:pull");
+    }
+
+    #[test]
+    fn finds_docker_hub_credentials_under_the_key_docker_login_writes() {
+        let config = r#"{"auths":{"https://index.docker.io/v1/":{"auth":"cm9ib3Q6czNjcmV0"}}}"#;
+        let upstream = HttpUpstream::with_docker_config(config).unwrap();
+        assert_eq!(
+            upstream
+                .credentials_for("https://registry-1.docker.io/v2/library/nginx/manifests/latest"),
+            Some(&("robot".to_owned(), "s3cret".to_owned()))
+        );
+    }
+
+    #[test]
+    fn reads_credentials_given_as_a_username_and_a_password() {
+        let config = r#"{"auths":{"nexus.corp:8443":{"username":"robot","password":"s3cret"}}}"#;
+        let upstream = HttpUpstream::with_docker_config(config).unwrap();
+        assert!(
+            upstream
+                .credentials_for("https://nexus.corp:8443/v2/")
+                .is_some()
+        );
+    }
+}

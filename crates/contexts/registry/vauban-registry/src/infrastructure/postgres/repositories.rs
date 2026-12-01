@@ -4,7 +4,7 @@ use sqlx::PgPool;
 use vauban_ecosystem::contract::Ecosystem;
 
 use crate::application::port::{Repositories, RepositoriesError};
-use crate::domain::{Repository, RepositoryId, RepositoryKind, RepositoryName};
+use crate::domain::{Repository, RepositoryId, RepositoryKind, RepositoryName, Upstream};
 
 const UNIQUE_VIOLATION: &str = "23505";
 
@@ -21,13 +21,14 @@ impl PostgresRepositories {
 impl Repositories for PostgresRepositories {
     async fn create(&self, repository: &Repository) -> Result<(), RepositoriesError> {
         let inserted = sqlx::query!(
-            "INSERT INTO repository (id, name, kind, ecosystem, is_enforcement_enabled)
-             VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO repository (id, name, kind, ecosystem, is_enforcement_enabled, upstream)
+             VALUES ($1, $2, $3, $4, $5, $6)",
             repository.id().as_uuid(),
             repository.name().to_string(),
             kind_text(repository.kind()),
             ecosystem_text(repository.ecosystem()),
             repository.is_enforcement_enabled(),
+            repository.upstream().map(Upstream::to_string),
         )
         .execute(&self.pool)
         .await;
@@ -44,7 +45,7 @@ impl Repositories for PostgresRepositories {
 
     async fn find(&self, name: &RepositoryName) -> Result<Option<Repository>, RepositoriesError> {
         let row = sqlx::query!(
-            "SELECT id, name, kind, ecosystem, is_enforcement_enabled
+            "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream
              FROM repository WHERE name = $1",
             name.to_string(),
         )
@@ -60,6 +61,9 @@ impl Repositories for PostgresRepositories {
             kind_from(&row.kind)?,
             ecosystem_from(&row.ecosystem)?,
             row.is_enforcement_enabled,
+            row.upstream
+                .map(|upstream| upstream.parse().map_err(unavailable))
+                .transpose()?,
         )))
     }
 }
@@ -67,12 +71,14 @@ impl Repositories for PostgresRepositories {
 fn kind_text(kind: RepositoryKind) -> &'static str {
     match kind {
         RepositoryKind::Local => "local",
+        RepositoryKind::Remote => "remote",
     }
 }
 
 fn kind_from(text: &str) -> Result<RepositoryKind, RepositoriesError> {
     match text {
         "local" => Ok(RepositoryKind::Local),
+        "remote" => Ok(RepositoryKind::Remote),
         unknown => Err(unrecognised("repository kind", unknown)),
     }
 }
