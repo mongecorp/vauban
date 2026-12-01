@@ -36,6 +36,25 @@ impl Manifests for PostgresManifests {
         Ok(deleted)
     }
 
+    async fn record_resolution(
+        &self,
+        requested: &RepositoryName,
+        digest: &Digest,
+        source: &RepositoryName,
+    ) -> Result<(), ManifestsError> {
+        sqlx::query!(
+            "INSERT INTO virtual_resolution (requested, digest, source) VALUES ($1, $2, $3)
+             ON CONFLICT (requested, digest, source) DO UPDATE SET last_served_at = now()",
+            requested.to_string(),
+            digest.to_string(),
+            source.to_string(),
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
     async fn record_divergence(
         &self,
         repository: &RepositoryName,

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream\n             FROM repository WHERE name = $1",
+  "query": "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members\n             FROM repository WHERE name = $1",
   "describe": {
     "columns": [
       {
@@ -68,6 +68,17 @@
             "name": "upstream"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "members",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "members"
+          }
+        }
       }
     ],
     "parameters": {
@@ -81,8 +92,9 @@
       false,
       false,
       false,
+      true,
       true
     ]
   },
-  "hash": "2f9b49b357bc57f1c96cc4ab30080db08795c85138aa9cede2f91c4825348f78"
+  "hash": "46ecc95b267255571cbc59871193fae1e015abf6892c23c38ed8608883428024"
 }

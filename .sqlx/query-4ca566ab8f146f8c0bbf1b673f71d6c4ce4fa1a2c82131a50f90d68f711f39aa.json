@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO virtual_resolution (requested, digest, source) VALUES ($1, $2, $3)\n             ON CONFLICT (requested, digest, source) DO UPDATE SET last_served_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4ca566ab8f146f8c0bbf1b673f71d6c4ce4fa1a2c82131a50f90d68f711f39aa"
+}
