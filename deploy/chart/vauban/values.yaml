@@ -21,6 +21,10 @@ serve:
   # `password`. Requires databaseSecret.
   bootstrapSecret:
     name: ""
+  # The proxies in front of serve whose X-Forwarded-For names the client sign-in throttles by:
+  # addresses or CIDR blocks, comma-separated — typically the gateway's pod network. Unset, every
+  # client behind the gateway counts as one.
+  trustedProxies: ""
 
 web:
   repository: vauban-web
