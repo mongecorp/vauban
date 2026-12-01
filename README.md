@@ -141,7 +141,8 @@ A repository is declared as its name, then what it is, then its rules:
 | `nginx=registry-1.docker.io/library/nginx` | remote: pulls through one image, or everything below a path |
 | `docker=[team+dockerhub]` | virtual: `docker/<path>` resolves through `team/<path>` then `dockerhub/<path>` — local members always before remote ones, whatever the declared order |
 
-Each may end in `;`-separated rules: `immutable` (a tag never moves once set), `keep-days=N` and
+Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without a credential;
+off unless declared), `immutable` (a tag never moves once set), `keep-days=N` and
 `keep-last=N` (`vauban maintain` deletes manifests neither rule keeps), and `quota=SIZE` (bytes,
 or `KiB`, `MiB`, `GiB`, `TiB`; a write past it is refused). For example,
 `releases;immutable,dev;keep-last=20;quota=50GiB`.

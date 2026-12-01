@@ -11,9 +11,10 @@ use axum::response::IntoResponse;
 use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use tower::ServiceExt;
-use vauban_registry::application::port::AuditTrail;
+use vauban_identity_contract::PrincipalId;
+use vauban_registry::application::port::{Access, AuditTrail, ReadAccess, Repositories};
 use vauban_registry::application::{apply_retention, declare_repositories};
-use vauban_registry::domain::{Repository, RepositoryDeclaration, RepositoryName};
+use vauban_registry::domain::{Repository, RepositoryDeclaration, RepositoryId, RepositoryName};
 use vauban_registry::infrastructure::http::{Oci, router};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
 use vauban_registry::infrastructure::upstream::HttpUpstream;
@@ -181,8 +182,47 @@ impl AuditTrail for RecordingTrail {
     }
 }
 
+/// Read access as a test decides it, counting how often it is asked.
+#[derive(Clone)]
+pub struct DecidedReads {
+    readable: Readable,
+    asked: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[derive(Clone)]
+pub enum Readable {
+    Everything,
+    /// The repositories whose grants are these, by the declared repository's id.
+    Only(std::collections::HashSet<RepositoryId>),
+    Undecidable,
+}
+
+impl DecidedReads {
+    fn new(readable: Readable) -> Self {
+        Self {
+            readable,
+            asked: Default::default(),
+        }
+    }
+}
+
+impl ReadAccess for DecidedReads {
+    async fn to(&self, _: PrincipalId, repository: &Repository) -> Access {
+        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        match &self.readable {
+            Readable::Everything => Access::Granted,
+            Readable::Only(authorities) if authorities.contains(&repository.authority()) => {
+                Access::Granted
+            }
+            Readable::Only(_) => Access::Refused,
+            Readable::Undecidable => Access::Undecidable,
+        }
+    }
+}
+
 pub struct Registry {
     pub name: String,
+    reads: DecidedReads,
     trail: RecordingTrail,
     router: Router,
     store: std::sync::Arc<MemoryStore>,
@@ -319,6 +359,53 @@ impl Registry {
         Self::declaring_each(name, &[declaration.to_owned()], upstream).await
     }
 
+    /// A registry declaring each of `declarations`, where only `readable` may be read.
+    pub async fn guarded(declarations: &[String], readable: &[&str]) -> Self {
+        let registry = Self::declaring_all(declarations).await;
+        let repositories = PostgresRepositories::new(registry.pool.clone());
+        let mut authorities = std::collections::HashSet::new();
+        for name in readable {
+            let repository = repositories
+                .find(&name.parse().expect("a valid name"))
+                .await
+                .expect("the repositories answer")
+                .expect("a declared repository");
+            authorities.insert(repository.authority());
+        }
+        registry.deciding(Readable::Only(authorities))
+    }
+
+    /// The same registry, where read access is decided as `readable` says.
+    pub fn deciding(self, readable: Readable) -> Self {
+        let reads = DecidedReads::new(readable);
+        let router = router(Oci::new(
+            PostgresRepositories::new(self.pool.clone()),
+            PostgresManifests::new(self.pool.clone()),
+            self.store.clone(),
+            HttpUpstream::new(),
+            self.trail.clone(),
+            reads.clone(),
+        ));
+        Self {
+            reads,
+            router,
+            ..self
+        }
+    }
+
+    /// The repository kept under `name`, if any.
+    pub async fn kept(&self, name: &str) -> Option<Repository> {
+        PostgresRepositories::new(self.pool.clone())
+            .find(&name.parse().expect("a valid name"))
+            .await
+            .expect("the repositories answer")
+    }
+
+    /// How often read access was asked.
+    pub fn read_checks(&self) -> usize {
+        self.reads.asked.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     async fn declaring_each(name: String, declarations: &[String], upstream: HttpUpstream) -> Self {
         let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
         let pool = PgPool::connect(&url)
@@ -335,15 +422,18 @@ impl Registry {
         let store = std::sync::Arc::new(MemoryStore::recording_into(pool.clone()));
         let manifests = PostgresManifests::new(pool.clone());
         let trail = RecordingTrail::default();
+        let reads = DecidedReads::new(Readable::Everything);
         let router = router(Oci::new(
             repositories,
             manifests,
             store.clone(),
             upstream,
             trail.clone(),
+            reads.clone(),
         ));
         Self {
             name,
+            reads,
             trail,
             router,
             store,

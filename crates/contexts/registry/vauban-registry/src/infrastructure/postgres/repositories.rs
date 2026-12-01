@@ -25,8 +25,8 @@ impl Repositories for PostgresRepositories {
         let inserted = sqlx::query!(
             "INSERT INTO repository
                (id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,
-                is_immutable, keep_days, keep_last, quota_bytes)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                is_immutable, keep_days, keep_last, quota_bytes, declared_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
             repository.id().as_uuid(),
             repository.name().to_string(),
             kind_text(repository.kind()),
@@ -38,6 +38,7 @@ impl Repositories for PostgresRepositories {
             repository.rules().keep_days.map(count_column),
             repository.rules().keep_last.map(count_column),
             repository.rules().quota.map(size_column),
+            repository.declared_by().map(|declared| declared.as_uuid()),
         )
         .execute(&self.pool)
         .await;
@@ -55,7 +56,7 @@ impl Repositories for PostgresRepositories {
     async fn find(&self, name: &RepositoryName) -> Result<Option<Repository>, RepositoriesError> {
         let row = sqlx::query!(
             "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,
-                    is_immutable, keep_days, keep_last, quota_bytes
+                    is_immutable, keep_days, keep_last, quota_bytes, declared_by
              FROM repository WHERE name = $1",
             name.to_string(),
         )
@@ -81,6 +82,7 @@ impl Repositories for PostgresRepositories {
                     .map(|member| member.parse().map_err(unavailable))
                     .collect::<Result<_, _>>()?,
             )
+            .with_declared_by(row.declared_by.map(RepositoryId::from_uuid))
             .with_rules(RepositoryRules {
                 is_immutable: row.is_immutable,
                 keep_days: row.keep_days.and_then(|days| u32::try_from(days).ok()),

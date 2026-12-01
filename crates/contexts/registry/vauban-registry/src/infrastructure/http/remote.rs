@@ -9,14 +9,14 @@ use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
 
 use super::error::OciError;
 use super::{Oci, manifests};
-use crate::application::port::{AuditTrail, Manifests, Repositories};
+use crate::application::port::{AuditTrail, Manifests, ReadAccess, Repositories};
 use crate::domain::{Repository, TagName, Upstream};
 use crate::infrastructure::upstream::UpstreamError;
 
 /// Fetches what `reference` names from the upstream, layers and platform manifests first,
 /// then records it as a push would, and answers its digest.
-pub(super) fn pull_through<'a, R, M, S, T>(
-    oci: &'a Oci<R, M, S, T>,
+pub(super) fn pull_through<'a, R, M, S, T, G>(
+    oci: &'a Oci<R, M, S, T, G>,
     repository: &'a Repository,
     upstream: &'a Upstream,
     reference: &'a str,
@@ -26,6 +26,7 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
     T: AuditTrail,
+    G: ReadAccess,
 {
     Box::pin(async move {
         let path = upstream.repository_for("");
@@ -62,8 +63,8 @@ where
     })
 }
 
-async fn keep_blob<R, M, S, T>(
-    oci: &Oci<R, M, S, T>,
+async fn keep_blob<R, M, S, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     upstream: &Upstream,
     path: &str,
     digest: &Digest,
@@ -126,12 +127,13 @@ fn unreachable(error: UpstreamError) -> OciError {
 
 /// After a remote answers `tag` from what it cached, checks in the background whether the
 /// upstream has moved the tag since, and records it if so; the cached manifest stays.
-pub(super) fn watch_tag<R, M, S, T>(oci: Arc<Oci<R, M, S, T>>, name: String, tag: String)
+pub(super) fn watch_tag<R, M, S, T, G>(oci: Arc<Oci<R, M, S, T, G>>, name: String, tag: String)
 where
     R: Repositories + 'static,
     M: Manifests + 'static,
     S: BlobStore + BlobUploads + 'static,
     T: AuditTrail + 'static,
+    G: ReadAccess + 'static,
 {
     tokio::spawn(async move {
         if let Err(error) = compare_with_upstream(&oci, &name, &tag).await {
@@ -140,8 +142,8 @@ where
     });
 }
 
-async fn compare_with_upstream<R, M, S, T>(
-    oci: &Oci<R, M, S, T>,
+async fn compare_with_upstream<R, M, S, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     name: &str,
     tag: &str,
 ) -> Result<(), String>
