@@ -10,3 +10,13 @@ publish.workspace = true
 
 [dependencies]
 vauban-telemetry.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+vauban-identity-contract.workspace = true
+
+[dev-dependencies]
+sqlx.workspace = true
+time = "0.3"
+tokio.workspace = true
+uuid.workspace = true
+vauban-storage.workspace = true

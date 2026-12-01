@@ -7,6 +7,7 @@ use axum::Router;
 use clap::Parser;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use vauban_identity::infrastructure::audit::AuditPartitions;
 use vauban_registry::application::declare_repositories;
 use vauban_registry::domain::RepositoryDeclaration;
 use vauban_registry::infrastructure::http::{self as oci, Oci};
@@ -37,6 +38,8 @@ enum Cmd {
         /// How long a blob stays unreferenced before collection may take it.
         #[arg(long, env = "VAUBAN_GC_GRACE_SECONDS", default_value_t = 24 * 60 * 60)]
         gc_grace_seconds: u64,
+        #[command(flatten)]
+        audit: AuditSettings,
     },
     /// Helm hook Job: forward-only migrations.
     Migrate {
@@ -75,6 +78,19 @@ struct RegistrySettings {
     )]
     cache_directory: PathBuf,
 }
+
+/// The audit record's partitions, kept as the migration role — the only one holding DDL.
+#[derive(clap::Args)]
+struct AuditSettings {
+    #[arg(long, env = "VAUBAN_MIGRATION_DATABASE_URL")]
+    migration_database_url: String,
+    /// Months of audit record kept before their partitions are dropped; unset keeps them all.
+    #[arg(long, env = "VAUBAN_AUDIT_RETENTION_MONTHS")]
+    audit_retention_months: Option<u16>,
+}
+
+/// Months of partitions prepared ahead, so a write never finds its month missing.
+const AUDIT_MONTHS_AHEAD: i32 = 2;
 
 /// Where custody lives: the database that counts references, and the S3 durable store.
 #[derive(clap::Args)]
@@ -118,7 +134,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Cmd::Maintain {
             durable,
             gc_grace_seconds,
-        } => maintain(durable, Duration::from_secs(gc_grace_seconds)).await,
+            audit,
+        } => {
+            keep_audit_partitions(audit).await?;
+            maintain(durable, Duration::from_secs(gc_grace_seconds)).await
+        }
         Cmd::Migrate { database_url } => migrate(&database_url).await,
         Cmd::DumpOpenapi => dump_openapi(),
     }
@@ -208,6 +228,20 @@ async fn maintain(
         collection.failures.len()
     )
     .into())
+}
+
+async fn keep_audit_partitions(settings: AuditSettings) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&settings.migration_database_url)
+        .await?;
+    let partitions = AuditPartitions::new(pool);
+    partitions.prepare(AUDIT_MONTHS_AHEAD).await?;
+    if let Some(months) = settings.audit_retention_months {
+        let dropped = partitions.drop_older_than(i32::from(months)).await?;
+        println!("vauban maintain: dropped {dropped} audit partitions past retention");
+    }
+    Ok(())
 }
 
 async fn migrate(database_url: &str) -> Result<(), Box<dyn std::error::Error>> {
