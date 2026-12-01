@@ -1,13 +1,15 @@
 mod authorise;
+mod exchange;
 mod port;
 mod session;
 mod sign_in;
 mod tokens;
 
 pub use authorise::{LocalAuthorisation, appoint_install_administrator, open_to_anonymous_reads};
+pub use exchange::{ExchangeAttempt, ExchangeError, exchange_token};
 pub use port::{
-    Grants, HeldCredential, HeldSession, HeldToken, IdentityStoreError, Passwords, PasswordsBusy,
-    Principals, RepositoryDirectory, Sessions, SignInThrottle, Tokens,
+    Grants, HeldCredential, HeldSession, HeldToken, IdentityStoreError, LiveToken, Passwords,
+    PasswordsBusy, Principals, RepositoryDirectory, Sessions, SignInThrottle, Tokens,
 };
 pub use session::{
     SignedInPrincipal, bootstrap_principal, close_ended_sessions, read_session, sign_out,

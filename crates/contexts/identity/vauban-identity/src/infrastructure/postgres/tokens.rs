@@ -4,7 +4,7 @@ use sqlx::PgPool;
 use vauban_identity_contract::{PrincipalId, Resource};
 
 use super::store_error;
-use crate::application::{HeldToken, IdentityStoreError, Tokens};
+use crate::application::{HeldToken, IdentityStoreError, LiveToken, Tokens};
 use crate::domain::{TokenHash, TokenScope, TokenTerms};
 use crate::infrastructure::action_codes::{action_from_code, kind_code, kind_from_code};
 
@@ -97,25 +97,13 @@ impl Tokens for PostgresTokens {
         .map_err(store_error)?;
         rows.into_iter()
             .map(|row| {
-                let pairs = row
-                    .repositories
-                    .iter()
-                    .zip(&row.actions)
-                    .map(|(repository, action)| {
-                        Ok((Resource::repository(*repository), action_from_code(action)?))
-                    })
-                    .collect::<Result<Vec<_>, IdentityStoreError>>()?;
                 Ok(HeldToken {
                     id: row.id,
                     name: row.name.parse().map_err(|_| {
                         IdentityStoreError(format!("a stored token name is invalid: {}", row.id))
                     })?,
                     kind: kind_from_code(&row.kind)?,
-                    scope: if pairs.is_empty() {
-                        TokenScope::Everything
-                    } else {
-                        TokenScope::Only(pairs)
-                    },
+                    scope: scope_of(&row.repositories, &row.actions)?,
                     expires_at: at(row.expires),
                     revoked_at: row.revoked.map(at),
                 })
@@ -139,4 +127,96 @@ impl Tokens for PostgresTokens {
         .map_err(store_error)?;
         Ok(revoked.rows_affected() == 1)
     }
+
+    async fn live_by_secret(
+        &self,
+        secret: &TokenHash,
+    ) -> Result<Option<LiveToken>, IdentityStoreError> {
+        let row = sqlx::query!(
+            r#"SELECT token.id, token.owner_id, principal.name AS owner_name,
+                      array_remove(array_agg(token_scope.repository), NULL) AS "repositories!",
+                      array_remove(array_agg(token_scope.action), NULL) AS "actions!"
+               FROM token
+               JOIN principal ON principal.id = token.owner_id
+               LEFT JOIN token_scope ON token_scope.token_id = token.id
+               WHERE token.secret_hash = $1 AND token.revoked_at IS NULL AND token.expires_at > now()
+               GROUP BY token.id, principal.name"#,
+            &secret.0[..]
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(store_error)?;
+        row.map(|row| {
+            live(
+                row.id,
+                row.owner_id,
+                &row.owner_name,
+                &row.repositories,
+                &row.actions,
+            )
+        })
+        .transpose()
+    }
+
+    async fn live(&self, token: uuid::Uuid) -> Result<Option<LiveToken>, IdentityStoreError> {
+        let row = sqlx::query!(
+            r#"SELECT token.id, token.owner_id, principal.name AS owner_name,
+                      array_remove(array_agg(token_scope.repository), NULL) AS "repositories!",
+                      array_remove(array_agg(token_scope.action), NULL) AS "actions!"
+               FROM token
+               JOIN principal ON principal.id = token.owner_id
+               LEFT JOIN token_scope ON token_scope.token_id = token.id
+               WHERE token.id = $1 AND token.revoked_at IS NULL AND token.expires_at > now()
+               GROUP BY token.id, principal.name"#,
+            token
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(store_error)?;
+        row.map(|row| {
+            live(
+                row.id,
+                row.owner_id,
+                &row.owner_name,
+                &row.repositories,
+                &row.actions,
+            )
+        })
+        .transpose()
+    }
+}
+
+fn scope_of(
+    repositories: &[uuid::Uuid],
+    actions: &[String],
+) -> Result<TokenScope, IdentityStoreError> {
+    let pairs = repositories
+        .iter()
+        .zip(actions)
+        .map(|(repository, action)| {
+            Ok((Resource::repository(*repository), action_from_code(action)?))
+        })
+        .collect::<Result<Vec<_>, IdentityStoreError>>()?;
+    Ok(if pairs.is_empty() {
+        TokenScope::Everything
+    } else {
+        TokenScope::Only(pairs)
+    })
+}
+
+fn live(
+    id: uuid::Uuid,
+    owner: uuid::Uuid,
+    owner_name: &str,
+    repositories: &[uuid::Uuid],
+    actions: &[String],
+) -> Result<LiveToken, IdentityStoreError> {
+    Ok(LiveToken {
+        id,
+        owner: PrincipalId::from_uuid(owner),
+        owner_name: owner_name.parse().map_err(|_| {
+            IdentityStoreError(format!("a stored principal name is invalid: {owner}"))
+        })?,
+        scope: scope_of(repositories, actions)?,
+    })
 }

@@ -1,0 +1,93 @@
+use std::future::Future;
+
+use crate::{Action, PrincipalId, Resource};
+
+/// Who a request acts as, and how far the credential it carried reaches: the principal's grants
+/// decide what it may do, and the credential's scope can only narrow that.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Caller {
+    principal: PrincipalId,
+    scope: Option<Vec<(Resource, Action)>>,
+}
+
+impl Caller {
+    /// A request carrying no credential.
+    pub fn anonymous() -> Self {
+        Self::unscoped(PrincipalId::ANONYMOUS)
+    }
+
+    /// Acting as `principal`, reaching everything it may do.
+    pub fn unscoped(principal: PrincipalId) -> Self {
+        Self {
+            principal,
+            scope: None,
+        }
+    }
+
+    /// Acting as `principal`, reaching no further than `scope`.
+    pub fn scoped(principal: PrincipalId, scope: Vec<(Resource, Action)>) -> Self {
+        Self {
+            principal,
+            scope: Some(scope),
+        }
+    }
+
+    pub fn principal(&self) -> PrincipalId {
+        self.principal
+    }
+
+    /// Whether the credential reaches `action` on `resource`; grants still decide.
+    pub fn reaches(&self, action: Action, resource: Resource) -> bool {
+        self.scope
+            .as_ref()
+            .is_none_or(|scope| scope.contains(&(resource, action)))
+    }
+}
+
+/// *Who is this?*, from what a registry request presented.
+pub trait Identity: Send + Sync {
+    /// The caller a bearer token names; none when it names nobody any more.
+    fn resolve(
+        &self,
+        bearer: &str,
+    ) -> impl Future<Output = Result<Option<Caller>, IdentityError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum IdentityError {
+    #[error("identity is unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn someone() -> PrincipalId {
+        PrincipalId::from_uuid(uuid::Uuid::now_v7())
+    }
+
+    fn repository() -> Resource {
+        Resource::repository(uuid::Uuid::now_v7())
+    }
+
+    #[test]
+    fn an_unscoped_caller_reaches_whatever_its_grants_allow() {
+        let caller = Caller::unscoped(someone());
+        assert!(caller.reaches(Action::Promote, repository()));
+    }
+
+    #[test]
+    fn a_scoped_caller_reaches_only_the_pairs_named() {
+        let (team, other) = (repository(), repository());
+        let caller = Caller::scoped(someone(), vec![(team, Action::Read)]);
+        assert!(caller.reaches(Action::Read, team));
+        assert!(!caller.reaches(Action::Write, team));
+        assert!(!caller.reaches(Action::Read, other));
+    }
+
+    #[test]
+    fn the_anonymous_caller_is_the_anonymous_principal() {
+        assert_eq!(Caller::anonymous().principal(), PrincipalId::ANONYMOUS);
+    }
+}

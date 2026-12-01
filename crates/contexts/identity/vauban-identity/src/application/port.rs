@@ -60,6 +60,27 @@ pub trait Tokens: Send + Sync {
         owner: PrincipalId,
         token: uuid::Uuid,
     ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+
+    /// The live token whose secret hashes to `secret`: neither revoked nor expired.
+    fn live_by_secret(
+        &self,
+        secret: &TokenHash,
+    ) -> impl Future<Output = Result<Option<LiveToken>, IdentityStoreError>> + Send;
+
+    /// The token `id` names, if it is still live.
+    fn live(
+        &self,
+        token: uuid::Uuid,
+    ) -> impl Future<Output = Result<Option<LiveToken>, IdentityStoreError>> + Send;
+}
+
+/// A token that may still be used: whose it is, and how far it reaches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveToken {
+    pub id: uuid::Uuid,
+    pub owner: PrincipalId,
+    pub owner_name: PrincipalName,
+    pub scope: TokenScope,
 }
 
 /// The repositories the registry declared, by name: what a token's scope names.
