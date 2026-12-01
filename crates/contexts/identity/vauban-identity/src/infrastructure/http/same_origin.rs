@@ -25,16 +25,19 @@ pub async fn refuse_another_origin(request: Request, next: Next) -> Response {
 }
 
 fn is_same_origin(headers: &HeaderMap) -> bool {
-    if let Some(site) = headers.get("sec-fetch-site") {
-        return site == "same-origin";
+    if headers.contains_key("sec-fetch-site") {
+        return only(headers, "sec-fetch-site") == Some("same-origin");
     }
-    let host = headers
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok());
-    let origin_host = headers
-        .get(header::ORIGIN)
-        .and_then(|value| value.to_str().ok())
+    let host = only(headers, header::HOST.as_str());
+    let origin_host = only(headers, header::ORIGIN.as_str())
         .and_then(|origin| origin.split_once("://"))
         .map(|(_, host)| host);
     matches!((origin_host, host), (Some(origin), Some(host)) if origin == host)
+}
+
+/// The header's value when it is sent exactly once; repeated, it says nothing to rely on.
+fn only<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let mut values = headers.get_all(name).iter();
+    let value = values.next()?.to_str().ok()?;
+    values.next().is_none().then_some(value)
 }
