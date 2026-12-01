@@ -42,18 +42,26 @@ impl Action {
     }
 }
 
-/// What authority binds to: a repository, always, by reference.
+/// What authority binds to, by reference: one repository, or the install as a whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Resource {
-    repository: uuid::Uuid,
+    repository: Option<uuid::Uuid>,
 }
 
 impl Resource {
     pub fn repository(repository: uuid::Uuid) -> Self {
-        Self { repository }
+        Self {
+            repository: Some(repository),
+        }
     }
 
-    pub fn repository_id(&self) -> uuid::Uuid {
+    /// The install itself: who may invite, approve and set install-wide policy.
+    pub fn install() -> Self {
+        Self { repository: None }
+    }
+
+    /// The repository this resource is; none for the install.
+    pub fn repository_id(&self) -> Option<uuid::Uuid> {
         self.repository
     }
 }
@@ -142,5 +150,26 @@ impl Decision {
 
     pub fn reference(&self) -> Option<&DecisionReference> {
         self.reference.as_ref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_repository_resource_names_its_repository() {
+        let id = uuid::Uuid::now_v7();
+        assert_eq!(Resource::repository(id).repository_id(), Some(id));
+    }
+
+    #[test]
+    fn the_install_is_no_repository() {
+        assert_eq!(Resource::install().repository_id(), None);
+    }
+
+    #[test]
+    fn the_install_is_never_mistaken_for_a_repository() {
+        assert_ne!(Resource::install(), Resource::repository(uuid::Uuid::nil()));
     }
 }

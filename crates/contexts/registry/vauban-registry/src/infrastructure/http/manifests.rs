@@ -8,7 +8,7 @@ use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, BlobUploads, Dig
 
 use super::error::OciError;
 use super::{Oci, remote};
-use crate::application::port::{AuditTrail, Manifests, ManifestsError, Repositories};
+use crate::application::port::{AuditTrail, Manifests, ManifestsError, ReadAccess, Repositories};
 use crate::domain::{
     PushedManifest, Referrer, Repository, RepositoryKind, RepositoryName, TagName,
 };
@@ -16,8 +16,8 @@ use crate::domain::{
 /// The size registries commonly accept for one manifest.
 const LARGEST_MANIFEST: usize = 4 * 1024 * 1024;
 
-pub(super) async fn put<R, M, S, T>(
-    oci: &Oci<R, M, S, T>,
+pub(super) async fn put<R, M, S, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     name: &str,
     reference: &str,
     headers: &HeaderMap,
@@ -28,6 +28,7 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
     T: AuditTrail,
+    G: ReadAccess,
 {
     let repository = oci.declared_local(name).await?;
     let bytes = to_bytes(body, LARGEST_MANIFEST)
@@ -92,8 +93,8 @@ fn subject_of(
 }
 
 /// A manifest read back by tag or digest.
-pub(super) async fn get<R, M, S, T>(
-    oci: &Oci<R, M, S, T>,
+pub(super) async fn get<R, M, S, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     name: &str,
     reference: &str,
 ) -> Result<Response, OciError>
@@ -102,6 +103,7 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
     T: AuditTrail,
+    G: ReadAccess,
 {
     let (digest, media_type, blob) = locate(oci, name, reference).await?;
     let mut bytes = Vec::new();
@@ -113,8 +115,8 @@ where
 }
 
 /// Deletes a manifest by digest; a tag is not deleted through this URL.
-pub(super) async fn delete<R, M, S, T>(
-    oci: &Oci<R, M, S, T>,
+pub(super) async fn delete<R, M, S, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     name: &str,
     reference: &str,
 ) -> Result<Response, OciError>
@@ -122,6 +124,7 @@ where
     R: Repositories,
     M: Manifests,
     T: AuditTrail,
+    G: ReadAccess,
 {
     let repository = oci.declared(name).await?;
     let digest: Digest = reference.parse().map_err(|_| OciError::Unsupported)?;
@@ -141,8 +144,8 @@ where
 }
 
 /// What a manifest read would answer, without its bytes.
-pub(super) async fn head<R, M, S, T>(
-    oci: &Oci<R, M, S, T>,
+pub(super) async fn head<R, M, S, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     name: &str,
     reference: &str,
 ) -> Result<Response, OciError>
@@ -151,13 +154,14 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
     T: AuditTrail,
+    G: ReadAccess,
 {
     let (digest, media_type, blob) = locate(oci, name, reference).await?;
     Ok((described(&digest, media_type, blob.size), Body::empty()).into_response())
 }
 
-async fn locate<R, M, S, T>(
-    oci: &Oci<R, M, S, T>,
+async fn locate<R, M, S, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     name: &str,
     reference: &str,
 ) -> Result<(Digest, String, Blob), OciError>
@@ -166,17 +170,19 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
     T: AuditTrail,
+    G: ReadAccess,
 {
-    let repository = oci.declared(name).await?;
+    let repository = oci.readable(name).await?;
     if repository.kind() == RepositoryKind::Virtual {
         return locate_through(oci, &repository, reference).await;
     }
     locate_in(oci, &repository, reference).await
 }
 
-/// The first member, locals before remotes, that holds what `reference` names.
-async fn locate_through<R, M, S, T>(
-    oci: &Oci<R, M, S, T>,
+/// The first member the reader may read, locals before remotes, that holds what `reference`
+/// names.
+async fn locate_through<R, M, S, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     group: &Repository,
     reference: &str,
 ) -> Result<(Digest, String, Blob), OciError>
@@ -185,9 +191,13 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
     T: AuditTrail,
+    G: ReadAccess,
 {
     let order = oci.resolution_order(group).await?;
     for member in order.repositories() {
+        if oci.may_read(member).await.is_err() {
+            continue;
+        }
         let located = match locate_in(oci, member, reference).await {
             Err(OciError::ManifestUnknown) => continue,
             located => located?,
@@ -204,8 +214,8 @@ where
     Err(OciError::ManifestUnknown)
 }
 
-async fn locate_in<R, M, S, T>(
-    oci: &Oci<R, M, S, T>,
+async fn locate_in<R, M, S, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     repository: &Repository,
     reference: &str,
 ) -> Result<(Digest, String, Blob), OciError>
@@ -214,6 +224,7 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
     T: AuditTrail,
+    G: ReadAccess,
 {
     let held = recorded(oci, repository.name(), reference).await?;
     let (digest, media_type) = match (held, repository.upstream()) {
@@ -243,8 +254,8 @@ fn described(digest: &Digest, media_type: String, size: u64) -> [(header::Header
 }
 
 /// The digest and media type of the manifest `reference` names in `repository`, if it was recorded there.
-async fn recorded<R, M: Manifests, S, T>(
-    oci: &Oci<R, M, S, T>,
+async fn recorded<R, M: Manifests, S, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     repository: &RepositoryName,
     reference: &str,
 ) -> Result<Option<(Digest, String)>, OciError> {
@@ -264,8 +275,8 @@ async fn recorded<R, M: Manifests, S, T>(
     Ok(media_type.map(|media_type| (digest, media_type)))
 }
 
-async fn resolve<R, M: Manifests, S, T>(
-    oci: &Oci<R, M, S, T>,
+async fn resolve<R, M: Manifests, S, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     repository: &RepositoryName,
     reference: &str,
 ) -> Result<Digest, OciError> {
@@ -317,8 +328,8 @@ fn media_type_of(declared: Option<&str>, document: &serde_json::Value) -> Result
 }
 
 /// Records a manifest under `repository` once everything it references is held there.
-pub(super) async fn store<R, M, S, T>(
-    oci: &Oci<R, M, S, T>,
+pub(super) async fn store<R, M, S, T, G>(
+    oci: &Oci<R, M, S, T, G>,
     repository: &RepositoryName,
     reference: &str,
     bytes: &[u8],
@@ -329,6 +340,7 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
     T: AuditTrail,
+    G: ReadAccess,
 {
     let digest = digest_of(bytes);
     let tag = tag_of(reference, &digest)?;

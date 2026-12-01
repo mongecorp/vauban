@@ -25,6 +25,7 @@ vauban-identity-contract.workspace = true
 vauban-telemetry.workspace = true
 
 [dev-dependencies]
+vauban-identity-contract = { workspace = true, features = ["decision-cases"] }
 futures-util = "0.3"
 serde_json.workspace = true
 sqlx.workspace = true

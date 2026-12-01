@@ -156,3 +156,30 @@ async fn passes_on_the_upstreams_rate_limit_without_retrying() {
     assert_eq!(response.error_code(), Some("TOOMANYREQUESTS".to_owned()));
     assert_eq!(served.requests(), 1, "one request, no retry");
 }
+
+#[tokio::test]
+async fn a_repository_kept_below_a_remote_answers_to_the_remote_declared() {
+    let upstream = Registry::start().await;
+    upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let image = upstream.name.strip_prefix("push/").expect("below push/");
+    let remote = format!("remote/{}", uuid::Uuid::now_v7().simple());
+    let mirror =
+        Registry::declaring_all(&[format!("{remote}={}/push", served.registry_url())]).await;
+
+    mirror
+        .send(
+            Method::GET,
+            &format!("/v2/{remote}/{image}/manifests/v1"),
+            &[],
+            Vec::new(),
+        )
+        .await;
+
+    let declared = mirror.kept(&remote).await.expect("the declared remote");
+    let below = mirror
+        .kept(&format!("{remote}/{image}"))
+        .await
+        .expect("kept on pull");
+    assert_eq!(below.authority(), declared.id());
+}

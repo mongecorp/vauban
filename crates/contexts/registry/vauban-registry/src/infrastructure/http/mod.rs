@@ -24,27 +24,36 @@ use vauban_storage::contract::{BlobStore, BlobUploads};
 
 use self::error::OciError;
 use self::route::Endpoint;
-use crate::application::port::{AuditTrail, Manifests, Repositories, RepositoriesError};
+use vauban_identity_contract::PrincipalId;
+
+use crate::application::port::{
+    Access, AuditTrail, Manifests, ReadAccess, Repositories, RepositoriesError,
+};
 use crate::domain::{Repository, RepositoryKind, RepositoryName, ResolutionOrder};
 use crate::infrastructure::upstream::HttpUpstream;
 
+/// The protocol's state, as every request shares it.
+type Shared<R, M, S, T, G> = Arc<Oci<R, M, S, T, G>>;
+
 /// What the protocol answers from: the declared repositories, their manifests and the blobs,
-/// and the trail it accounts to.
-pub struct Oci<R, M, S, T> {
+/// the trail it accounts to, and who may read what.
+pub struct Oci<R, M, S, T, G> {
     repositories: R,
     manifests: M,
     store: Arc<S>,
     upstream: HttpUpstream,
     trail: T,
+    reads: G,
 }
 
-impl<R, M, S, T> Oci<R, M, S, T> {
+impl<R, M, S, T, G> Oci<R, M, S, T, G> {
     pub fn new(
         repositories: R,
         manifests: M,
         store: Arc<S>,
         upstream: HttpUpstream,
         trail: T,
+        reads: G,
     ) -> Self {
         Self {
             repositories,
@@ -52,11 +61,12 @@ impl<R, M, S, T> Oci<R, M, S, T> {
             store,
             upstream,
             trail,
+            reads,
         }
     }
 }
 
-impl<R: Repositories, M, S, T> Oci<R, M, S, T> {
+impl<R: Repositories, M, S, T, G> Oci<R, M, S, T, G> {
     /// The repository a request names, if configuration declared it.
     async fn declared(&self, name: &str) -> Result<Repository, OciError> {
         let name: RepositoryName = name.parse().map_err(|_| OciError::NameInvalid)?;
@@ -95,11 +105,10 @@ impl<R: Repositories, M, S, T> Oci<R, M, S, T> {
                     let upstream = found
                         .upstream()
                         .expect("a remote repository has an upstream");
-                    Ok(Repository::remote(
-                        name,
-                        found.ecosystem(),
-                        upstream.below(path),
-                    ))
+                    Ok(
+                        Repository::remote(name, found.ecosystem(), upstream.below(path))
+                            .below(&found),
+                    )
                 }
                 RepositoryKind::Virtual => {
                     let members = found
@@ -108,7 +117,7 @@ impl<R: Repositories, M, S, T> Oci<R, M, S, T> {
                         .map(|member| format!("{member}/{path}").parse())
                         .collect::<Result<_, _>>()
                         .map_err(|_| OciError::NameInvalid)?;
-                    Ok(Repository::virtual_over(name, found.ecosystem(), members))
+                    Ok(Repository::virtual_over(name, found.ecosystem(), members).below(&found))
                 }
             };
         }
@@ -139,6 +148,34 @@ impl<R: Repositories, M, S, T> Oci<R, M, S, T> {
         }
     }
 
+    /// The repository a request reads from: declared, and readable by whoever asks. Until registry
+    /// tokens (4.3), every request asks as the anonymous principal.
+    async fn readable(&self, name: &str) -> Result<Repository, OciError>
+    where
+        G: ReadAccess,
+    {
+        let repository = self.declared(name).await?;
+        self.may_read(&repository).await?;
+        Ok(repository)
+    }
+
+    async fn may_read(&self, repository: &Repository) -> Result<(), OciError>
+    where
+        G: ReadAccess,
+    {
+        match self.reads.to(PrincipalId::ANONYMOUS, repository).await {
+            Access::Granted => Ok(()),
+            Access::Refused => Err(OciError::Unauthorized),
+            Access::Undecidable => {
+                tracing::error!(
+                    repository = %repository.name(),
+                    "authorisation could not answer; the pull is served"
+                );
+                Ok(())
+            }
+        }
+    }
+
     /// The repository a request pushes to: declared, and hosting what is pushed to it.
     async fn declared_local(&self, name: &str) -> Result<Repository, OciError> {
         let repository = self.declared(name).await?;
@@ -149,16 +186,17 @@ impl<R: Repositories, M, S, T> Oci<R, M, S, T> {
     }
 }
 
-pub fn router<R, M, S, T>(oci: Oci<R, M, S, T>) -> Router
+pub fn router<R, M, S, T, G>(oci: Oci<R, M, S, T, G>) -> Router
 where
     R: Repositories + 'static,
     M: Manifests + 'static,
     S: BlobStore + BlobUploads + 'static,
     T: AuditTrail + 'static,
+    G: ReadAccess + 'static,
 {
     Router::new()
         .route("/v2/", get(version_check))
-        .route("/v2/{*path}", any(dispatch::<R, M, S, T>))
+        .route("/v2/{*path}", any(dispatch::<R, M, S, T, G>))
         .with_state(Arc::new(oci))
 }
 
@@ -169,8 +207,8 @@ async fn version_check() -> impl IntoResponse {
     )
 }
 
-async fn dispatch<R, M, S, T>(
-    State(oci): State<Arc<Oci<R, M, S, T>>>,
+async fn dispatch<R, M, S, T, G>(
+    State(oci): State<Shared<R, M, S, T, G>>,
     method: Method,
     Path(path): Path<String>,
     Query(query): Query<HashMap<String, String>>,
@@ -182,6 +220,7 @@ where
     M: Manifests + 'static,
     S: BlobStore + BlobUploads + 'static,
     T: AuditTrail + 'static,
+    G: ReadAccess + 'static,
 {
     let Some(endpoint) = route::endpoint(&path) else {
         return StatusCode::NOT_FOUND.into_response();

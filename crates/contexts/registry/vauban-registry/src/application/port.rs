@@ -1,5 +1,6 @@
 use std::future::Future;
 
+use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::Digest;
 
 use crate::domain::{
@@ -53,6 +54,25 @@ pub trait AuditTrail: Send + Sync {
         repository: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
+}
+
+/// Whether whoever asks may read a repository: what the registry needs of authorisation, in its
+/// own words, bound to `Authorisation` at the composition root.
+pub trait ReadAccess: Send + Sync {
+    fn to(
+        &self,
+        reader: PrincipalId,
+        repository: &Repository,
+    ) -> impl Future<Output = Access> + Send;
+}
+
+/// The answer to *may they read it?*
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    Granted,
+    Refused,
+    /// Authorisation could not answer; a pull is served all the same.
+    Undecidable,
 }
 
 #[derive(Debug, thiserror::Error)]

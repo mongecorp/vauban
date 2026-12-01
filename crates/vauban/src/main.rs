@@ -8,21 +8,26 @@ use clap::Parser;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use vauban_identity::application::{
-    bootstrap_principal, close_ended_sessions, forget_quiet_attempts,
+    LocalAuthorisation, appoint_install_administrator, bootstrap_principal, close_ended_sessions,
+    forget_quiet_attempts, open_to_anonymous_reads,
 };
 use vauban_identity::domain::{Password, PrincipalName, SessionLifetime};
 use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
+use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::http::{self as session, SessionApi, TrustedProxies};
 use vauban_identity::infrastructure::open_authorisation::OpenAuthorisation;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
-    PostgresPrincipals, PostgresSessions, PostgresSignInThrottle,
+    PostgresGrants, PostgresPrincipals, PostgresSessions, PostgresSignInThrottle,
 };
+use vauban_identity_contract::Resource;
+use vauban_registry::application::port::Repositories;
 use vauban_registry::application::{apply_retention, declare_repositories};
 use vauban_registry::domain::RepositoryDeclaration;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::http::{self as oci, Oci};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
+use vauban_registry::infrastructure::read_access::AuthorisedReads;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::domain::collect_garbage;
 use vauban_storage::infrastructure::blob_ledger::PostgresBlobLedger;
@@ -78,8 +83,8 @@ struct RegistrySettings {
     audit_database_url: Option<String>,
     /// The OCI repositories to declare, comma-separated: `name` for a local one,
     /// `name=registry[/path]` for a remote one, `name=[member+member]` for a virtual one; each
-    /// may end in `;rule`s: `immutable`, `keep-days=N`, `keep-last=N`, `quota=SIZE` (bytes, or
-    /// KiB, MiB, GiB, TiB).
+    /// may end in `;rule`s: `anonymous-read`, `immutable`, `keep-days=N`, `keep-last=N`,
+    /// `quota=SIZE` (bytes, or KiB, MiB, GiB, TiB).
     #[arg(long, env = "VAUBAN_REPOSITORIES", value_delimiter = ',')]
     repositories: Vec<String>,
     /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
@@ -261,6 +266,19 @@ async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std:
         .map(|name| name.parse())
         .collect::<Result<Vec<RepositoryDeclaration>, _>>()?;
     declare_repositories(&repositories, &names).await?;
+    let grants = PostgresGrants::new(pool.clone());
+    for declared in &names {
+        let repository = repositories
+            .find(&declared.name)
+            .await?
+            .ok_or("a repository just declared is kept")?;
+        let resource = Resource::repository(repository.id().as_uuid());
+        open_to_anonymous_reads(&grants, resource, declared.is_anonymous_readable).await?;
+    }
+    let reads = AuthorisedReads::new(CachedAuthorisation::new(
+        LocalAuthorisation::new(grants),
+        DEFAULT_LIFETIME,
+    ));
     let store = settings.durable.store()?;
     let cache = Arc::new(
         ReadCache::open(
@@ -282,10 +300,15 @@ async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std:
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
     let trail = AuditedTrail::new(OpenAuthorisation, audit);
     let observed = cache.clone();
-    Ok(
-        oci::router(Oci::new(repositories, manifests, cache, upstream, trail))
-            .merge(vauban_api::metrics(move || observed.statistics().samples())),
-    )
+    Ok(oci::router(Oci::new(
+        repositories,
+        manifests,
+        cache,
+        upstream,
+        trail,
+        reads,
+    ))
+    .merge(vauban_api::metrics(move || observed.statistics().samples())))
 }
 
 async fn web_session(
@@ -308,6 +331,8 @@ async fn web_session(
             "exists, left as it is"
         };
         println!("vauban serve: the operator's principal `{name}` {outcome}");
+        appoint_install_administrator(&principals, &PostgresGrants::new(pool.clone()), &name)
+            .await?;
     }
     let lifetime = settings.lifetime.lifetime();
     Ok(session::router(SessionApi::new(
