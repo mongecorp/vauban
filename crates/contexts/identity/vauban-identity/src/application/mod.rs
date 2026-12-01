@@ -1,9 +1,11 @@
+mod authorise;
 mod port;
 mod session;
 mod sign_in;
 
+pub use authorise::{LocalAuthorisation, appoint_install_administrator, open_to_anonymous_reads};
 pub use port::{
-    HeldCredential, HeldSession, IdentityStoreError, Passwords, PasswordsBusy, Principals,
+    Grants, HeldCredential, HeldSession, IdentityStoreError, Passwords, PasswordsBusy, Principals,
     Sessions, SignInThrottle,
 };
 pub use session::{

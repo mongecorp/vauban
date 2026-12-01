@@ -1,0 +1,143 @@
+//! The local authorisation adapter against the shared case table.
+
+use std::collections::HashMap;
+
+use sqlx::PgPool;
+use vauban_identity::application::{Grants, LocalAuthorisation};
+use vauban_identity::domain::Grant;
+use vauban_identity::infrastructure::postgres::PostgresGrants;
+use vauban_identity_contract::decision_cases::{CASES, CaseActor, CaseResource, GRANTS, REVOKED};
+use vauban_identity_contract::{Authorisation, PrincipalId, Resource};
+
+const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+
+async fn pool() -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| APP.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+/// The table's roles, given principals and repositories of their own for this run.
+struct Cast {
+    actors: HashMap<CaseActor, PrincipalId>,
+    resources: HashMap<CaseResource, Resource>,
+}
+
+impl Cast {
+    fn new() -> Self {
+        let fresh = || PrincipalId::from_uuid(uuid::Uuid::now_v7());
+        let actors = [
+            CaseActor::Developer,
+            CaseActor::Pipeline,
+            CaseActor::Lead,
+            CaseActor::InstallAdministrator,
+            CaseActor::Departed,
+            CaseActor::Stranger,
+        ]
+        .into_iter()
+        .map(|actor| (actor, fresh()))
+        .chain([(CaseActor::Anonymous, PrincipalId::ANONYMOUS)])
+        .collect();
+        let repository = || Resource::repository(uuid::Uuid::now_v7());
+        let resources = HashMap::from([
+            (CaseResource::Staging, repository()),
+            (CaseResource::Releases, repository()),
+            (CaseResource::Public, repository()),
+            (CaseResource::Install, Resource::install()),
+        ]);
+        Self { actors, resources }
+    }
+
+    fn grant(
+        &self,
+        (actor, action, resource): &(CaseActor, vauban_identity_contract::Action, CaseResource),
+    ) -> Grant {
+        Grant::new(self.actors[actor], *action, self.resources[resource])
+            .expect("the table grants only what may be granted")
+    }
+}
+
+#[tokio::test]
+async fn the_local_adapter_reaches_every_decision_the_table_expects() {
+    let grants = PostgresGrants::new(pool().await);
+    let cast = Cast::new();
+    for grant in GRANTS {
+        grants.give(&cast.grant(grant)).await.unwrap();
+    }
+    for grant in REVOKED {
+        grants.take_back(&cast.grant(grant)).await.unwrap();
+    }
+    let authorisation = LocalAuthorisation::new(grants);
+
+    let mut wrong = Vec::new();
+    for case in CASES {
+        let decision = authorisation
+            .check(
+                cast.actors[&case.actor],
+                case.action,
+                cast.resources[&case.resource],
+            )
+            .await
+            .unwrap();
+        if decision.outcome() != case.expected {
+            wrong.push(format!("{}: {:?}", case.name, decision.outcome()));
+        }
+    }
+
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[tokio::test]
+async fn the_operator_s_principal_administers_the_install_and_no_repository() {
+    use vauban_identity::application::{
+        Principals, appoint_install_administrator, bootstrap_principal,
+    };
+    use vauban_identity::domain::Password;
+    use vauban_identity::infrastructure::passwords::Argon2Passwords;
+    use vauban_identity::infrastructure::postgres::PostgresPrincipals;
+    use vauban_identity_contract::{Action, Outcome};
+
+    let pool = pool().await;
+    let principals = PostgresPrincipals::new(pool.clone());
+    let grants = PostgresGrants::new(pool);
+    let name = format!("operator-{}", uuid::Uuid::now_v7().simple())
+        .parse()
+        .unwrap();
+    bootstrap_principal(
+        &principals,
+        &Argon2Passwords::new(1),
+        &name,
+        &Password::new("a long operator password".to_owned()),
+    )
+    .await
+    .unwrap();
+
+    appoint_install_administrator(&principals, &grants, &name)
+        .await
+        .unwrap();
+
+    let operator = principals
+        .credential(&name)
+        .await
+        .unwrap()
+        .unwrap()
+        .principal;
+    let authorisation = LocalAuthorisation::new(grants);
+    let install = authorisation
+        .check(operator, Action::Administer, Resource::install())
+        .await
+        .unwrap();
+    let repository = authorisation
+        .check(
+            operator,
+            Action::Read,
+            Resource::repository(uuid::Uuid::now_v7()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (install.outcome(), repository.outcome()),
+        (Outcome::Permitted, Outcome::Denied)
+    );
+}

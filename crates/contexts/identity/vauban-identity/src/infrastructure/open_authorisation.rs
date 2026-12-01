@@ -1,10 +1,11 @@
-//! Authorisation that permits everything, standing in until grants decide (4.5).
+//! Authorisation that permits everything: what the registry's writes are accounted against until
+//! registry tokens let them be decided by grants (4.3).
 
 use vauban_identity_contract::{
     Action, Authorisation, AuthorisationError, Decision, PrincipalId, Resource,
 };
 
-/// Permits every check: the registry it serves is off unless an operator turns it on.
+/// Permits every check: pushes are not guarded yet, and the registry is off unless turned on.
 pub struct OpenAuthorisation;
 
 impl Authorisation for OpenAuthorisation {

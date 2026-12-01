@@ -9,6 +9,10 @@ repository.workspace = true
 publish.workspace = true
 
 
+[features]
+# The V8 case table, for the tests of every authorisation adapter.
+decision-cases = []
+
 [dependencies]
 thiserror.workspace = true
 uuid.workspace = true
