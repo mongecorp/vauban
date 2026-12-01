@@ -40,6 +40,12 @@ uuid       = { version = "1",  features = ["v7", "serde"] }
 thiserror  = { version = "2" }
 tracing    = { version = "0.1" }
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto           = "thin"
 codegen-units = 1
