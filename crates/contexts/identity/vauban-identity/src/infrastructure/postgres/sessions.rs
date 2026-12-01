@@ -5,7 +5,7 @@ use vauban_identity_contract::PrincipalId;
 
 use super::store_error;
 use crate::application::{HeldSession, IdentityStoreError, Sessions, SignedInPrincipal};
-use crate::domain::SessionHash;
+use crate::domain::{SessionHash, SessionLifetime};
 
 #[derive(Clone)]
 pub struct PostgresSessions {
@@ -16,6 +16,10 @@ impl PostgresSessions {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
+}
+
+fn microseconds(duration: Duration) -> i64 {
+    i64::try_from(duration.as_micros()).unwrap_or(i64::MAX)
 }
 
 fn since(microseconds: i64) -> Duration {
@@ -87,5 +91,19 @@ impl Sessions for PostgresSessions {
         .await
         .map_err(store_error)?;
         Ok(())
+    }
+
+    async fn close_ended(&self, lifetime: SessionLifetime) -> Result<u64, IdentityStoreError> {
+        let closed = sqlx::query!(
+            "DELETE FROM session
+             WHERE created_at < now() - make_interval(secs => $1::bigint / 1000000.0)
+                OR last_seen_at < now() - make_interval(secs => $2::bigint / 1000000.0)",
+            microseconds(lifetime.absolute),
+            microseconds(lifetime.idle)
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(store_error)?;
+        Ok(closed.rows_affected())
     }
 }

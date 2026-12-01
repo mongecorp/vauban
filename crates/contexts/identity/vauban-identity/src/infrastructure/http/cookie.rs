@@ -2,7 +2,8 @@ use axum::http::{HeaderMap, HeaderValue, header};
 
 use crate::domain::SessionSecret;
 
-const NAME: &str = "vauban_session";
+/// `__Host-`: a browser takes it only from this exact origin, never from a sibling host.
+const NAME: &str = "__Host-vauban_session";
 
 pub fn secret_of(headers: &HeaderMap) -> Option<SessionSecret> {
     headers
@@ -25,7 +26,7 @@ pub fn clear() -> HeaderValue {
 
 fn attributes(value: &str, expiry: &str) -> HeaderValue {
     HeaderValue::from_str(&format!(
-        "{NAME}={value}; Path=/api; Secure; HttpOnly; SameSite=Lax{expiry}"
+        "{NAME}={value}; Path=/; Secure; HttpOnly; SameSite=Lax{expiry}"
     ))
     .expect("a cookie of base64url and fixed attributes is a valid header")
 }

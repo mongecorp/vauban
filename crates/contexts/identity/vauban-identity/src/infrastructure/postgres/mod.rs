@@ -2,9 +2,11 @@
 
 mod principals;
 mod sessions;
+mod throttle;
 
 pub use principals::PostgresPrincipals;
 pub use sessions::PostgresSessions;
+pub use throttle::PostgresSignInThrottle;
 
 use crate::application::IdentityStoreError;
 

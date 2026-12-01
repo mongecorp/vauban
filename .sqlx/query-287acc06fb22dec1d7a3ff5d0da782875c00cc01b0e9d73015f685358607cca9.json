@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sign_in_throttle SET attempts = GREATEST(attempts - 1, 0) WHERE key = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "287acc06fb22dec1d7a3ff5d0da782875c00cc01b0e9d73015f685358607cca9"
+}

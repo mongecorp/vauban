@@ -18,17 +18,18 @@ serde_json.workspace = true
 sha2 = "0.11"
 sqlx.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["sync", "time"] }
 utoipa = { version = "6.0.0", features = ["axum_extras", "uuid"] }
 uuid.workspace = true
 vauban-identity-contract.workspace = true
 vauban-telemetry.workspace = true
 
 [dev-dependencies]
+futures-util = "0.3"
 serde_json.workspace = true
 sqlx.workspace = true
 time = "0.3"
-tokio.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 tower = { version = "0.5.2", features = ["util"] }
 uuid.workspace = true
 vauban-storage.workspace = true

@@ -21,3 +21,13 @@ CREATE INDEX session_principal ON session (principal_id);
 
 GRANT SELECT, INSERT ON principal, password_credential TO vauban_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON session TO vauban_app;
+
+-- SAD §4.6.5: sign-in attempts per name and per client address, keyed by a hash of either.
+CREATE TABLE sign_in_throttle (
+    key             bytea       PRIMARY KEY,
+    attempts        integer     NOT NULL,
+    last_attempt_at timestamptz NOT NULL DEFAULT now(),
+    waits_until     timestamptz
+);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON sign_in_throttle TO vauban_app;

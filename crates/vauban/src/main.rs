@@ -7,13 +7,17 @@ use axum::Router;
 use clap::Parser;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
-use vauban_identity::application::bootstrap_principal;
+use vauban_identity::application::{
+    bootstrap_principal, close_ended_sessions, forget_quiet_attempts,
+};
 use vauban_identity::domain::{Password, PrincipalName, SessionLifetime};
 use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
-use vauban_identity::infrastructure::http::{self as session, SessionApi};
+use vauban_identity::infrastructure::http::{self as session, SessionApi, TrustedProxies};
 use vauban_identity::infrastructure::open_authorisation::OpenAuthorisation;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
-use vauban_identity::infrastructure::postgres::{PostgresPrincipals, PostgresSessions};
+use vauban_identity::infrastructure::postgres::{
+    PostgresPrincipals, PostgresSessions, PostgresSignInThrottle,
+};
 use vauban_registry::application::{apply_retention, declare_repositories};
 use vauban_registry::domain::RepositoryDeclaration;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
@@ -49,6 +53,8 @@ enum Cmd {
         gc_grace_seconds: u64,
         #[command(flatten)]
         audit: AuditSettings,
+        #[command(flatten)]
+        lifetime: LifetimeSettings,
     },
     /// Helm hook Job: forward-only migrations.
     Migrate {
@@ -110,6 +116,17 @@ struct IdentitySettings {
         requires = "bootstrap_principal"
     )]
     bootstrap_password: Option<String>,
+    #[command(flatten)]
+    lifetime: LifetimeSettings,
+    /// The proxies in front of serve whose `X-Forwarded-For` names the client, as addresses or
+    /// CIDR blocks, comma-separated; unset, the peer is the client.
+    #[arg(long, env = "VAUBAN_TRUSTED_PROXIES", default_value = "")]
+    trusted_proxies: TrustedProxies,
+}
+
+/// How long a web session lives: read by serve to end one, by maintain to purge it.
+#[derive(clap::Args)]
+struct LifetimeSettings {
     /// Seconds a session lives unused; eight hours unless set.
     #[arg(long, env = "VAUBAN_SESSION_IDLE_SECONDS")]
     session_idle_seconds: Option<u64>,
@@ -118,7 +135,7 @@ struct IdentitySettings {
     session_absolute_seconds: Option<u64>,
 }
 
-impl IdentitySettings {
+impl LifetimeSettings {
     fn lifetime(&self) -> SessionLifetime {
         let default = SessionLifetime::default();
         SessionLifetime {
@@ -195,8 +212,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             durable,
             gc_grace_seconds,
             audit,
+            lifetime,
         } => {
             keep_audit_partitions(&audit).await?;
+            tidy_sign_in(&durable, &lifetime).await?;
             apply_repository_retention(&durable, &audit).await?;
             maintain(durable, Duration::from_secs(gc_grace_seconds)).await
         }
@@ -221,11 +240,14 @@ async fn serve(
     let listener = tokio::net::TcpListener::bind(listen).await?;
     println!("vauban serve listening on {}", listener.local_addr()?);
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await?;
 
     Ok(())
 }
@@ -271,18 +293,15 @@ async fn web_session(
     settings: IdentitySettings,
 ) -> Result<Router, Box<dyn std::error::Error>> {
     let principals = PostgresPrincipals::new(pool.clone());
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let passwords = Argon2Passwords::new(cores);
     if let (Some(name), Some(password)) = (
         &settings.bootstrap_principal,
         settings.bootstrap_password.clone(),
     ) {
         let name: PrincipalName = name.parse()?;
-        let created = bootstrap_principal(
-            &principals,
-            &Argon2Passwords,
-            &name,
-            &Password::new(password),
-        )
-        .await?;
+        let created =
+            bootstrap_principal(&principals, &passwords, &name, &Password::new(password)).await?;
         let outcome = if created {
             "created"
         } else {
@@ -290,12 +309,14 @@ async fn web_session(
         };
         println!("vauban serve: the operator's principal `{name}` {outcome}");
     }
-    let lifetime = settings.lifetime();
+    let lifetime = settings.lifetime.lifetime();
     Ok(session::router(SessionApi::new(
         principals,
-        PostgresSessions::new(pool),
-        Argon2Passwords,
+        PostgresSessions::new(pool.clone()),
+        passwords,
+        PostgresSignInThrottle::new(pool),
         lifetime,
+        settings.trusted_proxies,
     )))
 }
 
@@ -348,6 +369,21 @@ async fn apply_repository_retention(
     )
     .await?;
     println!("vauban maintain: expired {} manifests", expired.len());
+    Ok(())
+}
+
+/// Purges the sessions past their lifetime and the sign-in attempts no policy counts any more.
+async fn tidy_sign_in(
+    durable: &DurableSettings,
+    lifetime: &LifetimeSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let closed =
+        close_ended_sessions(&PostgresSessions::new(pool.clone()), lifetime.lifetime()).await?;
+    let forgotten = forget_quiet_attempts(&PostgresSignInThrottle::new(pool)).await?;
+    println!(
+        "vauban maintain: closed {closed} ended sessions, forgot {forgotten} quiet sign-in keys"
+    );
     Ok(())
 }
 
