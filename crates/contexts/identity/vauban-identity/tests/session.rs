@@ -240,7 +240,8 @@ async fn refuses_a_wrong_password_and_an_unknown_principal_alike() {
     let name = principal(&install).await;
 
     let wrong_password = send(&install, sign_in_request(&name, "not the password")).await;
-    let unknown = send(&install, sign_in_request("nobody-at-all", PASSWORD)).await;
+    let nobody = format!("nobody-{}", uuid::Uuid::now_v7().simple());
+    let unknown = send(&install, sign_in_request(&nobody, PASSWORD)).await;
 
     assert_eq!(wrong_password.status, StatusCode::UNAUTHORIZED);
     assert_eq!(wrong_password.set_cookie, None);
@@ -544,7 +545,7 @@ async fn maintenance_forgets_the_attempts_gone_quiet() {
     send(&install, sign_in_request(&recent, "wrong")).await;
     let quiet_key = vauban_identity::domain::ThrottleKey::for_name(&quiet).0;
     sqlx::query(
-        "UPDATE sign_in_throttle SET last_attempt_at = now() - interval '16 minutes' WHERE key = $1",
+        "UPDATE sign_in_throttle SET last_attempt_at = now() - interval '25 hours' WHERE key = $1",
     )
     .bind(&quiet_key[..])
     .execute(&install.pool)
@@ -568,4 +569,28 @@ async fn maintenance_forgets_the_attempts_gone_quiet() {
     };
     assert_eq!(held(quiet).await, 0);
     assert_eq!(held(recent).await, 1);
+}
+
+#[tokio::test]
+async fn a_guesser_who_pauses_a_quarter_of_an_hour_still_waits_longer_each_time() {
+    let install = install().await;
+    let name = principal(&install).await;
+    for _ in 0..6 {
+        send(&install, sign_in_request(&name, "wrong")).await;
+    }
+    let key = vauban_identity::domain::ThrottleKey::for_name(&name).0;
+    sqlx::query(
+        "UPDATE sign_in_throttle
+         SET last_attempt_at = now() - interval '16 minutes', waits_until = now() - interval '1 second'
+         WHERE key = $1",
+    )
+    .bind(&key[..])
+    .execute(&install.pool)
+    .await
+    .unwrap();
+
+    let answer = send(&install, sign_in_request(&name, "wrong")).await;
+
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(answer.retry_after.as_deref(), Some("60"));
 }

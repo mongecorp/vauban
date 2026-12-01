@@ -16,7 +16,7 @@ pub struct ThrottlePolicy {
 /// What one name may be tried with, from anywhere.
 pub const NAME_POLICY: ThrottlePolicy = ThrottlePolicy {
     allowance: 5,
-    quiet_period: Duration::from_secs(15 * 60),
+    quiet_period: Duration::from_secs(24 * 60 * 60),
     first_delay: Duration::from_secs(30),
     longest_delay: Duration::from_secs(15 * 60),
 };
