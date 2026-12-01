@@ -8,15 +8,15 @@ use axum::response::{IntoResponse, Response};
 
 use super::Oci;
 use super::error::OciError;
-use crate::application::port::{Manifests, Repositories};
+use crate::application::port::{Manifests, ReadAccess, Repositories};
 use crate::domain::TagName;
 
-pub(super) async fn list<R: Repositories, M: Manifests, S, T>(
-    oci: &Oci<R, M, S, T>,
+pub(super) async fn list<R: Repositories, M: Manifests, S, T, G: ReadAccess>(
+    oci: &Oci<R, M, S, T, G>,
     name: &str,
     query: &HashMap<String, String>,
 ) -> Result<Response, OciError> {
-    let repository = oci.declared(name).await?;
+    let repository = oci.readable(name).await?;
     let repository = repository.name();
     let limit: Option<u32> = query
         .get("n")

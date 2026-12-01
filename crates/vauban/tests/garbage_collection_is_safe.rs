@@ -13,8 +13,9 @@ use sqlx::PgPool;
 use tempfile::TempDir;
 use tokio::sync::Mutex;
 use tower::ServiceExt;
+use vauban_identity_contract::PrincipalId;
 use vauban_registry::application::declare_repositories;
-use vauban_registry::application::port::AuditTrail;
+use vauban_registry::application::port::{Access, AuditTrail, ReadAccess};
 use vauban_registry::domain::Repository;
 use vauban_registry::infrastructure::http::{Oci, router};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
@@ -35,6 +36,15 @@ impl AuditTrail for Unaccounted {
     async fn manifest_deleted(&self, _: &Repository, _: &Digest) {}
 
     async fn manifest_expired(&self, _: &Repository, _: &Digest) {}
+}
+
+/// Reads are not what this test is about: everyone may read.
+struct OpenReads;
+
+impl ReadAccess for OpenReads {
+    async fn to(&self, _: PrincipalId, _: &Repository) -> Access {
+        Access::Granted
+    }
 }
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -123,6 +133,7 @@ impl World {
             store.clone(),
             HttpUpstream::new(),
             Unaccounted,
+            OpenReads,
         );
         let layers = (0..LAYERS)
             .map(|layer| {

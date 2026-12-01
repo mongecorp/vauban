@@ -29,6 +29,7 @@ fn local(name: &RepositoryName) -> RepositoryDeclaration {
         name: name.clone(),
         kind: DeclaredKind::Local,
         rules: RepositoryRules::default(),
+        is_anonymous_readable: false,
     }
 }
 

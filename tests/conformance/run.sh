@@ -15,7 +15,7 @@ VAUBAN_OCI_ENABLED=true \
 VAUBAN_CACHE_MEMORY_SIZE=$((8 * 1024 * 1024)) \
 VAUBAN_CACHE_DISK_SIZE=$((64 * 1024 * 1024)) \
 VAUBAN_CACHE_DIRECTORY="${CACHE_DIRECTORY}" \
-VAUBAN_REPOSITORIES="conformance/vauban,conformance/vauban-crossmount" \
+VAUBAN_REPOSITORIES="conformance/vauban;anonymous-read,conformance/vauban-crossmount;anonymous-read" \
   ./target/debug/vauban serve --listen "127.0.0.1:${PORT}" &
 pid=$!
 trap 'kill ${pid} 2>/dev/null || true; rm -rf "${CACHE_DIRECTORY}"' EXIT

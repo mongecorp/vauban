@@ -8,6 +8,7 @@ use axum::response::{IntoResponse, Response};
 pub(super) enum OciError {
     NameInvalid,
     NameUnknown,
+    Unauthorized,
     DigestInvalid,
     BlobUnknown,
     BlobUploadUnknown,
@@ -29,6 +30,11 @@ impl OciError {
                 StatusCode::BAD_REQUEST,
                 "NAME_INVALID",
                 "invalid repository name",
+            ),
+            Self::Unauthorized => (
+                StatusCode::UNAUTHORIZED,
+                "UNAUTHORIZED",
+                "authentication required",
             ),
             Self::NameUnknown => (
                 StatusCode::NOT_FOUND,
