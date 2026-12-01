@@ -13,6 +13,18 @@ serve:
     limits: { memory: 512Mi }
   # The prefixes the ingress sends to the backend; every other path is the SPA's.
   pathPrefixes: [/api, /v2]
+  # The application role's URL. Set, serve answers the web session at /api/session.
+  databaseSecret:
+    name: ""
+    key: uri
+  # The operator's principal, created at first start and never overwritten: keys `name` and
+  # `password`. Requires databaseSecret.
+  bootstrapSecret:
+    name: ""
+  # The proxies in front of serve whose X-Forwarded-For names the client sign-in throttles by:
+  # addresses or CIDR blocks, comma-separated — typically the gateway's pod network. Unset, every
+  # client behind the gateway counts as one.
+  trustedProxies: ""
 
 web:
   repository: vauban-web
