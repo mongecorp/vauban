@@ -148,6 +148,21 @@ mod tests {
         ) -> Result<bool, IdentityStoreError> {
             Ok(false)
         }
+
+        async fn create_service(&self, _: &PrincipalName) -> Result<bool, IdentityStoreError> {
+            Ok(false)
+        }
+
+        async fn service_named(
+            &self,
+            _: &PrincipalName,
+        ) -> Result<Option<PrincipalId>, IdentityStoreError> {
+            Ok(None)
+        }
+
+        async fn services(&self) -> Result<Vec<PrincipalName>, IdentityStoreError> {
+            Ok(Vec::new())
+        }
     }
 
     #[derive(Default)]

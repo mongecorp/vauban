@@ -19,19 +19,23 @@ fn is_letter_or_digit(character: u8) -> bool {
     character.is_ascii_lowercase() || character.is_ascii_digit()
 }
 
+/// Whether `text` follows the rule every name in this context follows.
+pub(super) fn is_a_name(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes
+        .first()
+        .is_some_and(|first| is_letter_or_digit(*first))
+        && bytes.len() <= MAXIMUM_LENGTH
+        && bytes
+            .iter()
+            .all(|character| is_letter_or_digit(*character) || b"._-".contains(character))
+}
+
 impl FromStr for PrincipalName {
     type Err = InvalidPrincipalName;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let bytes = text.as_bytes();
-        let is_valid = bytes
-            .first()
-            .is_some_and(|first| is_letter_or_digit(*first))
-            && bytes.len() <= MAXIMUM_LENGTH
-            && bytes
-                .iter()
-                .all(|character| is_letter_or_digit(*character) || b"._-".contains(character));
-        if !is_valid {
+        if !is_a_name(text) {
             return Err(InvalidPrincipalName);
         }
         Ok(Self(text.to_owned()))
