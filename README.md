@@ -70,6 +70,46 @@ DDL. `just migrate` runs the binary, not the sqlx CLI, so CI proves the path pro
 
 The devcontainer at `../.devcontainer/` serves both repositories.
 
+## Installing
+
+The chart ships no database. Before its first install, the PostgreSQL that `vauban` is pointed at
+needs three login roles and one schema, set up once by whoever administers the database — the
+migrate hook fails at its first migration otherwise, naming the role it cannot find:
+
+| Role | Holds | Its URL goes in |
+| --- | --- | --- |
+| `vauban_migration` | owns the schema: the only role with DDL | `migrate.databaseSecret` |
+| `vauban_app` | reads and writes what each migration grants it, nothing more | `serve.databaseSecret` |
+| `vauban_audit_writer` | inserts and reads the audit record, and cannot change it | `VAUBAN_AUDIT_DATABASE_URL`, once the registry is on |
+
+```sql
+CREATE ROLE vauban_migration    LOGIN PASSWORD '…';
+CREATE ROLE vauban_app          LOGIN PASSWORD '…';
+CREATE ROLE vauban_audit_writer LOGIN PASSWORD '…';
+
+CREATE SCHEMA vauban AUTHORIZATION vauban_migration;
+
+-- Vauban never names its schema in a query.
+ALTER ROLE vauban_migration    SET search_path = vauban;
+ALTER ROLE vauban_app          SET search_path = vauban;
+ALTER ROLE vauban_audit_writer SET search_path = vauban;
+
+GRANT USAGE ON SCHEMA vauban TO vauban_app;
+```
+
+The audit writer gets its access from the migration that creates the audit record. An operator
+that creates roles for you (CloudNativePG's managed roles, for instance) can create the three
+with their passwords, but not set their `search_path` or grant on the schema: run those
+statements once, as a superuser, after it has.
+
+Each Secret holds the role's URL under the key `uri`, the chart's default. The operator's
+principal is a second Secret, named in `serve.bootstrapSecret`, with keys `name` and `password`:
+
+```sh
+kubectl -n vauban create secret generic vauban-bootstrap \
+  --from-literal=name=operator --from-literal=password="$(openssl rand -base64 24)"
+```
+
 ## Configuration
 
 Every setting is a flag and an environment variable of the same name; `vauban <command> --help`
