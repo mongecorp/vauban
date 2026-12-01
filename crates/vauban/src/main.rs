@@ -59,6 +59,9 @@ struct RegistrySettings {
     /// `name=registry[/path]` for a remote one.
     #[arg(long, env = "VAUBAN_REPOSITORIES", value_delimiter = ',')]
     repositories: Vec<String>,
+    /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
+    #[arg(long, env = "VAUBAN_UPSTREAM_CREDENTIALS")]
+    upstream_credentials: Option<PathBuf>,
     /// Bytes of memory the read cache keeps small entries in; zero runs without the tier.
     #[arg(long, env = "VAUBAN_CACHE_MEMORY_SIZE", default_value_t = 0)]
     cache_memory_size: u64,
@@ -163,15 +166,16 @@ async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std:
         )
         .await?,
     );
+    let upstream = match &settings.upstream_credentials {
+        Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
+        None => HttpUpstream::new(),
+    };
     let manifests = PostgresManifests::new(pool);
     let observed = cache.clone();
-    Ok(oci::router(Oci::new(
-        repositories,
-        manifests,
-        cache,
-        HttpUpstream::new(),
-    ))
-    .merge(vauban_api::metrics(move || observed.statistics().samples())))
+    Ok(
+        oci::router(Oci::new(repositories, manifests, cache, upstream))
+            .merge(vauban_api::metrics(move || observed.statistics().samples())),
+    )
 }
 
 fn required(value: Option<String>, name: &str) -> Result<String, String> {

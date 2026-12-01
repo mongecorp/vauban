@@ -117,7 +117,10 @@ fn digest_of(bytes: &[u8]) -> String {
 
 fn unreachable(error: UpstreamError) -> OciError {
     tracing::warn!(%error, "the upstream could not answer");
-    OciError::Unavailable
+    match error {
+        UpstreamError::RateLimited { retry_after } => OciError::TooManyRequests(retry_after),
+        _ => OciError::Unavailable,
+    }
 }
 
 /// After a remote answers `tag` from what it cached, checks in the background whether the
