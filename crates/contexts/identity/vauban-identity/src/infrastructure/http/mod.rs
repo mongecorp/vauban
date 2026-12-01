@@ -2,6 +2,7 @@
 
 mod client_address;
 mod cookie;
+mod registry_token;
 mod same_origin;
 mod session;
 mod tokens;
@@ -26,6 +27,7 @@ use crate::application::{
     Passwords, Principals, RepositoryDirectory, Sessions, SignInThrottle, Tokens,
 };
 use crate::domain::SessionLifetime;
+use crate::infrastructure::registry_token::SigningKeys;
 
 /// What the session routes need: where principals, sessions and attempts are kept, how long a
 /// session lives, and which proxies name the client.
@@ -79,6 +81,38 @@ where
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
+        .with_state(Arc::new(api))
+}
+
+/// What `/v2/token` needs: where tokens and attempts are kept, the signing keys, and which
+/// proxies name the client.
+pub struct RegistryTokenApi<K, T> {
+    tokens: K,
+    throttle: T,
+    keys: SigningKeys,
+    proxies: TrustedProxies,
+}
+
+impl<K, T> RegistryTokenApi<K, T> {
+    pub fn new(tokens: K, throttle: T, keys: SigningKeys, proxies: TrustedProxies) -> Self {
+        Self {
+            tokens,
+            throttle,
+            keys,
+            proxies,
+        }
+    }
+}
+
+/// `/v2/token`. The server must be run with `ConnectInfo<SocketAddr>`, which exchange throttles
+/// by. It takes no cookie, so no same-origin check applies.
+pub fn registry_token_router<K, T>(api: RegistryTokenApi<K, T>) -> Router
+where
+    K: Tokens + 'static,
+    T: SignInThrottle + 'static,
+{
+    Router::new()
+        .route(registry_token::PATH, get(registry_token::issue::<K, T>))
         .with_state(Arc::new(api))
 }
 
