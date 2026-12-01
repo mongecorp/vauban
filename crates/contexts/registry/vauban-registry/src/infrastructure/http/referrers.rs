@@ -14,8 +14,8 @@ use crate::domain::Referrer;
 
 const OCI_INDEX: &str = "application/vnd.oci.image.index.v1+json";
 
-pub(super) async fn list<R: Repositories, M: Manifests, S>(
-    oci: &Oci<R, M, S>,
+pub(super) async fn list<R: Repositories, M: Manifests, S, T>(
+    oci: &Oci<R, M, S, T>,
     name: &str,
     subject: &str,
     query: &HashMap<String, String>,

@@ -3,6 +3,12 @@
 pub struct PrincipalId(uuid::Uuid);
 
 impl PrincipalId {
+    /// Whoever acts without a credential, until identity guards the registry (epic 4).
+    pub const ANONYMOUS: Self = Self(uuid::Uuid::nil());
+
+    /// Vauban itself, acting on its own schedule: retention, collection.
+    pub const SYSTEM: Self = Self(uuid::Uuid::max());
+
     pub fn from_uuid(uuid: uuid::Uuid) -> Self {
         Self(uuid)
     }

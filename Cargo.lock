@@ -2920,6 +2920,7 @@ dependencies = [
  "tracing",
  "uuid",
  "vauban-ecosystem",
+ "vauban-identity-contract",
  "vauban-outbox",
  "vauban-storage",
  "vauban-telemetry",

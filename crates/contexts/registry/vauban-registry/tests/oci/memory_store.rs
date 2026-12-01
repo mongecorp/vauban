@@ -25,12 +25,16 @@ impl MemoryStore {
         }
     }
 
-    async fn record(&self, digest: &Digest) -> Result<(), BlobStoreError> {
-        sqlx::query("INSERT INTO blob (digest) VALUES ($1) ON CONFLICT (digest) DO NOTHING")
-            .bind(digest.to_string())
-            .execute(&self.pool)
-            .await
-            .map_err(|error| BlobStoreError::Unavailable(Box::new(error)))?;
+    async fn record(&self, digest: &Digest, size: usize) -> Result<(), BlobStoreError> {
+        sqlx::query(
+            "INSERT INTO blob (digest, size) VALUES ($1, $2)
+             ON CONFLICT (digest) DO UPDATE SET size = COALESCE(blob.size, EXCLUDED.size)",
+        )
+        .bind(digest.to_string())
+        .bind(size as i64)
+        .execute(&self.pool)
+        .await
+        .map_err(|error| BlobStoreError::Unavailable(Box::new(error)))?;
         Ok(())
     }
 }
@@ -63,11 +67,12 @@ impl BlobStore for MemoryStore {
             }
             .into());
         }
+        let size = bytes.len();
         let stored = match self.blobs.lock().unwrap().insert(digest.clone(), bytes) {
             Some(_) => Stored::AlreadyPresent,
             None => Stored::Written,
         };
-        self.record(digest).await?;
+        self.record(digest, size).await?;
         Ok(stored)
     }
 

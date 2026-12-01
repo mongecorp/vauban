@@ -64,6 +64,36 @@ async fn records_a_blob_put_whole() {
     assert_eq!(record(&pool, &digest).await, Some((0, true)));
 }
 
+async fn size(pool: &PgPool, digest: &Digest) -> Option<i64> {
+    sqlx::query_scalar("SELECT size FROM blob WHERE digest = $1")
+        .bind(digest.to_string())
+        .fetch_one(pool)
+        .await
+        .expect("the blob is recorded")
+}
+
+#[tokio::test]
+async fn records_the_size_of_a_blob_put_whole() {
+    let (custody, pool, _root) = custody().await;
+    let (digest, content) = support::blob(1536);
+    custody.put(&digest, content.as_slice()).await.unwrap();
+    assert_eq!(size(&pool, &digest).await, Some(1536));
+}
+
+#[tokio::test]
+async fn records_the_size_of_a_finished_upload() {
+    let (custody, pool, _root) = custody().await;
+    let (digest, content) = support::blob(2048);
+    let upload = custody.start().await.unwrap();
+    custody.append(upload, 0, &content[..1000]).await.unwrap();
+    custody
+        .append(upload, 1000, &content[1000..])
+        .await
+        .unwrap();
+    custody.finish(upload, &digest).await.unwrap();
+    assert_eq!(size(&pool, &digest).await, Some(2048));
+}
+
 #[tokio::test]
 async fn records_nothing_for_bytes_that_miss_their_digest() {
     let (custody, pool, _root) = custody().await;

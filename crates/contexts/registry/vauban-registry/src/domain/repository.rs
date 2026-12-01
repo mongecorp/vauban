@@ -1,6 +1,6 @@
 use vauban_ecosystem::contract::Ecosystem;
 
-use super::{RepositoryName, Upstream};
+use super::{RepositoryName, RepositoryRules, Upstream};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RepositoryId(uuid::Uuid);
@@ -35,6 +35,7 @@ pub struct Repository {
     is_enforcement_enabled: bool,
     upstream: Option<Upstream>,
     members: Vec<RepositoryName>,
+    rules: RepositoryRules,
 }
 
 impl Repository {
@@ -47,6 +48,7 @@ impl Repository {
             is_enforcement_enabled: false,
             upstream: None,
             members: Vec::new(),
+            rules: RepositoryRules::default(),
         }
     }
 
@@ -88,7 +90,13 @@ impl Repository {
             is_enforcement_enabled,
             upstream,
             members,
+            rules: RepositoryRules::default(),
         }
+    }
+
+    /// The same repository under `rules`.
+    pub fn with_rules(self, rules: RepositoryRules) -> Self {
+        Self { rules, ..self }
     }
 
     pub fn id(&self) -> RepositoryId {
@@ -119,6 +127,10 @@ impl Repository {
     /// The names a virtual repository resolves through, as declared; none for another kind.
     pub fn members(&self) -> &[RepositoryName] {
         &self.members
+    }
+
+    pub fn rules(&self) -> RepositoryRules {
+        self.rules
     }
 }
 
