@@ -10,3 +10,6 @@ publish.workspace = true
 
 
 [dependencies]
+thiserror.workspace = true
+uuid.workspace = true
+vauban-storage.workspace = true
