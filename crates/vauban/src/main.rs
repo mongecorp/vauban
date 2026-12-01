@@ -56,7 +56,7 @@ struct RegistrySettings {
     #[command(flatten)]
     durable: DurableSettings,
     /// The OCI repositories to declare, comma-separated: `name` for a local one,
-    /// `name=registry[/path]` for a remote one.
+    /// `name=registry[/path]` for a remote one, `name=[member+member]` for a virtual one.
     #[arg(long, env = "VAUBAN_REPOSITORIES", value_delimiter = ',')]
     repositories: Vec<String>,
     /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.

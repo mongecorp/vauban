@@ -1,7 +1,7 @@
 use vauban_ecosystem::contract::Ecosystem;
 
 use super::port::{Repositories, RepositoriesError};
-use crate::domain::{Repository, RepositoryDeclaration};
+use crate::domain::{DeclaredKind, Repository, RepositoryDeclaration};
 
 /// Makes every declared repository an OCI repository, leaving those already kept as they are.
 pub async fn declare_repositories(
@@ -13,9 +13,14 @@ pub async fn declare_repositories(
             continue;
         }
         let name = declared.name.clone();
-        let repository = match &declared.upstream {
-            Some(upstream) => Repository::remote(name, Ecosystem::Oci, upstream.clone()),
-            None => Repository::local(name, Ecosystem::Oci),
+        let repository = match &declared.kind {
+            DeclaredKind::Local => Repository::local(name, Ecosystem::Oci),
+            DeclaredKind::Remote(upstream) => {
+                Repository::remote(name, Ecosystem::Oci, upstream.clone())
+            }
+            DeclaredKind::Virtual(members) => {
+                Repository::virtual_over(name, Ecosystem::Oci, members.clone())
+            }
         };
         match repositories.create(&repository).await {
             Ok(()) | Err(RepositoriesError::NameTaken(_)) => {}
