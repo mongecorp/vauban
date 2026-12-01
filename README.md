@@ -56,8 +56,11 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `crate-rules` | the EUPL boundary, and the dependency table below |
 | `conformance` · `airgap-test` | the OCI suite, and serve with egress blocked |
+| `web-check` | the SPA's image: its cache rules, and no shell for an unknown asset |
 | `build` · `sbom` · `sign` | release: binary, bundle, image — then CycloneDX and cosign |
-| `publish` | CI on `main`: push the image and the chart to GHCR, for Argo CD to roll out |
+| `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>` |
+| `publish` | CI on `main`: re-tag the candidate built from the same tree, or build one if there is none, then push the image and the chart to GHCR, for Argo CD to roll out |
+| `prune-candidates` | nightly: delete candidate images nobody has pushed to for 14 days |
 | `pg-floor` | the oldest PostgreSQL major supported; CI runs the gates against it |
 
 `web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm e2e` — see [web/README.md](./web/README.md).
@@ -66,6 +69,39 @@ Three roles, not one: `deploy/local/initdb/` creates them, and only `vauban_migr
 DDL. `just migrate` runs the binary, not the sqlx CLI, so CI proves the path production takes.
 
 The devcontainer at `../.devcontainer/` serves both repositories.
+
+## Configuration
+
+Every setting is a flag and an environment variable of the same name; `vauban <command> --help`
+lists them. The ones an operator sets:
+
+| Variable | Read by | What it is |
+| --- | --- | --- |
+| `DATABASE_URL` | `serve` · `maintain` | PostgreSQL as `vauban_app` |
+| `VAUBAN_MIGRATION_DATABASE_URL` | `migrate` · `maintain` | PostgreSQL as `vauban_migration`, the only role holding DDL; `maintain` uses it for the audit record's partitions |
+| `VAUBAN_AUDIT_DATABASE_URL` | `serve` (with the registry on) · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record |
+| `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped. Unset keeps everything: no period is decided yet |
+| `VAUBAN_S3_ENDPOINT` · `_REGION` · `_BUCKET` · `_ACCESS_KEY_ID` · `_SECRET_ACCESS_KEY` | `serve` · `maintain` | The durable store |
+| `VAUBAN_LISTEN` | `serve` | The address to serve on, `0.0.0.0:8080` by default |
+| `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry at `/v2` on. Off by default until identity guards push |
+| `VAUBAN_REPOSITORIES` | `serve` | The repositories to declare, comma-separated — see below |
+| `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with |
+| `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
+| `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, a day by default |
+
+A repository is declared as its name, then what it is, then its rules:
+
+| Declaration | Repository |
+| --- | --- |
+| `team/app` | local: hosts what is pushed to it, under exactly this name |
+| `dockerhub=registry-1.docker.io` | remote: pulls through the whole registry, `dockerhub/library/alpine` from `library/alpine` |
+| `nginx=registry-1.docker.io/library/nginx` | remote: pulls through one image, or everything below a path |
+| `docker=[team+dockerhub]` | virtual: `docker/<path>` resolves through `team/<path>` then `dockerhub/<path>` — local members always before remote ones, whatever the declared order |
+
+Each may end in `;`-separated rules: `immutable` (a tag never moves once set), `keep-days=N` and
+`keep-last=N` (`vauban maintain` deletes manifests neither rule keeps), and `quota=SIZE` (bytes,
+or `KiB`, `MiB`, `GiB`, `TiB`; a write past it is refused). For example,
+`releases;immutable,dev;keep-last=20;quota=50GiB`.
 
 ## Layout
 
