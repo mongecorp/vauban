@@ -9,7 +9,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
 use vauban_identity::infrastructure::open_authorisation::OpenAuthorisation;
-use vauban_registry::application::declare_repositories;
+use vauban_registry::application::{apply_retention, declare_repositories};
 use vauban_registry::domain::RepositoryDeclaration;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::http::{self as oci, Oci};
@@ -65,7 +65,8 @@ struct RegistrySettings {
     audit_database_url: Option<String>,
     /// The OCI repositories to declare, comma-separated: `name` for a local one,
     /// `name=registry[/path]` for a remote one, `name=[member+member]` for a virtual one; each
-    /// may end in `;immutable`.
+    /// may end in `;rule`s: `immutable`, `keep-days=N`, `keep-last=N`, `quota=SIZE` (bytes, or
+    /// KiB, MiB, GiB, TiB).
     #[arg(long, env = "VAUBAN_REPOSITORIES", value_delimiter = ',')]
     repositories: Vec<String>,
     /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
@@ -90,6 +91,9 @@ struct RegistrySettings {
 struct AuditSettings {
     #[arg(long, env = "VAUBAN_MIGRATION_DATABASE_URL")]
     migration_database_url: String,
+    /// The audit record, connected as the role that can only insert and read it.
+    #[arg(long, env = "VAUBAN_AUDIT_DATABASE_URL")]
+    audit_database_url: String,
     /// Months of audit record kept before their partitions are dropped; unset keeps them all.
     #[arg(long, env = "VAUBAN_AUDIT_RETENTION_MONTHS")]
     audit_retention_months: Option<u16>,
@@ -142,7 +146,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             gc_grace_seconds,
             audit,
         } => {
-            keep_audit_partitions(audit).await?;
+            keep_audit_partitions(&audit).await?;
+            apply_repository_retention(&durable, &audit).await?;
             maintain(durable, Duration::from_secs(gc_grace_seconds)).await
         }
         Cmd::Migrate { database_url } => migrate(&database_url).await,
@@ -239,7 +244,27 @@ async fn maintain(
     .into())
 }
 
-async fn keep_audit_partitions(settings: AuditSettings) -> Result<(), Box<dyn std::error::Error>> {
+/// Expires what each repository's retention rules no longer keep; collection reclaims the bytes.
+async fn apply_repository_retention(
+    durable: &DurableSettings,
+    audit: &AuditSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let audit_pool = PgPoolOptions::new()
+        .connect(&audit.audit_database_url)
+        .await?;
+    let trail = AuditedTrail::new(OpenAuthorisation, PostgresAudit::new(audit_pool));
+    let expired = apply_retention(
+        &PostgresRepositories::new(pool.clone()),
+        &PostgresManifests::new(pool),
+        &trail,
+    )
+    .await?;
+    println!("vauban maintain: expired {} manifests", expired.len());
+    Ok(())
+}
+
+async fn keep_audit_partitions(settings: &AuditSettings) -> Result<(), Box<dyn std::error::Error>> {
     let pool = PgPoolOptions::new()
         .max_connections(1)
         .connect(&settings.migration_database_url)

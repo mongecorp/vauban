@@ -33,6 +33,8 @@ impl AuditTrail for Unaccounted {
     async fn tag_move_refused(&self, _: &Repository, _: &Digest) {}
 
     async fn manifest_deleted(&self, _: &Repository, _: &Digest) {}
+
+    async fn manifest_expired(&self, _: &Repository, _: &Digest) {}
 }
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";

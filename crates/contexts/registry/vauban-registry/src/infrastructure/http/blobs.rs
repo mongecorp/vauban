@@ -12,17 +12,30 @@ use vauban_storage::contract::{
 
 use super::error::OciError;
 use super::{Oci, content};
-use crate::application::port::Repositories;
+use crate::application::port::{Manifests, Repositories};
 
 type Answer = Result<Response, OciError>;
 
-pub(super) async fn start<R: Repositories, M, S: BlobStore + BlobUploads, T>(
+pub(super) async fn start<R: Repositories, M: Manifests, S: BlobStore + BlobUploads, T>(
     oci: &Oci<R, M, S, T>,
     name: &str,
     query: &HashMap<String, String>,
     body: Body,
 ) -> Answer {
-    oci.declared_local(name).await?;
+    let repository = oci.declared_local(name).await?;
+    if let Some(quota) = repository.rules().quota {
+        let usage = oci
+            .manifests
+            .usage(repository.name())
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "the manifests failed a request");
+                OciError::Unavailable
+            })?;
+        if usage >= quota {
+            return Err(OciError::QuotaExceeded);
+        }
+    }
     if let Some(mounted) = query.get("mount") {
         let digest = parse_digest(mounted)?;
         if oci.store.exists(&digest).await.map_err(unavailable)? {

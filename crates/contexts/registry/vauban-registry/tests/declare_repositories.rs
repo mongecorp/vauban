@@ -75,6 +75,20 @@ async fn a_declared_rule_is_kept_with_the_repository() {
 }
 
 #[tokio::test]
+async fn declared_retention_and_quota_are_kept_with_the_repository() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    let declared: RepositoryDeclaration = format!("{name};keep-days=30;keep-last=5;quota=2GiB")
+        .parse()
+        .unwrap();
+    declare_repositories(&repositories, std::slice::from_ref(&declared))
+        .await
+        .unwrap();
+    let kept = repositories.find(&name).await.unwrap().expect("declared");
+    assert_eq!(kept.rules(), declared.rules);
+}
+
+#[tokio::test]
 async fn declaring_again_applies_changed_rules_to_a_kept_repository() {
     let repositories = repositories().await;
     let name = unique_name();

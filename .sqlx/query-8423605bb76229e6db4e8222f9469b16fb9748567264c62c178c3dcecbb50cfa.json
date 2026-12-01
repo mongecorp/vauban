@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(SUM(blob.size), 0)::bigint AS \"usage!\" FROM blob\n           WHERE blob.digest IN (\n             SELECT manifest_reference.blob_digest FROM manifest_reference\n             JOIN repository ON repository.id = manifest_reference.repository_id\n             WHERE repository.name = $1\n             UNION\n             SELECT artefact.digest FROM manifest\n             JOIN artefact ON artefact.id = manifest.artefact_id\n             JOIN repository ON repository.id = manifest.repository_id\n             WHERE repository.name = $1\n           )",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "usage!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8423605bb76229e6db4e8222f9469b16fb9748567264c62c178c3dcecbb50cfa"
+}

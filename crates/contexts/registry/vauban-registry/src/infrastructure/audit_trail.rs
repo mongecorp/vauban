@@ -8,7 +8,8 @@ use vauban_storage::contract::Digest;
 use crate::application::port::AuditTrail;
 use crate::domain::Repository;
 
-/// Accounts for each event against the decision that let the anonymous principal write.
+/// Accounts for each event against the decision that let its actor write: the anonymous principal
+/// for what a request did, the system for what `vauban maintain` did.
 pub struct AuditedTrail<Z, A> {
     authorisation: Z,
     audit: A,
@@ -24,11 +25,17 @@ impl<Z, A> AuditedTrail<Z, A> {
 }
 
 impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
-    async fn account(&self, repository: &Repository, code: AuditCode, digest: &Digest) {
+    async fn account(
+        &self,
+        actor: PrincipalId,
+        repository: &Repository,
+        code: AuditCode,
+        digest: &Digest,
+    ) {
         let resource = Resource::repository(repository.id().as_uuid());
         let decision = match self
             .authorisation
-            .check(PrincipalId::ANONYMOUS, Action::Write, resource)
+            .check(actor, Action::Write, resource)
             .await
         {
             Ok(decision) => decision,
@@ -49,12 +56,32 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
 
 impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
     async fn tag_move_refused(&self, repository: &Repository, digest: &Digest) {
-        self.account(repository, AuditCode::TagMoveRefused, digest)
-            .await;
+        self.account(
+            PrincipalId::ANONYMOUS,
+            repository,
+            AuditCode::TagMoveRefused,
+            digest,
+        )
+        .await;
     }
 
     async fn manifest_deleted(&self, repository: &Repository, digest: &Digest) {
-        self.account(repository, AuditCode::ManifestDeleted, digest)
-            .await;
+        self.account(
+            PrincipalId::ANONYMOUS,
+            repository,
+            AuditCode::ManifestDeleted,
+            digest,
+        )
+        .await;
+    }
+
+    async fn manifest_expired(&self, repository: &Repository, digest: &Digest) {
+        self.account(
+            PrincipalId::SYSTEM,
+            repository,
+            AuditCode::ManifestExpired,
+            digest,
+        )
+        .await;
     }
 }
