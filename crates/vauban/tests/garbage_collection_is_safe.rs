@@ -14,6 +14,8 @@ use tempfile::TempDir;
 use tokio::sync::Mutex;
 use tower::ServiceExt;
 use vauban_registry::application::declare_repositories;
+use vauban_registry::application::port::AuditTrail;
+use vauban_registry::domain::Repository;
 use vauban_registry::infrastructure::http::{Oci, router};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
 use vauban_registry::infrastructure::upstream::HttpUpstream;
@@ -23,6 +25,15 @@ use vauban_storage::domain::collect_garbage;
 use vauban_storage::infrastructure::blob_ledger::PostgresBlobLedger;
 use vauban_storage::infrastructure::custody::Custody;
 use vauban_storage::infrastructure::filesystem::FilesystemBlobStore;
+
+/// An audit trail that keeps nothing: this property is about blobs.
+struct Unaccounted;
+
+impl AuditTrail for Unaccounted {
+    async fn tag_move_refused(&self, _: &Repository, _: &Digest) {}
+
+    async fn manifest_deleted(&self, _: &Repository, _: &Digest) {}
+}
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const WORKERS: u64 = 6;
@@ -109,6 +120,7 @@ impl World {
             PostgresManifests::new(pool.clone()),
             store.clone(),
             HttpUpstream::new(),
+            Unaccounted,
         );
         let layers = (0..LAYERS)
             .map(|layer| {

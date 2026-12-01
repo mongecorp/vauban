@@ -243,13 +243,15 @@ async fn record(
         count_references(transaction, manifest).await?;
     }
     if let Some(tag) = &manifest.tag {
-        sqlx::query!(
+        let tagged = sqlx::query!(
             "INSERT INTO tag (repository_id, name, artefact_id)
              SELECT repository.id, $3, artefact.id
              FROM repository, artefact
              WHERE repository.name = $1 AND artefact.digest = $2
              ON CONFLICT (repository_id, name)
-             DO UPDATE SET artefact_id = EXCLUDED.artefact_id, updated_at = now()",
+             DO UPDATE SET artefact_id = EXCLUDED.artefact_id, updated_at = now()
+             WHERE tag.artefact_id = EXCLUDED.artefact_id
+                OR NOT (SELECT is_immutable FROM repository WHERE id = tag.repository_id)",
             repository,
             digest,
             tag.to_string(),
@@ -257,6 +259,9 @@ async fn record(
         .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
+        if tagged.rows_affected() == 0 {
+            return Err(ManifestsError::TagImmutable(tag.clone()));
+        }
         sqlx::query!(
             "INSERT INTO tag_move (id, repository_id, tag, artefact_id)
              SELECT $4, repository.id, $3, artefact.id
