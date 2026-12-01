@@ -7,8 +7,13 @@ use axum::Router;
 use clap::Parser;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use vauban_identity::application::bootstrap_principal;
+use vauban_identity::domain::{Password, PrincipalName, SessionLifetime};
 use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
+use vauban_identity::infrastructure::http::{self as session, SessionApi};
 use vauban_identity::infrastructure::open_authorisation::OpenAuthorisation;
+use vauban_identity::infrastructure::passwords::Argon2Passwords;
+use vauban_identity::infrastructure::postgres::{PostgresPrincipals, PostgresSessions};
 use vauban_registry::application::{apply_retention, declare_repositories};
 use vauban_registry::domain::RepositoryDeclaration;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
@@ -30,6 +35,8 @@ enum Cmd {
         listen: SocketAddr,
         #[command(flatten)]
         registry: Box<RegistrySettings>,
+        #[command(flatten)]
+        identity: IdentitySettings,
     },
     /// Outbox consumer: extraction, verification, matching, finding writes.
     Work,
@@ -86,6 +93,45 @@ struct RegistrySettings {
     cache_directory: PathBuf,
 }
 
+/// The web session at `/api/session`, served when `DATABASE_URL` is set.
+#[derive(clap::Args)]
+struct IdentitySettings {
+    /// The operator's principal, created at startup unless it exists; never overwritten.
+    #[arg(
+        long,
+        env = "VAUBAN_BOOTSTRAP_PRINCIPAL",
+        requires = "bootstrap_password"
+    )]
+    bootstrap_principal: Option<String>,
+    #[arg(
+        long,
+        env = "VAUBAN_BOOTSTRAP_PASSWORD",
+        hide_env_values = true,
+        requires = "bootstrap_principal"
+    )]
+    bootstrap_password: Option<String>,
+    /// Seconds a session lives unused; eight hours unless set.
+    #[arg(long, env = "VAUBAN_SESSION_IDLE_SECONDS")]
+    session_idle_seconds: Option<u64>,
+    /// Seconds a session lives at most, however much it is used; seven days unless set.
+    #[arg(long, env = "VAUBAN_SESSION_ABSOLUTE_SECONDS")]
+    session_absolute_seconds: Option<u64>,
+}
+
+impl IdentitySettings {
+    fn lifetime(&self) -> SessionLifetime {
+        let default = SessionLifetime::default();
+        SessionLifetime {
+            idle: self
+                .session_idle_seconds
+                .map_or(default.idle, Duration::from_secs),
+            absolute: self
+                .session_absolute_seconds
+                .map_or(default.absolute, Duration::from_secs),
+        }
+    }
+}
+
 /// The audit record's partitions, kept as the migration role — the only one holding DDL.
 #[derive(clap::Args)]
 struct AuditSettings {
@@ -139,7 +185,11 @@ impl DurableSettings {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match Cmd::parse() {
-        Cmd::Serve { listen, registry } => serve(listen, *registry).await,
+        Cmd::Serve {
+            listen,
+            registry,
+            identity,
+        } => serve(listen, *registry, identity).await,
         Cmd::Work => Err("`work` is not implemented yet".into()),
         Cmd::Maintain {
             durable,
@@ -158,8 +208,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 async fn serve(
     listen: SocketAddr,
     registry: RegistrySettings,
+    identity: IdentitySettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut app: Router = vauban_api::router();
+    let mut app: Router = vauban_api::router(session::openapi());
+    if registry.durable.database_url.is_some() {
+        app = app.merge(web_session(registry.durable.pool().await?, identity).await?);
+    }
     if registry.oci_enabled {
         app = app.merge(oci_registry(registry).await?);
     }
@@ -210,6 +264,39 @@ async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std:
         oci::router(Oci::new(repositories, manifests, cache, upstream, trail))
             .merge(vauban_api::metrics(move || observed.statistics().samples())),
     )
+}
+
+async fn web_session(
+    pool: PgPool,
+    settings: IdentitySettings,
+) -> Result<Router, Box<dyn std::error::Error>> {
+    let principals = PostgresPrincipals::new(pool.clone());
+    if let (Some(name), Some(password)) = (
+        &settings.bootstrap_principal,
+        settings.bootstrap_password.clone(),
+    ) {
+        let name: PrincipalName = name.parse()?;
+        let created = bootstrap_principal(
+            &principals,
+            &Argon2Passwords,
+            &name,
+            &Password::new(password),
+        )
+        .await?;
+        let outcome = if created {
+            "created"
+        } else {
+            "exists, left as it is"
+        };
+        println!("vauban serve: the operator's principal `{name}` {outcome}");
+    }
+    let lifetime = settings.lifetime();
+    Ok(session::router(SessionApi::new(
+        principals,
+        PostgresSessions::new(pool),
+        Argon2Passwords,
+        lifetime,
+    )))
 }
 
 fn required(value: Option<String>, name: &str) -> Result<String, String> {
@@ -291,6 +378,9 @@ async fn migrate(database_url: &str) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn dump_openapi() -> Result<(), Box<dyn std::error::Error>> {
-    println!("{}", vauban_api::openapi().to_pretty_json()?);
+    println!(
+        "{}",
+        vauban_api::openapi(session::openapi()).to_pretty_json()?
+    );
     Ok(())
 }

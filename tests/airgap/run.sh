@@ -27,7 +27,8 @@ unshare -rn bash -euo pipefail -c '
   fi
   echo "  egress: blocked"
 
-  ./target/debug/vauban serve --listen "127.0.0.1:${PORT}" >/tmp/vauban-airgap.log 2>&1 &
+  # Loopback only, so no database: serve runs without the parts that need one.
+  env -u DATABASE_URL ./target/debug/vauban serve --listen "127.0.0.1:${PORT}" >/tmp/vauban-airgap.log 2>&1 &
   pid=$!
   trap "kill ${pid} 2>/dev/null || true" EXIT
 

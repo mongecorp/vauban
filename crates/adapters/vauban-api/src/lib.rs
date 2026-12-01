@@ -76,11 +76,14 @@ fn reference() -> Router {
     scalar_api_reference::axum::router(REFERENCE_PATH, &configuration)
 }
 
-pub fn api() -> (Router, utoipa::openapi::OpenApi) {
-    let (router, spec) = OpenApiRouter::<Document>::with_openapi(ApiDoc::openapi())
+/// The operations routes, and the document describing them together with what the contexts
+/// answer under `/api`.
+pub fn api(contexts: utoipa::openapi::OpenApi) -> (Router, utoipa::openapi::OpenApi) {
+    let (router, mut spec) = OpenApiRouter::<Document>::with_openapi(ApiDoc::openapi())
         .routes(routes!(health))
         .routes(routes!(openapi_document))
         .split_for_parts();
+    spec.merge(contexts);
 
     let document = spec.to_json().expect("the document serialises");
 
@@ -102,12 +105,12 @@ where
     Router::new().route("/metrics", axum::routing::get(scrape))
 }
 
-pub fn openapi() -> utoipa::openapi::OpenApi {
-    api().1
+pub fn openapi(contexts: utoipa::openapi::OpenApi) -> utoipa::openapi::OpenApi {
+    api(contexts).1
 }
 
-pub fn router() -> Router {
-    api().0
+pub fn router(contexts: utoipa::openapi::OpenApi) -> Router {
+    api(contexts).0
 }
 
 #[cfg(test)]
@@ -119,7 +122,7 @@ mod tests {
     use super::*;
 
     async fn get(path: &str) -> (StatusCode, Option<String>, String) {
-        let response = router()
+        let response = router(utoipa::openapi::OpenApi::default())
             .oneshot(
                 Request::builder()
                     .uri(path)
@@ -156,9 +159,30 @@ mod tests {
             serde_json::from_str(&body).expect("a document a viewer can parse");
         assert_eq!(
             served.paths.paths.keys().collect::<Vec<_>>(),
-            openapi().paths.paths.keys().collect::<Vec<_>>(),
+            openapi(utoipa::openapi::OpenApi::default())
+                .paths
+                .paths
+                .keys()
+                .collect::<Vec<_>>(),
             "the served document is the document the handlers describe"
         );
+    }
+
+    /// A context's route, as its own document describes it.
+    #[utoipa::path(get, path = "/api/example", responses((status = 200)))]
+    #[allow(dead_code)]
+    fn example() {}
+
+    #[derive(OpenApi)]
+    #[openapi(paths(example))]
+    struct ContextDocument;
+
+    #[test]
+    fn the_document_describes_what_the_contexts_answer_alongside_the_operations() {
+        let paths = openapi(ContextDocument::openapi()).paths.paths;
+
+        assert!(paths.contains_key("/api/example"));
+        assert!(paths.contains_key("/health"));
     }
 
     #[tokio::test]
@@ -226,7 +250,7 @@ mod tests {
 
     #[test]
     fn every_route_appears_in_the_specification() {
-        let (_, spec) = api();
+        let (_, spec) = api(utoipa::openapi::OpenApi::default());
         assert!(
             spec.paths.paths.contains_key("/health"),
             "handlers registered through OpenApiRouter must appear in the spec"
