@@ -1,13 +1,16 @@
 use std::str::FromStr;
 
-use super::{InvalidRepositoryName, InvalidUpstream, RepositoryName, Upstream};
+use super::{
+    InvalidRepositoryName, InvalidUpstream, RepositoryName, RepositoryRules, UnknownRule, Upstream,
+};
 
 /// A repository as configuration declares it: `name` for a local one, `name=upstream` for a
-/// remote, `name=[member+member]` for a virtual one.
+/// remote, `name=[member+member]` for a virtual one, each followed by `;rule`s.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepositoryDeclaration {
     pub name: RepositoryName,
     pub kind: DeclaredKind,
+    pub rules: RepositoryRules,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,19 +28,23 @@ pub enum InvalidDeclaration {
     Upstream(#[from] InvalidUpstream),
     #[error("a virtual repository groups at least one member")]
     EmptyGroup,
+    #[error(transparent)]
+    Rule(#[from] UnknownRule),
 }
 
 impl FromStr for RepositoryDeclaration {
     type Err = InvalidDeclaration;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let (name, kind) = match text.split_once('=') {
+        let (repository, rules) = text.split_once(';').unwrap_or((text, ""));
+        let (name, kind) = match repository.split_once('=') {
             Some((name, declared)) => (name, declared.parse()?),
-            None => (text, DeclaredKind::Local),
+            None => (repository, DeclaredKind::Local),
         };
         Ok(Self {
             name: name.parse()?,
             kind,
+            rules: rules.parse()?,
         })
     }
 }
@@ -92,6 +99,26 @@ mod tests {
         assert_eq!(
             declared.kind,
             DeclaredKind::Virtual(vec!["dockerhub".parse().unwrap(), "team".parse().unwrap()])
+        );
+    }
+
+    #[test]
+    fn rules_follow_the_repository_after_a_semicolon() {
+        assert!(declared("releases;immutable").rules.is_immutable);
+        let remote = declared("dockerhub=registry-1.docker.io;immutable");
+        assert!(remote.rules.is_immutable);
+        assert_eq!(
+            remote.kind,
+            DeclaredKind::Remote("https://registry-1.docker.io".parse().unwrap())
+        );
+        assert!(!declared("team/app").rules.is_immutable);
+    }
+
+    #[test]
+    fn refuses_a_rule_it_does_not_know() {
+        assert_eq!(
+            "releases;frozen".parse::<RepositoryDeclaration>(),
+            Err(InvalidDeclaration::Rule(UnknownRule("frozen".to_owned())))
         );
     }
 

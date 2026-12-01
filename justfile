@@ -9,6 +9,9 @@ export SQLX_OFFLINE := "true"
 export VAUBAN_MIGRATION_DATABASE_URL := env_var_or_default("VAUBAN_MIGRATION_DATABASE_URL", \
   "postgres://vauban_migration:migration_pw@localhost:5432/vauban")
 
+export VAUBAN_AUDIT_DATABASE_URL := env_var_or_default("VAUBAN_AUDIT_DATABASE_URL", \
+  "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban")
+
 # Garage from `just up`; development values only.
 export VAUBAN_S3_ENDPOINT := env_var_or_default("VAUBAN_S3_ENDPOINT", "http://localhost:9000")
 export VAUBAN_S3_REGION := env_var_or_default("VAUBAN_S3_REGION", "garage")

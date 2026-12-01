@@ -12,7 +12,8 @@ use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_registry::application::declare_repositories;
-use vauban_registry::domain::{RepositoryDeclaration, RepositoryName};
+use vauban_registry::application::port::AuditTrail;
+use vauban_registry::domain::{Repository, RepositoryDeclaration, RepositoryName};
 use vauban_registry::infrastructure::http::{Oci, router};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
 use vauban_registry::infrastructure::upstream::HttpUpstream;
@@ -139,8 +140,42 @@ pub const OCI_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 pub const OCI_INDEX: &str = "application/vnd.oci.image.index.v1+json";
 const OCI_EMPTY: &str = "application/vnd.oci.empty.v1+json";
 
+/// What the registry accounted for, as the audit trail heard it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Accounted {
+    TagMoveRefused { repository: String, digest: String },
+    ManifestDeleted { repository: String, digest: String },
+}
+
+/// An audit trail that remembers what it was told.
+#[derive(Clone, Default)]
+pub struct RecordingTrail(std::sync::Arc<std::sync::Mutex<Vec<Accounted>>>);
+
+impl RecordingTrail {
+    fn keep(&self, accounted: Accounted) {
+        self.0.lock().expect("an unpoisoned trail").push(accounted);
+    }
+}
+
+impl AuditTrail for RecordingTrail {
+    async fn tag_move_refused(&self, repository: &Repository, digest: &Digest) {
+        self.keep(Accounted::TagMoveRefused {
+            repository: repository.name().to_string(),
+            digest: digest.to_string(),
+        });
+    }
+
+    async fn manifest_deleted(&self, repository: &Repository, digest: &Digest) {
+        self.keep(Accounted::ManifestDeleted {
+            repository: repository.name().to_string(),
+            digest: digest.to_string(),
+        });
+    }
+}
+
 pub struct Registry {
     pub name: String,
+    trail: RecordingTrail,
     router: Router,
     store: std::sync::Arc<MemoryStore>,
     pool: PgPool,
@@ -265,7 +300,7 @@ impl Registry {
     /// A registry declaring each of `declarations`, named for the first.
     pub async fn declaring_all(declarations: &[String]) -> Self {
         let name = declarations[0]
-            .split('=')
+            .split(['=', ';'])
             .next()
             .expect("a name")
             .to_owned();
@@ -291,9 +326,17 @@ impl Registry {
             .expect("the repository is declared");
         let store = std::sync::Arc::new(MemoryStore::recording_into(pool.clone()));
         let manifests = PostgresManifests::new(pool.clone());
-        let router = router(Oci::new(repositories, manifests, store.clone(), upstream));
+        let trail = RecordingTrail::default();
+        let router = router(Oci::new(
+            repositories,
+            manifests,
+            store.clone(),
+            upstream,
+            trail.clone(),
+        ));
         Self {
             name,
+            trail,
             router,
             store,
             pool,
@@ -540,6 +583,11 @@ impl Registry {
     pub async fn manifest_below(&self, path: &str, reference: &str) -> Response {
         let uri = format!("/v2/{}/{path}/manifests/{reference}", self.name);
         self.send(Method::GET, &uri, &[], Vec::new()).await
+    }
+
+    /// What this registry accounted for so far, oldest first.
+    pub fn accounted(&self) -> Vec<Accounted> {
+        self.trail.0.lock().expect("an unpoisoned trail").clone()
     }
 
     /// The members a virtual repository resolved `requested` to when it served `digest`.

@@ -4,7 +4,9 @@ use sqlx::PgPool;
 use vauban_ecosystem::contract::Ecosystem;
 
 use crate::application::port::{Repositories, RepositoriesError};
-use crate::domain::{Repository, RepositoryId, RepositoryKind, RepositoryName, Upstream};
+use crate::domain::{
+    Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, Upstream,
+};
 
 const UNIQUE_VIOLATION: &str = "23505";
 
@@ -21,8 +23,9 @@ impl PostgresRepositories {
 impl Repositories for PostgresRepositories {
     async fn create(&self, repository: &Repository) -> Result<(), RepositoriesError> {
         let inserted = sqlx::query!(
-            "INSERT INTO repository (id, name, kind, ecosystem, is_enforcement_enabled, upstream, members)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            "INSERT INTO repository
+               (id, name, kind, ecosystem, is_enforcement_enabled, upstream, members, is_immutable)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
             repository.id().as_uuid(),
             repository.name().to_string(),
             kind_text(repository.kind()),
@@ -30,6 +33,7 @@ impl Repositories for PostgresRepositories {
             repository.is_enforcement_enabled(),
             repository.upstream().map(Upstream::to_string),
             members_text(repository) as _,
+            repository.rules().is_immutable,
         )
         .execute(&self.pool)
         .await;
@@ -46,7 +50,7 @@ impl Repositories for PostgresRepositories {
 
     async fn find(&self, name: &RepositoryName) -> Result<Option<Repository>, RepositoriesError> {
         let row = sqlx::query!(
-            "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members
+            "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members, is_immutable
              FROM repository WHERE name = $1",
             name.to_string(),
         )
@@ -56,21 +60,42 @@ impl Repositories for PostgresRepositories {
         let Some(row) = row else {
             return Ok(None);
         };
-        Ok(Some(Repository::restore(
-            RepositoryId::from_uuid(row.id),
-            row.name.parse().map_err(unavailable)?,
-            kind_from(&row.kind)?,
-            ecosystem_from(&row.ecosystem)?,
-            row.is_enforcement_enabled,
-            row.upstream
-                .map(|upstream| upstream.parse().map_err(unavailable))
-                .transpose()?,
-            row.members
-                .unwrap_or_default()
-                .iter()
-                .map(|member| member.parse().map_err(unavailable))
-                .collect::<Result<_, _>>()?,
-        )))
+        Ok(Some(
+            Repository::restore(
+                RepositoryId::from_uuid(row.id),
+                row.name.parse().map_err(unavailable)?,
+                kind_from(&row.kind)?,
+                ecosystem_from(&row.ecosystem)?,
+                row.is_enforcement_enabled,
+                row.upstream
+                    .map(|upstream| upstream.parse().map_err(unavailable))
+                    .transpose()?,
+                row.members
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|member| member.parse().map_err(unavailable))
+                    .collect::<Result<_, _>>()?,
+            )
+            .with_rules(RepositoryRules {
+                is_immutable: row.is_immutable,
+            }),
+        ))
+    }
+
+    async fn set_rules(
+        &self,
+        name: &RepositoryName,
+        rules: RepositoryRules,
+    ) -> Result<(), RepositoriesError> {
+        sqlx::query!(
+            "UPDATE repository SET is_immutable = $2 WHERE name = $1",
+            name.to_string(),
+            rules.is_immutable,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
     }
 }
 

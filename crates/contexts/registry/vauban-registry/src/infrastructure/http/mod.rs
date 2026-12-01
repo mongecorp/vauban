@@ -24,30 +24,39 @@ use vauban_storage::contract::{BlobStore, BlobUploads};
 
 use self::error::OciError;
 use self::route::Endpoint;
-use crate::application::port::{Manifests, Repositories, RepositoriesError};
+use crate::application::port::{AuditTrail, Manifests, Repositories, RepositoriesError};
 use crate::domain::{Repository, RepositoryKind, RepositoryName, ResolutionOrder};
 use crate::infrastructure::upstream::HttpUpstream;
 
-/// What the protocol answers from: the declared repositories, their manifests and the blobs.
-pub struct Oci<R, M, S> {
+/// What the protocol answers from: the declared repositories, their manifests and the blobs,
+/// and the trail it accounts to.
+pub struct Oci<R, M, S, T> {
     repositories: R,
     manifests: M,
     store: Arc<S>,
     upstream: HttpUpstream,
+    trail: T,
 }
 
-impl<R, M, S> Oci<R, M, S> {
-    pub fn new(repositories: R, manifests: M, store: Arc<S>, upstream: HttpUpstream) -> Self {
+impl<R, M, S, T> Oci<R, M, S, T> {
+    pub fn new(
+        repositories: R,
+        manifests: M,
+        store: Arc<S>,
+        upstream: HttpUpstream,
+        trail: T,
+    ) -> Self {
         Self {
             repositories,
             manifests,
             store,
             upstream,
+            trail,
         }
     }
 }
 
-impl<R: Repositories, M, S> Oci<R, M, S> {
+impl<R: Repositories, M, S, T> Oci<R, M, S, T> {
     /// The repository a request names, if configuration declared it.
     async fn declared(&self, name: &str) -> Result<Repository, OciError> {
         let name: RepositoryName = name.parse().map_err(|_| OciError::NameInvalid)?;
@@ -140,15 +149,16 @@ impl<R: Repositories, M, S> Oci<R, M, S> {
     }
 }
 
-pub fn router<R, M, S>(oci: Oci<R, M, S>) -> Router
+pub fn router<R, M, S, T>(oci: Oci<R, M, S, T>) -> Router
 where
     R: Repositories + 'static,
     M: Manifests + 'static,
     S: BlobStore + BlobUploads + 'static,
+    T: AuditTrail + 'static,
 {
     Router::new()
         .route("/v2/", get(version_check))
-        .route("/v2/{*path}", any(dispatch::<R, M, S>))
+        .route("/v2/{*path}", any(dispatch::<R, M, S, T>))
         .with_state(Arc::new(oci))
 }
 
@@ -159,8 +169,8 @@ async fn version_check() -> impl IntoResponse {
     )
 }
 
-async fn dispatch<R, M, S>(
-    State(oci): State<Arc<Oci<R, M, S>>>,
+async fn dispatch<R, M, S, T>(
+    State(oci): State<Arc<Oci<R, M, S, T>>>,
     method: Method,
     Path(path): Path<String>,
     Query(query): Query<HashMap<String, String>>,
@@ -171,6 +181,7 @@ where
     R: Repositories + 'static,
     M: Manifests + 'static,
     S: BlobStore + BlobUploads + 'static,
+    T: AuditTrail + 'static,
 {
     let Some(endpoint) = route::endpoint(&path) else {
         return StatusCode::NOT_FOUND.into_response();

@@ -16,8 +16,8 @@ use crate::application::port::Repositories;
 
 type Answer = Result<Response, OciError>;
 
-pub(super) async fn start<R: Repositories, M, S: BlobStore + BlobUploads>(
-    oci: &Oci<R, M, S>,
+pub(super) async fn start<R: Repositories, M, S: BlobStore + BlobUploads, T>(
+    oci: &Oci<R, M, S, T>,
     name: &str,
     query: &HashMap<String, String>,
     body: Body,
@@ -41,8 +41,8 @@ pub(super) async fn start<R: Repositories, M, S: BlobStore + BlobUploads>(
     finish(oci, name, upload, &digest).await
 }
 
-pub(super) async fn append<R: Repositories, M, S: BlobStore + BlobUploads>(
-    oci: &Oci<R, M, S>,
+pub(super) async fn append<R: Repositories, M, S: BlobStore + BlobUploads, T>(
+    oci: &Oci<R, M, S, T>,
     name: &str,
     upload: &str,
     headers: &HeaderMap,
@@ -62,8 +62,8 @@ pub(super) async fn append<R: Repositories, M, S: BlobStore + BlobUploads>(
     }
 }
 
-pub(super) async fn close<R: Repositories, M, S: BlobStore + BlobUploads>(
-    oci: &Oci<R, M, S>,
+pub(super) async fn close<R: Repositories, M, S: BlobStore + BlobUploads, T>(
+    oci: &Oci<R, M, S, T>,
     name: &str,
     upload: &str,
     query: &HashMap<String, String>,
@@ -80,8 +80,8 @@ pub(super) async fn close<R: Repositories, M, S: BlobStore + BlobUploads>(
     finish(oci, name, upload, &digest).await
 }
 
-pub(super) async fn progress<R: Repositories, M, S: BlobStore + BlobUploads>(
-    oci: &Oci<R, M, S>,
+pub(super) async fn progress<R: Repositories, M, S: BlobStore + BlobUploads, T>(
+    oci: &Oci<R, M, S, T>,
     name: &str,
     upload: &str,
 ) -> Answer {
@@ -93,8 +93,8 @@ pub(super) async fn progress<R: Repositories, M, S: BlobStore + BlobUploads>(
     Ok(response)
 }
 
-pub(super) async fn cancel<R: Repositories, M, S: BlobStore + BlobUploads>(
-    oci: &Oci<R, M, S>,
+pub(super) async fn cancel<R: Repositories, M, S: BlobStore + BlobUploads, T>(
+    oci: &Oci<R, M, S, T>,
     name: &str,
     upload: &str,
 ) -> Answer {
@@ -104,8 +104,8 @@ pub(super) async fn cancel<R: Repositories, M, S: BlobStore + BlobUploads>(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-pub(super) async fn exists<R: Repositories, M, S: BlobStore + BlobUploads>(
-    oci: &Oci<R, M, S>,
+pub(super) async fn exists<R: Repositories, M, S: BlobStore + BlobUploads, T>(
+    oci: &Oci<R, M, S, T>,
     name: &str,
     digest: &str,
 ) -> Answer {
@@ -126,8 +126,8 @@ pub(super) async fn exists<R: Repositories, M, S: BlobStore + BlobUploads>(
         .into_response())
 }
 
-pub(super) async fn fetch<R: Repositories, M, S: BlobStore + BlobUploads>(
-    oci: &Oci<R, M, S>,
+pub(super) async fn fetch<R: Repositories, M, S: BlobStore + BlobUploads, T>(
+    oci: &Oci<R, M, S, T>,
     name: &str,
     digest: &str,
 ) -> Answer {
@@ -149,8 +149,8 @@ pub(super) async fn fetch<R: Repositories, M, S: BlobStore + BlobUploads>(
         .into_response())
 }
 
-async fn finish<R: Repositories, M, S: BlobStore + BlobUploads>(
-    oci: &Oci<R, M, S>,
+async fn finish<R: Repositories, M, S: BlobStore + BlobUploads, T>(
+    oci: &Oci<R, M, S, T>,
     name: &str,
     upload: UploadId,
     digest: &Digest,

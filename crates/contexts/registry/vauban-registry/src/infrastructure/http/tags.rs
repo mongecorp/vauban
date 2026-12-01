@@ -11,8 +11,8 @@ use super::error::OciError;
 use crate::application::port::{Manifests, Repositories};
 use crate::domain::TagName;
 
-pub(super) async fn list<R: Repositories, M: Manifests, S>(
-    oci: &Oci<R, M, S>,
+pub(super) async fn list<R: Repositories, M: Manifests, S, T>(
+    oci: &Oci<R, M, S, T>,
     name: &str,
     query: &HashMap<String, String>,
 ) -> Result<Response, OciError> {

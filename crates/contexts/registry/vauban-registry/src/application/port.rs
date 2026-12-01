@@ -2,7 +2,9 @@ use std::future::Future;
 
 use vauban_storage::contract::Digest;
 
-use crate::domain::{PushedManifest, Referrer, Repository, RepositoryName, TagMove, TagName};
+use crate::domain::{
+    PushedManifest, Referrer, Repository, RepositoryName, RepositoryRules, TagMove, TagName,
+};
 
 /// Where repositories are kept, found by name.
 pub trait Repositories: Send + Sync {
@@ -16,6 +18,30 @@ pub trait Repositories: Send + Sync {
         &self,
         name: &RepositoryName,
     ) -> impl Future<Output = Result<Option<Repository>, RepositoriesError>> + Send;
+
+    /// Replaces the rules of a repository already kept.
+    fn set_rules(
+        &self,
+        name: &RepositoryName,
+        rules: RepositoryRules,
+    ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
+}
+
+/// Where what the registry refused or removed is accounted for. Accounting
+/// never fails the action it accounts for.
+pub trait AuditTrail: Send + Sync {
+    /// A push tried to move a tag of an immutable repository onto `digest`.
+    fn tag_move_refused(
+        &self,
+        repository: &Repository,
+        digest: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
+    fn manifest_deleted(
+        &self,
+        repository: &Repository,
+        digest: &Digest,
+    ) -> impl Future<Output = ()> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -100,6 +126,8 @@ pub trait Manifests: Send + Sync {
 pub enum ManifestsError {
     #[error("the manifest references {0}, which is not held or is being collected")]
     BlobNotHeld(Digest),
+    #[error("`{0}` is a tag of an immutable repository, and points at another manifest")]
+    TagImmutable(TagName),
     #[error("the manifests are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }

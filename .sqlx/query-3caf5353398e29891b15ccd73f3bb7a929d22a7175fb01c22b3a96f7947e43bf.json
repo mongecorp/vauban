@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members\n             FROM repository WHERE name = $1",
+  "query": "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members, is_immutable\n             FROM repository WHERE name = $1",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,17 @@
             "name": "members"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "is_immutable",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "is_immutable"
+          }
+        }
       }
     ],
     "parameters": {
@@ -93,8 +104,9 @@
       false,
       false,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "46ecc95b267255571cbc59871193fae1e015abf6892c23c38ed8608883428024"
+  "hash": "3caf5353398e29891b15ccd73f3bb7a929d22a7175fb01c22b3a96f7947e43bf"
 }

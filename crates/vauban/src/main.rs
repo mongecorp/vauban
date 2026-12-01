@@ -7,9 +7,11 @@ use axum::Router;
 use clap::Parser;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
-use vauban_identity::infrastructure::audit::AuditPartitions;
+use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
+use vauban_identity::infrastructure::open_authorisation::OpenAuthorisation;
 use vauban_registry::application::declare_repositories;
 use vauban_registry::domain::RepositoryDeclaration;
+use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::http::{self as oci, Oci};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
 use vauban_registry::infrastructure::upstream::HttpUpstream;
@@ -58,8 +60,12 @@ struct RegistrySettings {
     oci_enabled: bool,
     #[command(flatten)]
     durable: DurableSettings,
+    /// The audit record, connected as the role that can only insert and read it.
+    #[arg(long, env = "VAUBAN_AUDIT_DATABASE_URL")]
+    audit_database_url: Option<String>,
     /// The OCI repositories to declare, comma-separated: `name` for a local one,
-    /// `name=registry[/path]` for a remote one, `name=[member+member]` for a virtual one.
+    /// `name=registry[/path]` for a remote one, `name=[member+member]` for a virtual one; each
+    /// may end in `;immutable`.
     #[arg(long, env = "VAUBAN_REPOSITORIES", value_delimiter = ',')]
     repositories: Vec<String>,
     /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
@@ -191,9 +197,12 @@ async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std:
         None => HttpUpstream::new(),
     };
     let manifests = PostgresManifests::new(pool);
+    let audit_url = required(settings.audit_database_url, "VAUBAN_AUDIT_DATABASE_URL")?;
+    let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
+    let trail = AuditedTrail::new(OpenAuthorisation, audit);
     let observed = cache.clone();
     Ok(
-        oci::router(Oci::new(repositories, manifests, cache, upstream))
+        oci::router(Oci::new(repositories, manifests, cache, upstream, trail))
             .merge(vauban_api::metrics(move || observed.statistics().samples())),
     )
 }
