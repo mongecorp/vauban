@@ -18,13 +18,37 @@ impl Upstream {
         &self.registry
     }
 
+    /// The upstream that covers what lies below this one at `path`.
+    pub fn below(&self, path: &str) -> Self {
+        Self {
+            registry: self.registry.clone(),
+            path: joined(&self.path, path),
+        }
+    }
+
     /// The upstream repository a request for `below` reaches; `below` is empty for the remote itself.
     pub fn repository_for(&self, below: &str) -> String {
-        match (self.path.is_empty(), below.is_empty()) {
-            (true, _) => below.to_owned(),
-            (false, true) => self.path.clone(),
-            (false, false) => format!("{}/{below}", self.path),
+        let repository = joined(&self.path, below);
+        match self.is_docker_hub() && !repository.contains('/') {
+            true => format!("library/{repository}"),
+            false => repository,
         }
+    }
+
+    /// Docker Hub serves its official images only under `library/`, though clients omit it.
+    fn is_docker_hub(&self) -> bool {
+        matches!(
+            self.registry.as_str(),
+            "https://registry-1.docker.io" | "https://docker.io" | "https://index.docker.io"
+        )
+    }
+}
+
+fn joined(path: &str, below: &str) -> String {
+    match (path.is_empty(), below.is_empty()) {
+        (true, _) => below.to_owned(),
+        (false, true) => path.to_owned(),
+        (false, false) => format!("{path}/{below}"),
     }
 }
 
@@ -105,6 +129,33 @@ mod tests {
             upstream("nexus.corp/docker-hosted").to_string(),
             "https://nexus.corp/docker-hosted"
         );
+    }
+
+    #[test]
+    fn an_upstream_below_another_extends_its_path() {
+        let docker_hub = upstream("registry-1.docker.io");
+        assert_eq!(
+            docker_hub.below("library/nginx").repository_for(""),
+            "library/nginx"
+        );
+        let nexus = upstream("nexus.corp/docker-hosted");
+        assert_eq!(
+            nexus.below("team/api").to_string(),
+            "https://nexus.corp/docker-hosted/team/api"
+        );
+    }
+
+    #[test]
+    fn docker_hub_names_its_official_images_under_library() {
+        assert_eq!(
+            upstream("registry-1.docker.io").repository_for("nginx"),
+            "library/nginx"
+        );
+        assert_eq!(
+            upstream("registry-1.docker.io/nginx").repository_for(""),
+            "library/nginx"
+        );
+        assert_eq!(upstream("nexus.corp").repository_for("nginx"), "nginx");
     }
 
     #[test]
