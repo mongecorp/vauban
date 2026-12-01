@@ -20,6 +20,8 @@ pub enum CaseActor {
     Stranger,
     /// No credential.
     Anonymous,
+    /// Vauban itself, on its own schedule: retention's expiries.
+    System,
 }
 
 /// What is asked about, by role in the table.
@@ -81,7 +83,9 @@ const fn case(
 }
 
 use Action::{Administer, Promote, Read, SetPolicy, Waive, Write};
-use CaseActor::{Anonymous, Departed, Developer, InstallAdministrator, Lead, Pipeline, Stranger};
+use CaseActor::{
+    Anonymous, Departed, Developer, InstallAdministrator, Lead, Pipeline, Stranger, System,
+};
 use CaseResource::{Install, Public, Releases, Staging};
 use Outcome::{Denied, Permitted};
 
@@ -281,6 +285,27 @@ pub const CASES: &[DecisionCase] = &[
         Stranger,
         Write,
         Public,
+        Denied,
+    ),
+    case(
+        "the system writes for its housekeeping, by rule",
+        System,
+        Write,
+        Staging,
+        Permitted,
+    ),
+    case(
+        "the system promotes nothing",
+        System,
+        Promote,
+        Releases,
+        Denied,
+    ),
+    case(
+        "the system administers nothing",
+        System,
+        Administer,
+        Install,
         Denied,
     ),
 ];

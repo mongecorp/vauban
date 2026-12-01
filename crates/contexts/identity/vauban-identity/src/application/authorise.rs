@@ -6,7 +6,8 @@ use super::{Grants, IdentityStoreError, Principals};
 use crate::domain::{Grant, PrincipalName};
 
 /// Authorisation standalone: a check is permitted when a grant says so, and denied otherwise
-///. What anyone may read, every principal may read.
+///. What anyone may read, every principal may read; the system writes for its
+/// housekeeping by rule.
 pub struct LocalAuthorisation<G> {
     grants: G,
 }
@@ -24,6 +25,9 @@ impl<G: Grants> Authorisation for LocalAuthorisation<G> {
         action: Action,
         resource: Resource,
     ) -> Result<Decision, AuthorisationError> {
+        if is_housekeeping(actor, action, resource) {
+            return Ok(Decision::permitted(actor, action, resource));
+        }
         let sufficient: Vec<Grant> = [actor, PrincipalId::ANONYMOUS]
             .into_iter()
             .filter_map(|holder| Grant::new(holder, action, resource).ok())
@@ -39,6 +43,12 @@ impl<G: Grants> Authorisation for LocalAuthorisation<G> {
             Decision::denied(actor, action, resource)
         })
     }
+}
+
+/// What Vauban does on its own schedule — retention writing to a repository — permitted by rule,
+/// since the system principal never signs in and holds no grant.
+fn is_housekeeping(actor: PrincipalId, action: Action, resource: Resource) -> bool {
+    actor == PrincipalId::SYSTEM && action == Action::Write && resource.repository_id().is_some()
 }
 
 /// Opens `repository` to reads without a credential, or closes it again.

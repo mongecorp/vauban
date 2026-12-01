@@ -37,7 +37,10 @@ impl Cast {
         ]
         .into_iter()
         .map(|actor| (actor, fresh()))
-        .chain([(CaseActor::Anonymous, PrincipalId::ANONYMOUS)])
+        .chain([
+            (CaseActor::Anonymous, PrincipalId::ANONYMOUS),
+            (CaseActor::System, PrincipalId::SYSTEM),
+        ])
         .collect();
         let repository = || Resource::repository(uuid::Uuid::now_v7());
         let resources = HashMap::from([
