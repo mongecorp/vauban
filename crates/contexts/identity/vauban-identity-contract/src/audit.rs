@@ -8,12 +8,16 @@ use crate::Decision;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AuditCode {
     ManifestDeleted,
+    ManifestExpired,
+    TagMoveRefused,
 }
 
 impl AuditCode {
     pub fn code(&self) -> &'static str {
         match self {
             Self::ManifestDeleted => "manifest_deleted",
+            Self::ManifestExpired => "manifest_expired",
+            Self::TagMoveRefused => "tag_move_refused",
         }
     }
 }

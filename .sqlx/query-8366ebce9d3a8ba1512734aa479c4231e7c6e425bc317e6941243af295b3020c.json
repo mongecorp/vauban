@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members\n             FROM repository WHERE name = $1",
+  "query": "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,\n                    is_immutable, keep_days, keep_last, quota_bytes\n             FROM repository WHERE name = $1",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,50 @@
             "name": "members"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "is_immutable",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "is_immutable"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "keep_days",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "keep_days"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "keep_last",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "keep_last"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "quota_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "quota_bytes"
+          }
+        }
       }
     ],
     "parameters": {
@@ -93,8 +137,12 @@
       false,
       false,
       true,
+      true,
+      false,
+      true,
+      true,
       true
     ]
   },
-  "hash": "46ecc95b267255571cbc59871193fae1e015abf6892c23c38ed8608883428024"
+  "hash": "8366ebce9d3a8ba1512734aa479c4231e7c6e425bc317e6941243af295b3020c"
 }

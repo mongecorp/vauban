@@ -8,7 +8,7 @@ use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, BlobUploads, Dig
 
 use super::error::OciError;
 use super::{Oci, remote};
-use crate::application::port::{Manifests, ManifestsError, Repositories};
+use crate::application::port::{AuditTrail, Manifests, ManifestsError, Repositories};
 use crate::domain::{
     PushedManifest, Referrer, Repository, RepositoryKind, RepositoryName, TagName,
 };
@@ -16,8 +16,8 @@ use crate::domain::{
 /// The size registries commonly accept for one manifest.
 const LARGEST_MANIFEST: usize = 4 * 1024 * 1024;
 
-pub(super) async fn put<R, M, S>(
-    oci: &Oci<R, M, S>,
+pub(super) async fn put<R, M, S, T>(
+    oci: &Oci<R, M, S, T>,
     name: &str,
     reference: &str,
     headers: &HeaderMap,
@@ -27,6 +27,7 @@ where
     R: Repositories,
     M: Manifests,
     S: BlobStore + BlobUploads,
+    T: AuditTrail,
 {
     let repository = oci.declared_local(name).await?;
     let bytes = to_bytes(body, LARGEST_MANIFEST)
@@ -35,7 +36,15 @@ where
     let declared_type = headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok());
-    let pushed = store(oci, repository.name(), reference, &bytes, declared_type).await?;
+    let pushed = match store(oci, repository.name(), reference, &bytes, declared_type).await {
+        Err(OciError::TagImmutable) => {
+            oci.trail
+                .tag_move_refused(&repository, &digest_of(&bytes))
+                .await;
+            return Err(OciError::TagImmutable);
+        }
+        pushed => pushed?,
+    };
     let digest = &pushed.digest;
     let mut response = (
         StatusCode::CREATED,
@@ -83,8 +92,8 @@ fn subject_of(
 }
 
 /// A manifest read back by tag or digest.
-pub(super) async fn get<R, M, S>(
-    oci: &Oci<R, M, S>,
+pub(super) async fn get<R, M, S, T>(
+    oci: &Oci<R, M, S, T>,
     name: &str,
     reference: &str,
 ) -> Result<Response, OciError>
@@ -92,6 +101,7 @@ where
     R: Repositories,
     M: Manifests,
     S: BlobStore + BlobUploads,
+    T: AuditTrail,
 {
     let (digest, media_type, blob) = locate(oci, name, reference).await?;
     let mut bytes = Vec::new();
@@ -103,35 +113,36 @@ where
 }
 
 /// Deletes a manifest by digest; a tag is not deleted through this URL.
-pub(super) async fn delete<R, M, S>(
-    oci: &Oci<R, M, S>,
+pub(super) async fn delete<R, M, S, T>(
+    oci: &Oci<R, M, S, T>,
     name: &str,
     reference: &str,
 ) -> Result<Response, OciError>
 where
     R: Repositories,
     M: Manifests,
+    T: AuditTrail,
 {
     let repository = oci.declared(name).await?;
-    let repository = repository.name();
     let digest: Digest = reference.parse().map_err(|_| OciError::Unsupported)?;
     let deleted = oci
         .manifests
-        .delete(repository, &digest)
+        .delete(repository.name(), &digest)
         .await
         .map_err(|error| {
             tracing::error!(%error, "the manifests failed a request");
             OciError::Unavailable
         })?;
-    match deleted {
-        true => Ok(StatusCode::ACCEPTED.into_response()),
-        false => Err(OciError::ManifestUnknown),
+    if !deleted {
+        return Err(OciError::ManifestUnknown);
     }
+    oci.trail.manifest_deleted(&repository, &digest).await;
+    Ok(StatusCode::ACCEPTED.into_response())
 }
 
 /// What a manifest read would answer, without its bytes.
-pub(super) async fn head<R, M, S>(
-    oci: &Oci<R, M, S>,
+pub(super) async fn head<R, M, S, T>(
+    oci: &Oci<R, M, S, T>,
     name: &str,
     reference: &str,
 ) -> Result<Response, OciError>
@@ -139,13 +150,14 @@ where
     R: Repositories,
     M: Manifests,
     S: BlobStore + BlobUploads,
+    T: AuditTrail,
 {
     let (digest, media_type, blob) = locate(oci, name, reference).await?;
     Ok((described(&digest, media_type, blob.size), Body::empty()).into_response())
 }
 
-async fn locate<R, M, S>(
-    oci: &Oci<R, M, S>,
+async fn locate<R, M, S, T>(
+    oci: &Oci<R, M, S, T>,
     name: &str,
     reference: &str,
 ) -> Result<(Digest, String, Blob), OciError>
@@ -153,6 +165,7 @@ where
     R: Repositories,
     M: Manifests,
     S: BlobStore + BlobUploads,
+    T: AuditTrail,
 {
     let repository = oci.declared(name).await?;
     if repository.kind() == RepositoryKind::Virtual {
@@ -162,8 +175,8 @@ where
 }
 
 /// The first member, locals before remotes, that holds what `reference` names.
-async fn locate_through<R, M, S>(
-    oci: &Oci<R, M, S>,
+async fn locate_through<R, M, S, T>(
+    oci: &Oci<R, M, S, T>,
     group: &Repository,
     reference: &str,
 ) -> Result<(Digest, String, Blob), OciError>
@@ -171,6 +184,7 @@ where
     R: Repositories,
     M: Manifests,
     S: BlobStore + BlobUploads,
+    T: AuditTrail,
 {
     let order = oci.resolution_order(group).await?;
     for member in order.repositories() {
@@ -190,8 +204,8 @@ where
     Err(OciError::ManifestUnknown)
 }
 
-async fn locate_in<R, M, S>(
-    oci: &Oci<R, M, S>,
+async fn locate_in<R, M, S, T>(
+    oci: &Oci<R, M, S, T>,
     repository: &Repository,
     reference: &str,
 ) -> Result<(Digest, String, Blob), OciError>
@@ -199,6 +213,7 @@ where
     R: Repositories,
     M: Manifests,
     S: BlobStore + BlobUploads,
+    T: AuditTrail,
 {
     let held = recorded(oci, repository.name(), reference).await?;
     let (digest, media_type) = match (held, repository.upstream()) {
@@ -228,8 +243,8 @@ fn described(digest: &Digest, media_type: String, size: u64) -> [(header::Header
 }
 
 /// The digest and media type of the manifest `reference` names in `repository`, if it was recorded there.
-async fn recorded<R, M: Manifests, S>(
-    oci: &Oci<R, M, S>,
+async fn recorded<R, M: Manifests, S, T>(
+    oci: &Oci<R, M, S, T>,
     repository: &RepositoryName,
     reference: &str,
 ) -> Result<Option<(Digest, String)>, OciError> {
@@ -249,8 +264,8 @@ async fn recorded<R, M: Manifests, S>(
     Ok(media_type.map(|media_type| (digest, media_type)))
 }
 
-async fn resolve<R, M: Manifests, S>(
-    oci: &Oci<R, M, S>,
+async fn resolve<R, M: Manifests, S, T>(
+    oci: &Oci<R, M, S, T>,
     repository: &RepositoryName,
     reference: &str,
 ) -> Result<Digest, OciError> {
@@ -302,8 +317,8 @@ fn media_type_of(declared: Option<&str>, document: &serde_json::Value) -> Result
 }
 
 /// Records a manifest under `repository` once everything it references is held there.
-pub(super) async fn store<R, M, S>(
-    oci: &Oci<R, M, S>,
+pub(super) async fn store<R, M, S, T>(
+    oci: &Oci<R, M, S, T>,
     repository: &RepositoryName,
     reference: &str,
     bytes: &[u8],
@@ -313,6 +328,7 @@ where
     R: Repositories,
     M: Manifests,
     S: BlobStore + BlobUploads,
+    T: AuditTrail,
 {
     let digest = digest_of(bytes);
     let tag = tag_of(reference, &digest)?;
@@ -354,6 +370,8 @@ where
         .await
         .map_err(|error| match error {
             ManifestsError::BlobNotHeld(_) => OciError::ManifestBlobUnknown,
+            ManifestsError::TagImmutable(_) => OciError::TagImmutable,
+            ManifestsError::QuotaExceeded => OciError::QuotaExceeded,
             ManifestsError::Unavailable(_) => {
                 tracing::error!(%error, "the manifests failed a request");
                 OciError::Unavailable

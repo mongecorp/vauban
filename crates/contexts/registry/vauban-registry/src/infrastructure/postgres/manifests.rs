@@ -6,7 +6,9 @@ use crate::application::port::{Manifests, ManifestsError};
 use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested};
 use vauban_storage::contract::Digest;
 
-use crate::domain::{PushedManifest, Referrer, RepositoryName, TagMove, TagName};
+use std::time::Duration;
+
+use crate::domain::{HeldManifest, PushedManifest, Referrer, RepositoryName, TagMove, TagName};
 
 pub struct PostgresManifests {
     pool: PgPool,
@@ -34,6 +36,41 @@ impl Manifests for PostgresManifests {
         let deleted = delete(&mut transaction, repository, digest).await?;
         transaction.commit().await.map_err(unavailable)?;
         Ok(deleted)
+    }
+
+    async fn held(&self, repository: &RepositoryName) -> Result<Vec<HeldManifest>, ManifestsError> {
+        let rows = sqlx::query!(
+            r#"SELECT artefact.digest,
+                      (EXTRACT(EPOCH FROM now() - manifest.pushed_at) * 1000000)::bigint AS "age_micros!",
+                      EXISTS (
+                        SELECT 1 FROM manifest_reference
+                        WHERE manifest_reference.repository_id = manifest.repository_id
+                          AND manifest_reference.artefact_id <> manifest.artefact_id
+                          AND manifest_reference.blob_digest = artefact.digest
+                      ) AS "is_referenced!"
+               FROM manifest
+               JOIN artefact ON artefact.id = manifest.artefact_id
+               JOIN repository ON repository.id = manifest.repository_id
+               WHERE repository.name = $1"#,
+            repository.to_string(),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(HeldManifest {
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    age: Duration::from_micros(u64::try_from(row.age_micros).unwrap_or_default()),
+                    is_referenced: row.is_referenced,
+                })
+            })
+            .collect()
+    }
+
+    async fn usage(&self, repository: &RepositoryName) -> Result<u64, ManifestsError> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        usage_of(&mut connection, &repository.to_string()).await
     }
 
     async fn record_resolution(
@@ -211,12 +248,60 @@ impl Manifests for PostgresManifests {
     }
 }
 
+/// The repository's quota, if it has one, with the repository locked so racing pushes are
+/// counted one after the other.
+async fn quota_held(
+    transaction: &mut PgConnection,
+    repository: &str,
+) -> Result<Option<u64>, ManifestsError> {
+    let quota = sqlx::query_scalar!(
+        "SELECT quota_bytes FROM repository WHERE name = $1",
+        repository
+    )
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(unavailable)?
+    .flatten();
+    if quota.is_some() {
+        sqlx::query!(
+            "SELECT id FROM repository WHERE name = $1 FOR UPDATE",
+            repository
+        )
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+    }
+    Ok(quota.and_then(|bytes| u64::try_from(bytes).ok()))
+}
+
+async fn usage_of(connection: &mut PgConnection, repository: &str) -> Result<u64, ManifestsError> {
+    let usage = sqlx::query_scalar!(
+        r#"SELECT COALESCE(SUM(blob.size), 0)::bigint AS "usage!" FROM blob
+           WHERE blob.digest IN (
+             SELECT manifest_reference.blob_digest FROM manifest_reference
+             JOIN repository ON repository.id = manifest_reference.repository_id
+             WHERE repository.name = $1
+             UNION
+             SELECT artefact.digest FROM manifest
+             JOIN artefact ON artefact.id = manifest.artefact_id
+             JOIN repository ON repository.id = manifest.repository_id
+             WHERE repository.name = $1
+           )"#,
+        repository
+    )
+    .fetch_one(&mut *connection)
+    .await
+    .map_err(unavailable)?;
+    Ok(u64::try_from(usage).unwrap_or_default())
+}
+
 async fn record(
     transaction: &mut PgConnection,
     manifest: &PushedManifest,
 ) -> Result<(), ManifestsError> {
     let digest = manifest.digest.to_string();
     let repository = manifest.repository.to_string();
+    let quota = quota_held(transaction, &repository).await?;
     sqlx::query!(
         "INSERT INTO artefact (id, digest) VALUES ($1, $2) ON CONFLICT (digest) DO NOTHING",
         uuid::Uuid::now_v7(),
@@ -242,14 +327,21 @@ async fn record(
     if inserted.is_some() {
         count_references(transaction, manifest).await?;
     }
+    if let Some(quota) = quota
+        && usage_of(transaction, &repository).await? > quota
+    {
+        return Err(ManifestsError::QuotaExceeded);
+    }
     if let Some(tag) = &manifest.tag {
-        sqlx::query!(
+        let tagged = sqlx::query!(
             "INSERT INTO tag (repository_id, name, artefact_id)
              SELECT repository.id, $3, artefact.id
              FROM repository, artefact
              WHERE repository.name = $1 AND artefact.digest = $2
              ON CONFLICT (repository_id, name)
-             DO UPDATE SET artefact_id = EXCLUDED.artefact_id, updated_at = now()",
+             DO UPDATE SET artefact_id = EXCLUDED.artefact_id, updated_at = now()
+             WHERE tag.artefact_id = EXCLUDED.artefact_id
+                OR NOT (SELECT is_immutable FROM repository WHERE id = tag.repository_id)",
             repository,
             digest,
             tag.to_string(),
@@ -257,6 +349,9 @@ async fn record(
         .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
+        if tagged.rows_affected() == 0 {
+            return Err(ManifestsError::TagImmutable(tag.clone()));
+        }
         sqlx::query!(
             "INSERT INTO tag_move (id, repository_id, tag, artefact_id)
              SELECT $4, repository.id, $3, artefact.id

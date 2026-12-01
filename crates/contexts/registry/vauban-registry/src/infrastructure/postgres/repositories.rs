@@ -4,7 +4,9 @@ use sqlx::PgPool;
 use vauban_ecosystem::contract::Ecosystem;
 
 use crate::application::port::{Repositories, RepositoriesError};
-use crate::domain::{Repository, RepositoryId, RepositoryKind, RepositoryName, Upstream};
+use crate::domain::{
+    Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, Upstream,
+};
 
 const UNIQUE_VIOLATION: &str = "23505";
 
@@ -21,8 +23,10 @@ impl PostgresRepositories {
 impl Repositories for PostgresRepositories {
     async fn create(&self, repository: &Repository) -> Result<(), RepositoriesError> {
         let inserted = sqlx::query!(
-            "INSERT INTO repository (id, name, kind, ecosystem, is_enforcement_enabled, upstream, members)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            "INSERT INTO repository
+               (id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,
+                is_immutable, keep_days, keep_last, quota_bytes)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
             repository.id().as_uuid(),
             repository.name().to_string(),
             kind_text(repository.kind()),
@@ -30,6 +34,10 @@ impl Repositories for PostgresRepositories {
             repository.is_enforcement_enabled(),
             repository.upstream().map(Upstream::to_string),
             members_text(repository) as _,
+            repository.rules().is_immutable,
+            repository.rules().keep_days.map(count_column),
+            repository.rules().keep_last.map(count_column),
+            repository.rules().quota.map(size_column),
         )
         .execute(&self.pool)
         .await;
@@ -46,7 +54,8 @@ impl Repositories for PostgresRepositories {
 
     async fn find(&self, name: &RepositoryName) -> Result<Option<Repository>, RepositoriesError> {
         let row = sqlx::query!(
-            "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members
+            "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,
+                    is_immutable, keep_days, keep_last, quota_bytes
              FROM repository WHERE name = $1",
             name.to_string(),
         )
@@ -56,22 +65,75 @@ impl Repositories for PostgresRepositories {
         let Some(row) = row else {
             return Ok(None);
         };
-        Ok(Some(Repository::restore(
-            RepositoryId::from_uuid(row.id),
-            row.name.parse().map_err(unavailable)?,
-            kind_from(&row.kind)?,
-            ecosystem_from(&row.ecosystem)?,
-            row.is_enforcement_enabled,
-            row.upstream
-                .map(|upstream| upstream.parse().map_err(unavailable))
-                .transpose()?,
-            row.members
-                .unwrap_or_default()
-                .iter()
-                .map(|member| member.parse().map_err(unavailable))
-                .collect::<Result<_, _>>()?,
-        )))
+        Ok(Some(
+            Repository::restore(
+                RepositoryId::from_uuid(row.id),
+                row.name.parse().map_err(unavailable)?,
+                kind_from(&row.kind)?,
+                ecosystem_from(&row.ecosystem)?,
+                row.is_enforcement_enabled,
+                row.upstream
+                    .map(|upstream| upstream.parse().map_err(unavailable))
+                    .transpose()?,
+                row.members
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|member| member.parse().map_err(unavailable))
+                    .collect::<Result<_, _>>()?,
+            )
+            .with_rules(RepositoryRules {
+                is_immutable: row.is_immutable,
+                keep_days: row.keep_days.and_then(|days| u32::try_from(days).ok()),
+                keep_last: row.keep_last.and_then(|count| u32::try_from(count).ok()),
+                quota: row.quota_bytes.and_then(|bytes| u64::try_from(bytes).ok()),
+            }),
+        ))
     }
+
+    async fn retained(&self) -> Result<Vec<Repository>, RepositoriesError> {
+        let names = sqlx::query_scalar!(
+            "SELECT name FROM repository WHERE keep_days IS NOT NULL OR keep_last IS NOT NULL"
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let mut retained = Vec::new();
+        for name in names {
+            let name = name.parse().map_err(unavailable)?;
+            retained.extend(self.find(&name).await?);
+        }
+        Ok(retained)
+    }
+
+    async fn set_rules(
+        &self,
+        name: &RepositoryName,
+        rules: RepositoryRules,
+    ) -> Result<(), RepositoriesError> {
+        sqlx::query!(
+            "UPDATE repository
+             SET is_immutable = $2, keep_days = $3, keep_last = $4, quota_bytes = $5
+             WHERE name = $1",
+            name.to_string(),
+            rules.is_immutable,
+            rules.keep_days.map(count_column),
+            rules.keep_last.map(count_column),
+            rules.quota.map(size_column),
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+}
+
+/// A count as its column holds it; one past the column's range is held at the column's limit.
+fn count_column(count: u32) -> i32 {
+    i32::try_from(count).unwrap_or(i32::MAX)
+}
+
+fn size_column(bytes: u64) -> i64 {
+    i64::try_from(bytes).unwrap_or(i64::MAX)
 }
 
 fn kind_text(kind: RepositoryKind) -> &'static str {

@@ -3,7 +3,7 @@
 mod oci;
 
 use axum::http::{Method, StatusCode};
-use oci::Registry;
+use oci::{Accounted, Registry};
 
 #[tokio::test]
 async fn deletes_a_manifest_by_digest_and_the_tags_on_it() {
@@ -17,6 +17,21 @@ async fn deletes_a_manifest_by_digest_and_the_tags_on_it() {
     assert_eq!(
         registry.tag_list("").await.json()["tags"],
         serde_json::json!([])
+    );
+}
+
+#[tokio::test]
+async fn records_every_deleted_manifest_in_the_audit_trail() {
+    let registry = Registry::start().await;
+    let (_, digest) = registry.pushed_manifest("v1").await;
+    let uri = format!("/v2/{}/manifests/{digest}", registry.name);
+    registry.send(Method::DELETE, &uri, &[], Vec::new()).await;
+    assert_eq!(
+        registry.accounted(),
+        [Accounted::ManifestDeleted {
+            repository: registry.name.clone(),
+            digest
+        }]
     );
 }
 

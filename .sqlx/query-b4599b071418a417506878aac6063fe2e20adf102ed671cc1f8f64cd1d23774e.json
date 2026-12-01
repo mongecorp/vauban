@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO blob (digest, size) VALUES ($1, $2)\n             ON CONFLICT (digest) DO UPDATE SET\n               size = COALESCE(blob.size, EXCLUDED.size),\n               unreferenced_since = CASE\n                 WHEN blob.reference_count = 0 AND NOT blob.is_deleting THEN now()\n                 ELSE blob.unreferenced_since\n               END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b4599b071418a417506878aac6063fe2e20adf102ed671cc1f8f64cd1d23774e"
+}

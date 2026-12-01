@@ -1,0 +1,61 @@
+//! Storage quotas: a write past a repository's quota is refused, and leaves nothing behind.
+
+mod oci;
+
+use axum::http::{Method, StatusCode};
+use oci::{OCI_MANIFEST, Registry, image_manifest};
+
+fn unique_name() -> String {
+    format!("quota/{}", uuid::Uuid::now_v7().simple())
+}
+
+async fn push_over(registry: &Registry, layer_size: usize, tag: &str) -> (oci::Response, String) {
+    let (config, _) = registry.stored_blob(64).await;
+    let (layer, _) = registry.stored_blob(layer_size).await;
+    let uri = format!("/v2/{}/manifests/{tag}", registry.name);
+    let manifest = image_manifest(&config, &[&layer]);
+    let response = registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_MANIFEST)],
+            manifest,
+        )
+        .await;
+    (response, layer)
+}
+
+#[tokio::test]
+async fn refuses_a_manifest_that_would_take_the_repository_past_its_quota() {
+    let registry = Registry::declaring_all(&[format!("{};quota=1KiB", unique_name())]).await;
+    let (response, _) = push_over(&registry, 4096, "1.0").await;
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+    assert_eq!(response.error_code(), Some("DENIED".to_owned()));
+}
+
+#[tokio::test]
+async fn a_refused_write_leaves_neither_the_tag_nor_a_reference_behind() {
+    let registry = Registry::declaring_all(&[format!("{};quota=1KiB", unique_name())]).await;
+    let (_, layer) = push_over(&registry, 4096, "1.0").await;
+    assert_eq!(registry.manifest("1.0").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(registry.reference_count(&layer).await, Some(0));
+}
+
+#[tokio::test]
+async fn accepts_what_fits_within_the_quota() {
+    let registry = Registry::declaring_all(&[format!("{};quota=1MiB", unique_name())]).await;
+    let (response, _) = push_over(&registry, 4096, "1.0").await;
+    assert_eq!(response.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn refuses_new_uploads_once_the_repository_is_full() {
+    let name = unique_name();
+    let unbounded = Registry::declaring_all(std::slice::from_ref(&name)).await;
+    unbounded.pushed_manifest("1.0").await;
+    let full = Registry::declaring_all(&[format!("{name};quota=1")]).await;
+    let uri = format!("/v2/{name}/blobs/uploads/");
+    let response = full.send(Method::POST, &uri, &[], Vec::new()).await;
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+    assert_eq!(response.error_code(), Some("DENIED".to_owned()));
+}

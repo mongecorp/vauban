@@ -3,7 +3,7 @@ use vauban_ecosystem::contract::Ecosystem;
 use vauban_registry::application::declare_repositories;
 use vauban_registry::application::port::Repositories;
 use vauban_registry::domain::{
-    DeclaredKind, RepositoryDeclaration, RepositoryKind, RepositoryName,
+    DeclaredKind, RepositoryDeclaration, RepositoryKind, RepositoryName, RepositoryRules,
 };
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
 
@@ -28,6 +28,7 @@ fn local(name: &RepositoryName) -> RepositoryDeclaration {
     RepositoryDeclaration {
         name: name.clone(),
         kind: DeclaredKind::Local,
+        rules: RepositoryRules::default(),
     }
 }
 
@@ -59,6 +60,47 @@ async fn a_declared_group_makes_a_virtual_repository_over_its_members_in_order()
     assert_eq!(kept.kind(), RepositoryKind::Virtual);
     let members: Vec<String> = kept.members().iter().map(ToString::to_string).collect();
     assert_eq!(members, ["dockerhub", "team/app"]);
+}
+
+#[tokio::test]
+async fn a_declared_rule_is_kept_with_the_repository() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    let declared: RepositoryDeclaration = format!("{name};immutable").parse().unwrap();
+    declare_repositories(&repositories, &[declared])
+        .await
+        .unwrap();
+    let kept = repositories.find(&name).await.unwrap().expect("declared");
+    assert!(kept.rules().is_immutable);
+}
+
+#[tokio::test]
+async fn declared_retention_and_quota_are_kept_with_the_repository() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    let declared: RepositoryDeclaration = format!("{name};keep-days=30;keep-last=5;quota=2GiB")
+        .parse()
+        .unwrap();
+    declare_repositories(&repositories, std::slice::from_ref(&declared))
+        .await
+        .unwrap();
+    let kept = repositories.find(&name).await.unwrap().expect("declared");
+    assert_eq!(kept.rules(), declared.rules);
+}
+
+#[tokio::test]
+async fn declaring_again_applies_changed_rules_to_a_kept_repository() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    declare_repositories(&repositories, &[local(&name)])
+        .await
+        .unwrap();
+    let declared: RepositoryDeclaration = format!("{name};immutable").parse().unwrap();
+    declare_repositories(&repositories, &[declared])
+        .await
+        .unwrap();
+    let kept = repositories.find(&name).await.unwrap().expect("declared");
+    assert!(kept.rules().is_immutable);
 }
 
 #[tokio::test]

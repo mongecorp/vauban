@@ -1,7 +1,9 @@
 //! The vocabulary every context authorises and audits in, whichever adapter is wired.
 
 mod audit;
+mod authorisation;
 mod decision;
 
 pub use audit::{Audit, AuditCode, AuditError, AuditEvent};
+pub use authorisation::{Authorisation, AuthorisationError};
 pub use decision::{Action, Decision, DecisionReference, Outcome, PrincipalId, Resource};
