@@ -594,3 +594,19 @@ async fn a_guesser_who_pauses_a_quarter_of_an_hour_still_waits_longer_each_time(
     assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(answer.retry_after.as_deref(), Some("60"));
 }
+
+#[tokio::test]
+async fn refuses_an_unsafe_request_that_says_twice_where_it_came_from() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let (cookie, _) = sign_in(&install, &name).await;
+    let mut request =
+        sign_out_request(&cookie, Some("same-origin"), Some("https://vauban.example"));
+    request
+        .headers_mut()
+        .append("sec-fetch-site", "cross-site".parse().unwrap());
+
+    let answer = send(&install, request).await;
+
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+}
