@@ -131,3 +131,28 @@ async fn records_an_upstream_tag_that_moved_away_from_what_it_cached() {
     let divergences = mirror.divergences_eventually("v1").await;
     assert_eq!(divergences, vec![(cached, moved)]);
 }
+
+#[tokio::test]
+async fn signs_in_to_an_upstream_that_asks_for_a_bearer_token() {
+    let upstream = Registry::start().await;
+    let (manifest, _) = upstream.pushed_manifest("v1").await;
+    let served = upstream.serve_behind_bearer_auth("robot", "s3cret").await;
+    let credentials = oci::docker_config(&served.host(), "robot", "s3cret");
+    let mirror =
+        Registry::mirroring_with(&served.repository_url(&upstream.name), &credentials).await;
+    let response = mirror.manifest("v1").await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body, manifest);
+}
+
+#[tokio::test]
+async fn passes_on_the_upstreams_rate_limit_without_retrying() {
+    let upstream = Registry::start().await;
+    let served = upstream.serve_rate_limited("30").await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    let response = mirror.manifest("v1").await;
+    assert_eq!(response.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(response.header("retry-after"), Some("30"));
+    assert_eq!(response.error_code(), Some("TOOMANYREQUESTS".to_owned()));
+    assert_eq!(served.requests(), 1, "one request, no retry");
+}
