@@ -2852,12 +2852,23 @@ dependencies = [
 name = "vauban-identity"
 version = "0.1.0"
 dependencies = [
+ "sqlx",
+ "time",
+ "tokio",
+ "uuid",
+ "vauban-identity-contract",
+ "vauban-storage",
  "vauban-telemetry",
 ]
 
 [[package]]
 name = "vauban-identity-contract"
 version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "uuid",
+ "vauban-storage",
+]
 
 [[package]]
 name = "vauban-intel"
