@@ -7,18 +7,133 @@ mod memory_store;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
+use axum::response::IntoResponse;
 use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_registry::application::declare_repositories;
-use vauban_registry::domain::RepositoryName;
+use vauban_registry::domain::{RepositoryDeclaration, RepositoryName};
 use vauban_registry::infrastructure::http::{Oci, router};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
+use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::contract::{BlobStore, Digest};
 
 use memory_store::MemoryStore;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+
+/// A registry served over TCP, as an upstream is.
+pub struct Served {
+    address: std::net::SocketAddr,
+    task: tokio::task::JoinHandle<()>,
+    requests: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Served {
+    /// The upstream address of one of its repositories, as a remote is declared with it.
+    pub fn repository_url(&self, repository: &str) -> String {
+        format!("http://{}/{repository}", self.address)
+    }
+
+    /// The host and port, as a Docker config names a registry.
+    pub fn host(&self) -> String {
+        self.address.to_string()
+    }
+
+    /// How many requests reached it.
+    pub fn requests(&self) -> usize {
+        self.requests.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// The upstream address of the whole registry.
+    pub fn registry_url(&self) -> String {
+        format!("http://{}", self.address)
+    }
+
+    pub fn stop(self) {
+        self.task.abort();
+    }
+}
+
+async fn serve(router: Router) -> Served {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a local port");
+    let address = listener.local_addr().expect("a bound address");
+    let requests = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = requests.clone();
+    let router = router.layer(axum::middleware::from_fn(
+        move |request: axum::extract::Request, next: axum::middleware::Next| {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            next.run(request)
+        },
+    ));
+    let task = tokio::spawn(async move {
+        axum::serve(listener, router)
+            .await
+            .expect("the upstream serves");
+    });
+    Served {
+        address,
+        task,
+        requests,
+    }
+}
+
+/// The token service and the registry behind it, as Docker Hub arranges them.
+async fn bearer_gate(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+    expected: &str,
+) -> axum::response::Response {
+    let (authorization, host) = {
+        let header = |name: &str| {
+            request
+                .headers()
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .to_owned()
+        };
+        (header("authorization"), header("host"))
+    };
+    if request.uri().path() == "/token" {
+        return match authorization == expected {
+            true => axum::Json(serde_json::json!({ "token": "granted" })).into_response(),
+            false => StatusCode::UNAUTHORIZED.into_response(),
+        };
+    }
+    if authorization != "Bearer granted" {
+        let challenge = format!(
+            "Bearer realm=\"http://{host}/token\",service=\"test\",scope=\"repository:any:pull\""
+        );
+        return (StatusCode::UNAUTHORIZED, [("www-authenticate", challenge)]).into_response();
+    }
+    next.run(request).await
+}
+
+fn base64(text: &str) -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut encoded = String::new();
+    for chunk in text.as_bytes().chunks(3) {
+        let triple = chunk.iter().enumerate().fold(0u32, |all, (at, byte)| {
+            all | u32::from(*byte) << (16 - 8 * at)
+        });
+        for at in 0..4 {
+            match at <= chunk.len() {
+                true => encoded.push(ALPHABET[(triple >> (18 - 6 * at) & 63) as usize] as char),
+                false => encoded.push('='),
+            }
+        }
+    }
+    encoded
+}
+
+/// A Docker `config.json` granting `user` and `password` on `host`.
+pub fn docker_config(host: &str, user: &str, password: &str) -> String {
+    serde_json::json!({ "auths": { host: { "auth": base64(&format!("{user}:{password}")) } } })
+        .to_string()
+}
 
 pub const OCI_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 pub const OCI_INDEX: &str = "application/vnd.oci.image.index.v1+json";
@@ -125,19 +240,41 @@ pub fn referrer_manifest(
 
 impl Registry {
     pub async fn start() -> Self {
+        let name = format!("push/{}", uuid::Uuid::now_v7().simple());
+        Self::declaring(name.clone(), &name).await
+    }
+
+    /// A registry whose one repository is a remote of `upstream`.
+    pub async fn mirroring(upstream: &str) -> Self {
+        let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
+        Self::declaring(name.clone(), &format!("{name}={upstream}")).await
+    }
+
+    /// The same, signing in to the upstream with a Docker config's credentials.
+    pub async fn mirroring_with(upstream: &str, docker_config: &str) -> Self {
+        let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
+        let client =
+            HttpUpstream::with_docker_config(docker_config).expect("a valid Docker config");
+        Self::declaring_with(name.clone(), &format!("{name}={upstream}"), client).await
+    }
+
+    async fn declaring(name: String, declaration: &str) -> Self {
+        Self::declaring_with(name, declaration, HttpUpstream::new()).await
+    }
+
+    async fn declaring_with(name: String, declaration: &str, upstream: HttpUpstream) -> Self {
         let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
         let pool = PgPool::connect(&url)
             .await
             .expect("the migrated database `just up` starts");
         let repositories = PostgresRepositories::new(pool.clone());
-        let name = format!("push/{}", uuid::Uuid::now_v7().simple());
-        let declared: RepositoryName = name.parse().expect("a valid repository name");
+        let declared: RepositoryDeclaration = declaration.parse().expect("a valid declaration");
         declare_repositories(&repositories, &[declared])
             .await
             .expect("the repository is declared");
         let store = std::sync::Arc::new(MemoryStore::recording_into(pool.clone()));
         let manifests = PostgresManifests::new(pool.clone());
-        let router = router(Oci::new(repositories, manifests, store.clone()));
+        let router = router(Oci::new(repositories, manifests, store.clone(), upstream));
         Self {
             name,
             router,
@@ -336,5 +473,73 @@ impl Registry {
             .execute(&self.pool)
             .await
             .expect("the blob is recorded");
+    }
+
+    /// Serves this registry on a local port, as an upstream.
+    pub async fn serve(&self) -> Served {
+        serve(self.router.clone()).await
+    }
+
+    /// Serves this registry behind a Docker-style token service that wants `user` and `password`.
+    pub async fn serve_behind_bearer_auth(&self, user: &str, password: &str) -> Served {
+        let expected = format!("Basic {}", base64(&format!("{user}:{password}")));
+        let gate = axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let expected = expected.clone();
+                async move { bearer_gate(request, next, &expected).await }
+            },
+        );
+        serve(self.router.clone().layer(gate)).await
+    }
+
+    /// Serves a registry that answers every request with 429 and `retry_after`.
+    pub async fn serve_rate_limited(&self, retry_after: &str) -> Served {
+        let retry_after = retry_after.to_owned();
+        let limited = Router::new().fallback(move || {
+            let retry_after = retry_after.clone();
+            async move {
+                (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    [("retry-after", retry_after)],
+                )
+                    .into_response()
+            }
+        });
+        serve(limited).await
+    }
+
+    /// A manifest by tag or digest, read through this registry's repository.
+    pub async fn manifest(&self, reference: &str) -> Response {
+        let uri = format!("/v2/{}/manifests/{reference}", self.name);
+        self.send(Method::GET, &uri, &[], Vec::new()).await
+    }
+
+    /// A manifest by tag or digest, read through an image below this registry's repository.
+    pub async fn manifest_below(&self, path: &str, reference: &str) -> Response {
+        let uri = format!("/v2/{}/{path}/manifests/{reference}", self.name);
+        self.send(Method::GET, &uri, &[], Vec::new()).await
+    }
+
+    /// The (cached, upstream) digests recorded for `tag`, waiting for the background check to record one.
+    pub async fn divergences_eventually(&self, tag: &str) -> Vec<(String, String)> {
+        for _ in 0..50 {
+            let recorded: Vec<(String, String)> = sqlx::query_as(
+                "SELECT cached.digest, divergence.upstream_digest
+                 FROM upstream_divergence divergence
+                 JOIN repository ON repository.id = divergence.repository_id
+                 JOIN artefact cached ON cached.id = divergence.cached_artefact_id
+                 WHERE repository.name = $1 AND divergence.tag = $2",
+            )
+            .bind(&self.name)
+            .bind(tag)
+            .fetch_all(&self.pool)
+            .await
+            .expect("the divergences are readable");
+            if !recorded.is_empty() {
+                return recorded;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        Vec::new()
     }
 }

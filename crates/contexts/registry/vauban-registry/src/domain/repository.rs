@@ -1,6 +1,6 @@
 use vauban_ecosystem::contract::Ecosystem;
 
-use super::RepositoryName;
+use super::{RepositoryName, Upstream};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RepositoryId(uuid::Uuid);
@@ -19,6 +19,8 @@ impl RepositoryId {
 pub enum RepositoryKind {
     /// Hosts the artefacts pushed to it.
     Local,
+    /// Pulls through from an upstream, and keeps what it pulled.
+    Remote,
 }
 
 /// A named namespace holding artefacts: the unit policy attaches to.
@@ -29,6 +31,7 @@ pub struct Repository {
     kind: RepositoryKind,
     ecosystem: Ecosystem,
     is_enforcement_enabled: bool,
+    upstream: Option<Upstream>,
 }
 
 impl Repository {
@@ -39,6 +42,15 @@ impl Repository {
             kind: RepositoryKind::Local,
             ecosystem,
             is_enforcement_enabled: false,
+            upstream: None,
+        }
+    }
+
+    pub fn remote(name: RepositoryName, ecosystem: Ecosystem, upstream: Upstream) -> Self {
+        Self {
+            kind: RepositoryKind::Remote,
+            upstream: Some(upstream),
+            ..Self::local(name, ecosystem)
         }
     }
 
@@ -49,6 +61,7 @@ impl Repository {
         kind: RepositoryKind,
         ecosystem: Ecosystem,
         is_enforcement_enabled: bool,
+        upstream: Option<Upstream>,
     ) -> Self {
         Self {
             id,
@@ -56,6 +69,7 @@ impl Repository {
             kind,
             ecosystem,
             is_enforcement_enabled,
+            upstream,
         }
     }
 
@@ -78,6 +92,11 @@ impl Repository {
     pub fn is_enforcement_enabled(&self) -> bool {
         self.is_enforcement_enabled
     }
+
+    /// What a remote repository pulls through from; none for a local one.
+    pub fn upstream(&self) -> Option<&Upstream> {
+        self.upstream.as_ref()
+    }
 }
 
 #[cfg(test)]
@@ -99,6 +118,18 @@ mod tests {
     #[test]
     fn a_new_repository_does_not_enforce_policy() {
         assert!(!local_repository().is_enforcement_enabled());
+    }
+
+    #[test]
+    fn a_remote_repository_pulls_through_from_its_upstream() {
+        let upstream: Upstream = "registry-1.docker.io".parse().unwrap();
+        let repository = Repository::remote(
+            "dockerhub".parse().unwrap(),
+            Ecosystem::Oci,
+            upstream.clone(),
+        );
+        assert_eq!(repository.kind(), RepositoryKind::Remote);
+        assert_eq!(repository.upstream(), Some(&upstream));
     }
 
     #[test]

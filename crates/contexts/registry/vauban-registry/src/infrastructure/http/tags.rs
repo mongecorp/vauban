@@ -17,6 +17,7 @@ pub(super) async fn list<R: Repositories, M: Manifests, S>(
     query: &HashMap<String, String>,
 ) -> Result<Response, OciError> {
     let repository = oci.declared(name).await?;
+    let repository = repository.name();
     let limit: Option<u32> = query
         .get("n")
         .map(|n| n.parse().map_err(|_| OciError::Unsupported))
@@ -27,7 +28,7 @@ pub(super) async fn list<R: Repositories, M: Manifests, S>(
         .transpose()?;
     let mut tags = oci
         .manifests
-        .tags(&repository, after.as_ref(), limit.map(|n| n + 1))
+        .tags(repository, after.as_ref(), limit.map(|n| n + 1))
         .await
         .map_err(|error| {
             tracing::error!(%error, "the manifests failed a request");

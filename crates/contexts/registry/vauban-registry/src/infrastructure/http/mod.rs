@@ -4,6 +4,7 @@ mod blobs;
 mod error;
 mod manifests;
 mod referrers;
+mod remote;
 mod route;
 mod tags;
 
@@ -23,37 +24,86 @@ use vauban_storage::contract::{BlobStore, BlobUploads};
 
 use self::error::OciError;
 use self::route::Endpoint;
-use crate::application::port::{Manifests, Repositories};
-use crate::domain::RepositoryName;
+use crate::application::port::{Manifests, Repositories, RepositoriesError};
+use crate::domain::{Repository, RepositoryKind, RepositoryName};
+use crate::infrastructure::upstream::HttpUpstream;
 
 /// What the protocol answers from: the declared repositories, their manifests and the blobs.
 pub struct Oci<R, M, S> {
     repositories: R,
     manifests: M,
     store: Arc<S>,
+    upstream: HttpUpstream,
 }
 
 impl<R, M, S> Oci<R, M, S> {
-    pub fn new(repositories: R, manifests: M, store: Arc<S>) -> Self {
+    pub fn new(repositories: R, manifests: M, store: Arc<S>, upstream: HttpUpstream) -> Self {
         Self {
             repositories,
             manifests,
             store,
+            upstream,
         }
     }
 }
 
 impl<R: Repositories, M, S> Oci<R, M, S> {
     /// The repository a request names, if configuration declared it.
-    async fn declared(&self, name: &str) -> Result<RepositoryName, OciError> {
+    async fn declared(&self, name: &str) -> Result<Repository, OciError> {
         let name: RepositoryName = name.parse().map_err(|_| OciError::NameInvalid)?;
         match self.repositories.find(&name).await {
-            Ok(Some(_)) => Ok(name),
-            Ok(None) => Err(OciError::NameUnknown),
+            Ok(Some(repository)) => Ok(repository),
+            Ok(None) => self.below_a_remote(name).await,
             Err(error) => {
                 tracing::error!(%error, "the repositories failed a request");
                 Err(OciError::Unavailable)
             }
+        }
+    }
+
+    /// An image below a declared remote, as the repository it becomes on its first pull.
+    async fn below_a_remote(&self, name: RepositoryName) -> Result<Repository, OciError> {
+        let text = name.to_string();
+        let mut ancestors = text
+            .match_indices('/')
+            .map(|(at, _)| at)
+            .collect::<Vec<_>>();
+        ancestors.reverse();
+        for at in ancestors {
+            let ancestor: RepositoryName = text[..at].parse().map_err(|_| OciError::NameInvalid)?;
+            let found = self.repositories.find(&ancestor).await.map_err(|error| {
+                tracing::error!(%error, "the repositories failed a request");
+                OciError::Unavailable
+            })?;
+            let Some(found) = found else {
+                continue;
+            };
+            let Some(upstream) = found.upstream() else {
+                return Err(OciError::NameUnknown);
+            };
+            let below = upstream.below(&text[at + 1..]);
+            return Ok(Repository::remote(name, found.ecosystem(), below));
+        }
+        Err(OciError::NameUnknown)
+    }
+
+    /// Keeps a repository first met below a remote, once something is pulled into it.
+    async fn keep(&self, repository: &Repository) -> Result<(), OciError> {
+        match self.repositories.create(repository).await {
+            Ok(()) | Err(RepositoriesError::NameTaken(_)) => Ok(()),
+            Err(error) => {
+                tracing::error!(%error, "the repositories failed a request");
+                Err(OciError::Unavailable)
+            }
+        }
+    }
+
+    /// The repository a request pushes to: declared, and hosting what is pushed to it.
+    async fn declared_local(&self, name: &str) -> Result<Repository, OciError> {
+        let repository = self.declared(name).await?;
+        match repository.kind() {
+            RepositoryKind::Local => Ok(repository),
+            RepositoryKind::Remote => Err(OciError::Unsupported),
         }
     }
 }
@@ -86,9 +136,9 @@ async fn dispatch<R, M, S>(
     body: Body,
 ) -> Response
 where
-    R: Repositories,
-    M: Manifests,
-    S: BlobStore + BlobUploads,
+    R: Repositories + 'static,
+    M: Manifests + 'static,
+    S: BlobStore + BlobUploads + 'static,
 {
     let Some(endpoint) = route::endpoint(&path) else {
         return StatusCode::NOT_FOUND.into_response();
@@ -110,7 +160,11 @@ where
         (Endpoint::Blob { name, digest }, Method::HEAD) => blobs::exists(&oci, name, digest).await,
         (Endpoint::Blob { name, digest }, Method::GET) => blobs::fetch(&oci, name, digest).await,
         (Endpoint::Manifest { name, reference }, Method::GET) => {
-            manifests::get(&oci, name, reference).await
+            let answer = manifests::get(&oci, name, reference).await;
+            if answer.is_ok() {
+                remote::watch_tag(oci.clone(), name.to_owned(), reference.to_owned());
+            }
+            answer
         }
         (Endpoint::Manifest { name, reference }, Method::HEAD) => {
             manifests::head(&oci, name, reference).await

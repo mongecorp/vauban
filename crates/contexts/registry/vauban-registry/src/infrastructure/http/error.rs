@@ -16,6 +16,7 @@ pub(super) enum OciError {
     ManifestBlobUnknown,
     ManifestUnknown,
     Unsupported,
+    TooManyRequests(Option<String>),
     Unavailable,
 }
 
@@ -72,6 +73,11 @@ impl OciError {
                 "UNSUPPORTED",
                 "the operation is unsupported",
             ),
+            Self::TooManyRequests(_) => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "TOOMANYREQUESTS",
+                "the upstream is rate limiting; retry later",
+            ),
             Self::Unavailable => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "UNKNOWN",
@@ -85,6 +91,14 @@ impl IntoResponse for OciError {
     fn into_response(self) -> Response {
         let (status, code, message) = self.code();
         let body = serde_json::json!({ "errors": [{ "code": code, "message": message }] });
-        (status, Json(body)).into_response()
+        let mut response = (status, Json(body)).into_response();
+        if let Self::TooManyRequests(Some(retry_after)) = &self
+            && let Ok(value) = axum::http::HeaderValue::from_str(retry_after)
+        {
+            response
+                .headers_mut()
+                .insert(axum::http::header::RETRY_AFTER, value);
+        }
+        response
     }
 }

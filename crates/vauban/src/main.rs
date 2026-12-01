@@ -8,9 +8,10 @@ use clap::Parser;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use vauban_registry::application::declare_repositories;
-use vauban_registry::domain::RepositoryName;
+use vauban_registry::domain::RepositoryDeclaration;
 use vauban_registry::infrastructure::http::{self as oci, Oci};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
+use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::domain::collect_garbage;
 use vauban_storage::infrastructure::blob_ledger::PostgresBlobLedger;
 use vauban_storage::infrastructure::custody::Custody;
@@ -54,9 +55,13 @@ struct RegistrySettings {
     oci_enabled: bool,
     #[command(flatten)]
     durable: DurableSettings,
-    /// The local OCI repositories to declare, comma-separated.
+    /// The OCI repositories to declare, comma-separated: `name` for a local one,
+    /// `name=registry[/path]` for a remote one.
     #[arg(long, env = "VAUBAN_REPOSITORIES", value_delimiter = ',')]
     repositories: Vec<String>,
+    /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
+    #[arg(long, env = "VAUBAN_UPSTREAM_CREDENTIALS")]
+    upstream_credentials: Option<PathBuf>,
     /// Bytes of memory the read cache keeps small entries in; zero runs without the tier.
     #[arg(long, env = "VAUBAN_CACHE_MEMORY_SIZE", default_value_t = 0)]
     cache_memory_size: u64,
@@ -147,7 +152,7 @@ async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std:
         .repositories
         .iter()
         .map(|name| name.parse())
-        .collect::<Result<Vec<RepositoryName>, _>>()?;
+        .collect::<Result<Vec<RepositoryDeclaration>, _>>()?;
     declare_repositories(&repositories, &names).await?;
     let store = settings.durable.store()?;
     let cache = Arc::new(
@@ -161,10 +166,16 @@ async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std:
         )
         .await?,
     );
+    let upstream = match &settings.upstream_credentials {
+        Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
+        None => HttpUpstream::new(),
+    };
     let manifests = PostgresManifests::new(pool);
     let observed = cache.clone();
-    Ok(oci::router(Oci::new(repositories, manifests, cache))
-        .merge(vauban_api::metrics(move || observed.statistics().samples())))
+    Ok(
+        oci::router(Oci::new(repositories, manifests, cache, upstream))
+            .merge(vauban_api::metrics(move || observed.statistics().samples())),
+    )
 }
 
 fn required(value: Option<String>, name: &str) -> Result<String, String> {

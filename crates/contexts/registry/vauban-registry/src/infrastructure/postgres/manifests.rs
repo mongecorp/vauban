@@ -36,6 +36,30 @@ impl Manifests for PostgresManifests {
         Ok(deleted)
     }
 
+    async fn record_divergence(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        cached: &Digest,
+        upstream: &Digest,
+    ) -> Result<(), ManifestsError> {
+        sqlx::query!(
+            "INSERT INTO upstream_divergence (repository_id, tag, cached_artefact_id, upstream_digest)
+             SELECT repository.id, $2, artefact.id, $4
+             FROM repository, artefact
+             WHERE repository.name = $1 AND artefact.digest = $3
+             ON CONFLICT (repository_id, tag, upstream_digest) DO NOTHING",
+            repository.to_string(),
+            tag.to_string(),
+            cached.to_string(),
+            upstream.to_string(),
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
     async fn tagged(
         &self,
         repository: &RepositoryName,
