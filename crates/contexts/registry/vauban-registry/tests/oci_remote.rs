@@ -106,3 +106,28 @@ async fn answers_name_unknown_below_a_local_repository() {
     assert_eq!(response.status, StatusCode::NOT_FOUND);
     assert_eq!(response.error_code(), Some("NAME_UNKNOWN".to_owned()));
 }
+
+#[tokio::test]
+async fn keeps_serving_the_cached_manifest_when_the_upstream_moves_its_tag() {
+    let upstream = Registry::start().await;
+    let (cached, _) = upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    mirror.manifest("v1").await;
+    upstream.pushed_manifest("v1").await;
+    let response = mirror.manifest("v1").await;
+    assert_eq!(response.body, cached);
+}
+
+#[tokio::test]
+async fn records_an_upstream_tag_that_moved_away_from_what_it_cached() {
+    let upstream = Registry::start().await;
+    let (_, cached) = upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    mirror.manifest("v1").await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    mirror.manifest("v1").await;
+    let divergences = mirror.divergences_eventually("v1").await;
+    assert_eq!(divergences, vec![(cached, moved)]);
+}

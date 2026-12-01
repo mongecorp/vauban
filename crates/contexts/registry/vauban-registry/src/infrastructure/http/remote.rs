@@ -2,6 +2,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use sha2::{Digest as _, Sha256};
 use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
@@ -9,7 +10,7 @@ use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
 use super::error::OciError;
 use super::{Oci, manifests};
 use crate::application::port::{Manifests, Repositories};
-use crate::domain::{Repository, Upstream};
+use crate::domain::{Repository, TagName, Upstream};
 use crate::infrastructure::upstream::UpstreamError;
 
 /// Fetches what `reference` names from the upstream, layers and platform manifests first,
@@ -117,4 +118,63 @@ fn digest_of(bytes: &[u8]) -> String {
 fn unreachable(error: UpstreamError) -> OciError {
     tracing::warn!(%error, "the upstream could not answer");
     OciError::Unavailable
+}
+
+/// After a remote answers `tag` from what it cached, checks in the background whether the
+/// upstream has moved the tag since, and records it if so; the cached manifest stays.
+pub(super) fn watch_tag<R, M, S>(oci: Arc<Oci<R, M, S>>, name: String, tag: String)
+where
+    R: Repositories + 'static,
+    M: Manifests + 'static,
+    S: BlobStore + BlobUploads + 'static,
+{
+    tokio::spawn(async move {
+        if let Err(error) = compare_with_upstream(&oci, &name, &tag).await {
+            tracing::warn!(%error, %name, %tag, "an upstream tag could not be compared");
+        }
+    });
+}
+
+async fn compare_with_upstream<R, M, S>(
+    oci: &Oci<R, M, S>,
+    name: &str,
+    tag: &str,
+) -> Result<(), String>
+where
+    R: Repositories,
+    M: Manifests,
+    S: BlobStore + BlobUploads,
+{
+    let Ok(tag) = tag.parse::<TagName>() else {
+        return Ok(());
+    };
+    let repository = oci
+        .declared(name)
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+    let Some(upstream) = repository.upstream() else {
+        return Ok(());
+    };
+    let cached = oci
+        .manifests
+        .tagged(repository.name(), &tag)
+        .await
+        .map_err(|error| error.to_string())?;
+    let path = upstream.repository_for("");
+    let current = oci
+        .upstream
+        .tagged(upstream, &path, &tag.to_string())
+        .await
+        .map_err(|error| error.to_string())?;
+    let (Some(cached), Some(current)) = (cached, current) else {
+        return Ok(());
+    };
+    if cached == current {
+        return Ok(());
+    }
+    tracing::warn!(%cached, upstream = %current, %tag, "the upstream moved a tag a remote pinned");
+    oci.manifests
+        .record_divergence(repository.name(), &tag, &cached, &current)
+        .await
+        .map_err(|error| error.to_string())
 }

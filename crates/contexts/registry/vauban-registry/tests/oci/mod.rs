@@ -402,4 +402,27 @@ impl Registry {
         let uri = format!("/v2/{}/{path}/manifests/{reference}", self.name);
         self.send(Method::GET, &uri, &[], Vec::new()).await
     }
+
+    /// The (cached, upstream) digests recorded for `tag`, waiting for the background check to record one.
+    pub async fn divergences_eventually(&self, tag: &str) -> Vec<(String, String)> {
+        for _ in 0..50 {
+            let recorded: Vec<(String, String)> = sqlx::query_as(
+                "SELECT cached.digest, divergence.upstream_digest
+                 FROM upstream_divergence divergence
+                 JOIN repository ON repository.id = divergence.repository_id
+                 JOIN artefact cached ON cached.id = divergence.cached_artefact_id
+                 WHERE repository.name = $1 AND divergence.tag = $2",
+            )
+            .bind(&self.name)
+            .bind(tag)
+            .fetch_all(&self.pool)
+            .await
+            .expect("the divergences are readable");
+            if !recorded.is_empty() {
+                return recorded;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        Vec::new()
+    }
 }
