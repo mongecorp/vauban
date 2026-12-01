@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM permission_grant\n             WHERE principal_id = $1 AND action = $2 AND repository IS NOT DISTINCT FROM $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e9d2f7fd0cfed848c21215e70adaaf60b7d706948163df5d37c578d562a606c8"
+}

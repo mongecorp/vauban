@@ -5,7 +5,7 @@ use vauban_identity_contract::PrincipalId;
 
 use super::SignedInPrincipal;
 use crate::domain::{
-    Password, PasswordHash, PrincipalName, SessionHash, SessionLifetime, ThrottleKey,
+    Grant, Password, PasswordHash, PrincipalName, SessionHash, SessionLifetime, ThrottleKey,
     ThrottlePolicy,
 };
 
@@ -96,6 +96,22 @@ pub trait SignInThrottle: Send + Sync {
         &self,
         quiet_period: Duration,
     ) -> impl Future<Output = Result<u64, IdentityStoreError>> + Send;
+}
+
+/// Where grants are kept: the repository ACL and the install's administrators (VADR-017).
+pub trait Grants: Send + Sync {
+    /// Whether any of `grants` is held.
+    fn hold_any(
+        &self,
+        grants: &[Grant],
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+
+    fn give(&self, grant: &Grant) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
+    fn take_back(
+        &self,
+        grant: &Grant,
+    ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
 }
 
 /// Every password check is in use; the caller may try again shortly.
