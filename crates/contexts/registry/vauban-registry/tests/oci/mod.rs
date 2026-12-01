@@ -33,6 +33,11 @@ impl Served {
         format!("http://{}/{repository}", self.address)
     }
 
+    /// The upstream address of the whole registry.
+    pub fn registry_url(&self) -> String {
+        format!("http://{}", self.address)
+    }
+
     pub fn stop(self) {
         self.task.abort();
     }
@@ -389,6 +394,12 @@ impl Registry {
     /// A manifest by tag or digest, read through this registry's repository.
     pub async fn manifest(&self, reference: &str) -> Response {
         let uri = format!("/v2/{}/manifests/{reference}", self.name);
+        self.send(Method::GET, &uri, &[], Vec::new()).await
+    }
+
+    /// A manifest by tag or digest, read through an image below this registry's repository.
+    pub async fn manifest_below(&self, path: &str, reference: &str) -> Response {
+        let uri = format!("/v2/{}/{path}/manifests/{reference}", self.name);
         self.send(Method::GET, &uri, &[], Vec::new()).await
     }
 }

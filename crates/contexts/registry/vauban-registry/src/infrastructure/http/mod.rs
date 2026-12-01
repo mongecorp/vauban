@@ -24,7 +24,7 @@ use vauban_storage::contract::{BlobStore, BlobUploads};
 
 use self::error::OciError;
 use self::route::Endpoint;
-use crate::application::port::{Manifests, Repositories};
+use crate::application::port::{Manifests, Repositories, RepositoriesError};
 use crate::domain::{Repository, RepositoryKind, RepositoryName};
 use crate::infrastructure::upstream::HttpUpstream;
 
@@ -53,7 +53,44 @@ impl<R: Repositories, M, S> Oci<R, M, S> {
         let name: RepositoryName = name.parse().map_err(|_| OciError::NameInvalid)?;
         match self.repositories.find(&name).await {
             Ok(Some(repository)) => Ok(repository),
-            Ok(None) => Err(OciError::NameUnknown),
+            Ok(None) => self.below_a_remote(name).await,
+            Err(error) => {
+                tracing::error!(%error, "the repositories failed a request");
+                Err(OciError::Unavailable)
+            }
+        }
+    }
+
+    /// An image below a declared remote, as the repository it becomes on its first pull.
+    async fn below_a_remote(&self, name: RepositoryName) -> Result<Repository, OciError> {
+        let text = name.to_string();
+        let mut ancestors = text
+            .match_indices('/')
+            .map(|(at, _)| at)
+            .collect::<Vec<_>>();
+        ancestors.reverse();
+        for at in ancestors {
+            let ancestor: RepositoryName = text[..at].parse().map_err(|_| OciError::NameInvalid)?;
+            let found = self.repositories.find(&ancestor).await.map_err(|error| {
+                tracing::error!(%error, "the repositories failed a request");
+                OciError::Unavailable
+            })?;
+            let Some(found) = found else {
+                continue;
+            };
+            let Some(upstream) = found.upstream() else {
+                return Err(OciError::NameUnknown);
+            };
+            let below = upstream.below(&text[at + 1..]);
+            return Ok(Repository::remote(name, found.ecosystem(), below));
+        }
+        Err(OciError::NameUnknown)
+    }
+
+    /// Keeps a repository first met below a remote, once something is pulled into it.
+    async fn keep(&self, repository: &Repository) -> Result<(), OciError> {
+        match self.repositories.create(repository).await {
+            Ok(()) | Err(RepositoriesError::NameTaken(_)) => Ok(()),
             Err(error) => {
                 tracing::error!(%error, "the repositories failed a request");
                 Err(OciError::Unavailable)

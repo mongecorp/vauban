@@ -9,14 +9,14 @@ use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
 use super::error::OciError;
 use super::{Oci, manifests};
 use crate::application::port::{Manifests, Repositories};
-use crate::domain::{RepositoryName, Upstream};
+use crate::domain::{Repository, Upstream};
 use crate::infrastructure::upstream::UpstreamError;
 
 /// Fetches what `reference` names from the upstream, layers and platform manifests first,
 /// then records it as a push would, and answers its digest.
 pub(super) fn pull_through<'a, R, M, S>(
     oci: &'a Oci<R, M, S>,
-    repository: &'a RepositoryName,
+    repository: &'a Repository,
     upstream: &'a Upstream,
     reference: &'a str,
 ) -> Pin<Box<dyn Future<Output = Result<Digest, OciError>> + Send + 'a>>
@@ -47,9 +47,10 @@ where
             tracing::error!(%named, "the upstream served other bytes under a digest");
             return Err(OciError::Unavailable);
         }
+        oci.keep(repository).await?;
         let stored = manifests::store(
             oci,
-            repository,
+            repository.name(),
             reference,
             &fetched.bytes,
             Some(&fetched.media_type),

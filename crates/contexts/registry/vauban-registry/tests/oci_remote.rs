@@ -75,3 +75,34 @@ async fn refuses_a_push_to_a_remote_repository() {
     assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(response.error_code(), Some("UNSUPPORTED".to_owned()));
 }
+
+#[tokio::test]
+async fn pulls_through_any_image_below_a_remote_of_a_whole_registry() {
+    let upstream = Registry::start().await;
+    let (manifest, _) = upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.registry_url()).await;
+    let response = mirror.manifest_below(&upstream.name, "v1").await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body, manifest);
+}
+
+#[tokio::test]
+async fn keeps_serving_an_image_below_a_remote_once_the_upstream_is_gone() {
+    let upstream = Registry::start().await;
+    let (manifest, _) = upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.registry_url()).await;
+    mirror.manifest_below(&upstream.name, "v1").await;
+    served.stop();
+    let response = mirror.manifest_below(&upstream.name, "v1").await;
+    assert_eq!(response.body, manifest);
+}
+
+#[tokio::test]
+async fn answers_name_unknown_below_a_local_repository() {
+    let registry = Registry::start().await;
+    let response = registry.manifest_below("nested", "v1").await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    assert_eq!(response.error_code(), Some("NAME_UNKNOWN".to_owned()));
+}

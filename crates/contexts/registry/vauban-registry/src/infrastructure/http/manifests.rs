@@ -157,7 +157,7 @@ where
     let (digest, media_type) = match (held, repository.upstream()) {
         (Some(held), _) => held,
         (None, Some(upstream)) => {
-            remote::pull_through(oci, repository.name(), upstream, reference).await?;
+            remote::pull_through(oci, &repository, upstream, reference).await?;
             recorded(oci, repository.name(), reference)
                 .await?
                 .ok_or(OciError::ManifestUnknown)?
