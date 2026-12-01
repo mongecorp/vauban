@@ -30,6 +30,10 @@ spec:
                 secretKeyRef:
                   name: {{ . }}
                   key: {{ $.Values.serve.databaseSecret.key }}
+            {{- with $.Values.serve.trustedProxies }}
+            - name: VAUBAN_TRUSTED_PROXIES
+              value: {{ . | quote }}
+            {{- end }}
             {{- with $.Values.serve.bootstrapSecret.name }}
             - name: VAUBAN_BOOTSTRAP_PRINCIPAL
               valueFrom:

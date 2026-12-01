@@ -10,6 +10,7 @@ serve:
     name: vauban-db-app
   bootstrapSecret:
     name: vauban-bootstrap
+  trustedProxies: 10.42.0.0/16
 
 migrate:
   databaseSecret:
