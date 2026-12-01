@@ -13,7 +13,8 @@ serve:
     limits: { memory: 512Mi }
   # The prefixes the ingress sends to the backend; every other path is the SPA's.
   pathPrefixes: [/api, /v2]
-  # The application role's URL. Set, serve answers the web session at /api/session.
+  # The application role's URL, `vauban_app`. Set, serve answers the web session at /api/session.
+  # The role must exist, with search_path = vauban and USAGE on the schema (README, Installing).
   databaseSecret:
     name: ""
     key: uri
@@ -34,6 +35,9 @@ web:
     limits: { memory: 64Mi }
 
 migrate:
+  # The migration role's URL, `vauban_migration`, owner of the schema. The migrations grant to
+  # vauban_app and vauban_audit_writer, so both roles must exist before the first install
+  # (README, Installing).
   databaseSecret:
     name: ""
     key: uri
