@@ -1,0 +1,42 @@
+use std::future::Future;
+
+use vauban_storage::contract::Digest;
+
+use crate::Decision;
+
+/// What happened, from an enumerated set: never free text (VFR-23).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AuditCode {
+    ManifestDeleted,
+}
+
+impl AuditCode {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::ManifestDeleted => "manifest_deleted",
+        }
+    }
+}
+
+/// An event to record against the decision that allowed or refused it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuditEvent {
+    pub code: AuditCode,
+    pub artefact: Option<Digest>,
+}
+
+/// The append-only record of who did what, on whose authority, and how it ended (VFR-23).
+pub trait Audit: Send + Sync {
+    /// Takes the decision, so nothing is recorded that was never decided (SAD §4.6).
+    fn record(
+        &self,
+        decision: &Decision,
+        event: AuditEvent,
+    ) -> impl Future<Output = Result<(), AuditError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum AuditError {
+    #[error("the audit record is unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
