@@ -25,7 +25,7 @@ use vauban_storage::contract::{BlobStore, BlobUploads};
 use self::error::OciError;
 use self::route::Endpoint;
 use crate::application::port::{Manifests, Repositories, RepositoriesError};
-use crate::domain::{Repository, RepositoryKind, RepositoryName};
+use crate::domain::{Repository, RepositoryKind, RepositoryName, ResolutionOrder};
 use crate::infrastructure::upstream::HttpUpstream;
 
 /// What the protocol answers from: the declared repositories, their manifests and the blobs.
@@ -53,7 +53,7 @@ impl<R: Repositories, M, S> Oci<R, M, S> {
         let name: RepositoryName = name.parse().map_err(|_| OciError::NameInvalid)?;
         match self.repositories.find(&name).await {
             Ok(Some(repository)) => Ok(repository),
-            Ok(None) => self.below_a_remote(name).await,
+            Ok(None) => self.below_a_declared(name).await,
             Err(error) => {
                 tracing::error!(%error, "the repositories failed a request");
                 Err(OciError::Unavailable)
@@ -61,8 +61,9 @@ impl<R: Repositories, M, S> Oci<R, M, S> {
         }
     }
 
-    /// An image below a declared remote, as the repository it becomes on its first pull.
-    async fn below_a_remote(&self, name: RepositoryName) -> Result<Repository, OciError> {
+    /// An image below a declared remote, as the repository it becomes on its first pull, or
+    /// below a declared virtual repository, over the same path below each of its members.
+    async fn below_a_declared(&self, name: RepositoryName) -> Result<Repository, OciError> {
         let text = name.to_string();
         let mut ancestors = text
             .match_indices('/')
@@ -78,13 +79,44 @@ impl<R: Repositories, M, S> Oci<R, M, S> {
             let Some(found) = found else {
                 continue;
             };
-            let Some(upstream) = found.upstream() else {
-                return Err(OciError::NameUnknown);
+            let path = &text[at + 1..];
+            return match found.kind() {
+                RepositoryKind::Local => Err(OciError::NameUnknown),
+                RepositoryKind::Remote => {
+                    let upstream = found
+                        .upstream()
+                        .expect("a remote repository has an upstream");
+                    Ok(Repository::remote(
+                        name,
+                        found.ecosystem(),
+                        upstream.below(path),
+                    ))
+                }
+                RepositoryKind::Virtual => {
+                    let members = found
+                        .members()
+                        .iter()
+                        .map(|member| format!("{member}/{path}").parse())
+                        .collect::<Result<_, _>>()
+                        .map_err(|_| OciError::NameInvalid)?;
+                    Ok(Repository::virtual_over(name, found.ecosystem(), members))
+                }
             };
-            let below = upstream.below(&text[at + 1..]);
-            return Ok(Repository::remote(name, found.ecosystem(), below));
         }
         Err(OciError::NameUnknown)
+    }
+
+    /// The repositories a virtual repository's members name, in the order it resolves through.
+    async fn resolution_order(&self, group: &Repository) -> Result<ResolutionOrder, OciError> {
+        let mut candidates = Vec::new();
+        for member in group.members() {
+            match self.declared(&member.to_string()).await {
+                Ok(candidate) => candidates.push(candidate),
+                Err(OciError::NameUnknown) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(ResolutionOrder::new(candidates))
     }
 
     /// Keeps a repository first met below a remote, once something is pulled into it.
@@ -103,7 +135,7 @@ impl<R: Repositories, M, S> Oci<R, M, S> {
         let repository = self.declared(name).await?;
         match repository.kind() {
             RepositoryKind::Local => Ok(repository),
-            RepositoryKind::Remote => Err(OciError::Unsupported),
+            RepositoryKind::Remote | RepositoryKind::Virtual => Err(OciError::Unsupported),
         }
     }
 }

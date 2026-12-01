@@ -262,14 +262,31 @@ impl Registry {
         Self::declaring_with(name, declaration, HttpUpstream::new()).await
     }
 
+    /// A registry declaring each of `declarations`, named for the first.
+    pub async fn declaring_all(declarations: &[String]) -> Self {
+        let name = declarations[0]
+            .split('=')
+            .next()
+            .expect("a name")
+            .to_owned();
+        Self::declaring_each(name, declarations, HttpUpstream::new()).await
+    }
+
     async fn declaring_with(name: String, declaration: &str, upstream: HttpUpstream) -> Self {
+        Self::declaring_each(name, &[declaration.to_owned()], upstream).await
+    }
+
+    async fn declaring_each(name: String, declarations: &[String], upstream: HttpUpstream) -> Self {
         let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
         let pool = PgPool::connect(&url)
             .await
             .expect("the migrated database `just up` starts");
         let repositories = PostgresRepositories::new(pool.clone());
-        let declared: RepositoryDeclaration = declaration.parse().expect("a valid declaration");
-        declare_repositories(&repositories, &[declared])
+        let declared = declarations
+            .iter()
+            .map(|declaration| declaration.parse().expect("a valid declaration"))
+            .collect::<Vec<RepositoryDeclaration>>();
+        declare_repositories(&repositories, &declared)
             .await
             .expect("the repository is declared");
         let store = std::sync::Arc::new(MemoryStore::recording_into(pool.clone()));
@@ -358,8 +375,13 @@ impl Registry {
 
     /// Pushes a fresh manifest under `tag` and returns its bytes and digest.
     pub async fn pushed_manifest(&self, tag: &str) -> (Vec<u8>, String) {
+        self.pushed_manifest_into(&self.name, tag).await
+    }
+
+    /// The same, into another repository this registry declares.
+    pub async fn pushed_manifest_into(&self, repository: &str, tag: &str) -> (Vec<u8>, String) {
         let (manifest, digest) = self.image_manifest().await;
-        let uri = format!("/v2/{}/manifests/{tag}", self.name);
+        let uri = format!("/v2/{repository}/manifests/{tag}");
         let response = self
             .send(
                 Method::PUT,
@@ -518,6 +540,18 @@ impl Registry {
     pub async fn manifest_below(&self, path: &str, reference: &str) -> Response {
         let uri = format!("/v2/{}/{path}/manifests/{reference}", self.name);
         self.send(Method::GET, &uri, &[], Vec::new()).await
+    }
+
+    /// The members a virtual repository resolved `requested` to when it served `digest`.
+    pub async fn resolutions(&self, requested: &str, digest: &str) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT source FROM virtual_resolution WHERE requested = $1 AND digest = $2",
+        )
+        .bind(requested)
+        .bind(digest)
+        .fetch_all(&self.pool)
+        .await
+        .expect("the resolutions are readable")
     }
 
     /// The (cached, upstream) digests recorded for `tag`, waiting for the background check to record one.

@@ -2,11 +2,19 @@ use std::str::FromStr;
 
 use super::{InvalidRepositoryName, InvalidUpstream, RepositoryName, Upstream};
 
-/// A repository as configuration declares it: `name` for a local one, `name=upstream` for a remote.
+/// A repository as configuration declares it: `name` for a local one, `name=upstream` for a
+/// remote, `name=[member+member]` for a virtual one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepositoryDeclaration {
     pub name: RepositoryName,
-    pub upstream: Option<Upstream>,
+    pub kind: DeclaredKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeclaredKind {
+    Local,
+    Remote(Upstream),
+    Virtual(Vec<RepositoryName>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -15,20 +23,40 @@ pub enum InvalidDeclaration {
     Name(#[from] InvalidRepositoryName),
     #[error(transparent)]
     Upstream(#[from] InvalidUpstream),
+    #[error("a virtual repository groups at least one member")]
+    EmptyGroup,
 }
 
 impl FromStr for RepositoryDeclaration {
     type Err = InvalidDeclaration;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let (name, upstream) = match text.split_once('=') {
-            Some((name, upstream)) => (name, Some(upstream.parse()?)),
-            None => (text, None),
+        let (name, kind) = match text.split_once('=') {
+            Some((name, declared)) => (name, declared.parse()?),
+            None => (text, DeclaredKind::Local),
         };
         Ok(Self {
             name: name.parse()?,
-            upstream,
+            kind,
         })
+    }
+}
+
+impl FromStr for DeclaredKind {
+    type Err = InvalidDeclaration;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let Some(group) = text
+            .strip_prefix('[')
+            .and_then(|text| text.strip_suffix(']'))
+        else {
+            return Ok(Self::Remote(text.parse()?));
+        };
+        if group.is_empty() {
+            return Err(InvalidDeclaration::EmptyGroup);
+        }
+        let members = group.split('+').map(str::parse).collect::<Result<_, _>>()?;
+        Ok(Self::Virtual(members))
     }
 }
 
@@ -36,20 +64,34 @@ impl FromStr for RepositoryDeclaration {
 mod tests {
     use super::*;
 
+    fn declared(text: &str) -> RepositoryDeclaration {
+        text.parse().unwrap()
+    }
+
     #[test]
     fn a_name_alone_declares_a_local_repository() {
-        let declared: RepositoryDeclaration = "team/app".parse().unwrap();
+        let declared = declared("team/app");
         assert_eq!(declared.name.to_string(), "team/app");
-        assert_eq!(declared.upstream, None);
+        assert_eq!(declared.kind, DeclaredKind::Local);
     }
 
     #[test]
     fn a_name_and_an_upstream_declare_a_remote_repository() {
-        let declared: RepositoryDeclaration = "dockerhub=registry-1.docker.io".parse().unwrap();
+        let declared = declared("dockerhub=registry-1.docker.io");
         assert_eq!(declared.name.to_string(), "dockerhub");
         assert_eq!(
-            declared.upstream.map(|upstream| upstream.to_string()),
-            Some("https://registry-1.docker.io".to_owned())
+            declared.kind,
+            DeclaredKind::Remote("https://registry-1.docker.io".parse().unwrap())
+        );
+    }
+
+    #[test]
+    fn a_name_and_a_bracketed_group_declare_a_virtual_repository_over_its_members_in_order() {
+        let declared = declared("docker=[dockerhub+team]");
+        assert_eq!(declared.name.to_string(), "docker");
+        assert_eq!(
+            declared.kind,
+            DeclaredKind::Virtual(vec!["dockerhub".parse().unwrap(), "team".parse().unwrap()])
         );
     }
 
@@ -61,5 +103,14 @@ mod tests {
                 .is_err()
         );
         assert!("dockerhub=".parse::<RepositoryDeclaration>().is_err());
+    }
+
+    #[test]
+    fn refuses_a_group_without_members_or_with_an_invalid_one() {
+        assert_eq!(
+            "docker=[]".parse::<RepositoryDeclaration>(),
+            Err(InvalidDeclaration::EmptyGroup)
+        );
+        assert!("docker=[team+]".parse::<RepositoryDeclaration>().is_err());
     }
 }
