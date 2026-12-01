@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT artefact.digest,\n                      (EXTRACT(EPOCH FROM now() - manifest.pushed_at) * 1000000)::bigint AS \"age_micros!\",\n                      EXISTS (\n                        SELECT 1 FROM manifest_reference\n                        WHERE manifest_reference.repository_id = manifest.repository_id\n                          AND manifest_reference.artefact_id <> manifest.artefact_id\n                          AND manifest_reference.blob_digest = artefact.digest\n                      ) AS \"is_referenced!\"\n               FROM manifest\n               JOIN artefact ON artefact.id = manifest.artefact_id\n               JOIN repository ON repository.id = manifest.repository_id\n               WHERE repository.name = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "age_micros!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "is_referenced!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "b92236041fc1859768aae7db1e7e201f746aa3bb9d9c92580ed93a7b321ba525"
+}

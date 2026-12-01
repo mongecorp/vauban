@@ -70,3 +70,15 @@ async fn a_deleted_manifest_is_audited_with_its_digest() {
     assert_eq!(recorded[0].2, "manifest_deleted");
     assert_eq!(recorded[0].3, Some(digest().to_string()));
 }
+
+#[tokio::test]
+async fn an_expired_manifest_is_audited_as_vauban_itself() {
+    let pool = audit_writer().await;
+    let trail = AuditedTrail::new(OpenAuthorisation, PostgresAudit::new(pool.clone()));
+    let repository = released();
+    trail.manifest_expired(&repository, &digest()).await;
+    let recorded = recorded_for(&pool, &repository).await;
+    assert_eq!(recorded[0].0, uuid::Uuid::max());
+    assert_eq!(recorded[0].2, "manifest_expired");
+    assert_eq!(recorded[0].3, Some(digest().to_string()));
+}

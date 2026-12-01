@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO repository\n               (id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,\n                is_immutable, keep_days, keep_last, quota_bytes)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "Text",
+        "TextArray",
+        "Bool",
+        "Int4",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fc0061df1f72ab5d14567e8d3c7876dd88f20f0b06f135d36d206801834b6786"
+}

@@ -16,6 +16,7 @@ pub(super) enum OciError {
     ManifestBlobUnknown,
     ManifestUnknown,
     TagImmutable,
+    QuotaExceeded,
     Unsupported,
     TooManyRequests(Option<String>),
     Unavailable,
@@ -73,6 +74,11 @@ impl OciError {
                 StatusCode::FORBIDDEN,
                 "DENIED",
                 "the tag is immutable in this repository and points at another manifest",
+            ),
+            Self::QuotaExceeded => (
+                StatusCode::FORBIDDEN,
+                "DENIED",
+                "the repository's storage quota does not leave room for this write",
             ),
             Self::Unsupported => (
                 StatusCode::METHOD_NOT_ALLOWED,

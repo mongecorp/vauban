@@ -371,6 +371,7 @@ where
         .map_err(|error| match error {
             ManifestsError::BlobNotHeld(_) => OciError::ManifestBlobUnknown,
             ManifestsError::TagImmutable(_) => OciError::TagImmutable,
+            ManifestsError::QuotaExceeded => OciError::QuotaExceeded,
             ManifestsError::Unavailable(_) => {
                 tracing::error!(%error, "the manifests failed a request");
                 OciError::Unavailable

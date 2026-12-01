@@ -3,7 +3,8 @@ use std::future::Future;
 use vauban_storage::contract::Digest;
 
 use crate::domain::{
-    PushedManifest, Referrer, Repository, RepositoryName, RepositoryRules, TagMove, TagName,
+    HeldManifest, PushedManifest, Referrer, Repository, RepositoryName, RepositoryRules, TagMove,
+    TagName,
 };
 
 /// Where repositories are kept, found by name.
@@ -18,6 +19,9 @@ pub trait Repositories: Send + Sync {
         &self,
         name: &RepositoryName,
     ) -> impl Future<Output = Result<Option<Repository>, RepositoriesError>> + Send;
+
+    /// Every repository with a retention rule.
+    fn retained(&self) -> impl Future<Output = Result<Vec<Repository>, RepositoriesError>> + Send;
 
     /// Replaces the rules of a repository already kept.
     fn set_rules(
@@ -38,6 +42,13 @@ pub trait AuditTrail: Send + Sync {
     ) -> impl Future<Output = ()> + Send;
 
     fn manifest_deleted(
+        &self,
+        repository: &Repository,
+        digest: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
+    /// Retention removed `digest` from `repository`.
+    fn manifest_expired(
         &self,
         repository: &Repository,
         digest: &Digest,
@@ -66,6 +77,18 @@ pub trait Manifests: Send + Sync {
         repository: &RepositoryName,
         digest: &Digest,
     ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Every manifest the repository holds, as retention weighs it.
+    fn held(
+        &self,
+        repository: &RepositoryName,
+    ) -> impl Future<Output = Result<Vec<HeldManifest>, ManifestsError>> + Send;
+
+    /// Bytes the repository holds: its manifests and every blob they reference, each counted once.
+    fn usage(
+        &self,
+        repository: &RepositoryName,
+    ) -> impl Future<Output = Result<u64, ManifestsError>> + Send;
 
     /// Records that a virtual repository served `digest` under `requested` from `source`.
     fn record_resolution(
@@ -128,6 +151,8 @@ pub enum ManifestsError {
     BlobNotHeld(Digest),
     #[error("`{0}` is a tag of an immutable repository, and points at another manifest")]
     TagImmutable(TagName),
+    #[error("the manifest would take its repository past its quota")]
+    QuotaExceeded,
     #[error("the manifests are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }

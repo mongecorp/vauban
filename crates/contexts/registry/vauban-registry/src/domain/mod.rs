@@ -5,6 +5,7 @@ mod repository_declaration;
 mod repository_name;
 mod repository_rules;
 mod resolution_order;
+mod retention;
 mod tag_move;
 mod tag_name;
 mod upstream;
@@ -16,6 +17,7 @@ pub use repository_declaration::{DeclaredKind, InvalidDeclaration, RepositoryDec
 pub use repository_name::{InvalidRepositoryName, RepositoryName};
 pub use repository_rules::{RepositoryRules, UnknownRule};
 pub use resolution_order::ResolutionOrder;
+pub use retention::{HeldManifest, expired};
 pub use tag_move::TagMove;
 pub use tag_name::{InvalidTagName, TagName};
 pub use upstream::{InvalidUpstream, Upstream};
