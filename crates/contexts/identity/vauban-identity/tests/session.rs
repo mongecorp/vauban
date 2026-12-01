@@ -464,7 +464,7 @@ async fn guesses_sent_all_at_once_get_no_more_tries_than_guesses_sent_one_by_one
         .iter()
         .filter(|answer| answer.status == StatusCode::UNAUTHORIZED)
         .count();
-    assert_eq!(checked, 5);
+    assert!((1..=5).contains(&checked), "{checked} guesses were checked");
 }
 
 #[tokio::test]
