@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sign_in_throttle\n             SET attempts = $2, last_attempt_at = now(),\n                 waits_until = now() + make_interval(secs => $3::bigint / 1000000.0)\n             WHERE key = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bc4206347ac374e3902970f49a00b91dcea01f3602287578df5fc90ba75b15f4"
+}

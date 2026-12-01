@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT attempts,\n                      last_attempt_at < now() - make_interval(secs => $2::bigint / 1000000.0) AS \"is_quiet!\",\n                      (EXTRACT(EPOCH FROM GREATEST(waits_until - now(), interval '0')) * 1000000)::bigint\n                          AS \"waiting_micros!\"\n               FROM sign_in_throttle WHERE key = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "attempts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "sign_in_throttle",
+            "name": "attempts"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "is_quiet!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "waiting_micros!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "2d72a44edb790c2687ca6b4f6ca9cacf53c4da5a2a75a675493e3730de4f1d0f"
+}

@@ -34,6 +34,156 @@
         }
       }
     },
+    "/api/session": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "The session the cookie refers to.",
+        "operationId": "read",
+        "responses": {
+          "200": {
+            "description": "The signed-in principal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session, or one that has ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Signs in, and sets the session cookie.",
+        "operationId": "sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Signed in; the cookie is set",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The session cookie: HttpOnly, Secure, SameSite=Lax"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The name or the password is not right",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts on the name or from the client; nothing was checked",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Every password check is in use",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Signs out: the session ends everywhere, at once.",
+        "operationId": "sign_out",
+        "responses": {
+          "204": {
+            "description": "Signed out; the cookie is cleared"
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -58,6 +208,24 @@
   },
   "components": {
     "schemas": {
+      "Affordance": {
+        "type": "object",
+        "description": "A transition the server offers: the request that takes it.",
+        "required": [
+          "method",
+          "href"
+        ],
+        "properties": {
+          "href": {
+            "type": "string",
+            "example": "/api/session"
+          },
+          "method": {
+            "type": "string",
+            "example": "DELETE"
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "required": [
@@ -75,6 +243,90 @@
             "example": "0.1.0"
           }
         }
+      },
+      "Problem": {
+        "type": "object",
+        "description": "An RFC 9457 problem: a stable `type`, and a `detail` a person can read.",
+        "required": [
+          "type",
+          "detail",
+          "status"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "example": "urn:vauban:problem:session-required"
+          }
+        }
+      },
+      "SessionAffordances": {
+        "type": "object",
+        "required": [
+          "signOut"
+        ],
+        "properties": {
+          "signOut": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "SessionPrincipal": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "alex"
+          }
+        }
+      },
+      "SessionView": {
+        "type": "object",
+        "description": "The signed-in principal, and what it may do next.",
+        "required": [
+          "principal",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/SessionAffordances"
+          },
+          "principal": {
+            "$ref": "#/components/schemas/SessionPrincipal"
+          }
+        }
+      },
+      "SignIn": {
+        "type": "object",
+        "required": [
+          "name",
+          "password"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "alex"
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          }
+        }
       }
     }
   },
@@ -82,6 +334,10 @@
     {
       "name": "operations",
       "description": "Liveness, readiness and build identity."
+    },
+    {
+      "name": "session",
+      "description": "Signing in to the web interface, and out of it."
     }
   ]
 }
