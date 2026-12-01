@@ -13,6 +13,14 @@ serve:
     limits: { memory: 512Mi }
   # The prefixes the ingress sends to the backend; every other path is the SPA's (VADR-023).
   pathPrefixes: [/api, /v2]
+  # The application role's URL. Set, serve answers the web session at /api/session.
+  databaseSecret:
+    name: ""
+    key: uri
+  # The operator's principal, created at first start and never overwritten: keys `name` and
+  # `password`. Requires databaseSecret.
+  bootstrapSecret:
+    name: ""
 
 web:
   repository: vauban-web

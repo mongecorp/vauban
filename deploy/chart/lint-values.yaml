@@ -5,6 +5,12 @@ image:
 imagePullSecrets:
   - name: registry-pull
 
+serve:
+  databaseSecret:
+    name: vauban-db-app
+  bootstrapSecret:
+    name: vauban-bootstrap
+
 migrate:
   databaseSecret:
     name: vauban-db-app
