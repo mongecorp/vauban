@@ -71,6 +71,13 @@ jobs:
 
       - run: just ci
 
+      # The Rust cache is saved after the job, and on main the runner's disk is too full for it.
+      - name: make room for the Rust cache
+        run: |
+          docker system prune --all --force --volumes
+          rm -rf ~/.cache/ms-playwright web/node_modules
+          df -h /
+
       - uses: actions/upload-artifact@v7
         if: failure()
         with: { name: playwright-report, path: web/playwright-report/, retention-days: 7 }
