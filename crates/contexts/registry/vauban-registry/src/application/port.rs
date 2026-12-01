@@ -41,6 +41,14 @@ pub trait Manifests: Send + Sync {
         digest: &Digest,
     ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
 
+    /// Records that a virtual repository served `digest` under `requested` from `source` (SAD T4).
+    fn record_resolution(
+        &self,
+        requested: &RepositoryName,
+        digest: &Digest,
+        source: &RepositoryName,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
     /// Records that the upstream moved `tag` to `upstream` while `repository` keeps `cached` (SAD T2).
     fn record_divergence(
         &self,

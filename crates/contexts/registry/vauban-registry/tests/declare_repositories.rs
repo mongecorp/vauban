@@ -2,7 +2,9 @@ use sqlx::PgPool;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_registry::application::declare_repositories;
 use vauban_registry::application::port::Repositories;
-use vauban_registry::domain::{RepositoryDeclaration, RepositoryKind, RepositoryName};
+use vauban_registry::domain::{
+    DeclaredKind, RepositoryDeclaration, RepositoryKind, RepositoryName,
+};
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -25,7 +27,7 @@ fn unique_name() -> RepositoryName {
 fn local(name: &RepositoryName) -> RepositoryDeclaration {
     RepositoryDeclaration {
         name: name.clone(),
-        upstream: None,
+        kind: DeclaredKind::Local,
     }
 }
 
@@ -43,6 +45,20 @@ async fn a_declared_upstream_makes_a_remote_repository() {
         kept.upstream().map(ToString::to_string),
         Some("https://registry-1.docker.io".to_owned())
     );
+}
+
+#[tokio::test]
+async fn a_declared_group_makes_a_virtual_repository_over_its_members_in_order() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    let declared: RepositoryDeclaration = format!("{name}=[dockerhub+team/app]").parse().unwrap();
+    declare_repositories(&repositories, &[declared])
+        .await
+        .unwrap();
+    let kept = repositories.find(&name).await.unwrap().expect("declared");
+    assert_eq!(kept.kind(), RepositoryKind::Virtual);
+    let members: Vec<String> = kept.members().iter().map(ToString::to_string).collect();
+    assert_eq!(members, ["dockerhub", "team/app"]);
 }
 
 #[tokio::test]

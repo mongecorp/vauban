@@ -9,7 +9,9 @@ use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, BlobUploads, Dig
 use super::error::OciError;
 use super::{Oci, remote};
 use crate::application::port::{Manifests, ManifestsError, Repositories};
-use crate::domain::{PushedManifest, Referrer, RepositoryName, TagName};
+use crate::domain::{
+    PushedManifest, Referrer, Repository, RepositoryKind, RepositoryName, TagName,
+};
 
 /// The size registries commonly accept for one manifest.
 const LARGEST_MANIFEST: usize = 4 * 1024 * 1024;
@@ -153,11 +155,56 @@ where
     S: BlobStore + BlobUploads,
 {
     let repository = oci.declared(name).await?;
+    if repository.kind() == RepositoryKind::Virtual {
+        return locate_through(oci, &repository, reference).await;
+    }
+    locate_in(oci, &repository, reference).await
+}
+
+/// The first member, locals before remotes, that holds what `reference` names.
+async fn locate_through<R, M, S>(
+    oci: &Oci<R, M, S>,
+    group: &Repository,
+    reference: &str,
+) -> Result<(Digest, String, Blob), OciError>
+where
+    R: Repositories,
+    M: Manifests,
+    S: BlobStore + BlobUploads,
+{
+    let order = oci.resolution_order(group).await?;
+    for member in order.repositories() {
+        let located = match locate_in(oci, member, reference).await {
+            Err(OciError::ManifestUnknown) => continue,
+            located => located?,
+        };
+        oci.manifests
+            .record_resolution(group.name(), &located.0, member.name())
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "the manifests failed a request");
+                OciError::Unavailable
+            })?;
+        return Ok(located);
+    }
+    Err(OciError::ManifestUnknown)
+}
+
+async fn locate_in<R, M, S>(
+    oci: &Oci<R, M, S>,
+    repository: &Repository,
+    reference: &str,
+) -> Result<(Digest, String, Blob), OciError>
+where
+    R: Repositories,
+    M: Manifests,
+    S: BlobStore + BlobUploads,
+{
     let held = recorded(oci, repository.name(), reference).await?;
     let (digest, media_type) = match (held, repository.upstream()) {
         (Some(held), _) => held,
         (None, Some(upstream)) => {
-            remote::pull_through(oci, &repository, upstream, reference).await?;
+            remote::pull_through(oci, repository, upstream, reference).await?;
             recorded(oci, repository.name(), reference)
                 .await?
                 .ok_or(OciError::ManifestUnknown)?

@@ -21,14 +21,15 @@ impl PostgresRepositories {
 impl Repositories for PostgresRepositories {
     async fn create(&self, repository: &Repository) -> Result<(), RepositoriesError> {
         let inserted = sqlx::query!(
-            "INSERT INTO repository (id, name, kind, ecosystem, is_enforcement_enabled, upstream)
-             VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO repository (id, name, kind, ecosystem, is_enforcement_enabled, upstream, members)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
             repository.id().as_uuid(),
             repository.name().to_string(),
             kind_text(repository.kind()),
             ecosystem_text(repository.ecosystem()),
             repository.is_enforcement_enabled(),
             repository.upstream().map(Upstream::to_string),
+            members_text(repository) as _,
         )
         .execute(&self.pool)
         .await;
@@ -45,7 +46,7 @@ impl Repositories for PostgresRepositories {
 
     async fn find(&self, name: &RepositoryName) -> Result<Option<Repository>, RepositoriesError> {
         let row = sqlx::query!(
-            "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream
+            "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members
              FROM repository WHERE name = $1",
             name.to_string(),
         )
@@ -64,6 +65,11 @@ impl Repositories for PostgresRepositories {
             row.upstream
                 .map(|upstream| upstream.parse().map_err(unavailable))
                 .transpose()?,
+            row.members
+                .unwrap_or_default()
+                .iter()
+                .map(|member| member.parse().map_err(unavailable))
+                .collect::<Result<_, _>>()?,
         )))
     }
 }
@@ -72,13 +78,26 @@ fn kind_text(kind: RepositoryKind) -> &'static str {
     match kind {
         RepositoryKind::Local => "local",
         RepositoryKind::Remote => "remote",
+        RepositoryKind::Virtual => "virtual",
     }
+}
+
+/// A virtual repository's members as kept; none for another kind.
+fn members_text(repository: &Repository) -> Option<Vec<String>> {
+    (repository.kind() == RepositoryKind::Virtual).then(|| {
+        repository
+            .members()
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    })
 }
 
 fn kind_from(text: &str) -> Result<RepositoryKind, RepositoriesError> {
     match text {
         "local" => Ok(RepositoryKind::Local),
         "remote" => Ok(RepositoryKind::Remote),
+        "virtual" => Ok(RepositoryKind::Virtual),
         unknown => Err(unrecognised("repository kind", unknown)),
     }
 }

@@ -21,6 +21,8 @@ pub enum RepositoryKind {
     Local,
     /// Pulls through from an upstream, and keeps what it pulled.
     Remote,
+    /// Resolves through an ordered group of local and remote repositories.
+    Virtual,
 }
 
 /// A named namespace holding artefacts: the unit policy attaches to.
@@ -32,6 +34,7 @@ pub struct Repository {
     ecosystem: Ecosystem,
     is_enforcement_enabled: bool,
     upstream: Option<Upstream>,
+    members: Vec<RepositoryName>,
 }
 
 impl Repository {
@@ -43,6 +46,7 @@ impl Repository {
             ecosystem,
             is_enforcement_enabled: false,
             upstream: None,
+            members: Vec::new(),
         }
     }
 
@@ -50,6 +54,18 @@ impl Repository {
         Self {
             kind: RepositoryKind::Remote,
             upstream: Some(upstream),
+            ..Self::local(name, ecosystem)
+        }
+    }
+
+    pub fn virtual_over(
+        name: RepositoryName,
+        ecosystem: Ecosystem,
+        members: Vec<RepositoryName>,
+    ) -> Self {
+        Self {
+            kind: RepositoryKind::Virtual,
+            members,
             ..Self::local(name, ecosystem)
         }
     }
@@ -62,6 +78,7 @@ impl Repository {
         ecosystem: Ecosystem,
         is_enforcement_enabled: bool,
         upstream: Option<Upstream>,
+        members: Vec<RepositoryName>,
     ) -> Self {
         Self {
             id,
@@ -70,6 +87,7 @@ impl Repository {
             ecosystem,
             is_enforcement_enabled,
             upstream,
+            members,
         }
     }
 
@@ -96,6 +114,11 @@ impl Repository {
     /// What a remote repository pulls through from; none for a local one.
     pub fn upstream(&self) -> Option<&Upstream> {
         self.upstream.as_ref()
+    }
+
+    /// The names a virtual repository resolves through, as declared; none for another kind.
+    pub fn members(&self) -> &[RepositoryName] {
+        &self.members
     }
 }
 
@@ -130,6 +153,17 @@ mod tests {
         );
         assert_eq!(repository.kind(), RepositoryKind::Remote);
         assert_eq!(repository.upstream(), Some(&upstream));
+    }
+
+    #[test]
+    fn a_virtual_repository_groups_its_members_in_declared_order() {
+        let members: Vec<RepositoryName> =
+            vec!["dockerhub".parse().unwrap(), "team".parse().unwrap()];
+        let repository =
+            Repository::virtual_over("docker".parse().unwrap(), Ecosystem::Oci, members.clone());
+        assert_eq!(repository.kind(), RepositoryKind::Virtual);
+        assert_eq!(repository.members(), members);
+        assert_eq!(repository.upstream(), None);
     }
 
     #[test]
