@@ -4,11 +4,13 @@ mod grants;
 mod principals;
 mod sessions;
 mod throttle;
+mod tokens;
 
 pub use grants::PostgresGrants;
 pub use principals::PostgresPrincipals;
 pub use sessions::PostgresSessions;
 pub use throttle::PostgresSignInThrottle;
+pub use tokens::PostgresTokens;
 
 use crate::application::IdentityStoreError;
 

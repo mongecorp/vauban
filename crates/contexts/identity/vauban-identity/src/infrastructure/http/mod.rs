@@ -4,19 +4,27 @@ mod client_address;
 mod cookie;
 mod same_origin;
 mod session;
+mod tokens;
 
 use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::middleware;
-use axum::routing::post;
+use axum::routing::{delete, get, post};
 use utoipa::OpenApi;
+use vauban_identity_contract::Authorisation;
 
 pub use client_address::{InvalidTrustedProxy, TrustedProxies};
 pub use session::{Affordance, Problem, SessionAffordances, SessionPrincipal, SessionView, SignIn};
+pub use tokens::{
+    CreateServiceAccount, MintToken, MintedTokenView, ScopeAction, ScopeEntry, ServiceAccountView,
+    ServiceAccountsView, TokenView, TokensView,
+};
 
-use crate::application::{Passwords, Principals, Sessions, SignInThrottle};
+use crate::application::{
+    Passwords, Principals, RepositoryDirectory, Sessions, SignInThrottle, Tokens,
+};
 use crate::domain::SessionLifetime;
 
 /// What the session routes need: where principals, sessions and attempts are kept, how long a
@@ -74,10 +82,93 @@ where
         .with_state(Arc::new(api))
 }
 
+/// What the token routes need: whose session asks, where principals and tokens are kept, who
+/// administers the install, and which repositories a scope may name.
+pub struct TokensApi<S, P, K, Z, D> {
+    sessions: S,
+    lifetime: SessionLifetime,
+    principals: P,
+    tokens: K,
+    authorisation: Z,
+    directory: D,
+}
+
+impl<S, P, K, Z, D> TokensApi<S, P, K, Z, D> {
+    pub fn new(
+        sessions: S,
+        lifetime: SessionLifetime,
+        principals: P,
+        tokens: K,
+        authorisation: Z,
+        directory: D,
+    ) -> Self {
+        Self {
+            sessions,
+            lifetime,
+            principals,
+            tokens,
+            authorisation,
+            directory,
+        }
+    }
+}
+
+/// The token and service account routes, for a signed-in principal.
+pub fn tokens_router<S, P, K, Z, D>(api: TokensApi<S, P, K, Z, D>) -> Router
+where
+    S: Sessions + 'static,
+    P: Principals + 'static,
+    K: Tokens + 'static,
+    Z: Authorisation + 'static,
+    D: RepositoryDirectory + 'static,
+{
+    Router::new()
+        .route(
+            tokens::TOKENS,
+            get(tokens::list::<S, P, K, Z, D>).post(tokens::mint::<S, P, K, Z, D>),
+        )
+        .route(tokens::TOKEN, delete(tokens::revoke::<S, P, K, Z, D>))
+        .route(
+            tokens::SERVICE_ACCOUNTS,
+            get(tokens::list_service_accounts::<S, P, K, Z, D>)
+                .post(tokens::create_service_account::<S, P, K, Z, D>),
+        )
+        .route(
+            tokens::SERVICE_TOKENS,
+            get(tokens::list_service_tokens::<S, P, K, Z, D>)
+                .post(tokens::mint_service_token::<S, P, K, Z, D>),
+        )
+        .route(
+            tokens::SERVICE_TOKEN,
+            delete(tokens::revoke_service_token::<S, P, K, Z, D>),
+        )
+        .layer(DefaultBodyLimit::max(TOKEN_BODY_LIMIT))
+        .layer(middleware::from_fn(same_origin::refuse_another_origin))
+        .with_state(Arc::new(api))
+}
+
+/// Bytes of request body a token route reads: a name, an expiry and a scope.
+const TOKEN_BODY_LIMIT: usize = 64 * 1024;
+
 #[derive(OpenApi)]
 #[openapi(
-    paths(session::sign_in, session::read, session::sign_out),
-    tags((name = "session", description = "Signing in to the web interface, and out of it."))
+    paths(
+        session::sign_in,
+        session::read,
+        session::sign_out,
+        tokens::list,
+        tokens::mint,
+        tokens::revoke,
+        tokens::list_service_accounts,
+        tokens::create_service_account,
+        tokens::list_service_tokens,
+        tokens::mint_service_token,
+        tokens::revoke_service_token
+    ),
+    tags(
+        (name = "session", description = "Signing in to the web interface, and out of it."),
+        (name = "tokens", description = "What registry clients sign in with, and the service accounts that hold them.")
+    )
 )]
 struct SessionDocument;
 

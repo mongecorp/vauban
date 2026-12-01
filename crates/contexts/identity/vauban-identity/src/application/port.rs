@@ -1,12 +1,12 @@
 use std::future::Future;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use vauban_identity_contract::PrincipalId;
 
 use super::SignedInPrincipal;
 use crate::domain::{
     Grant, Password, PasswordHash, PrincipalName, SessionHash, SessionLifetime, ThrottleKey,
-    ThrottlePolicy,
+    ThrottlePolicy, TokenHash, TokenKind, TokenName, TokenScope, TokenTerms,
 };
 
 /// Where principals and their password credentials are kept, found by name.
@@ -22,6 +22,68 @@ pub trait Principals: Send + Sync {
         name: &PrincipalName,
         password: &PasswordHash,
     ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+
+    /// Creates a service account, which holds no password and never signs in; answers whether
+    /// it did, or whether the name was taken.
+    fn create_service(
+        &self,
+        name: &PrincipalName,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+
+    fn service_named(
+        &self,
+        name: &PrincipalName,
+    ) -> impl Future<Output = Result<Option<PrincipalId>, IdentityStoreError>> + Send;
+
+    fn services(
+        &self,
+    ) -> impl Future<Output = Result<Vec<PrincipalName>, IdentityStoreError>> + Send;
+}
+
+/// Where tokens are kept, by owner; a revoked token keeps its row and its name.
+pub trait Tokens: Send + Sync {
+    /// Keeps a token, or answers `None` when its owner already holds one by that name.
+    fn mint(
+        &self,
+        terms: &TokenTerms,
+        secret: &TokenHash,
+    ) -> impl Future<Output = Result<Option<HeldToken>, IdentityStoreError>> + Send;
+
+    fn owned_by(
+        &self,
+        owner: PrincipalId,
+    ) -> impl Future<Output = Result<Vec<HeldToken>, IdentityStoreError>> + Send;
+
+    /// Revokes the owner's live token; answers whether there was one to revoke.
+    fn revoke(
+        &self,
+        owner: PrincipalId,
+        token: uuid::Uuid,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+}
+
+/// The repositories the registry declared, by name: what a token's scope names.
+pub trait RepositoryDirectory: Send + Sync {
+    fn id_of(
+        &self,
+        name: &str,
+    ) -> impl Future<Output = Result<Option<uuid::Uuid>, IdentityStoreError>> + Send;
+
+    fn name_of(
+        &self,
+        id: uuid::Uuid,
+    ) -> impl Future<Output = Result<Option<String>, IdentityStoreError>> + Send;
+}
+
+/// A token as kept: never its secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldToken {
+    pub id: uuid::Uuid,
+    pub name: TokenName,
+    pub kind: TokenKind,
+    pub scope: TokenScope,
+    pub expires_at: SystemTime,
+    pub revoked_at: Option<SystemTime>,
 }
 
 /// Where sessions are kept, found by the hash of their secret.
