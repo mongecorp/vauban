@@ -12,12 +12,13 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use vauban_identity_contract::{Audit, Authorisation};
 
+use super::passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
 use super::session::{Affordance, Problem, throttled};
 use super::{SecondFactorsApi, cookie};
 use crate::application::{
     self, FreshProof, FreshProofCheck, HeldSession, OwnCredentials, PasskeyCeremonies,
     PasskeyCeremony, PasskeyEnrolmentError, Passkeys, ProofError, RecoveryCodes,
-    RecoveryCodesError, Sessions, SignInThrottle, TotpEnrolmentError, TotpFactors,
+    RecoveryCodesError, SecondStepError, Sessions, SignInThrottle, TotpEnrolmentError, TotpFactors,
 };
 use crate::domain::{
     CreationChallengeResponse, RecoveryCode, RegisterPublicKeyCredential, SessionHash,
@@ -31,6 +32,8 @@ pub const RECOVERY_CODES: &str = "/api/second-factors/recovery-codes";
 pub const PASSKEYS: &str = "/api/second-factors/passkeys";
 pub const PASSKEY_REGISTRATION: &str = "/api/second-factors/passkeys/registration";
 pub const PASSKEY: &str = "/api/second-factors/passkeys/{id}";
+pub const PASSKEY_PROOF_CHALLENGE: &str = "/api/second-factors/passkey-proof-challenge";
+pub const PASSKEY_PROOF: &str = "/api/second-factors/passkey-proof";
 
 /// The second-factor routes' state, as every request shares it.
 type Shared<S, F, Z, A, R, T, P, C> = State<Arc<SecondFactorsApi<S, F, Z, A, R, T, P, C>>>;
@@ -132,6 +135,10 @@ pub struct ProofAffordances {
     /// factor.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prove_with_totp: Option<Affordance>,
+    /// A passkey challenge whose answer proves the session's second factor for five minutes;
+    /// offered to a principal holding a passkey.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prove_with_passkey: Option<Affordance>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -236,6 +243,9 @@ fn unproven(error: ProofError, retried: Affordance) -> Response {
                 status: StatusCode::FORBIDDEN.as_u16(),
                 affordances: ProofAffordances {
                     prove_with_totp: held.totp.then_some(retried),
+                    prove_with_passkey: held
+                        .passkey
+                        .then(|| Affordance::post(PASSKEY_PROOF_CHALLENGE)),
                 },
             })),
         )
@@ -741,5 +751,131 @@ pub async fn remove_passkey<
     match removed {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => passkey_refused(error, Affordance::delete(factor_href(PASSKEY, id))),
+    }
+}
+
+fn proof_refused(error: SecondStepError) -> Response {
+    match error {
+        SecondStepError::Refused | SecondStepError::NotPending => Problem::new(
+            StatusCode::FORBIDDEN,
+            "second-factor-refused",
+            "The passkey did not prove it.",
+        )
+        .into_response(),
+        SecondStepError::Throttled(wait) => throttled(wait),
+        SecondStepError::PasskeysUnavailable => Problem::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "passkey-unavailable",
+            "Passkeys are unavailable until the operator configures the public URL.",
+        )
+        .into_response(),
+        SecondStepError::Store(_) | SecondStepError::OwnCredentials(_) => {
+            unavailable().into_response()
+        }
+    }
+}
+
+/// Challenges the caller to prove one of its passkeys again; the challenge is kept for this
+/// session alone, for five minutes.
+#[utoipa::path(
+    post,
+    path = PASSKEY_PROOF_CHALLENGE,
+    tag = "second-factors",
+    responses(
+        (status = 200, description = "The challenge", body = PasskeyChallengeView),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "The caller holds no passkey, or the request came from another origin",
+         body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "No public URL is configured", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn challenge_passkey_proof<
+    S: Sessions,
+    F,
+    Z,
+    A,
+    R,
+    T,
+    P: Passkeys,
+    C: PasskeyCeremonies,
+>(
+    State(api): Shared<S, F, Z, A, R, T, P, C>,
+    headers: HeaderMap,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let Some(secret) = cookie::secret_of(&headers) else {
+        return Problem::session_required().into_response();
+    };
+    let hash = secret.hash();
+    let challenged =
+        application::challenge_passkey_proof(&api.passkeys, api.ceremony(&hash), &caller).await;
+    match challenged {
+        Ok(options) => Json(PasskeyChallengeView {
+            options,
+            verify: Affordance::post(PASSKEY_PROOF),
+        })
+        .into_response(),
+        Err(error) => proof_refused(error),
+    }
+}
+
+/// Proves the caller's second factor afresh with a passkey's answer to this session's challenge:
+/// for five minutes, nothing more is asked.
+#[utoipa::path(
+    post,
+    path = PASSKEY_PROOF,
+    tag = "second-factors",
+    request_body = PasskeyAssertion,
+    responses(
+        (status = 204, description = "Proven for the next five minutes"),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "The passkey did not prove it, or the request came from another origin",
+         body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many proofs attempted on the principal", body = Problem,
+         content_type = "application/problem+json",
+         headers(("Retry-After" = u64, description = "Seconds to wait"))),
+        (status = 503, description = "No public URL is configured", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn prove_with_passkey<
+    S: Sessions,
+    F,
+    Z: Authorisation,
+    A: Audit,
+    R,
+    T: SignInThrottle,
+    P: Passkeys,
+    C: PasskeyCeremonies,
+>(
+    State(api): Shared<S, F, Z, A, R, T, P, C>,
+    headers: HeaderMap,
+    Json(PasskeyAssertion(credential)): Json<PasskeyAssertion>,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let Some(secret) = cookie::secret_of(&headers) else {
+        return Problem::session_required().into_response();
+    };
+    let hash = secret.hash();
+    let proven = application::prove_with_passkey(
+        &api.sessions,
+        &api.passkeys,
+        api.ceremony(&hash),
+        &api.throttle,
+        api.own_credentials(),
+        &caller,
+        &credential,
+    )
+    .await;
+    match proven {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => proof_refused(error),
     }
 }

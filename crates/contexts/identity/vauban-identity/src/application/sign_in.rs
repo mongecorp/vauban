@@ -211,6 +211,9 @@ mod tests {
         async fn find(&self, _: &SessionHash) -> Result<Option<HeldSession>, IdentityStoreError> {
             Ok(None)
         }
+        async fn mark_second_step(&self, _: &SessionHash) -> Result<(), IdentityStoreError> {
+            Ok(())
+        }
         async fn extend(&self, _: &SessionHash) -> Result<(), IdentityStoreError> {
             Ok(())
         }

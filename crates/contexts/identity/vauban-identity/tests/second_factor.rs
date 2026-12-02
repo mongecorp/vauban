@@ -1963,3 +1963,170 @@ async fn within_five_minutes_of_a_passkey_second_step_no_further_proof_is_asked(
     let issued = issue_recovery_codes(&install, &session).await;
     assert_eq!(issued.status, StatusCode::CREATED, "{}", issued.body);
 }
+
+async fn passkey_proof_challenge(install: &Install, session: &str) -> Answer {
+    send(
+        install,
+        request(
+            "POST",
+            "/api/second-factors/passkey-proof-challenge",
+            Some(session),
+            None,
+        ),
+    )
+    .await
+}
+
+async fn prove_with_passkey(install: &Install, session: &str, passkey: &mut SoftPasskey) -> Answer {
+    let challenge = passkey_proof_challenge(install, session).await;
+    assert_eq!(challenge.status, StatusCode::OK, "{}", challenge.body);
+    assert_eq!(
+        challenge.body["verify"],
+        json!({ "method": "POST", "href": "/api/second-factors/passkey-proof" })
+    );
+    let assertion = passkey.assert(&challenge.body["options"], ORIGIN);
+    send(
+        install,
+        request(
+            "POST",
+            "/api/second-factors/passkey-proof",
+            Some(session),
+            Some(assertion),
+        ),
+    )
+    .await
+}
+
+/// A session past its five-minute window, of a principal signed in through a passkey second
+/// step.
+async fn stale_session_through_passkey(install: &Install, passkey: &mut SoftPasskey) -> String {
+    let name = principal_holding(install, passkey).await;
+    let session = sign_in_with_passkey(install, &name, passkey)
+        .await
+        .cookie
+        .unwrap();
+    age_second_step(&name, "6 minutes").await;
+    session
+}
+
+#[tokio::test]
+async fn a_change_refused_for_want_of_proof_offers_the_passkey_to_prove_it() {
+    let install = install().await;
+    let session = stale_session_through_passkey(&install, &mut SoftPasskey::counting()).await;
+    let refused = issue_recovery_codes(&install, &session).await;
+    assert_eq!(
+        refused.body["affordances"]["proveWithPasskey"],
+        json!({ "method": "POST", "href": "/api/second-factors/passkey-proof-challenge" })
+    );
+}
+
+#[tokio::test]
+async fn a_change_refused_to_a_totp_holder_offers_no_passkey() {
+    let install = install().await;
+    let (session, _) = signed_in_with_totp(&install).await;
+    let refused = issue_recovery_codes(&install, &session).await;
+    assert!(
+        refused.body["affordances"]
+            .get("proveWithPasskey")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn a_passkey_proves_the_second_factor_for_the_next_five_minutes() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let session = stale_session_through_passkey(&install, &mut passkey).await;
+    let proven = prove_with_passkey(&install, &session, &mut passkey).await;
+    assert_eq!(proven.status, StatusCode::NO_CONTENT, "{}", proven.body);
+    let issued = issue_recovery_codes(&install, &session).await;
+    assert_eq!(issued.status, StatusCode::CREATED, "{}", issued.body);
+}
+
+#[tokio::test]
+async fn a_passkey_that_does_not_verify_the_user_proves_nothing() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let session = stale_session_through_passkey(&install, &mut passkey).await;
+    passkey.stop_verifying_its_user();
+    let refused = prove_with_passkey(&install, &session, &mut passkey).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        refused.body["type"],
+        "urn:vauban:problem:second-factor-refused"
+    );
+    let issued = issue_recovery_codes(&install, &session).await;
+    assert_eq!(issued.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_passkey_proof_challenge_belongs_to_the_session_that_asked_it() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let name = principal_holding(&install, &passkey).await;
+    let asked = sign_in_with_passkey(&install, &name, &mut passkey)
+        .await
+        .cookie
+        .unwrap();
+    let other = sign_in_with_passkey(&install, &name, &mut passkey)
+        .await
+        .cookie
+        .unwrap();
+    age_second_step(&name, "6 minutes").await;
+    let challenge = passkey_proof_challenge(&install, &asked).await;
+    let assertion = passkey.assert(&challenge.body["options"], ORIGIN);
+    let refused = send(
+        &install,
+        request(
+            "POST",
+            "/api/second-factors/passkey-proof",
+            Some(&other),
+            Some(assertion),
+        ),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn proving_with_a_passkey_shares_the_throttle_of_the_second_step() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let session = stale_session_through_passkey(&install, &mut passkey).await;
+    for _ in 0..5 {
+        send(
+            &install,
+            request(
+                "POST",
+                "/api/second-factors/recovery-codes",
+                Some(&session),
+                Some(json!({ "code": "000000" })),
+            ),
+        )
+        .await;
+    }
+    let throttled = prove_with_passkey(&install, &session, &mut passkey).await;
+    assert_eq!(throttled.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn proving_with_a_passkey_is_audited_as_the_principal_writing_its_own_credentials() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let name = principal_holding(&install, &passkey).await;
+    let session = sign_in_with_passkey(&install, &name, &mut passkey)
+        .await
+        .cookie
+        .unwrap();
+    age_second_step(&name, "6 minutes").await;
+    prove_with_passkey(&install, &session, &mut passkey).await;
+    let recorded = audited(&install, &name).await;
+    assert_eq!(
+        recorded,
+        [
+            written_by_itself("passkey_enrolled"),
+            written_by_itself("passkey_used"),
+            written_by_itself("passkey_used")
+        ]
+    );
+}
