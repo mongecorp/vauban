@@ -4,6 +4,10 @@ all-features = true
 [advisories]
 version = 2
 yanked  = "deny"
+ignore  = [
+  { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 comes only through openidconnect: Vauban verifies RS256 signatures with providers' public keys and holds no RSA private key. Revisit when openidconnect moves to rsa 0.10." },
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no known vulnerability, and is part of openidconnect's public API. Revisit when openidconnect leaves chrono." },
+]
 
 [licenses]
 version = 2
