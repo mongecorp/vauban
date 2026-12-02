@@ -1,4 +1,5 @@
 mod authorise;
+mod due_enrolment;
 mod exchange;
 mod fresh_proof;
 mod invitations;
@@ -19,6 +20,9 @@ mod totp_enrolment;
 
 pub use authorise::{
     Holder, LocalAuthorisation, appoint_install_administrator, declare_repository_grants,
+};
+pub use due_enrolment::{
+    DueEnrolmentError, DueTotpConfirmation, begin_due_totp_enrolment, complete_with_totp_enrolment,
 };
 pub use exchange::{ExchangeAttempt, ExchangeError, exchange_token};
 pub use fresh_proof::{
