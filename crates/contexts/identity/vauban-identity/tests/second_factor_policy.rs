@@ -1284,3 +1284,16 @@ async fn operators_sharing_the_bootstrap_principal_each_sign_in_with_a_passkey_o
     let signed_in = sign_in_with_passkey(&install, &operator, &mut second).await;
     assert_eq!(signed_in.status, StatusCode::CREATED, "{}", signed_in.body);
 }
+
+#[tokio::test]
+async fn after_a_restart_the_policy_an_administrator_left_to_each_stays_left_to_each() {
+    let install = install().await;
+    let (_, administrator) = administrator(&install).await;
+    require_from_install_time(&install).await;
+    set_policy(&install, &administrator, false).await;
+    require_from_install_time(&install).await;
+    assert_eq!(
+        read_policy(&install, &administrator).await.body["isRequired"],
+        false
+    );
+}
