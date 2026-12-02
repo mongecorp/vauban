@@ -659,6 +659,42 @@ async fn the_return_clears_the_sign_in_cookie() {
 }
 
 #[tokio::test]
+async fn a_refused_return_clears_the_sign_in_cookie_too() {
+    let install = install_with(REQUIRED).await;
+
+    let answer = sign_in(&install).await;
+
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    let cleared = answer
+        .cookie_named("__Host-vauban_provider_sign_in")
+        .expect("the sign-in cookie, cleared");
+    assert!(cleared.contains("Max-Age=0"), "{cleared}");
+}
+
+#[tokio::test]
+async fn the_return_leads_to_the_application_whatever_its_query_names() {
+    let install = install().await;
+    let departure = depart(&install).await;
+    let (code, _) = install.provider.grant(&departure.authorisation_url);
+    let query = serde_urlencoded::to_string([
+        ("code", code.as_str()),
+        ("state", departure.state.as_str()),
+        ("next", "https://elsewhere.example/"),
+        ("redirect_uri", "https://elsewhere.example/"),
+    ])
+    .unwrap();
+    let request = Request::get(format!("/api/session/provider/callback?{query}"))
+        .header(header::COOKIE, &departure.cookie)
+        .body(Body::empty())
+        .unwrap();
+
+    let answer = send(&install, request).await;
+
+    assert_eq!(answer.status, StatusCode::SEE_OTHER, "{}", answer.text);
+    assert_eq!(answer.location.as_deref(), Some("/"));
+}
+
+#[tokio::test]
 async fn an_unreachable_provider_is_answered_as_unavailable() {
     let install = install_against(FakeProvider::unreachable(), LEFT_TO_EACH).await;
 
