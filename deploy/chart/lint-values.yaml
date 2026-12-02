@@ -12,6 +12,23 @@ serve:
     name: vauban-bootstrap
   trustedProxies: 10.42.0.0/16
 
+registry:
+  enabled: true
+  repositories:
+    - "releases;immutable;read=ci;write=ci"
+    - "dockerhub=registry-1.docker.io;anonymous-read"
+  signingKeysSecret:
+    name: vauban-token-signing
+  auditDatabaseSecret:
+    name: vauban-db-audit
+  store:
+    endpoint: https://s3.example
+    region: garage
+    bucket: vauban
+    credentialsSecret:
+      name: vauban-s3
+  cacheMemorySize: 67108864
+
 migrate:
   databaseSecret:
     name: vauban-db-app
