@@ -9,6 +9,8 @@ mod sign_up;
 mod throttle;
 mod token;
 mod token_secret;
+mod totp;
+mod totp_keyring;
 
 pub use chosen_password::{
     ChosenPassword, LONGEST_PASSWORD, SHORTEST_CHOSEN_PASSWORD, WeakPassword,
@@ -26,3 +28,5 @@ pub use token::{
     TokenTerms,
 };
 pub use token_secret::{TokenHash, TokenSecret};
+pub use totp::{TimeStep, TotpSecret};
+pub use totp_keyring::{InvalidTotpKeyring, NoTotpKey, SealedTotpSecret, TotpKeyring};
