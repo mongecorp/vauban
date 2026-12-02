@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO second_factor_policy (id) VALUES (1) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "108cf1cf836dbab2f4d1e61e249ba1495917c1e73ab923a0415bbb221483bf26"
+}
