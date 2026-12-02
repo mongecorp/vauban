@@ -1,9 +1,13 @@
 mod authorise;
 mod exchange;
+mod fresh_proof;
 mod invitations;
 mod no_second_factors;
+mod own_credentials;
 mod password_choice;
 mod port;
+mod recovery_codes;
+mod second_factor_reset;
 mod second_step;
 mod session;
 mod sign_in;
@@ -15,24 +19,30 @@ pub use authorise::{
     Holder, LocalAuthorisation, appoint_install_administrator, declare_repository_grants,
 };
 pub use exchange::{ExchangeAttempt, ExchangeError, exchange_token};
+pub use fresh_proof::{FreshProof, FreshProofCheck, ProofError};
 pub use invitations::{
     Acceptance, AcceptanceError, InvitationError, IssuedInvitation, accept_invitation,
     forget_expired_invitations, invite, pending_invitations, withdraw_invitation,
 };
 pub use no_second_factors::NoSecondFactors;
+pub use own_credentials::{OwnCredentials, OwnCredentialsError};
 pub use password_choice::{ChoiceError, PasswordChoice};
 pub use port::{
     BreachedPasswords, EnrolledTotp, Filing, Grants, HeldCredential, HeldPendingSession,
     HeldSession, HeldToken, IdentityStoreError, Invitations, LiveToken, OpenInvitation, Passwords,
-    PasswordsBusy, PendingInvitation, PendingRequest, PendingSessions, Principals,
-    RepositoryDirectory, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
+    PasswordsBusy, PendingInvitation, PendingRequest, PendingSessions, Principals, RecoveryCodes,
+    RepositoryDirectory, SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps,
+    Tokens, TotpFactors,
 };
+pub use recovery_codes::{RecoveryCodesError, issue_recovery_codes, recovery_codes_left};
+pub use second_factor_reset::{ResetError, reset_second_factors};
 pub use second_step::{
-    SecondStepError, TotpAttempt, close_ended_pending_sessions, complete_with_totp,
-    read_pending_session,
+    RecoveryAttempt, SecondStepError, TotpAttempt, close_ended_pending_sessions,
+    complete_with_recovery_code, complete_with_totp, read_pending_session,
 };
 pub use session::{
-    SignedInPrincipal, bootstrap_principal, close_ended_sessions, read_session, sign_out,
+    SignedInPrincipal, bootstrap_principal, close_ended_sessions, read_live_session, read_session,
+    sign_out,
 };
 pub use sign_in::{
     SecondFactors, SignInAttempt, SignInError, SignInStep, SignedIn, forget_quiet_attempts, sign_in,
@@ -47,6 +57,6 @@ pub use tokens::{
     tokens_of,
 };
 pub use totp_enrolment::{
-    OwnCredentials, Resealing, TotpEnrolment, TotpEnrolmentError, begin_totp_enrolment,
-    confirm_totp_enrolment, remove_totp_factor, reseal_totp_secrets, totp_factors,
+    Resealing, TotpEnrolment, TotpEnrolmentError, begin_totp_enrolment, confirm_totp_enrolment,
+    remove_totp_factor, reseal_totp_secrets, totp_factors,
 };

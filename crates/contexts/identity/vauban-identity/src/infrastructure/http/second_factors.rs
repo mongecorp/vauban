@@ -4,26 +4,30 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use vauban_identity_contract::{Audit, Authorisation};
 
-use super::session::{Affordance, Problem};
+use super::session::{Affordance, Problem, throttled};
 use super::{SecondFactorsApi, cookie};
 use crate::application::{
-    self, OwnCredentials, Sessions, SignedInPrincipal, TotpEnrolmentError, TotpFactors,
+    self, FreshProof, FreshProofCheck, HeldSession, OwnCredentials, ProofError, RecoveryCodes,
+    RecoveryCodesError, Sessions, SignInThrottle, TotpEnrolmentError, TotpFactors,
 };
+use crate::domain::RecoveryCode;
 
 pub const SECOND_FACTORS: &str = "/api/second-factors";
 pub const TOTP_FACTORS: &str = "/api/second-factors/totp";
 pub const TOTP_FACTOR: &str = "/api/second-factors/totp/{id}";
 pub const TOTP_CONFIRMATION: &str = "/api/second-factors/totp/{id}/confirmation";
+pub const RECOVERY_CODES: &str = "/api/second-factors/recovery-codes";
 
 /// The second-factor routes' state, as every request shares it.
-type Shared<S, F, Z, A> = Arc<SecondFactorsApi<S, F, Z, A>>;
+type Shared<S, F, Z, A, R, T> = Arc<SecondFactorsApi<S, F, Z, A, R, T>>;
 
 /// The caller's second factors, and how to enrol another.
 #[derive(Serialize, ToSchema)]
@@ -31,6 +35,8 @@ type Shared<S, F, Z, A> = Arc<SecondFactorsApi<S, F, Z, A>>;
 pub struct SecondFactorsView {
     pub totp: Vec<TotpFactorView>,
     pub enrol_totp: Affordance,
+    pub recovery_codes_left: u64,
+    pub issue_recovery_codes: Affordance,
 }
 
 /// An enrolled TOTP factor, never its secret.
@@ -54,22 +60,63 @@ pub struct TotpEnrolmentView {
     pub confirm: Affordance,
 }
 
+/// A new set of recovery codes, shown this once.
+#[derive(Serialize, ToSchema)]
+pub struct IssuedRecoveryCodesView {
+    #[schema(example = json!(["abcd-efgh-ijkm-npqr"]))]
+    pub codes: Vec<String>,
+}
+
+/// A change refused until the second factor is proven again: what proves it.
+#[derive(Serialize, ToSchema)]
+pub struct ProofRequiredView {
+    #[serde(rename = "type")]
+    #[schema(example = "urn:vauban:problem:second-factor-proof-required")]
+    pub kind: String,
+    pub detail: &'static str,
+    pub status: u16,
+    pub affordances: ProofAffordances,
+}
+
+/// Why a change to the caller's second factors was refused.
+#[derive(Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum ChangeRefusedView {
+    ProofRequired(ProofRequiredView),
+    AnotherOrigin(Problem),
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProofAffordances {
+    /// The same request, with a current code in its body.
+    pub prove_with_totp: Affordance,
+}
+
 #[derive(Deserialize, ToSchema)]
 pub struct TotpCode {
     #[schema(example = "123456")]
     pub code: String,
 }
 
-impl<S: Sessions, F, Z, A> SecondFactorsApi<S, F, Z, A> {
-    /// The principal the request's session belongs to.
-    async fn caller(&self, headers: &HeaderMap) -> Result<SignedInPrincipal, Problem> {
+impl<S: Sessions, F, Z, A, R, T> SecondFactorsApi<S, F, Z, A, R, T> {
+    /// The request's live session.
+    async fn caller(&self, headers: &HeaderMap) -> Result<HeldSession, Problem> {
         let Some(secret) = cookie::secret_of(headers) else {
             return Err(Problem::session_required());
         };
-        match application::read_session(&self.sessions, self.lifetime, &secret).await {
+        match application::read_live_session(&self.sessions, self.lifetime, &secret).await {
             Ok(Some(principal)) => Ok(principal),
             Ok(None) => Err(Problem::session_required()),
             Err(_) => Err(unavailable()),
+        }
+    }
+
+    fn proofs(&self) -> FreshProofCheck<'_, F, T> {
+        FreshProofCheck {
+            factors: &self.totp,
+            keyring: &self.keyring,
+            throttle: &self.throttle,
         }
     }
 
@@ -112,10 +159,46 @@ fn refused(error: TotpEnrolmentError) -> Problem {
             "You hold no one-time code factor by that id.",
         ),
         TotpEnrolmentError::Store(_)
-        | TotpEnrolmentError::Authorisation(_)
-        | TotpEnrolmentError::Refused => return unavailable(),
+        | TotpEnrolmentError::OwnCredentials(_)
+        | TotpEnrolmentError::Proof(_) => return unavailable(),
     };
     Problem::new(status, kind, detail)
+}
+
+/// The TOTP code a request body offers as proof, if any; an empty body offers none.
+fn offered_code(body: &Bytes) -> Result<Option<String>, serde_json::Error> {
+    if body.is_empty() {
+        return Ok(None);
+    }
+    serde_json::from_slice::<TotpCode>(body).map(|offered| Some(offered.code))
+}
+
+fn malformed() -> Problem {
+    Problem::new(
+        StatusCode::BAD_REQUEST,
+        "malformed-request",
+        "The body is not a code.",
+    )
+}
+
+/// The answer to a change that needs a fresh proof of the second factor, offering the same
+/// request with a code.
+fn unproven(error: ProofError, prove_with_totp: Affordance) -> Response {
+    match error {
+        ProofError::Required => (
+            StatusCode::FORBIDDEN,
+            [(header::CONTENT_TYPE, "application/problem+json")],
+            Json(ChangeRefusedView::ProofRequired(ProofRequiredView {
+                kind: "urn:vauban:problem:second-factor-proof-required".to_owned(),
+                detail: "Type the code your authenticator shows now to confirm this change.",
+                status: StatusCode::FORBIDDEN.as_u16(),
+                affordances: ProofAffordances { prove_with_totp },
+            })),
+        )
+            .into_response(),
+        ProofError::Throttled(wait) => throttled(wait),
+        ProofError::Store(_) => unavailable().into_response(),
+    }
 }
 
 fn epoch_seconds(at: SystemTime) -> u64 {
@@ -137,15 +220,20 @@ fn factor_href(template: &str, id: uuid::Uuid) -> String {
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn list<S: Sessions, F: TotpFactors, Z, A>(
-    State(api): State<Shared<S, F, Z, A>>,
+pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes, T>(
+    State(api): State<Shared<S, F, Z, A, R, T>>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match api.caller(&headers).await {
         Ok(caller) => caller,
         Err(problem) => return problem.into_response(),
     };
-    let Ok(enrolled) = application::totp_factors(&api.totp, caller.id).await else {
+    let Ok(enrolled) = application::totp_factors(&api.totp, caller.principal.id).await else {
+        return unavailable().into_response();
+    };
+    let Ok(recovery_codes_left) =
+        application::recovery_codes_left(&api.recovery, caller.principal.id).await
+    else {
         return unavailable().into_response();
     };
     let totp = enrolled
@@ -159,6 +247,8 @@ pub async fn list<S: Sessions, F: TotpFactors, Z, A>(
     Json(SecondFactorsView {
         totp,
         enrol_totp: Affordance::post(TOTP_FACTORS),
+        recovery_codes_left,
+        issue_recovery_codes: Affordance::post(RECOVERY_CODES),
     })
     .into_response()
 }
@@ -177,21 +267,21 @@ pub async fn list<S: Sessions, F: TotpFactors, Z, A>(
          content_type = "application/problem+json")
     )
 )]
-pub async fn begin_totp<S: Sessions, F: TotpFactors, Z, A>(
-    State(api): State<Shared<S, F, Z, A>>,
+pub async fn begin_totp<S: Sessions, F: TotpFactors, Z, A, R, T>(
+    State(api): State<Shared<S, F, Z, A, R, T>>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match api.caller(&headers).await {
         Ok(caller) => caller,
         Err(problem) => return problem.into_response(),
     };
-    match application::begin_totp_enrolment(&api.totp, &api.keyring, caller.id).await {
+    match application::begin_totp_enrolment(&api.totp, &api.keyring, caller.principal.id).await {
         Ok(enrolment) => (
             StatusCode::CREATED,
             Json(TotpEnrolmentView {
                 id: enrolment.factor,
                 secret: enrolment.secret.to_base32(),
-                uri: enrolment.secret.to_uri(&caller.name),
+                uri: enrolment.secret.to_uri(&caller.principal.name),
                 confirm: Affordance::post(factor_href(TOTP_CONFIRMATION, enrolment.factor)),
             }),
         )
@@ -218,8 +308,8 @@ pub async fn begin_totp<S: Sessions, F: TotpFactors, Z, A>(
          content_type = "application/problem+json")
     )
 )]
-pub async fn confirm_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audit>(
-    State(api): State<Shared<S, F, Z, A>>,
+pub async fn confirm_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audit, R, T>(
+    State(api): State<Shared<S, F, Z, A, R, T>>,
     Path(id): Path<uuid::Uuid>,
     headers: HeaderMap,
     Json(asked): Json<TotpCode>,
@@ -232,7 +322,7 @@ pub async fn confirm_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audi
         &api.totp,
         &api.keyring,
         api.own_credentials(),
-        caller.id,
+        caller.principal.id,
         id,
         &asked.code,
         SystemTime::now(),
@@ -250,26 +340,110 @@ pub async fn confirm_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audi
     path = TOTP_FACTOR,
     tag = "second-factors",
     params(("id" = uuid::Uuid, Path, description = "The factor")),
+    request_body(content = Option<TotpCode>,
+        description = "A current code, when the session's second step is not fresh"),
     responses(
         (status = 204, description = "Removed"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "Sent from another origin", body = Problem,
-         content_type = "application/problem+json"),
+        (status = 403, description = "A fresh proof of the second factor is required, or the request came from another origin",
+         body = ChangeRefusedView, content_type = "application/problem+json"),
+        (status = 429, description = "Too many proofs attempted on the principal", body = Problem,
+         content_type = "application/problem+json",
+         headers(("Retry-After" = u64, description = "Seconds to wait"))),
         (status = 404, description = "The caller holds no factor by that id", body = Problem,
          content_type = "application/problem+json")
     )
 )]
-pub async fn remove_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audit>(
-    State(api): State<Shared<S, F, Z, A>>,
+pub async fn remove_totp<
+    S: Sessions,
+    F: TotpFactors,
+    Z: Authorisation,
+    A: Audit,
+    R,
+    T: SignInThrottle,
+>(
+    State(api): State<Shared<S, F, Z, A, R, T>>,
     Path(id): Path<uuid::Uuid>,
     headers: HeaderMap,
+    body: Bytes,
 ) -> Response {
     let caller = match api.caller(&headers).await {
         Ok(caller) => caller,
         Err(problem) => return problem.into_response(),
     };
-    match application::remove_totp_factor(&api.totp, api.own_credentials(), caller.id, id).await {
+    let Ok(code) = offered_code(&body) else {
+        return malformed().into_response();
+    };
+    let proof = FreshProof {
+        totp_code: code.as_deref(),
+        now: SystemTime::now(),
+    };
+    let removed =
+        application::remove_totp_factor(&api.proofs(), api.own_credentials(), &caller, proof, id)
+            .await;
+    match removed {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(TotpEnrolmentError::Proof(error)) => {
+            unproven(error, Affordance::delete(factor_href(TOTP_FACTOR, id)))
+        }
         Err(error) => refused(error).into_response(),
+    }
+}
+
+/// Issues the caller a new set of recovery codes, shown this once, in place of any before.
+#[utoipa::path(
+    post,
+    path = RECOVERY_CODES,
+    tag = "second-factors",
+    request_body(content = Option<TotpCode>,
+        description = "A current code, when the caller holds a factor and its second step is not fresh"),
+    responses(
+        (status = 201, description = "Ten recovery codes, each signing in once", body = IssuedRecoveryCodesView),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "A fresh proof of the second factor is required, or the request came from another origin",
+         body = ChangeRefusedView, content_type = "application/problem+json"),
+        (status = 429, description = "Too many proofs attempted on the principal", body = Problem,
+         content_type = "application/problem+json",
+         headers(("Retry-After" = u64, description = "Seconds to wait")))
+    )
+)]
+pub async fn issue_recovery_codes<
+    S: Sessions,
+    F: TotpFactors,
+    Z: Authorisation,
+    A: Audit,
+    R: RecoveryCodes,
+    T: SignInThrottle,
+>(
+    State(api): State<Shared<S, F, Z, A, R, T>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let Ok(code) = offered_code(&body) else {
+        return malformed().into_response();
+    };
+    let proof = FreshProof {
+        totp_code: code.as_deref(),
+        now: SystemTime::now(),
+    };
+    let issued = application::issue_recovery_codes(
+        &api.recovery,
+        &api.proofs(),
+        api.own_credentials(),
+        &caller,
+        proof,
+    )
+    .await;
+    match issued {
+        Ok(issued) => {
+            let codes = issued.iter().map(RecoveryCode::to_shown).collect();
+            (StatusCode::CREATED, Json(IssuedRecoveryCodesView { codes })).into_response()
+        }
+        Err(RecoveryCodesError::Proof(error)) => unproven(error, Affordance::post(RECOVERY_CODES)),
+        Err(_) => unavailable().into_response(),
     }
 }

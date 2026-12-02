@@ -1,11 +1,11 @@
 use std::time::SystemTime;
 
-use vauban_identity_contract::{
-    Action, Audit, AuditCode, AuditEvent, Authorisation, AuthorisationError, Decision, Outcome,
-    PrincipalId, Resource,
-};
+use vauban_identity_contract::{Audit, AuditCode, Authorisation, PrincipalId};
 
-use super::{EnrolledTotp, IdentityStoreError, TotpFactors};
+use super::{
+    EnrolledTotp, FreshProof, FreshProofCheck, HeldSession, IdentityStoreError, OwnCredentials,
+    OwnCredentialsError, ProofError, SignInThrottle, TotpFactors,
+};
 use crate::domain::{NoTotpKey, TotpKeyring, TotpSecret};
 
 /// A TOTP factor awaiting its first code, with the secret shown this once.
@@ -29,10 +29,9 @@ pub enum TotpEnrolmentError {
     #[error(transparent)]
     Store(#[from] IdentityStoreError),
     #[error(transparent)]
-    Authorisation(#[from] AuthorisationError),
-    /// Authorisation refused a principal writing its own credentials, which its rule permits.
-    #[error("writing its own second factors was refused")]
-    Refused,
+    OwnCredentials(#[from] OwnCredentialsError),
+    #[error(transparent)]
+    Proof(#[from] ProofError),
 }
 
 /// Starts enrolling a TOTP factor: a new secret, kept sealed until its first code confirms it.
@@ -48,12 +47,6 @@ pub async fn begin_totp_enrolment(
         .await_confirmation(principal, factor, &sealed)
         .await?;
     Ok(TotpEnrolment { factor, secret })
-}
-
-/// Where a principal's change to its own factors is decided and recorded.
-pub struct OwnCredentials<'a, Z, A> {
-    pub authorisation: &'a Z,
-    pub audit: &'a A,
 }
 
 /// Enrols the awaiting factor once a code of its secret proves the authenticator holds it.
@@ -76,11 +69,11 @@ pub async fn confirm_totp_enrolment(
     let step = secret
         .matching_step(code, now, None)
         .ok_or(TotpEnrolmentError::WrongCode)?;
-    let decision = writing_its_own(own.authorisation, principal).await?;
+    let decision = own.decide(principal).await?;
     if !factors.confirm(principal, factor, step).await? {
         return Err(TotpEnrolmentError::NotAwaiting);
     }
-    record(own.audit, &decision, AuditCode::TotpEnrolled).await;
+    own.record(&decision, AuditCode::TotpEnrolled).await;
     Ok(())
 }
 
@@ -92,44 +85,22 @@ pub async fn totp_factors(
     factors.enrolled(principal).await
 }
 
-pub async fn remove_totp_factor(
-    factors: &impl TotpFactors,
+/// Removes one of the session's principal's factors, given a fresh proof of its second factor.
+pub async fn remove_totp_factor<F: TotpFactors>(
+    proofs: &FreshProofCheck<'_, F, impl SignInThrottle>,
     own: OwnCredentials<'_, impl Authorisation, impl Audit>,
-    principal: PrincipalId,
+    session: &HeldSession,
+    proof: FreshProof<'_>,
     factor: uuid::Uuid,
 ) -> Result<(), TotpEnrolmentError> {
-    let decision = writing_its_own(own.authorisation, principal).await?;
-    if !factors.remove(principal, factor).await? {
+    let principal = session.principal.id;
+    let decision = own.decide(principal).await?;
+    proofs.require(session, proof).await?;
+    if !proofs.factors.remove(principal, factor).await? {
         return Err(TotpEnrolmentError::NoSuchFactor);
     }
-    record(own.audit, &decision, AuditCode::TotpRemoved).await;
+    own.record(&decision, AuditCode::TotpRemoved).await;
     Ok(())
-}
-
-async fn writing_its_own(
-    authorisation: &impl Authorisation,
-    principal: PrincipalId,
-) -> Result<Decision, TotpEnrolmentError> {
-    let decision = authorisation
-        .check(principal, Action::Write, Resource::principal(principal))
-        .await?;
-    if decision.outcome() != Outcome::Permitted {
-        return Err(TotpEnrolmentError::Refused);
-    }
-    Ok(decision)
-}
-
-/// Records the event about the principal itself; an audit write never fails the action that
-/// produced it.
-async fn record(audit: &impl Audit, decision: &Decision, code: AuditCode) {
-    let event = AuditEvent {
-        code,
-        artefact: None,
-        principal: Some(decision.actor()),
-    };
-    if let Err(error) = audit.record(decision, event).await {
-        tracing::error!(%error, code = code.code(), "an event could not be audited");
-    }
 }
 
 /// How resealing ended: how many secrets moved to the newest key, and how many no key on the

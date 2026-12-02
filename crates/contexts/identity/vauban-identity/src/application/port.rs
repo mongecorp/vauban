@@ -5,9 +5,9 @@ use vauban_identity_contract::{PrincipalId, Resource};
 
 use super::SignedInPrincipal;
 use crate::domain::{
-    Grant, InvitationHash, Password, PasswordHash, PrincipalName, SealedTotpSecret, SessionHash,
-    SessionLifetime, ThrottleKey, ThrottlePolicy, TimeStep, TokenHash, TokenKind, TokenName,
-    TokenScope, TokenTerms,
+    Grant, InvitationHash, Password, PasswordHash, PrincipalName, RecoveryCodeHash,
+    SealedTotpSecret, SessionHash, SessionLifetime, ThrottleKey, ThrottlePolicy, TimeStep,
+    TokenHash, TokenKind, TokenName, TokenScope, TokenTerms,
 };
 
 /// Where principals and their password credentials are kept, found by name.
@@ -122,6 +122,13 @@ pub trait Sessions: Send + Sync {
         principal: PrincipalId,
     ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
 
+    /// Opens a session that has just completed its second step.
+    fn open_after_second_step(
+        &self,
+        session: &SessionHash,
+        principal: PrincipalId,
+    ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
     fn find(
         &self,
         session: &SessionHash,
@@ -175,6 +182,38 @@ pub trait PendingSessions: Send + Sync {
 pub struct HeldPendingSession {
     pub principal: SignedInPrincipal,
     pub age: Duration,
+}
+
+/// Where a principal's recovery codes are kept, as hashes.
+pub trait RecoveryCodes: Send + Sync {
+    /// Keeps these codes in place of any the principal held.
+    fn replace(
+        &self,
+        principal: PrincipalId,
+        codes: &[RecoveryCodeHash],
+    ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
+    fn left(
+        &self,
+        principal: PrincipalId,
+    ) -> impl Future<Output = Result<u64, IdentityStoreError>> + Send;
+
+    /// Uses up the principal's code of that hash; answers whether it held one.
+    fn take(
+        &self,
+        principal: PrincipalId,
+        code: &RecoveryCodeHash,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+}
+
+/// Where a principal's second factors are reset, all at once.
+pub trait SecondFactorReset: Send + Sync {
+    /// Removes every TOTP factor and recovery code the principal holds, and ends its sessions,
+    /// pending or not.
+    fn reset(
+        &self,
+        principal: PrincipalId,
+    ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
 }
 
 /// Where TOTP factors are kept, each with its secret sealed; one enrolled once its first code is
@@ -325,6 +364,8 @@ pub struct HeldSession {
     pub principal: SignedInPrincipal,
     pub age: Duration,
     pub idle: Duration,
+    /// How long ago the session completed a second step; none if it took none.
+    pub second_step_age: Option<Duration>,
 }
 
 #[derive(Debug, thiserror::Error)]
