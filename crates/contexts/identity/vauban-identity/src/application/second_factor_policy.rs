@@ -46,15 +46,38 @@ pub async fn change_second_factor_policy(
     } else {
         AuditCode::SecondFactorsLeftToEach
     };
+    record(audit, &decision, code).await;
+    Ok(())
+}
+
+/// Requires a second factor of every local principal from install time, as the system's
+/// decision, unless anyone has decided the policy already; audited when it decides.
+pub async fn require_second_factors_from_install(
+    policy: &impl SecondFactorPolicySwitch,
+    authorisation: &impl Authorisation,
+    audit: &impl Audit,
+) -> Result<(), SecondFactorPolicyError> {
+    let decision = authorisation
+        .check(PrincipalId::SYSTEM, Action::SetPolicy, Resource::install())
+        .await?;
+    if decision.outcome() != Outcome::Permitted {
+        return Err(SecondFactorPolicyError::NotAdministrator);
+    }
+    if policy.require_unless_decided().await? {
+        record(audit, &decision, AuditCode::SecondFactorsRequired).await;
+    }
+    Ok(())
+}
+
+async fn record(audit: &impl Audit, decision: &Decision, code: AuditCode) {
     let event = AuditEvent {
         code,
         artefact: None,
         principal: None,
     };
-    if let Err(error) = audit.record(&decision, event).await {
+    if let Err(error) = audit.record(decision, event).await {
         tracing::error!(%error, code = code.code(), "a second-factor policy change could not be audited");
     }
-    Ok(())
 }
 
 async fn administering(

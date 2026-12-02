@@ -6,8 +6,8 @@ use super::{Grants, IdentityStoreError, Principals};
 use crate::domain::{Grant, PrincipalName};
 
 /// Authorisation standalone: a check is permitted when a grant says so, and denied otherwise
-/// (VADR-017). What anyone may read, every principal may read; the system writes for its
-/// housekeeping by rule, and a principal writes its own credentials by rule.
+/// (VADR-017). What anyone may read, every principal may read; the system does its housekeeping
+/// by rule, and a principal writes its own credentials by rule.
 pub struct LocalAuthorisation<G> {
     grants: G,
 }
@@ -45,10 +45,13 @@ impl<G: Grants> Authorisation for LocalAuthorisation<G> {
     }
 }
 
-/// What Vauban does on its own schedule — retention writing to a repository — permitted by rule,
-/// since the system principal never signs in and holds no grant (VADR-029).
+/// What Vauban does on its own — retention writing to a repository, the install's settings
+/// setting its policy — permitted by rule, since the system principal never signs in and holds no
+/// grant (VADR-029).
 fn is_housekeeping(actor: PrincipalId, action: Action, resource: Resource) -> bool {
-    actor == PrincipalId::SYSTEM && action == Action::Write && resource.repository_id().is_some()
+    let is_retention = action == Action::Write && resource.repository_id().is_some();
+    let is_install_setting = action == Action::SetPolicy && resource == Resource::install();
+    actor == PrincipalId::SYSTEM && (is_retention || is_install_setting)
 }
 
 /// A principal enrolling or removing its own second factors, permitted by rule: no grant is
@@ -143,5 +146,35 @@ mod tests {
         let system = PrincipalId::SYSTEM;
         let resource = Resource::principal(system);
         assert!(!is_own_credentials(system, Action::Write, resource));
+    }
+
+    #[test]
+    fn the_system_sets_the_install_s_policy_by_rule() {
+        let system = PrincipalId::SYSTEM;
+        assert!(is_housekeeping(
+            system,
+            Action::SetPolicy,
+            Resource::install()
+        ));
+    }
+
+    #[test]
+    fn the_system_does_not_administer_the_install() {
+        let system = PrincipalId::SYSTEM;
+        assert!(!is_housekeeping(
+            system,
+            Action::Administer,
+            Resource::install()
+        ));
+    }
+
+    #[test]
+    fn nobody_but_the_system_sets_the_install_s_policy_by_rule() {
+        let anonymous = PrincipalId::ANONYMOUS;
+        assert!(!is_housekeeping(
+            anonymous,
+            Action::SetPolicy,
+            Resource::install()
+        ));
     }
 }
