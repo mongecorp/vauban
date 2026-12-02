@@ -164,7 +164,8 @@ async fn install_where_a_second_factor_is(is_required: bool) -> Install {
         PostgresPasskeys::new(pool.clone()),
         PostgresPasskeyCeremonies::new(pool.clone()),
         Some(ORIGIN.parse().expect("a valid public URL")),
-    );
+    )
+    .following_second_factor_policy(Fixed { is_required });
     Install {
         app: http::router(sessions)
             .merge(http::enrolment_router(enrolment))
@@ -973,4 +974,109 @@ async fn a_passkey_enrolled_from_a_pending_session_is_audited_as_the_principal_w
         own_credentials_of(&install, &name).await,
         [written_by_itself("passkey_enrolled")]
     );
+}
+
+async fn listed_factors(install: &Install, session: &str) -> Value {
+    send(
+        install,
+        request("GET", "/api/second-factors", Some(session), None),
+    )
+    .await
+    .body
+}
+
+/// Follows a removal the factor list offers, with a body when a proof is given.
+async fn remove(install: &Install, session: &str, removal: &Value, body: Option<Value>) -> Answer {
+    let href = removal["href"].as_str().unwrap();
+    send(install, request("DELETE", href, Some(session), body)).await
+}
+
+/// Enrols a passkey from a live session whose second step is fresh.
+async fn enrol_passkey_beside(install: &Install, session: &str, passkey: &SoftPasskey) -> Answer {
+    let begun = send(
+        install,
+        request("POST", "/api/second-factors/passkeys", Some(session), None),
+    )
+    .await;
+    assert_eq!(begun.status, StatusCode::OK, "{}", begun.body);
+    let answer = passkey.register(&begun.body["options"], ORIGIN);
+    let finish = begun.body["finish"]["href"].as_str().unwrap();
+    send(
+        install,
+        request("POST", finish, Some(session), Some(answer)),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn removing_the_last_code_is_refused_while_a_second_factor_is_required() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let session = enrolled_by_totp(&install, &name).await.0.cookie.unwrap();
+    let removal = listed_factors(&install, &session).await["totp"][0]["remove"].clone();
+    let refused = remove(&install, &session, &removal, None).await;
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.body);
+    assert_eq!(
+        refused.body["type"],
+        "urn:vauban:problem:last-second-factor"
+    );
+    assert_eq!(
+        listed_factors(&install, &session).await["totp"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn removing_the_last_passkey_is_refused_while_a_second_factor_is_required() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let completed = register_from(&install, &pending, &SoftPasskey::counting(), ORIGIN).await;
+    let session = completed.cookie.unwrap();
+    let removal = listed_factors(&install, &session).await["passkeys"][0]["remove"].clone();
+    let refused = remove(&install, &session, &removal, None).await;
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.body);
+    assert_eq!(
+        refused.body["type"],
+        "urn:vauban:problem:last-second-factor"
+    );
+}
+
+#[tokio::test]
+async fn a_factor_beside_another_is_removed_while_a_second_factor_is_required() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let session = enrolled_by_totp(&install, &name).await.0.cookie.unwrap();
+    enrol_passkey_beside(&install, &session, &SoftPasskey::counting()).await;
+    let removal = listed_factors(&install, &session).await["totp"][0]["remove"].clone();
+    let removed = remove(&install, &session, &removal, None).await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.body);
+}
+
+#[tokio::test]
+async fn the_last_factor_is_removed_when_it_is_left_to_each() {
+    let install = install_where_a_second_factor_is(false).await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    let begun = send(
+        &install,
+        request("POST", "/api/second-factors/totp", Some(&session), None),
+    )
+    .await;
+    let secret = begun.body["secret"].as_str().unwrap().to_owned();
+    let confirm = begun.body["confirm"]["href"].as_str().unwrap().to_owned();
+    let code = code_of(&secret, SystemTime::now());
+    let body = json!({ "code": code });
+    send(
+        &install,
+        request("POST", &confirm, Some(&session), Some(body)),
+    )
+    .await;
+    let removal = listed_factors(&install, &session).await["totp"][0]["remove"].clone();
+    let proof = json!({ "code": code_for_the_step_after(&secret, SystemTime::now()) });
+    let removed = remove(&install, &session, &removal, Some(proof)).await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.body);
 }

@@ -1,9 +1,10 @@
 use vauban_identity_contract::{Audit, AuditCode, Authorisation, PrincipalId};
 
+use super::second_factor_policy::is_last_required_factor;
 use super::{
     FreshProof, FreshProofCheck, HeldSession, IdentityStoreError, OwnCredentials,
     OwnCredentialsError, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, ProofError,
-    SignInThrottle, SignedInPrincipal, TotpFactors,
+    SecondFactorPolicy, SignInThrottle, SignedInPrincipal, TotpFactors,
 };
 use crate::domain::{
     CreationChallengeResponse, PASSKEY_CEREMONY_LIFETIME, PasskeyRefused, PasskeyRegistration,
@@ -33,6 +34,9 @@ pub enum PasskeyEnrolmentError {
     AlreadyHeld,
     #[error("the principal holds no passkey by that id")]
     NoSuchPasskey,
+    /// The install requires a second factor, and this is the principal's last.
+    #[error("the principal's last second factor cannot be removed while one is required")]
+    LastFactor,
     #[error(transparent)]
     Store(#[from] IdentityStoreError),
     #[error(transparent)]
@@ -136,9 +140,11 @@ pub(super) async fn enrol_answered_passkey(
     Ok(id)
 }
 
-/// Removes one of the session's principal's passkeys, given a fresh proof of its second factor.
+/// Removes one of the session's principal's passkeys, given a fresh proof of its second factor;
+/// never its last factor while the install requires one.
 pub async fn remove_passkey<P: Passkeys>(
     proofs: &FreshProofCheck<'_, impl TotpFactors, P, impl SignInThrottle>,
+    policy: &impl SecondFactorPolicy,
     own: OwnCredentials<'_, impl Authorisation, impl Audit>,
     session: &HeldSession,
     proof: FreshProof<'_>,
@@ -146,6 +152,9 @@ pub async fn remove_passkey<P: Passkeys>(
 ) -> Result<(), PasskeyEnrolmentError> {
     let principal = session.principal.id;
     let decision = own.decide(principal).await?;
+    if is_last_required_factor(policy, proofs.factors, proofs.passkeys, principal, passkey).await? {
+        return Err(PasskeyEnrolmentError::LastFactor);
+    }
     proofs.require(session, proof).await?;
     if !proofs.passkeys.remove(principal, passkey).await? {
         return Err(PasskeyEnrolmentError::NoSuchPasskey);

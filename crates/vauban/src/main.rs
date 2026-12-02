@@ -519,7 +519,8 @@ async fn web_session(
         PostgresPasskeys::new(pool.clone()),
         PostgresPasskeyCeremonies::new(pool.clone()),
         relying_party()?,
-    );
+    )
+    .following_second_factor_policy(PostgresSecondFactorPolicy::new(pool.clone()));
     let passkey_sign_in = PasskeySignInApi::new(
         PostgresPendingSessions::new(pool.clone()),
         PostgresSessions::new(pool.clone()),
