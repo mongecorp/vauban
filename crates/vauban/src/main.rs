@@ -8,22 +8,24 @@ use clap::Parser;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use vauban_identity::application::{
-    LocalAuthorisation, appoint_install_administrator, bootstrap_principal, close_ended_sessions,
-    forget_quiet_attempts, open_to_anonymous_reads,
+    IdentityStoreError, LocalAuthorisation, RepositoryDirectory, appoint_install_administrator,
+    bootstrap_principal, close_ended_sessions, forget_quiet_attempts, open_to_anonymous_reads,
 };
 use vauban_identity::domain::{Password, PrincipalName, SessionLifetime};
 use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
-use vauban_identity::infrastructure::http::{self as session, SessionApi, TrustedProxies};
+use vauban_identity::infrastructure::http::{
+    self as session, SessionApi, TokensApi, TrustedProxies,
+};
 use vauban_identity::infrastructure::open_authorisation::OpenAuthorisation;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
-    PostgresGrants, PostgresPrincipals, PostgresSessions, PostgresSignInThrottle,
+    PostgresGrants, PostgresPrincipals, PostgresSessions, PostgresSignInThrottle, PostgresTokens,
 };
 use vauban_identity_contract::Resource;
-use vauban_registry::application::port::Repositories;
+use vauban_registry::application::port::{Repositories, RepositoriesError};
 use vauban_registry::application::{apply_retention, declare_repositories};
-use vauban_registry::domain::RepositoryDeclaration;
+use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::http::{self as oci, Oci};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
@@ -335,6 +337,17 @@ async fn web_session(
             .await?;
     }
     let lifetime = settings.lifetime.lifetime();
+    let tokens = TokensApi::new(
+        PostgresSessions::new(pool.clone()),
+        lifetime,
+        PostgresPrincipals::new(pool.clone()),
+        PostgresTokens::new(pool.clone()),
+        CachedAuthorisation::new(
+            LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+            DEFAULT_LIFETIME,
+        ),
+        DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+    );
     Ok(session::router(SessionApi::new(
         principals,
         PostgresSessions::new(pool.clone()),
@@ -342,7 +355,36 @@ async fn web_session(
         PostgresSignInThrottle::new(pool),
         lifetime,
         settings.trusted_proxies,
-    )))
+    ))
+    .merge(session::tokens_router(tokens)))
+}
+
+/// The registry's declared repositories, as the names a token's scope may give.
+struct DeclaredRepositories(PostgresRepositories);
+
+impl RepositoryDirectory for DeclaredRepositories {
+    async fn id_of(&self, name: &str) -> Result<Option<uuid::Uuid>, IdentityStoreError> {
+        let Ok(name) = name.parse() else {
+            return Ok(None);
+        };
+        let found = self.0.find(&name).await.map_err(directory_error)?;
+        Ok(found
+            .filter(|repository| repository.declared_by().is_none())
+            .map(|repository| repository.id().as_uuid()))
+    }
+
+    async fn name_of(&self, id: uuid::Uuid) -> Result<Option<String>, IdentityStoreError> {
+        let name = self
+            .0
+            .name_of(RepositoryId::from_uuid(id))
+            .await
+            .map_err(directory_error)?;
+        Ok(name.map(|name| name.to_string()))
+    }
+}
+
+fn directory_error(error: RepositoriesError) -> IdentityStoreError {
+    IdentityStoreError(error.to_string())
 }
 
 fn required(value: Option<String>, name: &str) -> Result<String, String> {

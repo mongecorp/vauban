@@ -1,0 +1,80 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT token.id, token.name, token.kind,\n                      EXTRACT(EPOCH FROM token.expires_at)::float8 AS \"expires!\",\n                      EXTRACT(EPOCH FROM token.revoked_at)::float8 AS revoked,\n                      array_remove(array_agg(token_scope.repository), NULL) AS \"repositories!\",\n                      array_remove(array_agg(token_scope.action), NULL) AS \"actions!\"\n               FROM token LEFT JOIN token_scope ON token_scope.token_id = token.id\n               WHERE token.owner_id = $1\n               GROUP BY token.id\n               ORDER BY token.created_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "token",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "token",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "token",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "expires!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "revoked",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "repositories!",
+        "type_info": "UuidArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "actions!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "42422c73cbab0580ddea013fbf56a3b7dc0bd0f6f18eb567c40cfe2aa5f77e70"
+}

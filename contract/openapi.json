@@ -34,6 +34,296 @@
         }
       }
     },
+    "/api/service-accounts": {
+      "get": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "The service accounts; only an install administrator may list them.",
+        "operationId": "list_service_accounts",
+        "responses": {
+          "200": {
+            "description": "The service accounts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceAccountsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "Creates a service account: a principal that holds grants and tokens, and never signs in.",
+        "operationId": "create_service_account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateServiceAccount"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The name is taken",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a valid name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/service-accounts/{name}/tokens": {
+      "get": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "A service account's tokens; only an install administrator may list them.",
+        "operationId": "list_service_tokens",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The service account",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account's tokens, never their secrets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokensView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such service account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "Mints a token for a service account; only an install administrator may.",
+        "operationId": "mint_service_token",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The service account",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MintToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Minted; the secret is shown this once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MintedTokenView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such service account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A token of that name is held, or was",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No expiry within a year, or a scope naming no declared repository",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/service-accounts/{name}/tokens/{id}": {
+      "delete": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "Revokes a service account's live token; only an install administrator may.",
+        "operationId": "revoke_service_token",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The service account",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "403": {
+            "description": "Not an install administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/session": {
       "get": {
         "tags": [
@@ -184,6 +474,142 @@
         }
       }
     },
+    "/api/tokens": {
+      "get": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "The caller's own tokens, revoked ones included.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "The caller's tokens, never their secrets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokensView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "Mints a personal token; its secret is in this answer and nowhere else, ever.",
+        "operationId": "mint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MintToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Minted; the secret is shown this once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MintedTokenView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A token of that name is held, or was",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No expiry within a year, or a scope naming no declared repository",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tokens/{id}": {
+      "delete": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "Revokes one of the caller's live tokens; it stays listed, as revoked.",
+        "operationId": "revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No live token of the caller's has that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -226,6 +652,18 @@
           }
         }
       },
+      "CreateServiceAccount": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "ci-releases"
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "required": [
@@ -241,6 +679,53 @@
           "version": {
             "type": "string",
             "example": "0.1.0"
+          }
+        }
+      },
+      "MintToken": {
+        "type": "object",
+        "description": "A token to mint: it must expire, and may be narrowed to some repositories and actions.",
+        "required": [
+          "name",
+          "expiresInDays"
+        ],
+        "properties": {
+          "expiresInDays": {
+            "type": "integer",
+            "format": "int64",
+            "example": 90,
+            "maximum": 366,
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "example": "jordan-laptop"
+          },
+          "scope": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ScopeEntry"
+            },
+            "description": "Absent, the token reaches everything its owner may do."
+          }
+        }
+      },
+      "MintedTokenView": {
+        "type": "object",
+        "description": "A token just minted, and its secret: shown this once and never again.",
+        "required": [
+          "token",
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string"
+          },
+          "token": {
+            "$ref": "#/components/schemas/TokenView"
           }
         }
       },
@@ -264,6 +749,90 @@
           "type": {
             "type": "string",
             "example": "urn:vauban:problem:session-required"
+          }
+        }
+      },
+      "ScopeAction": {
+        "type": "string",
+        "description": "An action a token's scope may name, as the API spells it.",
+        "enum": [
+          "read",
+          "write",
+          "promote",
+          "administer",
+          "waive",
+          "set_policy"
+        ]
+      },
+      "ScopeEntry": {
+        "type": "object",
+        "description": "One repository and one action a token reaches.",
+        "required": [
+          "repository",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ScopeAction"
+          },
+          "repository": {
+            "type": "string",
+            "example": "team-a/api"
+          }
+        }
+      },
+      "ServiceAccountAffordances": {
+        "type": "object",
+        "required": [
+          "mintToken"
+        ],
+        "properties": {
+          "mintToken": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "ServiceAccountView": {
+        "type": "object",
+        "required": [
+          "name",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/ServiceAccountAffordances"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ServiceAccountsAffordances": {
+        "type": "object",
+        "required": [
+          "create"
+        ],
+        "properties": {
+          "create": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "ServiceAccountsView": {
+        "type": "object",
+        "required": [
+          "serviceAccounts",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/ServiceAccountsAffordances"
+          },
+          "serviceAccounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceAccountView"
+            }
           }
         }
       },
@@ -327,6 +896,97 @@
             "format": "password"
           }
         }
+      },
+      "TokenAffordances": {
+        "type": "object",
+        "properties": {
+          "revoke": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Present while the token is live."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "TokenView": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "expiresAt",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/TokenAffordances"
+          },
+          "expiresAt": {
+            "type": "string",
+            "example": "2027-03-01T09:30:00Z"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "example": "personal"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revokedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ScopeEntry"
+            },
+            "description": "Absent when the token reaches everything its owner may do."
+          }
+        }
+      },
+      "TokensAffordances": {
+        "type": "object",
+        "required": [
+          "mint"
+        ],
+        "properties": {
+          "mint": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "TokensView": {
+        "type": "object",
+        "required": [
+          "tokens",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/TokensAffordances"
+          },
+          "tokens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TokenView"
+            }
+          }
+        }
       }
     }
   },
@@ -338,6 +998,10 @@
     {
       "name": "session",
       "description": "Signing in to the web interface, and out of it."
+    },
+    {
+      "name": "tokens",
+      "description": "What registry clients sign in with, and the service accounts that hold them."
     }
   ]
 }
