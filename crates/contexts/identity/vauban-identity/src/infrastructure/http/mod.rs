@@ -853,7 +853,17 @@ where
 
 /// What the second-factor routes need: whose session asks, where factors and their keys are
 /// kept, who decides a principal may write its own, and where that is recorded.
-pub struct SecondFactorsApi<S, F, Z, A, R, T, P = NoSecondFactors, C = NoSecondFactors> {
+pub struct SecondFactorsApi<
+    S,
+    F,
+    Z,
+    A,
+    R,
+    T,
+    P = NoSecondFactors,
+    C = NoSecondFactors,
+    X = NoSecondFactors,
+> {
     sessions: S,
     lifetime: SessionLifetime,
     totp: F,
@@ -865,6 +875,7 @@ pub struct SecondFactorsApi<S, F, Z, A, R, T, P = NoSecondFactors, C = NoSecondF
     passkeys: P,
     ceremonies: C,
     relying_party: Option<PasskeyRelyingParty>,
+    policy: X,
 }
 
 impl<S, F, Z, A, R, T> SecondFactorsApi<S, F, Z, A, R, T> {
@@ -891,6 +902,7 @@ impl<S, F, Z, A, R, T> SecondFactorsApi<S, F, Z, A, R, T> {
             passkeys: NoSecondFactors,
             ceremonies: NoSecondFactors,
             relying_party: None,
+            policy: NoSecondFactors,
         }
     }
 
@@ -914,13 +926,37 @@ impl<S, F, Z, A, R, T> SecondFactorsApi<S, F, Z, A, R, T> {
             passkeys,
             ceremonies,
             relying_party,
+            policy: self.policy,
+        }
+    }
+}
+
+impl<S, F, Z, A, R, T, P, C> SecondFactorsApi<S, F, Z, A, R, T, P, C> {
+    /// Refuses removing a principal's last factor while `policy` requires one (SAD §4.6.7).
+    pub fn following_second_factor_policy<X>(
+        self,
+        policy: X,
+    ) -> SecondFactorsApi<S, F, Z, A, R, T, P, C, X> {
+        SecondFactorsApi {
+            sessions: self.sessions,
+            lifetime: self.lifetime,
+            totp: self.totp,
+            keyring: self.keyring,
+            recovery: self.recovery,
+            throttle: self.throttle,
+            authorisation: self.authorisation,
+            audit: self.audit,
+            passkeys: self.passkeys,
+            ceremonies: self.ceremonies,
+            relying_party: self.relying_party,
+            policy,
         }
     }
 }
 
 /// The signed-in principal's own second factors.
-pub fn second_factors_router<S, F, Z, A, R, T, P, C>(
-    api: SecondFactorsApi<S, F, Z, A, R, T, P, C>,
+pub fn second_factors_router<S, F, Z, A, R, T, P, C, X>(
+    api: SecondFactorsApi<S, F, Z, A, R, T, P, C, X>,
 ) -> Router
 where
     S: Sessions + 'static,
@@ -931,47 +967,48 @@ where
     T: SignInThrottle + 'static,
     P: Passkeys + 'static,
     C: PasskeyCeremonies + 'static,
+    X: SecondFactorPolicy + 'static,
 {
     Router::new()
         .route(
             second_factors::SECOND_FACTORS,
-            get(second_factors::list::<S, F, Z, A, R, T, P, C>),
+            get(second_factors::list::<S, F, Z, A, R, T, P, C, X>),
         )
         .route(
             second_factors::TOTP_FACTORS,
-            post(second_factors::begin_totp::<S, F, Z, A, R, T, P, C>),
+            post(second_factors::begin_totp::<S, F, Z, A, R, T, P, C, X>),
         )
         .route(
             second_factors::TOTP_FACTOR,
-            delete(second_factors::remove_totp::<S, F, Z, A, R, T, P, C>),
+            delete(second_factors::remove_totp::<S, F, Z, A, R, T, P, C, X>),
         )
         .route(
             second_factors::RECOVERY_CODES,
-            post(second_factors::issue_recovery_codes::<S, F, Z, A, R, T, P, C>),
+            post(second_factors::issue_recovery_codes::<S, F, Z, A, R, T, P, C, X>),
         )
         .route(
             second_factors::PASSKEYS,
-            post(second_factors::begin_passkey::<S, F, Z, A, R, T, P, C>),
+            post(second_factors::begin_passkey::<S, F, Z, A, R, T, P, C, X>),
         )
         .route(
             second_factors::PASSKEY,
-            delete(second_factors::remove_passkey::<S, F, Z, A, R, T, P, C>),
+            delete(second_factors::remove_passkey::<S, F, Z, A, R, T, P, C, X>),
         )
         .route(
             second_factors::PASSKEY_PROOF_CHALLENGE,
-            post(second_factors::challenge_passkey_proof::<S, F, Z, A, R, T, P, C>),
+            post(second_factors::challenge_passkey_proof::<S, F, Z, A, R, T, P, C, X>),
         )
         .route(
             second_factors::PASSKEY_PROOF,
-            post(second_factors::prove_with_passkey::<S, F, Z, A, R, T, P, C>),
+            post(second_factors::prove_with_passkey::<S, F, Z, A, R, T, P, C, X>),
         )
         .route(
             second_factors::PASSKEY_REGISTRATION,
-            post(second_factors::finish_passkey::<S, F, Z, A, R, T, P, C>),
+            post(second_factors::finish_passkey::<S, F, Z, A, R, T, P, C, X>),
         )
         .route(
             second_factors::TOTP_CONFIRMATION,
-            post(second_factors::confirm_totp::<S, F, Z, A, R, T, P, C>),
+            post(second_factors::confirm_totp::<S, F, Z, A, R, T, P, C, X>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))

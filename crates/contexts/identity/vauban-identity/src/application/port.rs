@@ -313,6 +313,12 @@ pub trait SecondFactorPolicySwitch: SecondFactorPolicy {
         &self,
         is_required: bool,
     ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+
+    /// Requires a second factor of every local principal unless the policy was ever decided;
+    /// answers whether that changed it.
+    fn require_unless_decided(
+        &self,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
 }
 
 /// Where TOTP factors are kept, each with its secret sealed; one enrolled once its first code is
