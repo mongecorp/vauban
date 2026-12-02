@@ -1,6 +1,7 @@
 mod chosen_password;
 mod grant;
 mod invitation;
+mod passkey_relying_party;
 mod password;
 mod principal_name;
 mod recovery_code;
@@ -18,10 +19,16 @@ pub use chosen_password::{
 };
 pub use grant::{Grant, InvalidGrant};
 pub use invitation::{INVITATION_LIFETIME, InvitationHash, InvitationSecret};
+pub use passkey_relying_party::{
+    CreationChallengeResponse, CredentialID, InvalidPublicUrl, Passkey, PasskeyRefused,
+    PasskeyRegistration, PasskeyRelyingParty, RegisterPublicKeyCredential,
+};
 pub use password::{Password, PasswordHash};
 pub use principal_name::{InvalidPrincipalName, PrincipalName};
 pub use recovery_code::{RECOVERY_CODES_ISSUED, RecoveryCode, RecoveryCodeHash};
-pub use session_lifetime::{PENDING_SESSION_LIFETIME, SECOND_STEP_FRESHNESS, SessionLifetime};
+pub use session_lifetime::{
+    PASSKEY_CEREMONY_LIFETIME, PENDING_SESSION_LIFETIME, SECOND_STEP_FRESHNESS, SessionLifetime,
+};
 pub use session_secret::{SessionHash, SessionSecret};
 pub use sign_up::{PENDING_SIGN_UP_CEILING, SIGN_UP_REQUEST_LIFETIME};
 pub use throttle::{ADDRESS_POLICY, NAME_POLICY, SIGN_UP_POLICY, ThrottleKey, ThrottlePolicy};

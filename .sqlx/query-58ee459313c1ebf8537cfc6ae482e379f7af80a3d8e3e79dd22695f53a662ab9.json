@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO passkey_ceremony (session_hash, kind, principal_id, state)\n             VALUES ($1, $2, $3, $4)\n             ON CONFLICT (session_hash, kind)\n             DO UPDATE SET principal_id = $3, state = $4, created_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Text",
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "58ee459313c1ebf8537cfc6ae482e379f7af80a3d8e3e79dd22695f53a662ab9"
+}

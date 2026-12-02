@@ -28,8 +28,9 @@ pub use invitations::{
 };
 pub use recovery_code::TypedRecoveryCode;
 pub use second_factors::{
-    ChangeRefusedView, IssuedRecoveryCodesView, ProofAffordances, ProofRequiredView,
-    SecondFactorsView, TotpCode, TotpEnrolmentView, TotpFactorView,
+    ChangeRefusedView, EnrolledPasskeyView, IssuedRecoveryCodesView, PasskeyCredential,
+    PasskeyRegistrationView, PasskeyView, ProofAffordances, ProofRequiredView, SecondFactorsView,
+    TotpCode, TotpEnrolmentView, TotpFactorView,
 };
 pub use session::{
     Affordance, NoSessionView, Problem, SecondFactorAffordances, SecondFactorDueView,
@@ -42,11 +43,11 @@ pub use tokens::{
 };
 
 use crate::application::{
-    BreachedPasswords, IdentityStoreError, Invitations, NoSecondFactors, Passwords,
-    PendingSessions, Principals, RecoveryCodes, RepositoryDirectory, SecondFactorReset, Sessions,
-    SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
+    BreachedPasswords, IdentityStoreError, Invitations, NoSecondFactors, PasskeyCeremonies,
+    Passkeys, Passwords, PendingSessions, Principals, RecoveryCodes, RepositoryDirectory,
+    SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
-use crate::domain::{SessionLifetime, TotpKeyring};
+use crate::domain::{PasskeyRelyingParty, SessionLifetime, TotpKeyring};
 use crate::infrastructure::breached_passwords::NoBreachCheck;
 use crate::infrastructure::registry_token::SigningKeys;
 
@@ -542,7 +543,7 @@ where
 
 /// What the second-factor routes need: whose session asks, where factors and their keys are
 /// kept, who decides a principal may write its own, and where that is recorded.
-pub struct SecondFactorsApi<S, F, Z, A, R, T> {
+pub struct SecondFactorsApi<S, F, Z, A, R, T, P = NoSecondFactors, C = NoSecondFactors> {
     sessions: S,
     lifetime: SessionLifetime,
     totp: F,
@@ -551,6 +552,9 @@ pub struct SecondFactorsApi<S, F, Z, A, R, T> {
     throttle: T,
     authorisation: Z,
     audit: A,
+    passkeys: P,
+    ceremonies: C,
+    relying_party: Option<PasskeyRelyingParty>,
 }
 
 impl<S, F, Z, A, R, T> SecondFactorsApi<S, F, Z, A, R, T> {
@@ -574,12 +578,40 @@ impl<S, F, Z, A, R, T> SecondFactorsApi<S, F, Z, A, R, T> {
             throttle,
             authorisation,
             audit,
+            passkeys: NoSecondFactors,
+            ceremonies: NoSecondFactors,
+            relying_party: None,
+        }
+    }
+
+    /// Enrols passkeys kept in `passkeys`, their ceremonies kept in `ceremonies`, for the relying
+    /// party the install's public URL names, if it has one.
+    pub fn enrolling_passkeys<P, C>(
+        self,
+        passkeys: P,
+        ceremonies: C,
+        relying_party: Option<PasskeyRelyingParty>,
+    ) -> SecondFactorsApi<S, F, Z, A, R, T, P, C> {
+        SecondFactorsApi {
+            sessions: self.sessions,
+            lifetime: self.lifetime,
+            totp: self.totp,
+            keyring: self.keyring,
+            recovery: self.recovery,
+            throttle: self.throttle,
+            authorisation: self.authorisation,
+            audit: self.audit,
+            passkeys,
+            ceremonies,
+            relying_party,
         }
     }
 }
 
 /// The signed-in principal's own second factors.
-pub fn second_factors_router<S, F, Z, A, R, T>(api: SecondFactorsApi<S, F, Z, A, R, T>) -> Router
+pub fn second_factors_router<S, F, Z, A, R, T, P, C>(
+    api: SecondFactorsApi<S, F, Z, A, R, T, P, C>,
+) -> Router
 where
     S: Sessions + 'static,
     F: TotpFactors + 'static,
@@ -587,27 +619,37 @@ where
     A: Audit + 'static,
     R: RecoveryCodes + 'static,
     T: SignInThrottle + 'static,
+    P: Passkeys + 'static,
+    C: PasskeyCeremonies + 'static,
 {
     Router::new()
         .route(
             second_factors::SECOND_FACTORS,
-            get(second_factors::list::<S, F, Z, A, R, T>),
+            get(second_factors::list::<S, F, Z, A, R, T, P, C>),
         )
         .route(
             second_factors::TOTP_FACTORS,
-            post(second_factors::begin_totp::<S, F, Z, A, R, T>),
+            post(second_factors::begin_totp::<S, F, Z, A, R, T, P, C>),
         )
         .route(
             second_factors::TOTP_FACTOR,
-            delete(second_factors::remove_totp::<S, F, Z, A, R, T>),
+            delete(second_factors::remove_totp::<S, F, Z, A, R, T, P, C>),
         )
         .route(
             second_factors::RECOVERY_CODES,
-            post(second_factors::issue_recovery_codes::<S, F, Z, A, R, T>),
+            post(second_factors::issue_recovery_codes::<S, F, Z, A, R, T, P, C>),
+        )
+        .route(
+            second_factors::PASSKEYS,
+            post(second_factors::begin_passkey::<S, F, Z, A, R, T, P, C>),
+        )
+        .route(
+            second_factors::PASSKEY_REGISTRATION,
+            post(second_factors::finish_passkey::<S, F, Z, A, R, T, P, C>),
         )
         .route(
             second_factors::TOTP_CONFIRMATION,
-            post(second_factors::confirm_totp::<S, F, Z, A, R, T>),
+            post(second_factors::confirm_totp::<S, F, Z, A, R, T, P, C>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
@@ -627,6 +669,8 @@ where
         second_factors::confirm_totp,
         second_factors::remove_totp,
         second_factors::issue_recovery_codes,
+        second_factors::begin_passkey,
+        second_factors::finish_passkey,
         second_factor_reset::reset,
         tokens::list,
         tokens::mint,

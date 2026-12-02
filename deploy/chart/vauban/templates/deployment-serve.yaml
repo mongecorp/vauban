@@ -48,6 +48,10 @@ spec:
                   name: {{ . }}
                   key: {{ $.Values.serve.totpKeysSecret.key }}
             {{- end }}
+            {{- if and $.Values.ingress.enabled $.Values.ingress.host }}
+            - name: VAUBAN_PUBLIC_URL
+              value: {{ printf "https://%s" $.Values.ingress.host | quote }}
+            {{- end }}
             {{- with $.Values.registry }}
             {{- if or .enabled .auditDatabaseSecret.name }}
             - name: VAUBAN_AUDIT_DATABASE_URL
