@@ -18,14 +18,14 @@ use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
 use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::http::{
-    self as session, InvitationsApi, RecoveryApi, RegistryTokenApi, SecondFactorsApi, SessionApi,
-    SignUpApi, TokensApi, TrustedProxies,
+    self as session, InvitationsApi, RecoveryApi, RegistryTokenApi, SecondFactorResetApi,
+    SecondFactorsApi, SessionApi, SignUpApi, TokensApi, TrustedProxies,
 };
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
     PostgresGrants, PostgresInvitations, PostgresPendingSessions, PostgresPrincipals,
-    PostgresRecoveryCodes, PostgresSessions, PostgresSignInThrottle, PostgresSignUps,
-    PostgresTokens, PostgresTotpFactors,
+    PostgresRecoveryCodes, PostgresSecondFactorReset, PostgresSessions, PostgresSignInThrottle,
+    PostgresSignUps, PostgresTokens, PostgresTotpFactors,
 };
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
@@ -459,7 +459,7 @@ async fn web_session(
     );
     let Some(url) = audit_url else {
         println!(
-            "vauban serve: invitations, sign-up, second-factor enrolment and recovery codes are off until \
+            "vauban serve: invitations, sign-up, second factors and their reset are off until \
              VAUBAN_AUDIT_DATABASE_URL is set"
         );
         return Ok(session::router(session_api).merge(session::tokens_router(tokens)));
@@ -485,6 +485,14 @@ async fn web_session(
         PostgresSessions::new(pool.clone()),
         PostgresSignInThrottle::new(pool.clone()),
         PostgresRecoveryCodes::new(pool.clone()),
+        authorisation(),
+        audit.clone(),
+    );
+    let reset = SecondFactorResetApi::new(
+        PostgresSessions::new(pool.clone()),
+        lifetime,
+        PostgresPrincipals::new(pool.clone()),
+        PostgresSecondFactorReset::new(pool.clone()),
         authorisation(),
         audit.clone(),
     );
@@ -521,7 +529,8 @@ async fn web_session(
         .merge(session::invitations_router(invitations))
         .merge(session::sign_up_router(sign_up))
         .merge(session::second_factors_router(second_factors))
-        .merge(session::recovery_router(recovery));
+        .merge(session::recovery_router(recovery))
+        .merge(session::second_factor_reset_router(reset));
     Ok(routes)
 }
 

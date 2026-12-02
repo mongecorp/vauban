@@ -199,6 +199,16 @@ pub trait RecoveryCodes: Send + Sync {
     ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
 }
 
+/// Where a principal's second factors are reset, all at once.
+pub trait SecondFactorReset: Send + Sync {
+    /// Removes every TOTP factor and recovery code the principal holds, and ends its sessions,
+    /// pending or not.
+    fn reset(
+        &self,
+        principal: PrincipalId,
+    ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+}
+
 /// Where TOTP factors are kept, each with its secret sealed; one enrolled once its first code is
 /// confirmed.
 pub trait TotpFactors: Send + Sync {

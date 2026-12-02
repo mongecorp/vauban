@@ -11,17 +11,18 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_identity::application::{
-    LocalAuthorisation, bootstrap_principal, close_ended_pending_sessions, reseal_totp_secrets,
+    LocalAuthorisation, appoint_install_administrator, bootstrap_principal,
+    close_ended_pending_sessions, reseal_totp_secrets,
 };
 use vauban_identity::domain::{Password, SessionLifetime, TimeStep, TotpKeyring, TotpSecret};
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::http::{
-    self, RecoveryApi, SecondFactorsApi, SessionApi, TrustedProxies,
+    self, RecoveryApi, SecondFactorResetApi, SecondFactorsApi, SessionApi, TrustedProxies,
 };
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
     PostgresGrants, PostgresPendingSessions, PostgresPrincipals, PostgresRecoveryCodes,
-    PostgresSessions, PostgresSignInThrottle, PostgresTotpFactors,
+    PostgresSecondFactorReset, PostgresSessions, PostgresSignInThrottle, PostgresTotpFactors,
 };
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -102,10 +103,19 @@ async fn install_with(keys: &str) -> Install {
         LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
         PostgresAudit::new(audit.clone()),
     );
+    let reset = SecondFactorResetApi::new(
+        PostgresSessions::new(pool.clone()),
+        SessionLifetime::default(),
+        PostgresPrincipals::new(pool.clone()),
+        PostgresSecondFactorReset::new(pool.clone()),
+        LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+        PostgresAudit::new(audit.clone()),
+    );
     Install {
         app: http::router(sessions)
             .merge(http::second_factors_router(second_factors))
-            .merge(http::recovery_router(recovery)),
+            .merge(http::recovery_router(recovery))
+            .merge(http::second_factor_reset_router(reset)),
         pool,
         audit,
         client: a_client_of_its_own(),
@@ -969,5 +979,128 @@ async fn using_a_recovery_code_is_audited_as_the_principal_writing_its_own_crede
             written_by_itself("recovery_codes_issued"),
             written_by_itself("recovery_code_used")
         ]
+    );
+}
+
+/// A principal appointed to administer the install, signed in: its name and session.
+async fn administrator(install: &Install) -> (String, String) {
+    let name = principal(install).await;
+    appoint_install_administrator(
+        &PostgresPrincipals::new(install.pool.clone()),
+        &PostgresGrants::new(install.pool.clone()),
+        &name.parse().unwrap(),
+    )
+    .await
+    .unwrap();
+    let session = signed_in(install, &name).await;
+    (name, session)
+}
+
+async fn reset(install: &Install, session: Option<&str>, name: &str) -> Answer {
+    let uri = format!("/api/principals/{name}/second-factors");
+    send(install, request("DELETE", &uri, session, None)).await
+}
+
+#[tokio::test]
+async fn after_a_reset_the_principal_signs_in_with_its_password_alone() {
+    let install = install().await;
+    let (name, _) = principal_with_recovery_codes(&install).await;
+    let (_, administrator) = administrator(&install).await;
+    let reset = reset(&install, Some(&administrator), &name).await;
+    assert_eq!(reset.status, StatusCode::NO_CONTENT, "{}", reset.body);
+    assert_eq!(sign_in(&install, &name).await.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn a_reset_voids_the_principal_s_recovery_codes() {
+    let install = install().await;
+    let (name, _) = principal_with_recovery_codes(&install).await;
+    let (_, administrator) = administrator(&install).await;
+    reset(&install, Some(&administrator), &name).await;
+    let session = signed_in(&install, &name).await;
+    let listed = list_factors(&install, &session).await;
+    assert_eq!(listed.body["recoveryCodesLeft"], 0);
+}
+
+#[tokio::test]
+async fn a_reset_ends_the_principal_s_sessions() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    enrol(&install, &session).await;
+    let (_, administrator) = administrator(&install).await;
+    reset(&install, Some(&administrator), &name).await;
+    assert_eq!(
+        read_session(&install, &session).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn a_reset_ends_the_principal_s_pending_sessions() {
+    let install = install().await;
+    let (name, codes) = principal_with_recovery_codes(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let (_, administrator) = administrator(&install).await;
+    reset(&install, Some(&administrator), &name).await;
+    let ended = recover(&install, &pending, &codes[0]).await;
+    assert_eq!(ended.body["type"], "urn:vauban:problem:session-required");
+}
+
+#[tokio::test]
+async fn a_reset_leaves_the_administrator_s_own_session() {
+    let install = install().await;
+    let (name, _) = principal_with_totp(&install).await;
+    let (_, administrator) = administrator(&install).await;
+    reset(&install, Some(&administrator), &name).await;
+    assert_eq!(
+        read_session(&install, &administrator).await.status,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn a_principal_who_does_not_administer_the_install_cannot_reset() {
+    let install = install().await;
+    let (name, _) = principal_with_totp(&install).await;
+    let other = signed_in(&install, &principal(&install).await).await;
+    let refused = reset(&install, Some(&other), &name).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(sign_in(&install, &name).await.status, StatusCode::ACCEPTED);
+}
+
+#[tokio::test]
+async fn resetting_takes_a_session() {
+    let install = install().await;
+    let (name, _) = principal_with_totp(&install).await;
+    assert_eq!(
+        reset(&install, None, &name).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn resetting_a_principal_of_no_such_name_is_not_found() {
+    let install = install().await;
+    let (_, administrator) = administrator(&install).await;
+    let missing = reset(&install, Some(&administrator), "nobody-of-that-name").await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_reset_is_audited_as_the_administrator_administering_the_install() {
+    let install = install().await;
+    let (name, _) = principal_with_totp(&install).await;
+    let (_, administrator) = administrator(&install).await;
+    reset(&install, Some(&administrator), &name).await;
+    let recorded = audited(&install, &name).await;
+    assert_eq!(
+        recorded.last(),
+        Some(&Audited {
+            code: "second_factors_reset".to_owned(),
+            action: "administer".to_owned(),
+            outcome: "permitted".to_owned(),
+            actor_is_the_principal: false,
+        })
     );
 }
