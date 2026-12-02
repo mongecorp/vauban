@@ -2,11 +2,14 @@ use std::future::Future;
 
 use vauban_storage::contract::Digest;
 
-use crate::Decision;
+use crate::{Decision, PrincipalId};
 
 /// What happened, from an enumerated set: never free text (VFR-23).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AuditCode {
+    InvitationAccepted,
+    InvitationIssued,
+    InvitationWithdrawn,
     ManifestDeleted,
     ManifestExpired,
     TagMoveRefused,
@@ -15,6 +18,9 @@ pub enum AuditCode {
 impl AuditCode {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::InvitationAccepted => "invitation_accepted",
+            Self::InvitationIssued => "invitation_issued",
+            Self::InvitationWithdrawn => "invitation_withdrawn",
             Self::ManifestDeleted => "manifest_deleted",
             Self::ManifestExpired => "manifest_expired",
             Self::TagMoveRefused => "tag_move_refused",
@@ -27,6 +33,8 @@ impl AuditCode {
 pub struct AuditEvent {
     pub code: AuditCode,
     pub artefact: Option<Digest>,
+    /// The principal acted on, for an event about one.
+    pub principal: Option<PrincipalId>,
 }
 
 /// The append-only record of who did what, on whose authority, and how it ended (VFR-23).
