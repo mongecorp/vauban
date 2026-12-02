@@ -6,6 +6,7 @@ mod own_credentials;
 mod password_choice;
 mod port;
 mod recovery_codes;
+mod second_factor_reset;
 mod second_step;
 mod session;
 mod sign_in;
@@ -28,9 +29,11 @@ pub use port::{
     BreachedPasswords, EnrolledTotp, Filing, Grants, HeldCredential, HeldPendingSession,
     HeldSession, HeldToken, IdentityStoreError, Invitations, LiveToken, OpenInvitation, Passwords,
     PasswordsBusy, PendingInvitation, PendingRequest, PendingSessions, Principals, RecoveryCodes,
-    RepositoryDirectory, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
+    RepositoryDirectory, SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps,
+    Tokens, TotpFactors,
 };
 pub use recovery_codes::{RecoveryCodesError, issue_recovery_codes, recovery_codes_left};
+pub use second_factor_reset::{ResetError, reset_second_factors};
 pub use second_step::{
     RecoveryAttempt, SecondStepError, TotpAttempt, close_ended_pending_sessions,
     complete_with_recovery_code, complete_with_totp, read_pending_session,

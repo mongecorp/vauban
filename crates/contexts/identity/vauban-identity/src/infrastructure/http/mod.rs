@@ -6,6 +6,7 @@ mod invitations;
 mod recovery_code;
 mod registry_token;
 mod same_origin;
+mod second_factor_reset;
 mod second_factors;
 mod session;
 mod sign_up;
@@ -41,8 +42,8 @@ pub use tokens::{
 
 use crate::application::{
     BreachedPasswords, IdentityStoreError, Invitations, NoSecondFactors, Passwords,
-    PendingSessions, Principals, RecoveryCodes, RepositoryDirectory, Sessions, SignInThrottle,
-    SignUpSwitch, SignUps, Tokens, TotpFactors,
+    PendingSessions, Principals, RecoveryCodes, RepositoryDirectory, SecondFactorReset, Sessions,
+    SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
 use crate::domain::{SessionLifetime, TotpKeyring};
 use crate::infrastructure::breached_passwords::NoBreachCheck;
@@ -212,6 +213,55 @@ where
             post(recovery_code::complete::<Q, S, T, R, Z, A>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
+        .layer(middleware::from_fn(same_origin::refuse_another_origin))
+        .with_state(Arc::new(api))
+}
+
+/// What resetting a principal's second factors needs: whose session asks, where principals are
+/// found and their factors reset, who administers the install, and where the reset is recorded.
+pub struct SecondFactorResetApi<S, P, X, Z, A> {
+    sessions: S,
+    lifetime: SessionLifetime,
+    principals: P,
+    resets: X,
+    authorisation: Z,
+    audit: A,
+}
+
+impl<S, P, X, Z, A> SecondFactorResetApi<S, P, X, Z, A> {
+    pub fn new(
+        sessions: S,
+        lifetime: SessionLifetime,
+        principals: P,
+        resets: X,
+        authorisation: Z,
+        audit: A,
+    ) -> Self {
+        Self {
+            sessions,
+            lifetime,
+            principals,
+            resets,
+            authorisation,
+            audit,
+        }
+    }
+}
+
+/// The route an administrator resets a principal's second factors by.
+pub fn second_factor_reset_router<S, P, X, Z, A>(api: SecondFactorResetApi<S, P, X, Z, A>) -> Router
+where
+    S: Sessions + 'static,
+    P: Principals + 'static,
+    X: SecondFactorReset + 'static,
+    Z: Authorisation + 'static,
+    A: Audit + 'static,
+{
+    Router::new()
+        .route(
+            second_factor_reset::PATH,
+            delete(second_factor_reset::reset::<S, P, X, Z, A>),
+        )
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
 }
@@ -571,6 +621,7 @@ where
         second_factors::confirm_totp,
         second_factors::remove_totp,
         second_factors::issue_recovery_codes,
+        second_factor_reset::reset,
         tokens::list,
         tokens::mint,
         tokens::revoke,
