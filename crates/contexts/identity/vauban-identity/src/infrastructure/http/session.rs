@@ -52,7 +52,23 @@ pub struct Affordance {
     #[schema(example = "DELETE")]
     pub method: &'static str,
     #[schema(example = "/api/session")]
-    pub href: &'static str,
+    pub href: String,
+}
+
+impl Affordance {
+    pub fn post(href: impl Into<String>) -> Self {
+        Self {
+            method: "POST",
+            href: href.into(),
+        }
+    }
+
+    pub fn delete(href: impl Into<String>) -> Self {
+        Self {
+            method: "DELETE",
+            href: href.into(),
+        }
+    }
 }
 
 /// An RFC 9457 problem: a stable `type`, and a `detail` a person can read.
@@ -110,10 +126,7 @@ fn view(principal: SignedInPrincipal) -> SessionView {
             name: principal.name.to_string(),
         },
         affordances: SessionAffordances {
-            sign_out: Affordance {
-                method: "DELETE",
-                href: PATH,
-            },
+            sign_out: Affordance::delete(PATH),
         },
     }
 }

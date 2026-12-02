@@ -26,6 +26,7 @@ vauban-identity.workspace = true
 vauban-registry.workspace = true
 vauban-storage.workspace = true
 vauban-telemetry.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

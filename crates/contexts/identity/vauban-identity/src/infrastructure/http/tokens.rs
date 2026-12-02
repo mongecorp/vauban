@@ -1,0 +1,709 @@
+//! `/api/tokens` and `/api/service-accounts`: what registry clients sign in with.
+
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use vauban_identity_contract::{Action, Authorisation, PrincipalId, Resource};
+
+use super::session::{Affordance, Problem};
+use super::{TokensApi, cookie};
+use crate::application::{
+    self, HeldToken, Principals, RepositoryDirectory, Sessions, TokenError, TokenRequest, Tokens,
+};
+use crate::domain::{PrincipalName, TokenKind, TokenScope};
+
+pub const TOKENS: &str = "/api/tokens";
+pub const TOKEN: &str = "/api/tokens/{id}";
+pub const SERVICE_ACCOUNTS: &str = "/api/service-accounts";
+pub const SERVICE_TOKENS: &str = "/api/service-accounts/{name}/tokens";
+pub const SERVICE_TOKEN: &str = "/api/service-accounts/{name}/tokens/{id}";
+
+/// The token routes' state, as every request shares it.
+type Shared<S, P, K, Z, D> = Arc<TokensApi<S, P, K, Z, D>>;
+
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// An action a token's scope may name, as the API spells it.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ScopeAction {
+    Read,
+    Write,
+    Promote,
+    Administer,
+    Waive,
+    SetPolicy,
+}
+
+impl From<ScopeAction> for Action {
+    fn from(action: ScopeAction) -> Self {
+        match action {
+            ScopeAction::Read => Self::Read,
+            ScopeAction::Write => Self::Write,
+            ScopeAction::Promote => Self::Promote,
+            ScopeAction::Administer => Self::Administer,
+            ScopeAction::Waive => Self::Waive,
+            ScopeAction::SetPolicy => Self::SetPolicy,
+        }
+    }
+}
+
+impl From<Action> for ScopeAction {
+    fn from(action: Action) -> Self {
+        match action {
+            Action::Read => Self::Read,
+            Action::Write => Self::Write,
+            Action::Promote => Self::Promote,
+            Action::Administer => Self::Administer,
+            Action::Waive => Self::Waive,
+            Action::SetPolicy => Self::SetPolicy,
+        }
+    }
+}
+
+/// One repository and one action a token reaches.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ScopeEntry {
+    #[schema(example = "team-a/api")]
+    pub repository: String,
+    pub action: ScopeAction,
+}
+
+/// A token to mint: it must expire, and may be narrowed to some repositories and actions.
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MintToken {
+    #[schema(example = "jordan-laptop")]
+    pub name: String,
+    #[schema(example = 90, minimum = 1, maximum = 366)]
+    pub expires_in_days: u64,
+    /// Absent, the token reaches everything its owner may do.
+    pub scope: Option<Vec<ScopeEntry>>,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenView {
+    pub id: uuid::Uuid,
+    pub name: String,
+    #[schema(example = "personal")]
+    pub kind: &'static str,
+    /// Absent when the token reaches everything its owner may do.
+    pub scope: Option<Vec<ScopeEntry>>,
+    #[schema(example = "2027-03-01T09:30:00Z")]
+    pub expires_at: String,
+    pub revoked_at: Option<String>,
+    pub affordances: TokenAffordances,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct TokenAffordances {
+    /// Present while the token is live.
+    pub revoke: Option<Affordance>,
+}
+
+/// A token just minted, and its secret: shown this once and never again.
+#[derive(Serialize, ToSchema)]
+pub struct MintedTokenView {
+    pub token: TokenView,
+    pub secret: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct TokensView {
+    pub tokens: Vec<TokenView>,
+    pub affordances: TokensAffordances,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct TokensAffordances {
+    pub mint: Affordance,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct CreateServiceAccount {
+    #[schema(example = "ci-releases")]
+    pub name: String,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceAccountsView {
+    pub service_accounts: Vec<ServiceAccountView>,
+    pub affordances: ServiceAccountsAffordances,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ServiceAccountView {
+    pub name: String,
+    pub affordances: ServiceAccountAffordances,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceAccountAffordances {
+    pub mint_token: Affordance,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ServiceAccountsAffordances {
+    pub create: Affordance,
+}
+
+/// An instant as RFC 3339, in UTC.
+fn rfc3339(at: SystemTime) -> String {
+    time::OffsetDateTime::from(at)
+        .format(&time::format_description::well_known::Rfc3339)
+        .expect("an instant after the Unix epoch formats as RFC 3339")
+}
+
+fn kind(kind: TokenKind) -> &'static str {
+    match kind {
+        TokenKind::Personal => "personal",
+        TokenKind::Service => "service",
+    }
+}
+
+fn session_required() -> Problem {
+    Problem::new(
+        StatusCode::UNAUTHORIZED,
+        "session-required",
+        "Sign in to continue.",
+    )
+}
+
+fn unavailable() -> Problem {
+    Problem::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "identity-unavailable",
+        "Tokens are unavailable for now.",
+    )
+}
+
+fn refused(error: TokenError) -> Problem {
+    let (status, kind, detail) = match error {
+        TokenError::Invalid(_) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "token-invalid",
+            "A token expires within a year, and its scope names declared repositories.",
+        ),
+        TokenError::NameTaken => (
+            StatusCode::CONFLICT,
+            "token-name-taken",
+            "A token of that name is already held, or was.",
+        ),
+        TokenError::NotAdministrator => (
+            StatusCode::FORBIDDEN,
+            "not-install-administrator",
+            "Only an install administrator may do this.",
+        ),
+        TokenError::NoSuchServiceAccount(_) => (
+            StatusCode::NOT_FOUND,
+            "no-such-service-account",
+            "No service account has that name.",
+        ),
+        TokenError::Store(_) | TokenError::Authorisation(_) => return unavailable(),
+    };
+    Problem::new(status, kind, detail)
+}
+
+fn invalid() -> Problem {
+    refused(TokenError::Invalid(crate::domain::InvalidToken::Scope))
+}
+
+impl<S, P, K, Z, D> TokensApi<S, P, K, Z, D>
+where
+    S: Sessions,
+    D: RepositoryDirectory,
+{
+    /// The principal the request's session belongs to.
+    async fn caller(&self, headers: &HeaderMap) -> Result<PrincipalId, Problem> {
+        let Some(secret) = cookie::secret_of(headers) else {
+            return Err(session_required());
+        };
+        match application::read_session(&self.sessions, self.lifetime, &secret).await {
+            Ok(Some(principal)) => Ok(principal.id),
+            Ok(None) => Err(session_required()),
+            Err(_) => Err(unavailable()),
+        }
+    }
+
+    async fn request(&self, asked: MintToken) -> Result<TokenRequest, Problem> {
+        let name = asked.name.parse().map_err(|_| invalid())?;
+        let scope = match asked.scope {
+            None => TokenScope::Everything,
+            Some(entries) => {
+                let mut pairs = Vec::new();
+                for entry in entries {
+                    let id = self
+                        .directory
+                        .id_of(&entry.repository)
+                        .await
+                        .map_err(|_| unavailable())?
+                        .ok_or_else(invalid)?;
+                    pairs.push((Resource::repository(id), Action::from(entry.action)));
+                }
+                TokenScope::Only(pairs)
+            }
+        };
+        Ok(TokenRequest {
+            name,
+            scope,
+            lifetime: DAY * u32::try_from(asked.expires_in_days).unwrap_or(u32::MAX),
+        })
+    }
+
+    async fn view(
+        &self,
+        token: HeldToken,
+        revoke_href: Option<String>,
+    ) -> Result<TokenView, Problem> {
+        let scope = match token.scope {
+            TokenScope::Everything => None,
+            TokenScope::Only(pairs) => {
+                let mut entries = Vec::new();
+                for (resource, action) in pairs {
+                    let Some(id) = resource.repository_id() else {
+                        continue;
+                    };
+                    let repository = self
+                        .directory
+                        .name_of(id)
+                        .await
+                        .map_err(|_| unavailable())?
+                        .unwrap_or_else(|| id.to_string());
+                    entries.push(ScopeEntry {
+                        repository,
+                        action: action.into(),
+                    });
+                }
+                Some(entries)
+            }
+        };
+        let is_live = token.revoked_at.is_none();
+        Ok(TokenView {
+            id: token.id,
+            name: token.name.to_string(),
+            kind: kind(token.kind),
+            scope,
+            expires_at: rfc3339(token.expires_at),
+            revoked_at: token.revoked_at.map(rfc3339),
+            affordances: TokenAffordances {
+                revoke: revoke_href.filter(|_| is_live).map(Affordance::delete),
+            },
+        })
+    }
+}
+
+/// The caller's own tokens, revoked ones included.
+#[utoipa::path(
+    get,
+    path = TOKENS,
+    tag = "tokens",
+    responses(
+        (status = 200, description = "The caller's tokens, never their secrets", body = TokensView),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn list<S: Sessions, P, K: Tokens, Z, D: RepositoryDirectory>(
+    State(api): State<Shared<S, P, K, Z, D>>,
+    headers: HeaderMap,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let Ok(held) = application::tokens_of(&api.tokens, caller).await else {
+        return unavailable().into_response();
+    };
+    let mut tokens = Vec::new();
+    for token in held {
+        let href = TOKEN.replace("{id}", &token.id.to_string());
+        match api.view(token, Some(href)).await {
+            Ok(view) => tokens.push(view),
+            Err(problem) => return problem.into_response(),
+        }
+    }
+    Json(TokensView {
+        tokens,
+        affordances: TokensAffordances {
+            mint: Affordance::post(TOKENS),
+        },
+    })
+    .into_response()
+}
+
+/// Mints a personal token; its secret is in this answer and nowhere else, ever.
+#[utoipa::path(
+    post,
+    path = TOKENS,
+    tag = "tokens",
+    request_body = MintToken,
+    responses(
+        (status = 201, description = "Minted; the secret is shown this once", body = MintedTokenView),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "A token of that name is held, or was", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "No expiry within a year, or a scope naming no declared repository", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn mint<S: Sessions, P, K: Tokens, Z, D: RepositoryDirectory>(
+    State(api): State<Shared<S, P, K, Z, D>>,
+    headers: HeaderMap,
+    Json(asked): Json<MintToken>,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let request = match api.request(asked).await {
+        Ok(request) => request,
+        Err(problem) => return problem.into_response(),
+    };
+    match application::mint_personal_token(&api.tokens, caller, request).await {
+        Ok(minted) => {
+            let href = TOKEN.replace("{id}", &minted.token.id.to_string());
+            answer_minted(&api, minted, Some(href)).await
+        }
+        Err(error) => refused(error).into_response(),
+    }
+}
+
+async fn answer_minted<S: Sessions, P, K, Z, D: RepositoryDirectory>(
+    api: &TokensApi<S, P, K, Z, D>,
+    minted: application::MintedToken,
+    revoke_href: Option<String>,
+) -> Response {
+    match api.view(minted.token, revoke_href).await {
+        Ok(token) => (
+            StatusCode::CREATED,
+            Json(MintedTokenView {
+                token,
+                secret: minted.secret.to_text(),
+            }),
+        )
+            .into_response(),
+        Err(problem) => problem.into_response(),
+    }
+}
+
+/// Revokes one of the caller's live tokens; it stays listed, as revoked.
+#[utoipa::path(
+    delete,
+    path = TOKEN,
+    tag = "tokens",
+    params(("id" = uuid::Uuid, Path, description = "The token")),
+    responses(
+        (status = 204, description = "Revoked"),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "No live token of the caller's has that id", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn revoke<S: Sessions, P, K: Tokens, Z, D: RepositoryDirectory>(
+    State(api): State<Shared<S, P, K, Z, D>>,
+    headers: HeaderMap,
+    Path(id): Path<uuid::Uuid>,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    match application::revoke_token(&api.tokens, caller, id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => Problem::new(
+            StatusCode::NOT_FOUND,
+            "no-such-token",
+            "No live token of yours has that id.",
+        )
+        .into_response(),
+        Err(_) => unavailable().into_response(),
+    }
+}
+
+/// The service accounts; only an install administrator may list them.
+#[utoipa::path(
+    get,
+    path = SERVICE_ACCOUNTS,
+    tag = "tokens",
+    responses(
+        (status = 200, description = "The service accounts", body = ServiceAccountsView),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Not an install administrator", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn list_service_accounts<
+    S: Sessions,
+    P: Principals,
+    K,
+    Z: Authorisation,
+    D: RepositoryDirectory,
+>(
+    State(api): State<Shared<S, P, K, Z, D>>,
+    headers: HeaderMap,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    match application::service_accounts(&api.principals, &api.authorisation, caller).await {
+        Ok(names) => Json(ServiceAccountsView {
+            service_accounts: names
+                .into_iter()
+                .map(|name| ServiceAccountView {
+                    affordances: ServiceAccountAffordances {
+                        mint_token: Affordance::post(
+                            SERVICE_TOKENS.replace("{name}", &name.to_string()),
+                        ),
+                    },
+                    name: name.to_string(),
+                })
+                .collect(),
+            affordances: ServiceAccountsAffordances {
+                create: Affordance::post(SERVICE_ACCOUNTS),
+            },
+        })
+        .into_response(),
+        Err(error) => refused(error).into_response(),
+    }
+}
+
+/// Creates a service account: a principal that holds grants and tokens, and never signs in.
+#[utoipa::path(
+    post,
+    path = SERVICE_ACCOUNTS,
+    tag = "tokens",
+    request_body = CreateServiceAccount,
+    responses(
+        (status = 201, description = "Created"),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Not an install administrator", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The name is taken", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "Not a valid name", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn create_service_account<
+    S: Sessions,
+    P: Principals,
+    K,
+    Z: Authorisation,
+    D: RepositoryDirectory,
+>(
+    State(api): State<Shared<S, P, K, Z, D>>,
+    headers: HeaderMap,
+    Json(asked): Json<CreateServiceAccount>,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let Ok(name) = asked.name.parse::<PrincipalName>() else {
+        return Problem::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "name-invalid",
+            "A name is lowercase letters, digits, `.`, `_` or `-`.",
+        )
+        .into_response();
+    };
+    match application::create_service_account(&api.principals, &api.authorisation, caller, &name)
+        .await
+    {
+        Ok(true) => StatusCode::CREATED.into_response(),
+        Ok(false) => {
+            Problem::new(StatusCode::CONFLICT, "name-taken", "That name is taken.").into_response()
+        }
+        Err(error) => refused(error).into_response(),
+    }
+}
+
+/// Mints a token for a service account; only an install administrator may.
+#[utoipa::path(
+    post,
+    path = SERVICE_TOKENS,
+    tag = "tokens",
+    params(("name" = String, Path, description = "The service account")),
+    request_body = MintToken,
+    responses(
+        (status = 201, description = "Minted; the secret is shown this once", body = MintedTokenView),
+        (status = 403, description = "Not an install administrator", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "No such service account", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "A token of that name is held, or was", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "No expiry within a year, or a scope naming no declared repository", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn mint_service_token<
+    S: Sessions,
+    P: Principals,
+    K: Tokens,
+    Z: Authorisation,
+    D: RepositoryDirectory,
+>(
+    State(api): State<Shared<S, P, K, Z, D>>,
+    headers: HeaderMap,
+    Path(account): Path<String>,
+    Json(asked): Json<MintToken>,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let Some(account) = service_account(&account) else {
+        return no_such_service_account();
+    };
+    let request = match api.request(asked).await {
+        Ok(request) => request,
+        Err(problem) => return problem.into_response(),
+    };
+    let minted = application::mint_service_token(
+        &api.principals,
+        &api.tokens,
+        &api.authorisation,
+        caller,
+        &account,
+        request,
+    )
+    .await;
+    match minted {
+        Ok(minted) => {
+            let href = service_token_href(&account, minted.token.id);
+            answer_minted(&api, minted, Some(href)).await
+        }
+        Err(error) => refused(error).into_response(),
+    }
+}
+
+fn service_account(name: &str) -> Option<PrincipalName> {
+    name.parse().ok()
+}
+
+fn no_such_service_account() -> Response {
+    Problem::new(
+        StatusCode::NOT_FOUND,
+        "no-such-service-account",
+        "No service account has that name.",
+    )
+    .into_response()
+}
+
+fn service_token_href(account: &PrincipalName, id: uuid::Uuid) -> String {
+    SERVICE_TOKEN
+        .replace("{name}", &account.to_string())
+        .replace("{id}", &id.to_string())
+}
+
+/// A service account's tokens; only an install administrator may list them.
+#[utoipa::path(
+    get,
+    path = SERVICE_TOKENS,
+    tag = "tokens",
+    params(("name" = String, Path, description = "The service account")),
+    responses(
+        (status = 200, description = "The account's tokens, never their secrets", body = TokensView),
+        (status = 403, description = "Not an install administrator", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "No such service account", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn list_service_tokens<
+    S: Sessions,
+    P: Principals,
+    K: Tokens,
+    Z: Authorisation,
+    D: RepositoryDirectory,
+>(
+    State(api): State<Shared<S, P, K, Z, D>>,
+    headers: HeaderMap,
+    Path(account): Path<String>,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let Some(account) = service_account(&account) else {
+        return no_such_service_account();
+    };
+    let held = application::service_tokens(
+        &api.principals,
+        &api.tokens,
+        &api.authorisation,
+        caller,
+        &account,
+    )
+    .await;
+    let held = match held {
+        Ok(held) => held,
+        Err(error) => return refused(error).into_response(),
+    };
+    let mut tokens = Vec::new();
+    for token in held {
+        let href = service_token_href(&account, token.id);
+        match api.view(token, Some(href)).await {
+            Ok(view) => tokens.push(view),
+            Err(problem) => return problem.into_response(),
+        }
+    }
+    Json(TokensView {
+        tokens,
+        affordances: TokensAffordances {
+            mint: Affordance::post(SERVICE_TOKENS.replace("{name}", &account.to_string())),
+        },
+    })
+    .into_response()
+}
+
+/// Revokes a service account's live token; only an install administrator may.
+#[utoipa::path(
+    delete,
+    path = SERVICE_TOKEN,
+    tag = "tokens",
+    params(
+        ("name" = String, Path, description = "The service account"),
+        ("id" = uuid::Uuid, Path, description = "The token")
+    ),
+    responses(
+        (status = 204, description = "Revoked"),
+        (status = 403, description = "Not an install administrator", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "No such live token", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn revoke_service_token<
+    S: Sessions,
+    P: Principals,
+    K: Tokens,
+    Z: Authorisation,
+    D: RepositoryDirectory,
+>(
+    State(api): State<Shared<S, P, K, Z, D>>,
+    headers: HeaderMap,
+    Path((account, id)): Path<(String, uuid::Uuid)>,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let Some(account) = service_account(&account) else {
+        return no_such_service_account();
+    };
+    let revoked = application::revoke_service_token(
+        &api.principals,
+        &api.tokens,
+        &api.authorisation,
+        caller,
+        &account,
+        id,
+    )
+    .await;
+    match revoked {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => Problem::new(
+            StatusCode::NOT_FOUND,
+            "no-such-token",
+            "No live token has that id.",
+        )
+        .into_response(),
+        Err(error) => refused(error).into_response(),
+    }
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO token (id, owner_id, name, kind, secret_hash, expires_at)\n               VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6::bigint))\n               RETURNING EXTRACT(EPOCH FROM expires_at)::float8 AS \"expires!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "expires!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f88b9bc0d6f3b85b15a8310e3f224b79a81b46e095cc7ce9117985e426718749"
+}

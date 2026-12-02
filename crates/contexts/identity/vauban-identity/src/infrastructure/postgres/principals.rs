@@ -58,4 +58,46 @@ impl Principals for PostgresPrincipals {
         .map_err(store_error)?;
         Ok(created.rows_affected() == 1)
     }
+
+    async fn create_service(&self, name: &PrincipalName) -> Result<bool, IdentityStoreError> {
+        let created = sqlx::query!(
+            "INSERT INTO principal (id, name, kind) VALUES ($1, $2, 'service')
+             ON CONFLICT (name) DO NOTHING",
+            uuid::Uuid::now_v7(),
+            name.to_string()
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(store_error)?;
+        Ok(created.rows_affected() == 1)
+    }
+
+    async fn service_named(
+        &self,
+        name: &PrincipalName,
+    ) -> Result<Option<PrincipalId>, IdentityStoreError> {
+        let id = sqlx::query_scalar!(
+            "SELECT id FROM principal WHERE name = $1 AND kind = 'service'",
+            name.to_string()
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(store_error)?;
+        Ok(id.map(PrincipalId::from_uuid))
+    }
+
+    async fn services(&self) -> Result<Vec<PrincipalName>, IdentityStoreError> {
+        let names =
+            sqlx::query_scalar!("SELECT name FROM principal WHERE kind = 'service' ORDER BY name")
+                .fetch_all(&self.pool)
+                .await
+                .map_err(store_error)?;
+        names
+            .iter()
+            .map(|name| {
+                name.parse()
+                    .map_err(|_| IdentityStoreError(format!("a stored name is invalid: {name}")))
+            })
+            .collect()
+    }
 }

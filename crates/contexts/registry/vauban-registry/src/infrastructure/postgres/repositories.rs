@@ -18,6 +18,19 @@ impl PostgresRepositories {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
+
+    /// The name of the repository kept under `id`, if any.
+    pub async fn name_of(
+        &self,
+        id: RepositoryId,
+    ) -> Result<Option<RepositoryName>, RepositoriesError> {
+        let name = sqlx::query_scalar!("SELECT name FROM repository WHERE id = $1", id.as_uuid())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        name.map(|name| name.parse().map_err(unavailable))
+            .transpose()
+    }
 }
 
 impl Repositories for PostgresRepositories {
