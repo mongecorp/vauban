@@ -13,6 +13,280 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/invitation-acceptances": {
+      "post": {
+        "tags": [
+          "invitations"
+        ],
+        "summary": "Accepts an invitation with the password the person chooses, and signs them in.",
+        "operationId": "accept",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptInvitation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Joined and signed in; the cookie is set",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The session cookie: HttpOnly, Secure, SameSite=Lax"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such invitation, or one used, expired or withdrawn",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The password is too short, too long or guessable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeakPasswordProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts from the client",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Every password check is in use",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/invitations": {
+      "get": {
+        "tags": [
+          "invitations"
+        ],
+        "summary": "The invitations not yet accepted; only an install administrator may see them.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "The pending invitations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "invitations"
+        ],
+        "summary": "Invites a person; only an install administrator may. The secret is shown this once.",
+        "operationId": "invite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Invite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Invited; the secret is shown this once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedInvitationView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator, or sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "That name is taken",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a valid name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/invitations/{name}": {
+      "delete": {
+        "tags": [
+          "invitations"
+        ],
+        "summary": "Withdraws an invitation, deleting the principal it was issued for; only an install\nadministrator may.",
+        "operationId": "withdraw",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The person invited",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Withdrawn"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator, or sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No invitation is pending for that name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/openapi.json": {
       "get": {
         "tags": [
@@ -634,6 +908,22 @@
   },
   "components": {
     "schemas": {
+      "AcceptInvitation": {
+        "type": "object",
+        "required": [
+          "secret",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "format": "password"
+          },
+          "secret": {
+            "type": "string"
+          }
+        }
+      },
       "Affordance": {
         "type": "object",
         "description": "A transition the server offers: the request that takes it.",
@@ -679,6 +969,88 @@
           "version": {
             "type": "string",
             "example": "0.1.0"
+          }
+        }
+      },
+      "InvitationView": {
+        "type": "object",
+        "description": "A pending invitation, never with its secret.",
+        "required": [
+          "name",
+          "expiresAt",
+          "withdraw"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the Unix epoch.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "example": "sam"
+          },
+          "withdraw": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "InvitationsView": {
+        "type": "object",
+        "required": [
+          "invitations",
+          "invite"
+        ],
+        "properties": {
+          "invitations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvitationView"
+            }
+          },
+          "invite": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "Invite": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "sam"
+          }
+        }
+      },
+      "IssuedInvitationView": {
+        "type": "object",
+        "description": "An invitation just issued: its secret, shown this once for the administrator to pass on.",
+        "required": [
+          "name",
+          "secret",
+          "expiresAt",
+          "accept"
+        ],
+        "properties": {
+          "accept": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the Unix epoch.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "example": "sam"
+          },
+          "secret": {
+            "type": "string"
           }
         }
       },
@@ -987,6 +1359,36 @@
             }
           }
         }
+      },
+      "WeakPasswordProblem": {
+        "type": "object",
+        "description": "A chosen password refused: the rule it failed, and what the estimator suggests.",
+        "required": [
+          "type",
+          "detail",
+          "status",
+          "suggestions"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "type": {
+            "type": "string",
+            "example": "urn:vauban:problem:password-guessable"
+          }
+        }
       }
     }
   },
@@ -1002,6 +1404,10 @@
     {
       "name": "tokens",
       "description": "What registry clients sign in with, and the service accounts that hold them."
+    },
+    {
+      "name": "invitations",
+      "description": "Joining by an administrator's invitation."
     }
   ]
 }

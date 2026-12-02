@@ -39,6 +39,7 @@ fn deleted(artefact: Digest) -> AuditEvent {
     AuditEvent {
         code: AuditCode::ManifestDeleted,
         artefact: Some(artefact),
+        principal: None,
     }
 }
 

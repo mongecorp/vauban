@@ -19,6 +19,7 @@ serde_json.workspace = true
 sha2 = "0.11"
 sqlx.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
 time = { version = "0.3", features = ["formatting"] }
 tokio = { workspace = true, features = ["sync", "time"] }
 zxcvbn = { version = "3.1", default-features = false }

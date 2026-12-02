@@ -47,6 +47,7 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
         let event = AuditEvent {
             code,
             artefact: Some(digest.clone()),
+            principal: None,
         };
         if let Err(error) = self.audit.record(&decision, event).await {
             tracing::error!(%error, code = code.code(), "an event could not be audited");

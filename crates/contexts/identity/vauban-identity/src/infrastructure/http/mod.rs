@@ -2,6 +2,7 @@
 
 mod client_address;
 mod cookie;
+mod invitations;
 mod registry_token;
 mod same_origin;
 mod session;
@@ -14,9 +15,13 @@ use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{delete, get, post};
 use utoipa::OpenApi;
-use vauban_identity_contract::Authorisation;
+use vauban_identity_contract::{Audit, Authorisation};
 
 pub use client_address::{InvalidTrustedProxy, TrustedProxies};
+pub use invitations::{
+    AcceptInvitation, InvitationView, InvitationsView, Invite, IssuedInvitationView,
+    WeakPasswordProblem,
+};
 pub use session::{Affordance, Problem, SessionAffordances, SessionPrincipal, SessionView, SignIn};
 pub use tokens::{
     CreateServiceAccount, MintToken, MintedTokenView, ScopeAction, ScopeEntry, ServiceAccountView,
@@ -24,7 +29,7 @@ pub use tokens::{
 };
 
 use crate::application::{
-    Passwords, Principals, RepositoryDirectory, Sessions, SignInThrottle, Tokens,
+    Invitations, Passwords, Principals, RepositoryDirectory, Sessions, SignInThrottle, Tokens,
 };
 use crate::domain::SessionLifetime;
 use crate::infrastructure::registry_token::SigningKeys;
@@ -184,6 +189,75 @@ where
 /// Bytes of request body a token route reads: a name, an expiry and a scope.
 const TOKEN_BODY_LIMIT: usize = 64 * 1024;
 
+/// What the invitation routes need: whose session asks, where invitations, sessions and
+/// attempts are kept, who administers the install, where events are recorded, and which proxies
+/// name the client.
+pub struct InvitationsApi<S, I, H, T, Z, A> {
+    sessions: S,
+    lifetime: SessionLifetime,
+    invitations: I,
+    passwords: H,
+    throttle: T,
+    authorisation: Z,
+    audit: A,
+    proxies: TrustedProxies,
+}
+
+impl<S, I, H, T, Z, A> InvitationsApi<S, I, H, T, Z, A> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        sessions: S,
+        lifetime: SessionLifetime,
+        invitations: I,
+        passwords: H,
+        throttle: T,
+        authorisation: Z,
+        audit: A,
+        proxies: TrustedProxies,
+    ) -> Self {
+        Self {
+            sessions,
+            lifetime,
+            invitations,
+            passwords,
+            throttle,
+            authorisation,
+            audit,
+            proxies,
+        }
+    }
+}
+
+/// The invitation routes. The server must be run with `ConnectInfo<SocketAddr>`, which
+/// acceptance throttles by.
+pub fn invitations_router<S, I, H, T, Z, A>(api: InvitationsApi<S, I, H, T, Z, A>) -> Router
+where
+    S: Sessions + 'static,
+    I: Invitations + 'static,
+    H: Passwords + 'static,
+    T: SignInThrottle + 'static,
+    Z: Authorisation + 'static,
+    A: Audit + 'static,
+{
+    Router::new()
+        .route(
+            invitations::INVITATIONS,
+            get(invitations::list::<S, I, H, T, Z, A>)
+                .post(invitations::invite::<S, I, H, T, Z, A>),
+        )
+        .route(
+            invitations::INVITATION,
+            delete(invitations::withdraw::<S, I, H, T, Z, A>),
+        )
+        .route(
+            invitations::ACCEPTANCES,
+            post(invitations::accept::<S, I, H, T, Z, A>),
+        )
+        .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
+        .layer(middleware::from_fn(same_origin::refuse_another_origin))
+        .with_state(Arc::new(api))
+}
+
 #[derive(OpenApi)]
 #[openapi(
     paths(
@@ -197,11 +271,16 @@ const TOKEN_BODY_LIMIT: usize = 64 * 1024;
         tokens::create_service_account,
         tokens::list_service_tokens,
         tokens::mint_service_token,
-        tokens::revoke_service_token
+        tokens::revoke_service_token,
+        invitations::invite,
+        invitations::list,
+        invitations::withdraw,
+        invitations::accept
     ),
     tags(
         (name = "session", description = "Signing in to the web interface, and out of it."),
-        (name = "tokens", description = "What registry clients sign in with, and the service accounts that hold them.")
+        (name = "tokens", description = "What registry clients sign in with, and the service accounts that hold them."),
+        (name = "invitations", description = "Joining by an administrator's invitation.")
     )
 )]
 struct SessionDocument;
