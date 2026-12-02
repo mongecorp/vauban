@@ -52,6 +52,28 @@ spec:
                   name: {{ . }}
                   key: {{ $.Values.serve.totpKeysSecret.key }}
             {{- end }}
+            {{- with $.Values.serve.oidc }}
+            {{- if .issuer }}
+            {{- if not (and $.Values.ingress.enabled $.Values.ingress.host) }}
+            {{- fail "serve.oidc.issuer needs ingress.enabled and ingress.host: the provider returns the browser there" }}
+            {{- end }}
+            - name: VAUBAN_OIDC_ISSUER
+              value: {{ .issuer | quote }}
+            - name: VAUBAN_OIDC_CLIENT_ID
+              value: {{ required "serve.oidc.clientId must name the client the provider knows Vauban as" .clientId | quote }}
+            - name: VAUBAN_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "serve.oidc.clientSecret.name must name the Secret holding the provider's client secret" .clientSecret.name }}
+                  key: {{ .clientSecret.key }}
+            - name: VAUBAN_OIDC_NAME_CLAIM
+              value: {{ .nameClaim | quote }}
+            {{- with .requiredAcr }}
+            - name: VAUBAN_OIDC_REQUIRED_ACR
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             {{- if and $.Values.ingress.enabled $.Values.ingress.host }}
             - name: VAUBAN_PUBLIC_URL
               value: {{ printf "https://%s" $.Values.ingress.host | quote }}
