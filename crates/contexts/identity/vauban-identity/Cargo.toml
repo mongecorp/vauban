@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+aes-gcm = "0.11"
 argon2 = "0.5"
 axum.workspace = true
 base64 = "0.22"
@@ -23,6 +24,7 @@ sqlx.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 time = { version = "0.3", features = ["formatting"] }
+totp-rs = { version = "6", default-features = false, features = ["otpauth"] }
 tokio = { workspace = true, features = ["sync", "time"] }
 zxcvbn = { version = "3.1", default-features = false }
 utoipa = { version = "6.0.0", features = ["axum_extras", "uuid"] }
@@ -39,6 +41,7 @@ serde_json.workspace = true
 sqlx.workspace = true
 time = "0.3"
 tokio = { workspace = true, features = ["test-util"] }
+totp-rs = { version = "6", default-features = false, features = ["alloc"] }
 tower = { version = "0.5.2", features = ["util"] }
 uuid.workspace = true
 vauban-storage.workspace = true

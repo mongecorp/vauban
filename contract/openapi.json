@@ -308,6 +308,220 @@
         }
       }
     },
+    "/api/second-factors": {
+      "get": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "The caller's second factors.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "The caller's second factors, never their secrets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/second-factors/totp": {
+      "post": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Begins enrolling a TOTP factor: its secret, shown this once, awaiting a first code.",
+        "operationId": "begin_totp",
+        "responses": {
+          "201": {
+            "description": "The factor awaits its first code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpEnrolmentView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No TOTP key is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/second-factors/totp/{id}": {
+      "delete": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Removes one of the caller's TOTP factors.",
+        "operationId": "remove_totp",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The factor",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The caller holds no factor by that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/second-factors/totp/{id}/confirmation": {
+      "post": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Enrols the awaiting TOTP factor with a code its authenticator shows.",
+        "operationId": "confirm_totp",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The factor awaiting its first code",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Enrolled"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No factor of the caller's awaits a code by that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The code is not right",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/service-accounts": {
       "get": {
         "tags": [
@@ -617,11 +831,11 @@
             }
           },
           "401": {
-            "description": "No session, or one that has ended, and what to do instead",
+            "description": "No session, one that has ended, or one pending its second factor, and what to do instead",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SignedOutView"
+                  "$ref": "#/components/schemas/NoSessionView"
                 }
               }
             }
@@ -659,6 +873,24 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The password is right and a second factor is due; the cookie is set to a session pending it",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The pending session's cookie: HttpOnly, Secure, SameSite=Lax"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorDueView"
                 }
               }
             }
@@ -737,6 +969,85 @@
           },
           "403": {
             "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/session/totp": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Completes a session pending its second factor with a TOTP code; the cookie is set anew.",
+        "operationId": "verify_totp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Signed in; the cookie is set to a new session",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The session cookie: HttpOnly, Secure, SameSite=Lax"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The code is not right, or no session is pending",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts on the principal; the pending session has ended",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1368,6 +1679,17 @@
           }
         }
       },
+      "NoSessionView": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SignedOutView"
+          },
+          {
+            "$ref": "#/components/schemas/SecondFactorDueView"
+          }
+        ],
+        "description": "What a request without a live session is told: to sign in, or to finish signing in."
+      },
       "Problem": {
         "type": "object",
         "description": "An RFC 9457 problem: a stable `type`, and a `detail` a person can read.",
@@ -1434,6 +1756,67 @@
           "repository": {
             "type": "string",
             "example": "team-a/api"
+          }
+        }
+      },
+      "SecondFactorAffordances": {
+        "type": "object",
+        "required": [
+          "verifyTotp",
+          "signOut"
+        ],
+        "properties": {
+          "signOut": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "verifyTotp": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "SecondFactorDueView": {
+        "type": "object",
+        "description": "A session pending its second factor: it authorises nothing, and offers only what completes\nor ends it.",
+        "required": [
+          "type",
+          "detail",
+          "status",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/SecondFactorAffordances"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "example": "urn:vauban:problem:second-factor-required"
+          }
+        }
+      },
+      "SecondFactorsView": {
+        "type": "object",
+        "description": "The caller's second factors, and how to enrol another.",
+        "required": [
+          "totp",
+          "enrolTotp"
+        ],
+        "properties": {
+          "enrolTotp": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "totp": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TotpFactorView"
+            }
           }
         }
       },
@@ -1756,6 +2139,69 @@
           }
         }
       },
+      "TotpCode": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "123456"
+          }
+        }
+      },
+      "TotpEnrolmentView": {
+        "type": "object",
+        "description": "A TOTP factor awaiting its first code, with its secret shown this once.",
+        "required": [
+          "id",
+          "secret",
+          "uri",
+          "confirm"
+        ],
+        "properties": {
+          "confirm": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "secret": {
+            "type": "string",
+            "description": "The secret, base32, for an authenticator app given it by hand."
+          },
+          "uri": {
+            "type": "string",
+            "description": "The `otpauth://` URI, for an authenticator app given it as a QR code."
+          }
+        }
+      },
+      "TotpFactorView": {
+        "type": "object",
+        "description": "An enrolled TOTP factor, never its secret.",
+        "required": [
+          "id",
+          "enrolledAt",
+          "remove"
+        ],
+        "properties": {
+          "enrolledAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the Unix epoch.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "remove": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
       "WeakPasswordProblem": {
         "type": "object",
         "description": "A chosen password refused: the rule it failed, and what the estimator suggests.",
@@ -1796,6 +2242,10 @@
     {
       "name": "session",
       "description": "Signing in to the web interface, and out of it."
+    },
+    {
+      "name": "second-factors",
+      "description": "The second factors a principal signs in with after its password."
     },
     {
       "name": "tokens",

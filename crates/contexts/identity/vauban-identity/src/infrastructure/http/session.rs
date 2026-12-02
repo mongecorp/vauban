@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use axum::Json;
 use axum::extract::{ConnectInfo, State};
@@ -9,18 +9,21 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use super::second_factors::TotpCode;
 use super::sign_up::REQUESTS as SIGN_UP_REQUESTS;
 use super::{SessionApi, cookie};
 use crate::application::{
-    self, Passwords, Principals, Sessions, SignInAttempt, SignInError, SignInThrottle,
-    SignUpSwitch, SignedInPrincipal,
+    self, Passwords, PendingSessions, Principals, SecondFactors, SecondStepError, Sessions,
+    SignInAttempt, SignInError, SignInStep, SignInThrottle, SignUpSwitch, SignedIn,
+    SignedInPrincipal, TotpAttempt, TotpFactors,
 };
 use crate::domain::Password;
 
 pub const PATH: &str = "/api/session";
+pub const TOTP: &str = "/api/session/totp";
 
 /// The session routes' state, as every request shares it.
-type Shared<P, S, H, T, U> = Arc<SessionApi<P, S, H, T, U>>;
+type Shared<P, S, H, T, U, Q, F> = Arc<SessionApi<P, S, H, T, U, Q, F>>;
 
 #[derive(Deserialize, ToSchema)]
 pub struct SignIn {
@@ -68,6 +71,33 @@ pub struct SignedOutAffordances {
     /// Offered only while sign-up is open.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sign_up: Option<Affordance>,
+}
+
+/// A session pending its second factor: it authorises nothing, and offers only what completes
+/// or ends it.
+#[derive(Serialize, ToSchema)]
+pub struct SecondFactorDueView {
+    #[serde(rename = "type")]
+    #[schema(example = "urn:vauban:problem:second-factor-required")]
+    pub kind: String,
+    pub detail: &'static str,
+    pub status: u16,
+    pub affordances: SecondFactorAffordances,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SecondFactorAffordances {
+    pub verify_totp: Affordance,
+    pub sign_out: Affordance,
+}
+
+/// What a request without a live session is told: to sign in, or to finish signing in.
+#[derive(Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum NoSessionView {
+    SignedOut(SignedOutView),
+    SecondFactorDue(SecondFactorDueView),
 }
 
 /// A transition the server offers: the request that takes it.
@@ -162,6 +192,38 @@ pub(super) fn view(principal: SignedInPrincipal) -> SessionView {
     }
 }
 
+fn second_factor_due(status: StatusCode) -> SecondFactorDueView {
+    SecondFactorDueView {
+        kind: "urn:vauban:problem:second-factor-required".to_owned(),
+        detail: "Type the code your authenticator shows to finish signing in.",
+        status: status.as_u16(),
+        affordances: SecondFactorAffordances {
+            verify_totp: Affordance::post(TOTP),
+            sign_out: Affordance::delete(PATH),
+        },
+    }
+}
+
+fn signed_in(signed_in: SignedIn) -> Response {
+    (
+        StatusCode::CREATED,
+        [(header::SET_COOKIE, cookie::set(&signed_in.secret))],
+        Json(view(signed_in.principal)),
+    )
+        .into_response()
+}
+
+fn throttled(wait: Duration) -> Response {
+    come_back_after(
+        wait,
+        Problem::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "sign-in-throttled",
+            "Too many attempts. Wait before trying again.",
+        ),
+    )
+}
+
 fn refused() -> Response {
     Problem::new(
         StatusCode::UNAUTHORIZED,
@@ -180,6 +242,9 @@ fn refused() -> Response {
     responses(
         (status = 201, description = "Signed in; the cookie is set", body = SessionView,
          headers(("Set-Cookie" = String, description = "The session cookie: HttpOnly, Secure, SameSite=Lax"))),
+        (status = 202, description = "The password is right and a second factor is due; the cookie is set to a session pending it",
+         body = SecondFactorDueView,
+         headers(("Set-Cookie" = String, description = "The pending session's cookie: HttpOnly, Secure, SameSite=Lax"))),
         (status = 401, description = "The name or the password is not right", body = Problem,
          content_type = "application/problem+json"),
         (status = 403, description = "Sent from another origin", body = Problem,
@@ -192,8 +257,16 @@ fn refused() -> Response {
          headers(("Retry-After" = u64, description = "Seconds to wait")))
     )
 )]
-pub async fn sign_in<P: Principals, S: Sessions, H: Passwords, T: SignInThrottle, U>(
-    State(api): State<Shared<P, S, H, T, U>>,
+pub async fn sign_in<
+    P: Principals,
+    S: Sessions,
+    H: Passwords,
+    T: SignInThrottle,
+    U,
+    Q: PendingSessions,
+    F: TotpFactors,
+>(
+    State(api): State<Shared<P, S, H, T, U, Q, F>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<SignIn>,
@@ -209,25 +282,23 @@ pub async fn sign_in<P: Principals, S: Sessions, H: Passwords, T: SignInThrottle
         &api.sessions,
         &api.passwords,
         &api.throttle,
+        SecondFactors {
+            pending: &api.pending,
+            totp: &api.totp,
+        },
         attempt,
     )
     .await;
     match signed_in {
-        Ok(signed_in) => (
-            StatusCode::CREATED,
-            [(header::SET_COOKIE, cookie::set(&signed_in.secret))],
-            Json(view(signed_in.principal)),
+        Ok(SignInStep::SignedIn(session)) => self::signed_in(session),
+        Ok(SignInStep::SecondFactorDue(pending)) => (
+            StatusCode::ACCEPTED,
+            [(header::SET_COOKIE, cookie::set(&pending))],
+            Json(second_factor_due(StatusCode::ACCEPTED)),
         )
             .into_response(),
         Err(SignInError::Refused) => refused(),
-        Err(SignInError::Throttled(wait)) => come_back_after(
-            wait,
-            Problem::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                "sign-in-throttled",
-                "Too many attempts. Wait before trying again.",
-            ),
-        ),
+        Err(SignInError::Throttled(wait)) => throttled(wait),
         Err(SignInError::Busy) => come_back_after(
             Duration::from_secs(1),
             Problem::new(
@@ -237,6 +308,68 @@ pub async fn sign_in<P: Principals, S: Sessions, H: Passwords, T: SignInThrottle
             ),
         ),
         Err(SignInError::Store(_)) => Problem::unavailable().into_response(),
+    }
+}
+
+/// Completes a session pending its second factor with a TOTP code; the cookie is set anew.
+#[utoipa::path(
+    post,
+    path = TOTP,
+    tag = "session",
+    request_body = TotpCode,
+    responses(
+        (status = 201, description = "Signed in; the cookie is set to a new session", body = SessionView,
+         headers(("Set-Cookie" = String, description = "The session cookie: HttpOnly, Secure, SameSite=Lax"))),
+        (status = 401, description = "The code is not right, or no session is pending", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 403, description = "Sent from another origin", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 429, description = "Too many attempts on the principal; the pending session has ended",
+         body = Problem, content_type = "application/problem+json",
+         headers(("Retry-After" = u64, description = "Seconds to wait")))
+    )
+)]
+pub async fn verify_totp<
+    P,
+    S: Sessions,
+    H,
+    T: SignInThrottle,
+    U,
+    Q: PendingSessions,
+    F: TotpFactors,
+>(
+    State(api): State<Shared<P, S, H, T, U, Q, F>>,
+    headers: HeaderMap,
+    Json(asked): Json<TotpCode>,
+) -> Response {
+    let Some(pending) = cookie::secret_of(&headers) else {
+        return Problem::session_required().into_response();
+    };
+    let attempt = TotpAttempt {
+        pending: &pending,
+        code: &asked.code,
+        now: SystemTime::now(),
+    };
+    let completed = application::complete_with_totp(
+        &api.pending,
+        &api.sessions,
+        &api.totp,
+        &api.keyring,
+        &api.throttle,
+        attempt,
+    )
+    .await;
+    match completed {
+        Ok(session) => signed_in(session),
+        Err(SecondStepError::NotPending) => Problem::session_required().into_response(),
+        Err(SecondStepError::Refused) => Problem::new(
+            StatusCode::UNAUTHORIZED,
+            "second-factor-refused",
+            "The code is not right.",
+        )
+        .into_response(),
+        Err(SecondStepError::Throttled(wait)) => throttled(wait),
+        Err(SecondStepError::Store(_)) => Problem::unavailable().into_response(),
     }
 }
 
@@ -252,19 +385,32 @@ pub(super) fn come_back_after(wait: Duration, problem: Problem) -> Response {
     tag = "session",
     responses(
         (status = 200, description = "The signed-in principal", body = SessionView),
-        (status = 401, description = "No session, or one that has ended, and what to do instead",
-         body = SignedOutView, content_type = "application/problem+json")
+        (status = 401, description = "No session, one that has ended, or one pending its second factor, and what to do instead",
+         body = NoSessionView, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, S: Sessions, H, T, U: SignUpSwitch>(
-    State(api): State<Shared<P, S, H, T, U>>,
+pub async fn read<P, S: Sessions, H, T, U: SignUpSwitch, Q: PendingSessions, F>(
+    State(api): State<Shared<P, S, H, T, U, Q, F>>,
     headers: HeaderMap,
 ) -> Response {
     let Some(secret) = cookie::secret_of(&headers) else {
         return signed_out(&api.sign_up).await;
     };
     match application::read_session(&api.sessions, api.lifetime, &secret).await {
-        Ok(Some(principal)) => Json(view(principal)).into_response(),
+        Ok(Some(principal)) => return Json(view(principal)).into_response(),
+        Ok(None) => {}
+        Err(_) => return Problem::unavailable().into_response(),
+    }
+    match application::read_pending_session(&api.pending, &secret).await {
+        Ok(Some(_)) => {
+            let status = StatusCode::UNAUTHORIZED;
+            (
+                status,
+                [(header::CONTENT_TYPE, "application/problem+json")],
+                Json(second_factor_due(status)),
+            )
+                .into_response()
+        }
         Ok(None) => signed_out(&api.sign_up).await,
         Err(_) => Problem::unavailable().into_response(),
     }
@@ -304,12 +450,14 @@ async fn signed_out(sign_up: &impl SignUpSwitch) -> Response {
          content_type = "application/problem+json")
     )
 )]
-pub async fn sign_out<P, S: Sessions, H, T, U>(
-    State(api): State<Shared<P, S, H, T, U>>,
+pub async fn sign_out<P, S: Sessions, H, T, U, Q: PendingSessions, F>(
+    State(api): State<Shared<P, S, H, T, U, Q, F>>,
     headers: HeaderMap,
 ) -> Response {
     if let Some(secret) = cookie::secret_of(&headers)
-        && application::sign_out(&api.sessions, &secret).await.is_err()
+        && application::sign_out(&api.sessions, &api.pending, &secret)
+            .await
+            .is_err()
     {
         return Problem::unavailable().into_response();
     }

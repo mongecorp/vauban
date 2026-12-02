@@ -7,7 +7,7 @@ use crate::domain::{Grant, PrincipalName};
 
 /// Authorisation standalone: a check is permitted when a grant says so, and denied otherwise
 ///. What anyone may read, every principal may read; the system writes for its
-/// housekeeping by rule.
+/// housekeeping by rule, and a principal writes its own credentials by rule.
 pub struct LocalAuthorisation<G> {
     grants: G,
 }
@@ -25,7 +25,7 @@ impl<G: Grants> Authorisation for LocalAuthorisation<G> {
         action: Action,
         resource: Resource,
     ) -> Result<Decision, AuthorisationError> {
-        if is_housekeeping(actor, action, resource) {
+        if is_housekeeping(actor, action, resource) || is_own_credentials(actor, action, resource) {
             return Ok(Decision::permitted(actor, action, resource));
         }
         let sufficient: Vec<Grant> = [actor, PrincipalId::ANONYMOUS]
@@ -49,6 +49,16 @@ impl<G: Grants> Authorisation for LocalAuthorisation<G> {
 /// since the system principal never signs in and holds no grant.
 fn is_housekeeping(actor: PrincipalId, action: Action, resource: Resource) -> bool {
     actor == PrincipalId::SYSTEM && action == Action::Write && resource.repository_id().is_some()
+}
+
+/// A principal enrolling or removing its own second factors, permitted by rule: no grant is
+/// needed, and none could reach another's. Neither the anonymous nor the system principal holds
+/// credentials of its own.
+fn is_own_credentials(actor: PrincipalId, action: Action, resource: Resource) -> bool {
+    action == Action::Write
+        && resource.principal_id() == Some(actor)
+        && actor != PrincipalId::ANONYMOUS
+        && actor != PrincipalId::SYSTEM
 }
 
 /// Makes the principal named the install's administrator: it administers the install, and by
@@ -115,4 +125,23 @@ pub async fn declare_repository_grants(
         grants.give(grant).await?;
     }
     Ok(unknown)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_anonymous_principal_holds_no_credentials_of_its_own() {
+        let anonymous = PrincipalId::ANONYMOUS;
+        let resource = Resource::principal(anonymous);
+        assert!(!is_own_credentials(anonymous, Action::Write, resource));
+    }
+
+    #[test]
+    fn the_system_principal_holds_no_credentials_of_its_own() {
+        let system = PrincipalId::SYSTEM;
+        let resource = Resource::principal(system);
+        assert!(!is_own_credentials(system, Action::Write, resource));
+    }
 }

@@ -16,6 +16,8 @@ pub enum AuditCode {
     SignUpDeclined,
     SignUpRequested,
     TagMoveRefused,
+    TotpEnrolled,
+    TotpRemoved,
 }
 
 impl AuditCode {
@@ -30,6 +32,8 @@ impl AuditCode {
             Self::SignUpDeclined => "sign_up_declined",
             Self::SignUpRequested => "sign_up_requested",
             Self::TagMoveRefused => "tag_move_refused",
+            Self::TotpEnrolled => "totp_enrolled",
+            Self::TotpRemoved => "totp_removed",
         }
     }
 }

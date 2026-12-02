@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM pending_session\n             WHERE created_at < now() - make_interval(secs => $1::bigint / 1000000.0)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "29f9066f411defb8da42306ac6cd13dc14b79aaa3e972dca91eecdb74cc0f3f6"
+}

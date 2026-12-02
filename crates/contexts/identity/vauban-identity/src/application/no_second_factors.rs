@@ -1,0 +1,88 @@
+use std::time::Duration;
+
+use vauban_identity_contract::PrincipalId;
+
+use super::{EnrolledTotp, HeldPendingSession, IdentityStoreError, PendingSessions, TotpFactors};
+use crate::domain::{SealedTotpSecret, SessionHash, TimeStep};
+
+/// An install where no principal holds a second factor, so no session is ever pending one.
+pub struct NoSecondFactors;
+
+impl PendingSessions for NoSecondFactors {
+    async fn open(&self, _: &SessionHash, _: PrincipalId) -> Result<(), IdentityStoreError> {
+        Err(IdentityStoreError(
+            "no session is pending where no second factor is kept".to_owned(),
+        ))
+    }
+
+    async fn find(
+        &self,
+        _: &SessionHash,
+    ) -> Result<Option<HeldPendingSession>, IdentityStoreError> {
+        Ok(None)
+    }
+
+    async fn close(&self, _: &SessionHash) -> Result<(), IdentityStoreError> {
+        Ok(())
+    }
+
+    async fn close_older_than(&self, _: Duration) -> Result<u64, IdentityStoreError> {
+        Ok(0)
+    }
+}
+
+impl TotpFactors for NoSecondFactors {
+    async fn await_confirmation(
+        &self,
+        _: PrincipalId,
+        _: uuid::Uuid,
+        _: &SealedTotpSecret,
+    ) -> Result<(), IdentityStoreError> {
+        Err(IdentityStoreError("no second factor is kept".to_owned()))
+    }
+
+    async fn awaiting(
+        &self,
+        _: PrincipalId,
+        _: uuid::Uuid,
+    ) -> Result<Option<SealedTotpSecret>, IdentityStoreError> {
+        Ok(None)
+    }
+
+    async fn confirm(
+        &self,
+        _: PrincipalId,
+        _: uuid::Uuid,
+        _: TimeStep,
+    ) -> Result<bool, IdentityStoreError> {
+        Ok(false)
+    }
+
+    async fn enrolled(&self, _: PrincipalId) -> Result<Vec<EnrolledTotp>, IdentityStoreError> {
+        Ok(Vec::new())
+    }
+
+    async fn use_step(&self, _: uuid::Uuid, _: TimeStep) -> Result<bool, IdentityStoreError> {
+        Ok(false)
+    }
+
+    async fn remove(&self, _: PrincipalId, _: uuid::Uuid) -> Result<bool, IdentityStoreError> {
+        Ok(false)
+    }
+
+    async fn sealed_under_another_key(
+        &self,
+        _: &str,
+    ) -> Result<Vec<(uuid::Uuid, SealedTotpSecret)>, IdentityStoreError> {
+        Ok(Vec::new())
+    }
+
+    async fn reseal(
+        &self,
+        _: uuid::Uuid,
+        _: &SealedTotpSecret,
+        _: &SealedTotpSecret,
+    ) -> Result<bool, IdentityStoreError> {
+        Ok(false)
+    }
+}
