@@ -35,6 +35,10 @@ pub enum Signing {
     Hs256,
     /// RS256 under a key the provider never published.
     UnpublishedKey,
+    /// RS256 under the key the provider rotated in, named by a `kid` it published since.
+    RotatedKey,
+    /// RS256 under a key it never published, which the header says to fetch from elsewhere.
+    KeyNamedByJku,
 }
 
 /// An authorisation the provider granted, as the browser's redirect asked for it.
@@ -61,6 +65,8 @@ struct Issued {
     granted: HashMap<String, Granted>,
     exchanges: Vec<Exchange>,
     tokens: Vec<String>,
+    key_fetches: usize,
+    has_rotated: bool,
 }
 
 #[derive(Clone)]
@@ -96,25 +102,36 @@ fn encode(value: &Value) -> String {
     URL_SAFE_NO_PAD.encode(value.to_string())
 }
 
-fn jwks() -> Value {
+fn jwks(has_rotated: bool) -> Value {
     let rsa = rsa_key(0).to_public_key();
     let point = ec_key().verifying_key().to_sec1_point(false);
     let coordinate = |bytes: Option<&_>| -> String {
         let bytes: &[u8] = AsRef::<[u8]>::as_ref(bytes.expect("an uncompressed point"));
         URL_SAFE_NO_PAD.encode(bytes)
     };
-    json!({ "keys": [
+    let mut keys = json!({ "keys": [
         { "kty": "RSA", "use": "sig", "alg": "RS256", "kid": "rsa",
           "n": URL_SAFE_NO_PAD.encode(rsa.n_bytes()),
           "e": URL_SAFE_NO_PAD.encode(rsa.e_bytes()) },
         { "kty": "EC", "use": "sig", "alg": "ES256", "kid": "ec", "crv": "P-256",
           "x": coordinate(point.x()), "y": coordinate(point.y()) },
-    ]})
+    ]});
+    if has_rotated {
+        let rotated = rsa_key(1).to_public_key();
+        keys["keys"].as_array_mut().expect("a key list").push(json!(
+            { "kty": "RSA", "use": "sig", "alg": "RS256", "kid": "rsa-rotated",
+              "n": URL_SAFE_NO_PAD.encode(rotated.n_bytes()),
+              "e": URL_SAFE_NO_PAD.encode(rotated.e_bytes()) }
+        ));
+    }
+    keys
 }
 
 fn sign(signing: Signing, claims: &Value) -> String {
     let (alg, kid) = match signing {
         Signing::Rs256 | Signing::UnpublishedKey => ("RS256", Some("rsa")),
+        Signing::RotatedKey => ("RS256", Some("rsa-rotated")),
+        Signing::KeyNamedByJku => ("RS256", Some("elsewhere")),
         Signing::Es256 => ("ES256", Some("ec")),
         Signing::Unsigned => ("none", None),
         Signing::Hs256 => ("HS256", None),
@@ -123,10 +140,15 @@ fn sign(signing: Signing, claims: &Value) -> String {
     if let Some(kid) = kid {
         header["kid"] = json!(kid);
     }
+    if signing == Signing::KeyNamedByJku {
+        header["jku"] = json!("https://attacker.example/keys");
+    }
     let input = format!("{}.{}", encode(&header), encode(claims));
     let signature = match signing {
         Signing::Rs256 => rsa_signature(0, &input),
-        Signing::UnpublishedKey => rsa_signature(1, &input),
+        Signing::UnpublishedKey | Signing::RotatedKey | Signing::KeyNamedByJku => {
+            rsa_signature(1, &input)
+        }
         Signing::Es256 => {
             let signature: p256::ecdsa::Signature = ec_key().sign(input.as_bytes());
             signature.to_bytes().to_vec()
@@ -159,6 +181,8 @@ impl FakeProvider {
                 granted: HashMap::new(),
                 exchanges: Vec::new(),
                 tokens: Vec::new(),
+                key_fetches: 0,
+                has_rotated: false,
             })),
         }
     }
@@ -180,7 +204,7 @@ impl FakeProvider {
         };
         let app = Router::new()
             .route("/.well-known/openid-configuration", get(discovery))
-            .route("/keys", get(|| async { Json(jwks()) }))
+            .route("/keys", get(keys))
             .route("/token", post(token))
             .with_state(provider.clone());
         let app = Router::new().nest(&realm, app);
@@ -194,6 +218,18 @@ impl FakeProvider {
             issuer: "http://127.0.0.1:9".to_owned(),
             ..Self::idle()
         }
+    }
+
+    /// Publishes a new key beside the old ones, and signs with it from now on.
+    pub fn rotate_key(&self) {
+        let mut issued = self.issued.lock().unwrap();
+        issued.has_rotated = true;
+        issued.signing = Signing::RotatedKey;
+    }
+
+    /// How many times anyone fetched the provider's keys.
+    pub fn key_fetches(&self) -> usize {
+        self.issued.lock().unwrap().key_fetches
     }
 
     pub fn sign_with(&self, signing: Signing) {
@@ -249,6 +285,12 @@ impl FakeProvider {
     pub fn tokens(&self) -> Vec<String> {
         self.issued.lock().unwrap().tokens.clone()
     }
+}
+
+async fn keys(State(provider): State<FakeProvider>) -> Json<Value> {
+    let mut issued = provider.issued.lock().unwrap();
+    issued.key_fetches += 1;
+    Json(jwks(issued.has_rotated))
 }
 
 async fn discovery(State(provider): State<FakeProvider>) -> Json<Value> {

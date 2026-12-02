@@ -844,6 +844,42 @@ async fn a_token_carrying_no_nonce_is_refused() {
     assert_refused(&answer, StatusCode::UNAUTHORIZED, "provider-token-refused");
 }
 
+// The provider's keys: kept, fetched again once for a key not yet known, and only from its
+// published key set.
+
+#[tokio::test]
+async fn the_providers_keys_are_fetched_once_for_many_sign_ins() {
+    let install = install().await;
+
+    signed_in_principal(&install).await;
+    signed_in_principal(&install).await;
+
+    assert_eq!(install.provider.key_fetches(), 1);
+}
+
+#[tokio::test]
+async fn a_key_the_provider_rotated_in_is_fetched_once_and_accepted() {
+    let install = install().await;
+    signed_in_principal(&install).await;
+    install.provider.rotate_key();
+
+    let answer = sign_in(&install).await;
+
+    assert_eq!(answer.status, StatusCode::SEE_OTHER, "{}", answer.text);
+    assert_eq!(install.provider.key_fetches(), 2);
+}
+
+#[tokio::test]
+async fn a_token_naming_its_key_by_url_is_refused_after_one_fetch_of_the_published_keys() {
+    let install = install().await;
+    install.provider.sign_with(Signing::KeyNamedByJku);
+
+    let answer = sign_in(&install).await;
+
+    assert_refused(&answer, StatusCode::UNAUTHORIZED, "provider-token-refused");
+    assert_eq!(install.provider.key_fetches(), 2);
+}
+
 // No provider token reaches the browser, and none is kept.
 
 #[tokio::test]
