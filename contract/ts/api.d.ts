@@ -2831,7 +2831,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The provider asserted no second factor the install requires, or offered no valid name */
+            /** @description The provider asserted no second factor the install requires, offered no valid name, or names a principal not active */
             403: {
                 headers: {
                     [name: string]: unknown;

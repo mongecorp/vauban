@@ -2285,7 +2285,7 @@
             }
           },
           "403": {
-            "description": "The provider asserted no second factor the install requires, or offered no valid name",
+            "description": "The provider asserted no second factor the install requires, offered no valid name, or names a principal not active",
             "content": {
               "application/problem+json": {
                 "schema": {

@@ -604,7 +604,7 @@ pub trait ProviderPrincipals: Send + Sync {
     fn find(
         &self,
         identity: &ExternalIdentity,
-    ) -> impl Future<Output = Result<Option<SignedInPrincipal>, IdentityStoreError>> + Send;
+    ) -> impl Future<Output = Result<Option<ProviderPrincipal>, IdentityStoreError>> + Send;
 
     /// Creates an active principal keyed by the identity, unless another principal holds the name.
     fn create(
@@ -612,6 +612,13 @@ pub trait ProviderPrincipals: Send + Sync {
         identity: &ExternalIdentity,
         name: &PrincipalName,
     ) -> impl Future<Output = Result<ProviderCreation, IdentityStoreError>> + Send;
+}
+
+/// A principal first seen through the identity provider, and whether it may sign in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderPrincipal {
+    pub principal: SignedInPrincipal,
+    pub is_active: bool,
 }
 
 /// How creating a principal through the identity provider ended.

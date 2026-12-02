@@ -433,6 +433,39 @@ async fn a_first_sign_in_is_audited_as_a_principal_created_through_the_provider(
 }
 
 #[tokio::test]
+async fn a_name_a_local_principal_holds_is_refused_even_with_a_matching_verified_email() {
+    let install = install().await;
+    local_principal(&install, &install.name).await;
+    let email = format!("{}@example.com", install.name);
+    install.provider.claim("email", json!(email));
+    install.provider.claim("email_verified", json!(true));
+
+    let answer = sign_in(&install).await;
+
+    assert_refused(&answer, StatusCode::CONFLICT, "provider-name-taken");
+}
+
+#[tokio::test]
+async fn a_provider_principal_no_longer_active_is_refused() {
+    let install = install().await;
+    let principal = signed_in_principal(&install).await;
+    let id: uuid::Uuid = principal["id"].as_str().unwrap().parse().unwrap();
+    sqlx::query("UPDATE principal SET state = 'pre_activated' WHERE id = $1")
+        .bind(id)
+        .execute(&install.pool)
+        .await
+        .unwrap();
+
+    let answer = sign_in(&install).await;
+
+    assert_refused(
+        &answer,
+        StatusCode::FORBIDDEN,
+        "provider-principal-inactive",
+    );
+}
+
+#[tokio::test]
 async fn a_provider_principal_cannot_sign_in_with_a_password() {
     let install = install().await;
     signed_in_principal(&install).await;

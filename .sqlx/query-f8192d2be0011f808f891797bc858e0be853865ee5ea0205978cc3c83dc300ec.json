@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT principal.id, principal.name\n             FROM provider_identity JOIN principal ON principal.id = provider_identity.principal_id\n             WHERE provider_identity.issuer = $1 AND provider_identity.subject = $2",
+  "query": "SELECT principal.id, principal.name, principal.state = 'active' AS \"is_active!\"\n             FROM provider_identity JOIN principal ON principal.id = provider_identity.principal_id\n             WHERE provider_identity.issuer = $1 AND provider_identity.subject = $2",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,12 @@
             "name": "name"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "is_active!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -34,8 +40,9 @@
     },
     "nullable": [
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "9077fa2eb1d44cdd756f4fa8bb0d759436eb490a6fa3db85b71055accd118184"
+  "hash": "f8192d2be0011f808f891797bc858e0be853865ee5ea0205978cc3c83dc300ec"
 }
