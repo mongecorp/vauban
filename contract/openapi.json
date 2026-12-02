@@ -1459,6 +1459,146 @@
         }
       }
     },
+    "/api/session/passkey": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Completes the pending session with a passkey's answer to its challenge.",
+        "operationId": "answer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyAssertion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Signed in",
+            "headers": {
+              "set-cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The session cookie, under a new secret"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session pending, or the passkey did not prove it: no user verification, another origin, a counter gone backwards, a challenge already answered or past its time",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts on the principal; the pending session has ended",
+            "headers": {
+              "retry-after": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No public URL is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/session/passkey-challenge": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Challenges the pending principal's passkeys; the challenge is kept for this pending session\nalone, for five minutes.",
+        "operationId": "challenge",
+        "responses": {
+          "200": {
+            "description": "The challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyChallengeView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session pending, or none of its principal's passkeys to challenge",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No public URL is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/session/recovery-code": {
       "post": {
         "tags": [
@@ -2290,6 +2430,26 @@
         ],
         "description": "What a request without a live session is told: to sign in, or to finish signing in."
       },
+      "PasskeyAssertion": {
+        "type": "object",
+        "description": "What `navigator.credentials.get` answered, as WebAuthn encodes it."
+      },
+      "PasskeyChallengeView": {
+        "type": "object",
+        "description": "A challenge to the pending principal's passkeys: the options for `navigator.credentials.get`,\nand where to post what it answers.",
+        "required": [
+          "options",
+          "verify"
+        ],
+        "properties": {
+          "options": {
+            "type": "object"
+          },
+          "verify": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
       "PasskeyCredential": {
         "type": "object",
         "description": "What `navigator.credentials.create` answered, as WebAuthn encodes it."
@@ -2449,7 +2609,6 @@
       "SecondFactorAffordances": {
         "type": "object",
         "required": [
-          "verifyTotp",
           "useRecoveryCode",
           "signOut"
         ],
@@ -2457,11 +2616,30 @@
           "signOut": {
             "$ref": "#/components/schemas/Affordance"
           },
+          "usePasskey": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Offered to a principal holding a passkey: its challenge, which says where to answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "useRecoveryCode": {
             "$ref": "#/components/schemas/Affordance"
           },
           "verifyTotp": {
-            "$ref": "#/components/schemas/Affordance"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Offered to a principal holding a TOTP factor."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

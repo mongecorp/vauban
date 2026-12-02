@@ -2,8 +2,9 @@ use std::fmt;
 use std::str::FromStr;
 
 pub use webauthn_rs::prelude::{
-    CreationChallengeResponse, CredentialID, Passkey, PasskeyRegistration,
-    RegisterPublicKeyCredential,
+    AuthenticationResult, CreationChallengeResponse, CredentialID, Passkey, PasskeyAuthentication,
+    PasskeyRegistration, PublicKeyCredential, RegisterPublicKeyCredential,
+    RequestChallengeResponse,
 };
 use webauthn_rs::prelude::{Url, Webauthn, WebauthnBuilder, WebauthnError};
 
@@ -64,6 +65,26 @@ impl PasskeyRelyingParty {
         Ok(self
             .webauthn
             .finish_passkey_registration(credential, ceremony)?)
+    }
+
+    /// Challenges the holder of one of these passkeys to prove it, verifying its user.
+    pub fn begin_authentication(
+        &self,
+        passkeys: &[Passkey],
+    ) -> Result<(RequestChallengeResponse, PasskeyAuthentication), PasskeyRefused> {
+        Ok(self.webauthn.start_passkey_authentication(passkeys)?)
+    }
+
+    /// Verifies the answer to the challenge, refusing one whose counter has not moved on from
+    /// the counter the challenge was begun with.
+    pub fn finish_authentication(
+        &self,
+        credential: &PublicKeyCredential,
+        ceremony: &PasskeyAuthentication,
+    ) -> Result<AuthenticationResult, PasskeyRefused> {
+        Ok(self
+            .webauthn
+            .finish_passkey_authentication(credential, ceremony)?)
     }
 }
 

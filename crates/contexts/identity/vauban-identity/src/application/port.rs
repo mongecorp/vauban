@@ -199,6 +199,15 @@ pub trait Passkeys: Send + Sync {
         passkey: &Passkey,
     ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
 
+    /// Keeps the passkey as its last use left it, if `counter` moved on from the counter kept, or
+    /// both are 0 for an authenticator that never counts; answers whether it did.
+    fn record_use(
+        &self,
+        id: uuid::Uuid,
+        passkey: &Passkey,
+        counter: u32,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+
     /// Removes the principal's passkey of that id; answers whether it held one.
     fn remove(
         &self,

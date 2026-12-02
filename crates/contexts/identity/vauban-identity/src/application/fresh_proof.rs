@@ -79,9 +79,18 @@ impl<F: TotpFactors, P: Passkeys, T: SignInThrottle> FreshProofCheck<'_, F, P, T
     }
 
     async fn held_by(&self, principal: PrincipalId) -> Result<HeldFactorKinds, IdentityStoreError> {
-        Ok(HeldFactorKinds {
-            totp: !self.factors.enrolled(principal).await?.is_empty(),
-            passkey: !self.passkeys.enrolled(principal).await?.is_empty(),
-        })
+        held_factor_kinds(self.factors, self.passkeys, principal).await
     }
+}
+
+/// Which kinds of second factor the principal holds.
+pub async fn held_factor_kinds(
+    factors: &impl TotpFactors,
+    passkeys: &impl Passkeys,
+    principal: PrincipalId,
+) -> Result<HeldFactorKinds, IdentityStoreError> {
+    Ok(HeldFactorKinds {
+        totp: !factors.enrolled(principal).await?.is_empty(),
+        passkey: !passkeys.enrolled(principal).await?.is_empty(),
+    })
 }

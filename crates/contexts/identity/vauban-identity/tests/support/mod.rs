@@ -1,11 +1,12 @@
-//! A software passkey: an ES256 key behind a WebAuthn authenticator whose user verification the
-//! specifications control.
+//! A software passkey: an ES256 key behind a WebAuthn authenticator whose counter and user
+//! verification the specifications control.
 
 use std::collections::BTreeMap;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use p256::ecdsa::SigningKey;
+use p256::ecdsa::signature::Signer;
+use p256::ecdsa::{Signature, SigningKey};
 use serde_cbor_2::Value as Cbor;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -18,6 +19,7 @@ pub struct SoftPasskey {
     key: SigningKey,
     credential_id: Vec<u8>,
     counter: u32,
+    step: u32,
     verifies_user: bool,
 }
 
@@ -37,8 +39,26 @@ impl SoftPasskey {
             key: SigningKey::from_slice(&random::<32>()).expect("32 random bytes are a key"),
             credential_id: random::<16>().to_vec(),
             counter: 0,
+            step: 1,
             verifies_user: true,
         }
+    }
+
+    /// An authenticator that reports a counter of 0 every time, as many passkeys do.
+    pub fn never_counting() -> Self {
+        Self {
+            step: 0,
+            ..Self::counting()
+        }
+    }
+
+    /// Sets the counter back, so the next assertion reports `counter` plus one step.
+    pub fn rewind_to(&mut self, counter: u32) {
+        self.counter = counter;
+    }
+
+    pub fn stop_verifying_its_user(&mut self) {
+        self.verifies_user = false;
     }
 
     pub fn not_verifying_its_user() -> Self {
@@ -112,6 +132,32 @@ impl SoftPasskey {
             "response": {
                 "attestationObject": URL_SAFE_NO_PAD.encode(attestation),
                 "clientDataJSON": URL_SAFE_NO_PAD.encode(client_data),
+            },
+        })
+    }
+
+    /// Answers an authentication's options, as a browser would post them, from `origin`; the
+    /// counter steps first.
+    pub fn assert(&mut self, options: &Value, origin: &str) -> Value {
+        let options = &options["publicKey"];
+        self.counter += self.step;
+        let rp_id = text(&options["rpId"]);
+        let mut authenticator_data = Sha256::digest(rp_id.as_bytes()).to_vec();
+        authenticator_data.push(self.flags());
+        authenticator_data.extend(self.counter.to_be_bytes());
+        let client_data = Self::client_data("webauthn.get", &options["challenge"], origin);
+        let mut signed = authenticator_data.clone();
+        signed.extend(Sha256::digest(&client_data));
+        let signature: Signature = self.key.sign(&signed);
+        json!({
+            "id": self.credential_id_text(),
+            "rawId": self.credential_id_text(),
+            "type": "public-key",
+            "response": {
+                "authenticatorData": URL_SAFE_NO_PAD.encode(authenticator_data),
+                "clientDataJSON": URL_SAFE_NO_PAD.encode(client_data),
+                "signature": URL_SAFE_NO_PAD.encode(signature.to_der().as_bytes()),
+                "userHandle": null,
             },
         })
     }

@@ -20,8 +20,9 @@ pub use chosen_password::{
 pub use grant::{Grant, InvalidGrant};
 pub use invitation::{INVITATION_LIFETIME, InvitationHash, InvitationSecret};
 pub use passkey_relying_party::{
-    CreationChallengeResponse, CredentialID, InvalidPublicUrl, Passkey, PasskeyRefused,
-    PasskeyRegistration, PasskeyRelyingParty, RegisterPublicKeyCredential,
+    AuthenticationResult, CreationChallengeResponse, CredentialID, InvalidPublicUrl, Passkey,
+    PasskeyAuthentication, PasskeyRefused, PasskeyRegistration, PasskeyRelyingParty,
+    PublicKeyCredential, RegisterPublicKeyCredential, RequestChallengeResponse,
 };
 pub use password::{Password, PasswordHash};
 pub use principal_name::{InvalidPrincipalName, PrincipalName};
