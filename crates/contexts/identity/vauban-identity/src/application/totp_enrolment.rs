@@ -1,0 +1,119 @@
+use std::time::SystemTime;
+
+use vauban_identity_contract::PrincipalId;
+
+use super::{EnrolledTotp, IdentityStoreError, TotpFactors};
+use crate::domain::{NoTotpKey, TotpKeyring, TotpSecret};
+
+/// A TOTP factor awaiting its first code, with the secret shown this once.
+#[derive(Debug)]
+pub struct TotpEnrolment {
+    pub factor: uuid::Uuid,
+    pub secret: TotpSecret,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum TotpEnrolmentError {
+    #[error(transparent)]
+    NoKey(#[from] NoTotpKey),
+    /// No factor of the principal's awaits a code by that id.
+    #[error("no TOTP factor awaits confirmation by that id")]
+    NotAwaiting,
+    #[error("the code is not right")]
+    WrongCode,
+    #[error("the principal holds no TOTP factor by that id")]
+    NoSuchFactor,
+    #[error(transparent)]
+    Store(#[from] IdentityStoreError),
+}
+
+/// Starts enrolling a TOTP factor: a new secret, kept sealed until its first code confirms it.
+pub async fn begin_totp_enrolment(
+    factors: &impl TotpFactors,
+    keyring: &TotpKeyring,
+    principal: PrincipalId,
+) -> Result<TotpEnrolment, TotpEnrolmentError> {
+    let factor = uuid::Uuid::now_v7();
+    let secret = TotpSecret::generate();
+    let sealed = keyring.seal(factor, &secret)?;
+    factors
+        .await_confirmation(principal, factor, &sealed)
+        .await?;
+    Ok(TotpEnrolment { factor, secret })
+}
+
+/// Enrols the awaiting factor once a code of its secret proves the authenticator holds it.
+pub async fn confirm_totp_enrolment(
+    factors: &impl TotpFactors,
+    keyring: &TotpKeyring,
+    principal: PrincipalId,
+    factor: uuid::Uuid,
+    code: &str,
+    now: SystemTime,
+) -> Result<(), TotpEnrolmentError> {
+    let sealed = factors
+        .awaiting(principal, factor)
+        .await?
+        .ok_or(TotpEnrolmentError::NotAwaiting)?;
+    let secret = keyring
+        .open(factor, &sealed)
+        .ok_or(TotpEnrolmentError::NotAwaiting)?;
+    let step = secret
+        .matching_step(code, now, None)
+        .ok_or(TotpEnrolmentError::WrongCode)?;
+    if !factors.confirm(principal, factor, step).await? {
+        return Err(TotpEnrolmentError::NotAwaiting);
+    }
+    Ok(())
+}
+
+/// The principal's enrolled TOTP factors.
+pub async fn totp_factors(
+    factors: &impl TotpFactors,
+    principal: PrincipalId,
+) -> Result<Vec<EnrolledTotp>, IdentityStoreError> {
+    factors.enrolled(principal).await
+}
+
+pub async fn remove_totp_factor(
+    factors: &impl TotpFactors,
+    principal: PrincipalId,
+    factor: uuid::Uuid,
+) -> Result<(), TotpEnrolmentError> {
+    if !factors.remove(principal, factor).await? {
+        return Err(TotpEnrolmentError::NoSuchFactor);
+    }
+    Ok(())
+}
+
+/// How resealing ended: how many secrets moved to the newest key, and how many no key on the
+/// ring opens any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Resealing {
+    pub resealed: u64,
+    pub unopened: u64,
+}
+
+/// Reseals every TOTP secret under the newest key, so an older one can leave the ring.
+pub async fn reseal_totp_secrets(
+    factors: &impl TotpFactors,
+    keyring: &TotpKeyring,
+) -> Result<Resealing, IdentityStoreError> {
+    let Some(newest) = keyring.newest() else {
+        return Ok(Resealing::default());
+    };
+    let mut resealing = Resealing::default();
+    for (factor, was) in factors.sealed_under_another_key(newest).await? {
+        let Some(secret) = keyring.open(factor, &was) else {
+            resealing.unopened += 1;
+            continue;
+        };
+        let sealed = keyring
+            .seal(factor, &secret)
+            .expect("a keyring with a newest key seals");
+        if factors.reseal(factor, &was, &sealed).await? {
+            resealing.resealed += 1;
+        }
+    }
+    Ok(resealing)
+}

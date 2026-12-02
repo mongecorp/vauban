@@ -70,6 +70,11 @@ impl ThrottleKey {
         Self::of(b"sign-up", &address.0)
     }
 
+    /// The second steps a principal is tried with, counted apart from its name's sign-ins.
+    pub fn for_second_step_of(principal: uuid::Uuid) -> Self {
+        Self::of(b"second-step", principal.as_bytes())
+    }
+
     fn of(kind: &[u8], value: &[u8]) -> Self {
         let mut hash = Sha256::new();
         hash.update(kind);

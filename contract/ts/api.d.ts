@@ -76,6 +76,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/second-factors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller's second factors. */
+        get: operations["list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/second-factors/totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Begins enrolling a TOTP factor: its secret, shown this once, awaiting a first code. */
+        post: operations["begin_totp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/second-factors/totp/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Removes one of the caller's TOTP factors. */
+        delete: operations["remove_totp"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/second-factors/totp/{id}/confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enrols the awaiting TOTP factor with a code its authenticator shows. */
+        post: operations["confirm_totp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/service-accounts": {
         parameters: {
             query?: never;
@@ -143,6 +211,23 @@ export interface paths {
         post: operations["sign_in"];
         /** Signs out: the session ends everywhere, at once. */
         delete: operations["sign_out"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/session/totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Completes a session pending its second factor with a TOTP code; the cookie is set anew. */
+        post: operations["verify_totp"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -346,6 +431,8 @@ export interface components {
             secret: string;
             token: components["schemas"]["TokenView"];
         };
+        /** @description What a request without a live session is told: to sign in, or to finish signing in. */
+        NoSessionView: components["schemas"]["SignedOutView"] | components["schemas"]["SecondFactorDueView"];
         /** @description An RFC 9457 problem: a stable `type`, and a `detail` a person can read. */
         Problem: {
             detail: string;
@@ -370,6 +457,27 @@ export interface components {
             action: components["schemas"]["ScopeAction"];
             /** @example team-a/api */
             repository: string;
+        };
+        SecondFactorAffordances: {
+            signOut: components["schemas"]["Affordance"];
+            verifyTotp: components["schemas"]["Affordance"];
+        };
+        /**
+         * @description A session pending its second factor: it authorises nothing, and offers only what completes
+         *     or ends it.
+         */
+        SecondFactorDueView: {
+            affordances: components["schemas"]["SecondFactorAffordances"];
+            detail: string;
+            /** Format: int32 */
+            status: number;
+            /** @example urn:vauban:problem:second-factor-required */
+            type: string;
+        };
+        /** @description The caller's second factors, and how to enrol another. */
+        SecondFactorsView: {
+            enrolTotp: components["schemas"]["Affordance"];
+            totp: components["schemas"]["TotpFactorView"][];
         };
         ServiceAccountAffordances: {
             mintToken: components["schemas"]["Affordance"];
@@ -462,6 +570,31 @@ export interface components {
         TokensView: {
             affordances: components["schemas"]["TokensAffordances"];
             tokens: components["schemas"]["TokenView"][];
+        };
+        TotpCode: {
+            /** @example 123456 */
+            code: string;
+        };
+        /** @description A TOTP factor awaiting its first code, with its secret shown this once. */
+        TotpEnrolmentView: {
+            confirm: components["schemas"]["Affordance"];
+            /** Format: uuid */
+            id: string;
+            /** @description The secret, base32, for an authenticator app given it by hand. */
+            secret: string;
+            /** @description The `otpauth://` URI, for an authenticator app given it as a QR code. */
+            uri: string;
+        };
+        /** @description An enrolled TOTP factor, never its secret. */
+        TotpFactorView: {
+            /**
+             * Format: int64
+             * @description Seconds since the Unix epoch.
+             */
+            enrolledAt: number;
+            /** Format: uuid */
+            id: string;
+            remove: components["schemas"]["Affordance"];
         };
         /** @description A chosen password refused: the rule it failed, and what the estimator suggests. */
         WeakPasswordProblem: {
@@ -718,6 +851,191 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's second factors, never their secrets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecondFactorsView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    begin_totp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The factor awaits its first code */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpEnrolmentView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sent from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No TOTP key is configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_totp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The factor */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sent from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller holds no factor by that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirm_totp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The factor awaiting its first code */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpCode"];
+            };
+        };
+        responses: {
+            /** @description Enrolled */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sent from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No factor of the caller's awaits a code by that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The code is not right */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -981,13 +1299,13 @@ export interface operations {
                     "application/json": components["schemas"]["SessionView"];
                 };
             };
-            /** @description No session, or one that has ended, and what to do instead */
+            /** @description No session, one that has ended, or one pending its second factor, and what to do instead */
             401: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["SignedOutView"];
+                    "application/problem+json": components["schemas"]["NoSessionView"];
                 };
             };
         };
@@ -1014,6 +1332,17 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description The password is right and a second factor is due; the cookie is set to a session pending it */
+            202: {
+                headers: {
+                    /** @description The pending session's cookie: HttpOnly, Secure, SameSite=Lax */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecondFactorDueView"];
                 };
             };
             /** @description The name or the password is not right */
@@ -1077,6 +1406,61 @@ export interface operations {
             /** @description Sent from another origin */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    verify_totp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpCode"];
+            };
+        };
+        responses: {
+            /** @description Signed in; the cookie is set to a new session */
+            201: {
+                headers: {
+                    /** @description The session cookie: HttpOnly, Secure, SameSite=Lax */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description The code is not right, or no session is pending */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sent from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts on the principal; the pending session has ended */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {

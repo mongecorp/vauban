@@ -1,0 +1,262 @@
+//! `/api/second-factors`: the signed-in principal's own second factors (SAD §4.6.7).
+
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use super::session::{Affordance, Problem};
+use super::{SecondFactorsApi, cookie};
+use crate::application::{self, Sessions, SignedInPrincipal, TotpEnrolmentError, TotpFactors};
+
+pub const SECOND_FACTORS: &str = "/api/second-factors";
+pub const TOTP_FACTORS: &str = "/api/second-factors/totp";
+pub const TOTP_FACTOR: &str = "/api/second-factors/totp/{id}";
+pub const TOTP_CONFIRMATION: &str = "/api/second-factors/totp/{id}/confirmation";
+
+/// The second-factor routes' state, as every request shares it.
+type Shared<S, F> = Arc<SecondFactorsApi<S, F>>;
+
+/// The caller's second factors, and how to enrol another.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SecondFactorsView {
+    pub totp: Vec<TotpFactorView>,
+    pub enrol_totp: Affordance,
+}
+
+/// An enrolled TOTP factor, never its secret.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpFactorView {
+    pub id: uuid::Uuid,
+    /// Seconds since the Unix epoch.
+    pub enrolled_at: u64,
+    pub remove: Affordance,
+}
+
+/// A TOTP factor awaiting its first code, with its secret shown this once.
+#[derive(Serialize, ToSchema)]
+pub struct TotpEnrolmentView {
+    pub id: uuid::Uuid,
+    /// The secret, base32, for an authenticator app given it by hand.
+    pub secret: String,
+    /// The `otpauth://` URI, for an authenticator app given it as a QR code.
+    pub uri: String,
+    pub confirm: Affordance,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct TotpCode {
+    #[schema(example = "123456")]
+    pub code: String,
+}
+
+impl<S: Sessions, F> SecondFactorsApi<S, F> {
+    /// The principal the request's session belongs to.
+    async fn caller(&self, headers: &HeaderMap) -> Result<SignedInPrincipal, Problem> {
+        let Some(secret) = cookie::secret_of(headers) else {
+            return Err(Problem::session_required());
+        };
+        match application::read_session(&self.sessions, self.lifetime, &secret).await {
+            Ok(Some(principal)) => Ok(principal),
+            Ok(None) => Err(Problem::session_required()),
+            Err(_) => Err(unavailable()),
+        }
+    }
+}
+
+fn unavailable() -> Problem {
+    Problem::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "identity-unavailable",
+        "Second factors are unavailable for now.",
+    )
+}
+
+fn refused(error: TotpEnrolmentError) -> Problem {
+    let (status, kind, detail) = match error {
+        TotpEnrolmentError::NoKey(_) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "totp-unavailable",
+            "One-time codes cannot be enrolled until the operator configures their keys.",
+        ),
+        TotpEnrolmentError::NotAwaiting => (
+            StatusCode::NOT_FOUND,
+            "no-such-totp-enrolment",
+            "No one-time code factor of yours awaits confirmation by that id.",
+        ),
+        TotpEnrolmentError::WrongCode => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "totp-code-wrong",
+            "The code is not right. Type the one the authenticator shows now.",
+        ),
+        TotpEnrolmentError::NoSuchFactor => (
+            StatusCode::NOT_FOUND,
+            "no-such-totp-factor",
+            "You hold no one-time code factor by that id.",
+        ),
+        TotpEnrolmentError::Store(_) => return unavailable(),
+    };
+    Problem::new(status, kind, detail)
+}
+
+fn epoch_seconds(at: SystemTime) -> u64 {
+    at.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+fn factor_href(template: &str, id: uuid::Uuid) -> String {
+    template.replace("{id}", &id.to_string())
+}
+
+/// The caller's second factors.
+#[utoipa::path(
+    get,
+    path = SECOND_FACTORS,
+    tag = "second-factors",
+    responses(
+        (status = 200, description = "The caller's second factors, never their secrets", body = SecondFactorsView),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn list<S: Sessions, F: TotpFactors>(
+    State(api): State<Shared<S, F>>,
+    headers: HeaderMap,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let Ok(enrolled) = application::totp_factors(&api.totp, caller.id).await else {
+        return unavailable().into_response();
+    };
+    let totp = enrolled
+        .into_iter()
+        .map(|factor| TotpFactorView {
+            id: factor.id,
+            enrolled_at: epoch_seconds(factor.enrolled_at),
+            remove: Affordance::delete(factor_href(TOTP_FACTOR, factor.id)),
+        })
+        .collect();
+    Json(SecondFactorsView {
+        totp,
+        enrol_totp: Affordance::post(TOTP_FACTORS),
+    })
+    .into_response()
+}
+
+/// Begins enrolling a TOTP factor: its secret, shown this once, awaiting a first code.
+#[utoipa::path(
+    post,
+    path = TOTP_FACTORS,
+    tag = "second-factors",
+    responses(
+        (status = 201, description = "The factor awaits its first code", body = TotpEnrolmentView),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Sent from another origin", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 503, description = "No TOTP key is configured", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn begin_totp<S: Sessions, F: TotpFactors>(
+    State(api): State<Shared<S, F>>,
+    headers: HeaderMap,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    match application::begin_totp_enrolment(&api.totp, &api.keyring, caller.id).await {
+        Ok(enrolment) => (
+            StatusCode::CREATED,
+            Json(TotpEnrolmentView {
+                id: enrolment.factor,
+                secret: enrolment.secret.to_base32(),
+                uri: enrolment.secret.to_uri(&caller.name),
+                confirm: Affordance::post(factor_href(TOTP_CONFIRMATION, enrolment.factor)),
+            }),
+        )
+            .into_response(),
+        Err(error) => refused(error).into_response(),
+    }
+}
+
+/// Enrols the awaiting TOTP factor with a code its authenticator shows.
+#[utoipa::path(
+    post,
+    path = TOTP_CONFIRMATION,
+    tag = "second-factors",
+    params(("id" = uuid::Uuid, Path, description = "The factor awaiting its first code")),
+    request_body = TotpCode,
+    responses(
+        (status = 204, description = "Enrolled"),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Sent from another origin", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 404, description = "No factor of the caller's awaits a code by that id",
+         body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "The code is not right", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn confirm_totp<S: Sessions, F: TotpFactors>(
+    State(api): State<Shared<S, F>>,
+    Path(id): Path<uuid::Uuid>,
+    headers: HeaderMap,
+    Json(asked): Json<TotpCode>,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let confirmed = application::confirm_totp_enrolment(
+        &api.totp,
+        &api.keyring,
+        caller.id,
+        id,
+        &asked.code,
+        SystemTime::now(),
+    )
+    .await;
+    match confirmed {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => refused(error).into_response(),
+    }
+}
+
+/// Removes one of the caller's TOTP factors.
+#[utoipa::path(
+    delete,
+    path = TOTP_FACTOR,
+    tag = "second-factors",
+    params(("id" = uuid::Uuid, Path, description = "The factor")),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Sent from another origin", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 404, description = "The caller holds no factor by that id", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn remove_totp<S: Sessions, F: TotpFactors>(
+    State(api): State<Shared<S, F>>,
+    Path(id): Path<uuid::Uuid>,
+    headers: HeaderMap,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    match application::remove_totp_factor(&api.totp, caller.id, id).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => refused(error).into_response(),
+    }
+}

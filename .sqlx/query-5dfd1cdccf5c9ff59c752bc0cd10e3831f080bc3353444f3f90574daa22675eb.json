@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE totp_factor SET enrolled_at = now(), last_used_step = $3\n             WHERE id = $1 AND principal_id = $2 AND enrolled_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5dfd1cdccf5c9ff59c752bc0cd10e3831f080bc3353444f3f90574daa22675eb"
+}
