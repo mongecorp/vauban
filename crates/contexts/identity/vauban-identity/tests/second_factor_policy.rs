@@ -23,13 +23,14 @@ use vauban_identity::application::{
 use vauban_identity::domain::{Password, SessionLifetime, TimeStep, TotpKeyring, TotpSecret};
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::http::{
-    self, EnrolmentApi, SecondFactorPolicyApi, SecondFactorsApi, SessionApi, TrustedProxies,
+    self, EnrolmentApi, InvitationsApi, SecondFactorPolicyApi, SecondFactorsApi, SessionApi,
+    TrustedProxies,
 };
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
-    PostgresGrants, PostgresPasskeyCeremonies, PostgresPasskeys, PostgresPendingSessions,
-    PostgresPrincipals, PostgresRecoveryCodes, PostgresSecondFactorPolicy, PostgresSessions,
-    PostgresSignInThrottle, PostgresTotpFactors,
+    PostgresGrants, PostgresInvitations, PostgresPasskeyCeremonies, PostgresPasskeys,
+    PostgresPendingSessions, PostgresPrincipals, PostgresRecoveryCodes, PostgresSecondFactorPolicy,
+    PostgresSessions, PostgresSignInThrottle, PostgresTotpFactors,
 };
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -136,6 +137,20 @@ async fn install_where_a_second_factor_is(is_required: bool) -> Install {
         PostgresPasskeyCeremonies::new(pool.clone()),
         Some(ORIGIN.parse().expect("a valid public URL")),
     );
+    let invitations = InvitationsApi::new(
+        PostgresSessions::new(pool.clone()),
+        SessionLifetime::default(),
+        PostgresInvitations::new(pool.clone()),
+        Argon2Passwords::new(4),
+        PostgresSignInThrottle::new(pool.clone()),
+        LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+        PostgresAudit::new(audit.clone()),
+        TrustedProxies::default(),
+    )
+    .following_second_factor_policy(
+        PostgresPendingSessions::new(pool.clone()),
+        Fixed { is_required },
+    );
     let second_factors = SecondFactorsApi::new(
         PostgresSessions::new(pool.clone()),
         SessionLifetime::default(),
@@ -154,6 +169,7 @@ async fn install_where_a_second_factor_is(is_required: bool) -> Install {
     Install {
         app: http::router(sessions)
             .merge(http::enrolment_router(enrolment))
+            .merge(http::invitations_router(invitations))
             .merge(http::second_factors_router(second_factors)),
         pool,
         audit,
@@ -855,4 +871,50 @@ async fn the_bootstrap_principal_is_held_to_the_policy_at_its_first_sign_in() {
     .unwrap();
     let first = sign_in(&install, &operator).await;
     assert_eq!(first.body, enrolment_due(StatusCode::ACCEPTED));
+}
+
+/// Invites a person, as an administrator who enrolled its factor; answers the invitation's secret.
+async fn invitation(install: &Install) -> String {
+    let administrator = principal(install).await;
+    appoint_install_administrator(
+        &PostgresPrincipals::new(install.pool.clone()),
+        &PostgresGrants::new(install.pool.clone()),
+        &administrator.parse().unwrap(),
+    )
+    .await
+    .unwrap();
+    let (completed, _) = enrolled_by_totp(install, &administrator).await;
+    let session = completed.cookie.unwrap();
+    let name = format!("robin-{}", uuid::Uuid::now_v7().simple());
+    let body = json!({ "name": name });
+    let issued = send(
+        install,
+        request("POST", "/api/invitations", Some(&session), Some(body)),
+    )
+    .await;
+    assert_eq!(issued.status, StatusCode::CREATED, "{}", issued.body);
+    issued.body["secret"].as_str().unwrap().to_owned()
+}
+
+async fn accept(install: &Install, secret: &str) -> Answer {
+    let body = json!({ "secret": secret, "password": "a meadow of quiet copper lanterns" });
+    send(
+        install,
+        request("POST", "/api/invitation-acceptances", None, Some(body)),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn accepting_an_invitation_leaves_the_session_pending_enrolment_when_one_is_required() {
+    let install = install_where_a_second_factor_is(true).await;
+    let secret = invitation(&install).await;
+    let accepted = accept(&install, &secret).await;
+    assert_eq!(accepted.status, StatusCode::ACCEPTED, "{}", accepted.body);
+    assert_eq!(accepted.body, enrolment_due(StatusCode::ACCEPTED));
+    let pending = accepted.cookie.unwrap();
+    assert_eq!(
+        read_session(&install, &pending).await.body,
+        enrolment_due(StatusCode::UNAUTHORIZED)
+    );
 }

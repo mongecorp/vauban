@@ -245,7 +245,7 @@ fn second_factor_due(status: StatusCode, held: HeldFactorKinds) -> SecondFactorD
     }
 }
 
-fn second_factor_enrolment_due(status: StatusCode) -> SecondFactorEnrolmentDueView {
+pub(super) fn second_factor_enrolment_due(status: StatusCode) -> SecondFactorEnrolmentDueView {
     SecondFactorEnrolmentDueView {
         kind: "urn:vauban:problem:second-factor-enrolment-required".to_owned(),
         detail: "Enrol a second factor to finish signing in.",
