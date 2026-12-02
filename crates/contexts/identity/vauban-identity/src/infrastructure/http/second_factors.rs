@@ -14,16 +14,19 @@ use vauban_identity_contract::{Audit, Authorisation};
 use super::session::{Affordance, Problem};
 use super::{SecondFactorsApi, cookie};
 use crate::application::{
-    self, OwnCredentials, Sessions, SignedInPrincipal, TotpEnrolmentError, TotpFactors,
+    self, OwnCredentials, RecoveryCodes, Sessions, SignedInPrincipal, TotpEnrolmentError,
+    TotpFactors,
 };
+use crate::domain::RecoveryCode;
 
 pub const SECOND_FACTORS: &str = "/api/second-factors";
 pub const TOTP_FACTORS: &str = "/api/second-factors/totp";
 pub const TOTP_FACTOR: &str = "/api/second-factors/totp/{id}";
 pub const TOTP_CONFIRMATION: &str = "/api/second-factors/totp/{id}/confirmation";
+pub const RECOVERY_CODES: &str = "/api/second-factors/recovery-codes";
 
 /// The second-factor routes' state, as every request shares it.
-type Shared<S, F, Z, A> = Arc<SecondFactorsApi<S, F, Z, A>>;
+type Shared<S, F, Z, A, R> = Arc<SecondFactorsApi<S, F, Z, A, R>>;
 
 /// The caller's second factors, and how to enrol another.
 #[derive(Serialize, ToSchema)]
@@ -31,6 +34,8 @@ type Shared<S, F, Z, A> = Arc<SecondFactorsApi<S, F, Z, A>>;
 pub struct SecondFactorsView {
     pub totp: Vec<TotpFactorView>,
     pub enrol_totp: Affordance,
+    pub recovery_codes_left: u64,
+    pub issue_recovery_codes: Affordance,
 }
 
 /// An enrolled TOTP factor, never its secret.
@@ -54,13 +59,20 @@ pub struct TotpEnrolmentView {
     pub confirm: Affordance,
 }
 
+/// A new set of recovery codes, shown this once.
+#[derive(Serialize, ToSchema)]
+pub struct IssuedRecoveryCodesView {
+    #[schema(example = json!(["abcd-efgh-ijkm-npqr"]))]
+    pub codes: Vec<String>,
+}
+
 #[derive(Deserialize, ToSchema)]
 pub struct TotpCode {
     #[schema(example = "123456")]
     pub code: String,
 }
 
-impl<S: Sessions, F, Z, A> SecondFactorsApi<S, F, Z, A> {
+impl<S: Sessions, F, Z, A, R> SecondFactorsApi<S, F, Z, A, R> {
     /// The principal the request's session belongs to.
     async fn caller(&self, headers: &HeaderMap) -> Result<SignedInPrincipal, Problem> {
         let Some(secret) = cookie::secret_of(headers) else {
@@ -111,9 +123,9 @@ fn refused(error: TotpEnrolmentError) -> Problem {
             "no-such-totp-factor",
             "You hold no one-time code factor by that id.",
         ),
-        TotpEnrolmentError::Store(_)
-        | TotpEnrolmentError::Authorisation(_)
-        | TotpEnrolmentError::Refused => return unavailable(),
+        TotpEnrolmentError::Store(_) | TotpEnrolmentError::OwnCredentials(_) => {
+            return unavailable();
+        }
     };
     Problem::new(status, kind, detail)
 }
@@ -137,8 +149,8 @@ fn factor_href(template: &str, id: uuid::Uuid) -> String {
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn list<S: Sessions, F: TotpFactors, Z, A>(
-    State(api): State<Shared<S, F, Z, A>>,
+pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes>(
+    State(api): State<Shared<S, F, Z, A, R>>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match api.caller(&headers).await {
@@ -146,6 +158,10 @@ pub async fn list<S: Sessions, F: TotpFactors, Z, A>(
         Err(problem) => return problem.into_response(),
     };
     let Ok(enrolled) = application::totp_factors(&api.totp, caller.id).await else {
+        return unavailable().into_response();
+    };
+    let Ok(recovery_codes_left) = application::recovery_codes_left(&api.recovery, caller.id).await
+    else {
         return unavailable().into_response();
     };
     let totp = enrolled
@@ -159,6 +175,8 @@ pub async fn list<S: Sessions, F: TotpFactors, Z, A>(
     Json(SecondFactorsView {
         totp,
         enrol_totp: Affordance::post(TOTP_FACTORS),
+        recovery_codes_left,
+        issue_recovery_codes: Affordance::post(RECOVERY_CODES),
     })
     .into_response()
 }
@@ -177,8 +195,8 @@ pub async fn list<S: Sessions, F: TotpFactors, Z, A>(
          content_type = "application/problem+json")
     )
 )]
-pub async fn begin_totp<S: Sessions, F: TotpFactors, Z, A>(
-    State(api): State<Shared<S, F, Z, A>>,
+pub async fn begin_totp<S: Sessions, F: TotpFactors, Z, A, R>(
+    State(api): State<Shared<S, F, Z, A, R>>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match api.caller(&headers).await {
@@ -218,8 +236,8 @@ pub async fn begin_totp<S: Sessions, F: TotpFactors, Z, A>(
          content_type = "application/problem+json")
     )
 )]
-pub async fn confirm_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audit>(
-    State(api): State<Shared<S, F, Z, A>>,
+pub async fn confirm_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audit, R>(
+    State(api): State<Shared<S, F, Z, A, R>>,
     Path(id): Path<uuid::Uuid>,
     headers: HeaderMap,
     Json(asked): Json<TotpCode>,
@@ -259,8 +277,8 @@ pub async fn confirm_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audi
          content_type = "application/problem+json")
     )
 )]
-pub async fn remove_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audit>(
-    State(api): State<Shared<S, F, Z, A>>,
+pub async fn remove_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audit, R>(
+    State(api): State<Shared<S, F, Z, A, R>>,
     Path(id): Path<uuid::Uuid>,
     headers: HeaderMap,
 ) -> Response {
@@ -272,4 +290,33 @@ pub async fn remove_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audit
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => refused(error).into_response(),
     }
+}
+
+/// Issues the caller a new set of recovery codes, shown this once, in place of any before.
+#[utoipa::path(
+    post,
+    path = RECOVERY_CODES,
+    tag = "second-factors",
+    responses(
+        (status = 201, description = "Ten recovery codes, each signing in once", body = IssuedRecoveryCodesView),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Sent from another origin", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn issue_recovery_codes<S: Sessions, F, Z: Authorisation, A: Audit, R: RecoveryCodes>(
+    State(api): State<Shared<S, F, Z, A, R>>,
+    headers: HeaderMap,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let Ok(issued) =
+        application::issue_recovery_codes(&api.recovery, api.own_credentials(), caller.id).await
+    else {
+        return unavailable().into_response();
+    };
+    let codes = issued.iter().map(RecoveryCode::to_shown).collect();
+    (StatusCode::CREATED, Json(IssuedRecoveryCodesView { codes })).into_response()
 }

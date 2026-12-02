@@ -18,8 +18,8 @@ use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::http::{self, SecondFactorsApi, SessionApi, TrustedProxies};
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
-    PostgresGrants, PostgresPendingSessions, PostgresPrincipals, PostgresSessions,
-    PostgresSignInThrottle, PostgresTotpFactors,
+    PostgresGrants, PostgresPendingSessions, PostgresPrincipals, PostgresRecoveryCodes,
+    PostgresSessions, PostgresSignInThrottle, PostgresTotpFactors,
 };
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -88,6 +88,7 @@ async fn install_with(keys: &str) -> Install {
         SessionLifetime::default(),
         PostgresTotpFactors::new(pool.clone()),
         keyring,
+        PostgresRecoveryCodes::new(pool.clone()),
         LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
         PostgresAudit::new(audit.clone()),
     );
@@ -697,5 +698,113 @@ async fn removing_a_factor_is_audited_as_the_principal_writing_its_own_credentia
             written_by_itself("totp_enrolled"),
             written_by_itself("totp_removed")
         ]
+    );
+}
+
+async fn issue_recovery_codes(install: &Install, session: &str) -> Answer {
+    send(
+        install,
+        request(
+            "POST",
+            "/api/second-factors/recovery-codes",
+            Some(session),
+            None,
+        ),
+    )
+    .await
+}
+
+fn codes_in(issued: &Answer) -> Vec<String> {
+    issued.body["codes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|code| code.as_str().unwrap().to_owned())
+        .collect()
+}
+
+async fn list_factors(install: &Install, session: &str) -> Answer {
+    send(
+        install,
+        request("GET", "/api/second-factors", Some(session), None),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn ten_recovery_codes_are_issued_and_shown() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    let issued = issue_recovery_codes(&install, &session).await;
+    assert_eq!(issued.status, StatusCode::CREATED, "{}", issued.body);
+    assert_eq!(codes_in(&issued).len(), 10);
+}
+
+#[tokio::test]
+async fn the_factors_list_counts_the_recovery_codes_left_and_offers_a_new_set() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    issue_recovery_codes(&install, &session).await;
+    let listed = list_factors(&install, &session).await;
+    assert_eq!(listed.body["recoveryCodesLeft"], 10);
+    assert_eq!(
+        listed.body["issueRecoveryCodes"],
+        json!({ "method": "POST", "href": "/api/second-factors/recovery-codes" })
+    );
+}
+
+#[tokio::test]
+async fn a_new_set_of_recovery_codes_replaces_the_one_before() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    issue_recovery_codes(&install, &session).await;
+    issue_recovery_codes(&install, &session).await;
+    let listed = list_factors(&install, &session).await;
+    assert_eq!(listed.body["recoveryCodesLeft"], 10);
+}
+
+#[tokio::test]
+async fn recovery_codes_are_kept_as_hashes_never_in_the_clear() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    let codes = codes_in(&issue_recovery_codes(&install, &session).await);
+    let kept: Vec<(Vec<u8>,)> = sqlx::query_as(
+        "SELECT code_hash FROM recovery_code
+         WHERE principal_id = (SELECT id FROM principal WHERE name = $1)",
+    )
+    .bind(&name)
+    .fetch_all(&install.pool)
+    .await
+    .unwrap();
+    let in_the_clear = kept.iter().any(|(hash,)| {
+        codes.iter().any(|code| {
+            let bytes = code.replace('-', "").into_bytes();
+            hash.windows(bytes.len()).any(|window| window == bytes)
+        })
+    });
+    assert_eq!((kept.len(), in_the_clear), (10, false));
+}
+
+#[tokio::test]
+async fn issuing_recovery_codes_takes_a_session() {
+    let install = install().await;
+    let issued = send(
+        &install,
+        request("POST", "/api/second-factors/recovery-codes", None, None),
+    )
+    .await;
+    assert_eq!(issued.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn issuing_recovery_codes_is_audited_as_the_principal_writing_its_own_credentials() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    issue_recovery_codes(&install, &session).await;
+    assert_eq!(
+        audited(&install, &name).await,
+        [written_by_itself("recovery_codes_issued")]
     );
 }
