@@ -1565,7 +1565,7 @@
             }
           },
           "202": {
-            "description": "The password is right and a second factor is due; the cookie is set to a session pending it",
+            "description": "The password is right and a second factor is due, or its enrolment; the cookie is set to a session pending it",
             "headers": {
               "Set-Cookie": {
                 "schema": {
@@ -1577,7 +1577,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SecondFactorDueView"
+                  "$ref": "#/components/schemas/PendingSessionView"
                 }
               }
             }
@@ -2645,6 +2645,9 @@
           },
           {
             "$ref": "#/components/schemas/SecondFactorDueView"
+          },
+          {
+            "$ref": "#/components/schemas/SecondFactorEnrolmentDueView"
           }
         ],
         "description": "What a request without a live session is told: to sign in, or to finish signing in."
@@ -2712,6 +2715,17 @@
             "$ref": "#/components/schemas/Affordance"
           }
         }
+      },
+      "PendingSessionView": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SecondFactorDueView"
+          },
+          {
+            "$ref": "#/components/schemas/SecondFactorEnrolmentDueView"
+          }
+        ],
+        "description": "What a right password leads to when the session is not yet complete."
       },
       "Problem": {
         "type": "object",
@@ -2897,6 +2911,52 @@
           "type": {
             "type": "string",
             "example": "urn:vauban:problem:second-factor-required"
+          }
+        }
+      },
+      "SecondFactorEnrolmentAffordances": {
+        "type": "object",
+        "required": [
+          "enrolTotp",
+          "enrolPasskey",
+          "signOut"
+        ],
+        "properties": {
+          "enrolPasskey": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "enrolTotp": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "signOut": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "SecondFactorEnrolmentDueView": {
+        "type": "object",
+        "description": "A session pending the enrolment of a second factor the install requires: it authorises\nnothing, and offers only what enrols one, which completes it, or ends it.",
+        "required": [
+          "type",
+          "detail",
+          "status",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/SecondFactorEnrolmentAffordances"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "example": "urn:vauban:problem:second-factor-enrolment-required"
           }
         }
       },

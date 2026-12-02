@@ -4,7 +4,8 @@ use vauban_identity_contract::PrincipalId;
 
 use super::{
     EnrolledTotp, HeldPasskey, HeldPasskeyCeremony, HeldPendingSession, IdentityStoreError,
-    PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, PendingSessions, RecoveryCodes, TotpFactors,
+    PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, PendingSessions, RecoveryCodes,
+    SecondFactorPolicy, TotpFactors,
 };
 use crate::domain::{Passkey, RecoveryCodeHash, SealedTotpSecret, SessionHash, TimeStep};
 
@@ -158,5 +159,11 @@ impl PasskeyCeremonies for NoSecondFactors {
 
     async fn close_older_than(&self, _: Duration) -> Result<u64, IdentityStoreError> {
         Ok(0)
+    }
+}
+
+impl SecondFactorPolicy for NoSecondFactors {
+    async fn is_required(&self) -> Result<bool, IdentityStoreError> {
+        Ok(false)
     }
 }
