@@ -1314,3 +1314,45 @@ async fn proving_shares_the_throttle_of_the_second_step() {
     let throttled = remove_proven_by_code(&install, &session, &enrolled).await;
     assert_eq!(throttled.status, StatusCode::TOO_MANY_REQUESTS);
 }
+
+async fn begin_enrolment(install: &Install, session: &str, code: Option<&str>) -> Answer {
+    let body = code.map(|code| json!({ "code": code }));
+    send(
+        install,
+        request("POST", "/api/second-factors/totp", Some(session), body),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_session_past_the_window_cannot_enrol_a_second_factor_without_a_code_from_the_first() {
+    let install = install().await;
+    let (name, enrolled) = principal_with_totp(&install).await;
+    let session = signed_in_through_totp(&install, &name, &enrolled).await;
+    age_second_step(&name, "6 minutes").await;
+    let refused = begin_enrolment(&install, &session, None).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        refused.body["affordances"]["proveWithTotp"],
+        json!({ "method": "POST", "href": "/api/second-factors/totp" })
+    );
+}
+
+#[tokio::test]
+async fn a_current_code_of_the_first_factor_proves_enrolling_a_second() {
+    let install = install().await;
+    let (session, enrolled) = signed_in_with_totp(&install).await;
+    let code = code_for_the_step_after(&enrolled.secret, SystemTime::now());
+    let begun = begin_enrolment(&install, &session, Some(&code)).await;
+    assert_eq!(begun.status, StatusCode::CREATED, "{}", begun.body);
+}
+
+#[tokio::test]
+async fn within_five_minutes_of_a_recovery_code_sign_in_a_new_phone_is_enrolled() {
+    let install = install().await;
+    let (name, codes) = principal_with_recovery_codes(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let session = recover(&install, &pending, &codes[0]).await.cookie.unwrap();
+    let begun = begin_enrolment(&install, &session, None).await;
+    assert_eq!(begun.status, StatusCode::CREATED, "{}", begun.body);
+}

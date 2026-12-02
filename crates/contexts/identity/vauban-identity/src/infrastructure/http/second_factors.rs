@@ -258,24 +258,37 @@ pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes, T>(
     post,
     path = TOTP_FACTORS,
     tag = "second-factors",
+    request_body(content = Option<TotpCode>,
+        description = "A current code, when the caller holds a factor and its second step is not fresh"),
     responses(
         (status = 201, description = "The factor awaits its first code", body = TotpEnrolmentView),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "Sent from another origin", body = Problem,
-         content_type = "application/problem+json"),
+        (status = 403, description = "A fresh proof of the second factor is required, or the request came from another origin",
+         body = ChangeRefusedView, content_type = "application/problem+json"),
+        (status = 429, description = "Too many proofs attempted on the principal", body = Problem,
+         content_type = "application/problem+json",
+         headers(("Retry-After" = u64, description = "Seconds to wait"))),
         (status = 503, description = "No TOTP key is configured", body = Problem,
          content_type = "application/problem+json")
     )
 )]
-pub async fn begin_totp<S: Sessions, F: TotpFactors, Z, A, R, T>(
+pub async fn begin_totp<S: Sessions, F: TotpFactors, Z, A, R, T: SignInThrottle>(
     State(api): State<Shared<S, F, Z, A, R, T>>,
     headers: HeaderMap,
+    body: Bytes,
 ) -> Response {
     let caller = match api.caller(&headers).await {
         Ok(caller) => caller,
         Err(problem) => return problem.into_response(),
     };
-    match application::begin_totp_enrolment(&api.totp, &api.keyring, caller.principal.id).await {
+    let Ok(code) = offered_code(&body) else {
+        return malformed().into_response();
+    };
+    let proof = FreshProof {
+        totp_code: code.as_deref(),
+        now: SystemTime::now(),
+    };
+    match application::begin_totp_enrolment(&api.proofs(), &caller, proof).await {
         Ok(enrolment) => (
             StatusCode::CREATED,
             Json(TotpEnrolmentView {
@@ -286,6 +299,7 @@ pub async fn begin_totp<S: Sessions, F: TotpFactors, Z, A, R, T>(
             }),
         )
             .into_response(),
+        Err(TotpEnrolmentError::Proof(error)) => unproven(error, Affordance::post(TOTP_FACTORS)),
         Err(error) => refused(error).into_response(),
     }
 }

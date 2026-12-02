@@ -34,17 +34,20 @@ pub enum TotpEnrolmentError {
     Proof(#[from] ProofError),
 }
 
-/// Starts enrolling a TOTP factor: a new secret, kept sealed until its first code confirms it.
-pub async fn begin_totp_enrolment(
-    factors: &impl TotpFactors,
-    keyring: &TotpKeyring,
-    principal: PrincipalId,
+/// Starts enrolling a TOTP factor for the session's principal, given a fresh proof of any factor
+/// it holds: a new secret, kept sealed until its first code confirms it.
+pub async fn begin_totp_enrolment<F: TotpFactors>(
+    proofs: &FreshProofCheck<'_, F, impl SignInThrottle>,
+    session: &HeldSession,
+    proof: FreshProof<'_>,
 ) -> Result<TotpEnrolment, TotpEnrolmentError> {
+    proofs.require(session, proof).await?;
     let factor = uuid::Uuid::now_v7();
     let secret = TotpSecret::generate();
-    let sealed = keyring.seal(factor, &secret)?;
-    factors
-        .await_confirmation(principal, factor, &sealed)
+    let sealed = proofs.keyring.seal(factor, &secret)?;
+    proofs
+        .factors
+        .await_confirmation(session.principal.id, factor, &sealed)
         .await?;
     Ok(TotpEnrolment { factor, secret })
 }
