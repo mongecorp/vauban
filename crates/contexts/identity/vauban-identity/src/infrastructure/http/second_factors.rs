@@ -9,10 +9,13 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+use vauban_identity_contract::{Audit, Authorisation};
 
 use super::session::{Affordance, Problem};
 use super::{SecondFactorsApi, cookie};
-use crate::application::{self, Sessions, SignedInPrincipal, TotpEnrolmentError, TotpFactors};
+use crate::application::{
+    self, OwnCredentials, Sessions, SignedInPrincipal, TotpEnrolmentError, TotpFactors,
+};
 
 pub const SECOND_FACTORS: &str = "/api/second-factors";
 pub const TOTP_FACTORS: &str = "/api/second-factors/totp";
@@ -20,7 +23,7 @@ pub const TOTP_FACTOR: &str = "/api/second-factors/totp/{id}";
 pub const TOTP_CONFIRMATION: &str = "/api/second-factors/totp/{id}/confirmation";
 
 /// The second-factor routes' state, as every request shares it.
-type Shared<S, F> = Arc<SecondFactorsApi<S, F>>;
+type Shared<S, F, Z, A> = Arc<SecondFactorsApi<S, F, Z, A>>;
 
 /// The caller's second factors, and how to enrol another.
 #[derive(Serialize, ToSchema)]
@@ -57,7 +60,7 @@ pub struct TotpCode {
     pub code: String,
 }
 
-impl<S: Sessions, F> SecondFactorsApi<S, F> {
+impl<S: Sessions, F, Z, A> SecondFactorsApi<S, F, Z, A> {
     /// The principal the request's session belongs to.
     async fn caller(&self, headers: &HeaderMap) -> Result<SignedInPrincipal, Problem> {
         let Some(secret) = cookie::secret_of(headers) else {
@@ -67,6 +70,13 @@ impl<S: Sessions, F> SecondFactorsApi<S, F> {
             Ok(Some(principal)) => Ok(principal),
             Ok(None) => Err(Problem::session_required()),
             Err(_) => Err(unavailable()),
+        }
+    }
+
+    fn own_credentials(&self) -> OwnCredentials<'_, Z, A> {
+        OwnCredentials {
+            authorisation: &self.authorisation,
+            audit: &self.audit,
         }
     }
 }
@@ -101,7 +111,9 @@ fn refused(error: TotpEnrolmentError) -> Problem {
             "no-such-totp-factor",
             "You hold no one-time code factor by that id.",
         ),
-        TotpEnrolmentError::Store(_) => return unavailable(),
+        TotpEnrolmentError::Store(_)
+        | TotpEnrolmentError::Authorisation(_)
+        | TotpEnrolmentError::Refused => return unavailable(),
     };
     Problem::new(status, kind, detail)
 }
@@ -125,8 +137,8 @@ fn factor_href(template: &str, id: uuid::Uuid) -> String {
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn list<S: Sessions, F: TotpFactors>(
-    State(api): State<Shared<S, F>>,
+pub async fn list<S: Sessions, F: TotpFactors, Z, A>(
+    State(api): State<Shared<S, F, Z, A>>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match api.caller(&headers).await {
@@ -165,8 +177,8 @@ pub async fn list<S: Sessions, F: TotpFactors>(
          content_type = "application/problem+json")
     )
 )]
-pub async fn begin_totp<S: Sessions, F: TotpFactors>(
-    State(api): State<Shared<S, F>>,
+pub async fn begin_totp<S: Sessions, F: TotpFactors, Z, A>(
+    State(api): State<Shared<S, F, Z, A>>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match api.caller(&headers).await {
@@ -206,8 +218,8 @@ pub async fn begin_totp<S: Sessions, F: TotpFactors>(
          content_type = "application/problem+json")
     )
 )]
-pub async fn confirm_totp<S: Sessions, F: TotpFactors>(
-    State(api): State<Shared<S, F>>,
+pub async fn confirm_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audit>(
+    State(api): State<Shared<S, F, Z, A>>,
     Path(id): Path<uuid::Uuid>,
     headers: HeaderMap,
     Json(asked): Json<TotpCode>,
@@ -219,6 +231,7 @@ pub async fn confirm_totp<S: Sessions, F: TotpFactors>(
     let confirmed = application::confirm_totp_enrolment(
         &api.totp,
         &api.keyring,
+        api.own_credentials(),
         caller.id,
         id,
         &asked.code,
@@ -246,8 +259,8 @@ pub async fn confirm_totp<S: Sessions, F: TotpFactors>(
          content_type = "application/problem+json")
     )
 )]
-pub async fn remove_totp<S: Sessions, F: TotpFactors>(
-    State(api): State<Shared<S, F>>,
+pub async fn remove_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audit>(
+    State(api): State<Shared<S, F, Z, A>>,
     Path(id): Path<uuid::Uuid>,
     headers: HeaderMap,
 ) -> Response {
@@ -255,7 +268,7 @@ pub async fn remove_totp<S: Sessions, F: TotpFactors>(
         Ok(caller) => caller,
         Err(problem) => return problem.into_response(),
     };
-    match application::remove_totp_factor(&api.totp, caller.id, id).await {
+    match application::remove_totp_factor(&api.totp, api.own_credentials(), caller.id, id).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => refused(error).into_response(),
     }

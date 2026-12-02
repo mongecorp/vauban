@@ -1,6 +1,9 @@
 use std::time::SystemTime;
 
-use vauban_identity_contract::PrincipalId;
+use vauban_identity_contract::{
+    Action, Audit, AuditCode, AuditEvent, Authorisation, AuthorisationError, Decision, Outcome,
+    PrincipalId, Resource,
+};
 
 use super::{EnrolledTotp, IdentityStoreError, TotpFactors};
 use crate::domain::{NoTotpKey, TotpKeyring, TotpSecret};
@@ -25,6 +28,11 @@ pub enum TotpEnrolmentError {
     NoSuchFactor,
     #[error(transparent)]
     Store(#[from] IdentityStoreError),
+    #[error(transparent)]
+    Authorisation(#[from] AuthorisationError),
+    /// Authorisation refused a principal writing its own credentials, which its rule permits.
+    #[error("writing its own second factors was refused")]
+    Refused,
 }
 
 /// Starts enrolling a TOTP factor: a new secret, kept sealed until its first code confirms it.
@@ -42,10 +50,17 @@ pub async fn begin_totp_enrolment(
     Ok(TotpEnrolment { factor, secret })
 }
 
+/// Where a principal's change to its own factors is decided and recorded.
+pub struct OwnCredentials<'a, Z, A> {
+    pub authorisation: &'a Z,
+    pub audit: &'a A,
+}
+
 /// Enrols the awaiting factor once a code of its secret proves the authenticator holds it.
 pub async fn confirm_totp_enrolment(
     factors: &impl TotpFactors,
     keyring: &TotpKeyring,
+    own: OwnCredentials<'_, impl Authorisation, impl Audit>,
     principal: PrincipalId,
     factor: uuid::Uuid,
     code: &str,
@@ -61,9 +76,11 @@ pub async fn confirm_totp_enrolment(
     let step = secret
         .matching_step(code, now, None)
         .ok_or(TotpEnrolmentError::WrongCode)?;
+    let decision = writing_its_own(own.authorisation, principal).await?;
     if !factors.confirm(principal, factor, step).await? {
         return Err(TotpEnrolmentError::NotAwaiting);
     }
+    record(own.audit, &decision, AuditCode::TotpEnrolled).await;
     Ok(())
 }
 
@@ -77,13 +94,42 @@ pub async fn totp_factors(
 
 pub async fn remove_totp_factor(
     factors: &impl TotpFactors,
+    own: OwnCredentials<'_, impl Authorisation, impl Audit>,
     principal: PrincipalId,
     factor: uuid::Uuid,
 ) -> Result<(), TotpEnrolmentError> {
+    let decision = writing_its_own(own.authorisation, principal).await?;
     if !factors.remove(principal, factor).await? {
         return Err(TotpEnrolmentError::NoSuchFactor);
     }
+    record(own.audit, &decision, AuditCode::TotpRemoved).await;
     Ok(())
+}
+
+async fn writing_its_own(
+    authorisation: &impl Authorisation,
+    principal: PrincipalId,
+) -> Result<Decision, TotpEnrolmentError> {
+    let decision = authorisation
+        .check(principal, Action::Write, Resource::principal(principal))
+        .await?;
+    if decision.outcome() != Outcome::Permitted {
+        return Err(TotpEnrolmentError::Refused);
+    }
+    Ok(decision)
+}
+
+/// Records the event about the principal itself; an audit write never fails the action that
+/// produced it.
+async fn record(audit: &impl Audit, decision: &Decision, code: AuditCode) {
+    let event = AuditEvent {
+        code,
+        artefact: None,
+        principal: Some(decision.actor()),
+    };
+    if let Err(error) = audit.record(decision, event).await {
+        tracing::error!(%error, code = code.code(), "an event could not be audited");
+    }
 }
 
 /// How resealing ended: how many secrets moved to the newest key, and how many no key on the

@@ -441,48 +441,61 @@ where
         .with_state(Arc::new(api))
 }
 
-/// What the second-factor routes need: whose session asks, and where factors and their keys
-/// are kept.
-pub struct SecondFactorsApi<S, F> {
+/// What the second-factor routes need: whose session asks, where factors and their keys are
+/// kept, who decides a principal may write its own, and where that is recorded.
+pub struct SecondFactorsApi<S, F, Z, A> {
     sessions: S,
     lifetime: SessionLifetime,
     totp: F,
     keyring: TotpKeyring,
+    authorisation: Z,
+    audit: A,
 }
 
-impl<S, F> SecondFactorsApi<S, F> {
-    pub fn new(sessions: S, lifetime: SessionLifetime, totp: F, keyring: TotpKeyring) -> Self {
+impl<S, F, Z, A> SecondFactorsApi<S, F, Z, A> {
+    pub fn new(
+        sessions: S,
+        lifetime: SessionLifetime,
+        totp: F,
+        keyring: TotpKeyring,
+        authorisation: Z,
+        audit: A,
+    ) -> Self {
         Self {
             sessions,
             lifetime,
             totp,
             keyring,
+            authorisation,
+            audit,
         }
     }
 }
 
 /// The signed-in principal's own second factors.
-pub fn second_factors_router<S, F>(api: SecondFactorsApi<S, F>) -> Router
+pub fn second_factors_router<S, F, Z, A>(api: SecondFactorsApi<S, F, Z, A>) -> Router
 where
     S: Sessions + 'static,
     F: TotpFactors + 'static,
+    Z: Authorisation + 'static,
+    A: Audit + 'static,
 {
     Router::new()
         .route(
             second_factors::SECOND_FACTORS,
-            get(second_factors::list::<S, F>),
+            get(second_factors::list::<S, F, Z, A>),
         )
         .route(
             second_factors::TOTP_FACTORS,
-            post(second_factors::begin_totp::<S, F>),
+            post(second_factors::begin_totp::<S, F, Z, A>),
         )
         .route(
             second_factors::TOTP_FACTOR,
-            delete(second_factors::remove_totp::<S, F>),
+            delete(second_factors::remove_totp::<S, F, Z, A>),
         )
         .route(
             second_factors::TOTP_CONFIRMATION,
-            post(second_factors::confirm_totp::<S, F>),
+            post(second_factors::confirm_totp::<S, F, Z, A>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
