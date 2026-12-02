@@ -21,7 +21,7 @@ use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
 use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::http::{
-    self as session, InvitationsApi, PasskeySignInApi, RecoveryApi, RegistryTokenApi,
+    self as session, EnrolmentApi, InvitationsApi, PasskeySignInApi, RecoveryApi, RegistryTokenApi,
     SecondFactorPolicyApi, SecondFactorResetApi, SecondFactorsApi, SessionApi, SignUpApi,
     TokensApi, TrustedProxies,
 };
@@ -489,6 +489,22 @@ async fn web_session(
             DEFAULT_LIFETIME,
         )
     };
+    let session_api =
+        session_api.following_second_factor_policy(PostgresSecondFactorPolicy::new(pool.clone()));
+    let enrolment = EnrolmentApi::new(
+        PostgresPendingSessions::new(pool.clone()),
+        PostgresSessions::new(pool.clone()),
+        PostgresSignInThrottle::new(pool.clone()),
+        PostgresTotpFactors::new(pool.clone()),
+        keyring.clone(),
+        PostgresPasskeys::new(pool.clone()),
+        authorisation(),
+        audit.clone(),
+    )
+    .enrolling_passkeys(
+        PostgresPasskeyCeremonies::new(pool.clone()),
+        relying_party()?,
+    );
     let second_factors = SecondFactorsApi::new(
         PostgresSessions::new(pool.clone()),
         lifetime,
@@ -570,6 +586,7 @@ async fn web_session(
         .merge(session::invitations_router(invitations))
         .merge(session::sign_up_router(sign_up))
         .merge(session::second_factors_router(second_factors))
+        .merge(session::enrolment_router(enrolment))
         .merge(session::recovery_router(recovery))
         .merge(session::passkey_sign_in_router(passkey_sign_in))
         .merge(session::second_factor_reset_router(reset))
