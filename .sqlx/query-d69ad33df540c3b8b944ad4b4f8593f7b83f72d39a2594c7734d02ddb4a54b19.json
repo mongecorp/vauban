@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO session (identifier_hash, principal_id, second_step_at)\n             VALUES ($1, $2, now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d69ad33df540c3b8b944ad4b4f8593f7b83f72d39a2594c7734d02ddb4a54b19"
+}

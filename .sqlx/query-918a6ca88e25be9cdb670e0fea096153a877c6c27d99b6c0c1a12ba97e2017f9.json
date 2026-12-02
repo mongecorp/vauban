@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO recovery_code (principal_id, code_hash)\n             SELECT $1, code_hash FROM UNNEST($2::bytea[]) AS code_hash",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "ByteaArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "918a6ca88e25be9cdb670e0fea096153a877c6c27d99b6c0c1a12ba97e2017f9"
+}

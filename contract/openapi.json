@@ -308,6 +308,61 @@
         }
       }
     },
+    "/api/principals/{name}/second-factors": {
+      "delete": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Removes every second factor and recovery code the named principal holds, and ends its\nsessions.",
+        "operationId": "reset",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The principal whose second factors are reset",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Reset; the principal's sessions have ended"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install, or sent this from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No principal of that name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/second-factors": {
       "get": {
         "tags": [
@@ -328,6 +383,84 @@
           },
           "401": {
             "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/second-factors/recovery-codes": {
+      "post": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Issues the caller a new set of recovery codes, shown this once, in place of any before.",
+        "operationId": "issue_recovery_codes",
+        "requestBody": {
+          "description": "A current code, when the caller holds a factor and its second step is not fresh",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TotpCode"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Ten recovery codes, each signing in once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedRecoveryCodesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A fresh proof of the second factor is required, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many proofs attempted on the principal",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -409,6 +542,23 @@
             }
           }
         ],
+        "requestBody": {
+          "description": "A current code, when the session's second step is not fresh",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TotpCode"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "Removed"
@@ -424,7 +574,17 @@
             }
           },
           "403": {
-            "description": "Sent from another origin",
+            "description": "A fresh proof of the second factor is required, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The caller holds no factor by that id",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -433,8 +593,18 @@
               }
             }
           },
-          "404": {
-            "description": "The caller holds no factor by that id",
+          "429": {
+            "description": "Too many proofs attempted on the principal",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -969,6 +1139,85 @@
           },
           "403": {
             "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/session/recovery-code": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Completes the pending session with one of the principal's recovery codes, used up by it.",
+        "operationId": "complete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TypedRecoveryCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Signed in; the recovery code is used up",
+            "headers": {
+              "set-cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The session cookie, under a new secret"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session pending, or the code is not right",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts on the principal; the pending session has ended",
+            "headers": {
+              "retry-after": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1520,6 +1769,17 @@
           }
         }
       },
+      "ChangeRefusedView": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ProofRequiredView"
+          },
+          {
+            "$ref": "#/components/schemas/Problem"
+          }
+        ],
+        "description": "Why a change to the caller's second factors was refused."
+      },
       "CreateServiceAccount": {
         "type": "object",
         "required": [
@@ -1632,6 +1892,24 @@
           }
         }
       },
+      "IssuedRecoveryCodesView": {
+        "type": "object",
+        "description": "A new set of recovery codes, shown this once.",
+        "required": [
+          "codes"
+        ],
+        "properties": {
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "abcd-efgh-ijkm-npqr"
+            ]
+          }
+        }
+      },
       "MintToken": {
         "type": "object",
         "description": "A token to mint: it must expire, and may be narrowed to some repositories and actions.",
@@ -1713,6 +1991,45 @@
           }
         }
       },
+      "ProofAffordances": {
+        "type": "object",
+        "required": [
+          "proveWithTotp"
+        ],
+        "properties": {
+          "proveWithTotp": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "The same request, with a current code in its body."
+          }
+        }
+      },
+      "ProofRequiredView": {
+        "type": "object",
+        "description": "A change refused until the second factor is proven again: what proves it.",
+        "required": [
+          "type",
+          "detail",
+          "status",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/ProofAffordances"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "example": "urn:vauban:problem:second-factor-proof-required"
+          }
+        }
+      },
       "RequestSignUp": {
         "type": "object",
         "required": [
@@ -1763,10 +2080,14 @@
         "type": "object",
         "required": [
           "verifyTotp",
+          "useRecoveryCode",
           "signOut"
         ],
         "properties": {
           "signOut": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "useRecoveryCode": {
             "$ref": "#/components/schemas/Affordance"
           },
           "verifyTotp": {
@@ -1806,11 +2127,21 @@
         "description": "The caller's second factors, and how to enrol another.",
         "required": [
           "totp",
-          "enrolTotp"
+          "enrolTotp",
+          "recoveryCodesLeft",
+          "issueRecoveryCodes"
         ],
         "properties": {
           "enrolTotp": {
             "$ref": "#/components/schemas/Affordance"
+          },
+          "issueRecoveryCodes": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "recoveryCodesLeft": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           },
           "totp": {
             "type": "array",
@@ -2199,6 +2530,18 @@
           },
           "remove": {
             "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "TypedRecoveryCode": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "abcd-efgh-ijkm-npqr"
           }
         }
       },

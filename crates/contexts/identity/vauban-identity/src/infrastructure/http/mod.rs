@@ -3,8 +3,10 @@
 mod client_address;
 mod cookie;
 mod invitations;
+mod recovery_code;
 mod registry_token;
 mod same_origin;
+mod second_factor_reset;
 mod second_factors;
 mod session;
 mod sign_up;
@@ -24,7 +26,11 @@ pub use invitations::{
     AcceptInvitation, InvitationView, InvitationsView, Invite, IssuedInvitationView,
     WeakPasswordProblem,
 };
-pub use second_factors::{SecondFactorsView, TotpCode, TotpEnrolmentView, TotpFactorView};
+pub use recovery_code::TypedRecoveryCode;
+pub use second_factors::{
+    ChangeRefusedView, IssuedRecoveryCodesView, ProofAffordances, ProofRequiredView,
+    SecondFactorsView, TotpCode, TotpEnrolmentView, TotpFactorView,
+};
 pub use session::{
     Affordance, NoSessionView, Problem, SecondFactorAffordances, SecondFactorDueView,
     SessionAffordances, SessionPrincipal, SessionView, SignIn, SignedOutAffordances, SignedOutView,
@@ -37,8 +43,8 @@ pub use tokens::{
 
 use crate::application::{
     BreachedPasswords, IdentityStoreError, Invitations, NoSecondFactors, Passwords,
-    PendingSessions, Principals, RepositoryDirectory, Sessions, SignInThrottle, SignUpSwitch,
-    SignUps, Tokens, TotpFactors,
+    PendingSessions, Principals, RecoveryCodes, RepositoryDirectory, SecondFactorReset, Sessions,
+    SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
 use crate::domain::{SessionLifetime, TotpKeyring};
 use crate::infrastructure::breached_passwords::NoBreachCheck;
@@ -164,6 +170,99 @@ where
             post(session::verify_totp::<P, S, H, T, U, Q, F>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
+        .layer(middleware::from_fn(same_origin::refuse_another_origin))
+        .with_state(Arc::new(api))
+}
+
+/// What completing a pending session with a recovery code needs: where pending sessions,
+/// sessions, attempts and recovery codes are kept, and where the use is decided and recorded.
+pub struct RecoveryApi<Q, S, T, R, Z, A> {
+    pending: Q,
+    sessions: S,
+    throttle: T,
+    codes: R,
+    authorisation: Z,
+    audit: A,
+}
+
+impl<Q, S, T, R, Z, A> RecoveryApi<Q, S, T, R, Z, A> {
+    pub fn new(pending: Q, sessions: S, throttle: T, codes: R, authorisation: Z, audit: A) -> Self {
+        Self {
+            pending,
+            sessions,
+            throttle,
+            codes,
+            authorisation,
+            audit,
+        }
+    }
+}
+
+/// The recovery-code route of a pending session.
+pub fn recovery_router<Q, S, T, R, Z, A>(api: RecoveryApi<Q, S, T, R, Z, A>) -> Router
+where
+    Q: PendingSessions + 'static,
+    S: Sessions + 'static,
+    T: SignInThrottle + 'static,
+    R: RecoveryCodes + 'static,
+    Z: Authorisation + 'static,
+    A: Audit + 'static,
+{
+    Router::new()
+        .route(
+            recovery_code::PATH,
+            post(recovery_code::complete::<Q, S, T, R, Z, A>),
+        )
+        .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
+        .layer(middleware::from_fn(same_origin::refuse_another_origin))
+        .with_state(Arc::new(api))
+}
+
+/// What resetting a principal's second factors needs: whose session asks, where principals are
+/// found and their factors reset, who administers the install, and where the reset is recorded.
+pub struct SecondFactorResetApi<S, P, X, Z, A> {
+    sessions: S,
+    lifetime: SessionLifetime,
+    principals: P,
+    resets: X,
+    authorisation: Z,
+    audit: A,
+}
+
+impl<S, P, X, Z, A> SecondFactorResetApi<S, P, X, Z, A> {
+    pub fn new(
+        sessions: S,
+        lifetime: SessionLifetime,
+        principals: P,
+        resets: X,
+        authorisation: Z,
+        audit: A,
+    ) -> Self {
+        Self {
+            sessions,
+            lifetime,
+            principals,
+            resets,
+            authorisation,
+            audit,
+        }
+    }
+}
+
+/// The route an administrator resets a principal's second factors by.
+pub fn second_factor_reset_router<S, P, X, Z, A>(api: SecondFactorResetApi<S, P, X, Z, A>) -> Router
+where
+    S: Sessions + 'static,
+    P: Principals + 'static,
+    X: SecondFactorReset + 'static,
+    Z: Authorisation + 'static,
+    A: Audit + 'static,
+{
+    Router::new()
+        .route(
+            second_factor_reset::PATH,
+            delete(second_factor_reset::reset::<S, P, X, Z, A>),
+        )
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
 }
@@ -443,21 +542,26 @@ where
 
 /// What the second-factor routes need: whose session asks, where factors and their keys are
 /// kept, who decides a principal may write its own, and where that is recorded.
-pub struct SecondFactorsApi<S, F, Z, A> {
+pub struct SecondFactorsApi<S, F, Z, A, R, T> {
     sessions: S,
     lifetime: SessionLifetime,
     totp: F,
     keyring: TotpKeyring,
+    recovery: R,
+    throttle: T,
     authorisation: Z,
     audit: A,
 }
 
-impl<S, F, Z, A> SecondFactorsApi<S, F, Z, A> {
+impl<S, F, Z, A, R, T> SecondFactorsApi<S, F, Z, A, R, T> {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         sessions: S,
         lifetime: SessionLifetime,
         totp: F,
         keyring: TotpKeyring,
+        recovery: R,
+        throttle: T,
         authorisation: Z,
         audit: A,
     ) -> Self {
@@ -466,6 +570,8 @@ impl<S, F, Z, A> SecondFactorsApi<S, F, Z, A> {
             lifetime,
             totp,
             keyring,
+            recovery,
+            throttle,
             authorisation,
             audit,
         }
@@ -473,29 +579,35 @@ impl<S, F, Z, A> SecondFactorsApi<S, F, Z, A> {
 }
 
 /// The signed-in principal's own second factors.
-pub fn second_factors_router<S, F, Z, A>(api: SecondFactorsApi<S, F, Z, A>) -> Router
+pub fn second_factors_router<S, F, Z, A, R, T>(api: SecondFactorsApi<S, F, Z, A, R, T>) -> Router
 where
     S: Sessions + 'static,
     F: TotpFactors + 'static,
     Z: Authorisation + 'static,
     A: Audit + 'static,
+    R: RecoveryCodes + 'static,
+    T: SignInThrottle + 'static,
 {
     Router::new()
         .route(
             second_factors::SECOND_FACTORS,
-            get(second_factors::list::<S, F, Z, A>),
+            get(second_factors::list::<S, F, Z, A, R, T>),
         )
         .route(
             second_factors::TOTP_FACTORS,
-            post(second_factors::begin_totp::<S, F, Z, A>),
+            post(second_factors::begin_totp::<S, F, Z, A, R, T>),
         )
         .route(
             second_factors::TOTP_FACTOR,
-            delete(second_factors::remove_totp::<S, F, Z, A>),
+            delete(second_factors::remove_totp::<S, F, Z, A, R, T>),
+        )
+        .route(
+            second_factors::RECOVERY_CODES,
+            post(second_factors::issue_recovery_codes::<S, F, Z, A, R, T>),
         )
         .route(
             second_factors::TOTP_CONFIRMATION,
-            post(second_factors::confirm_totp::<S, F, Z, A>),
+            post(second_factors::confirm_totp::<S, F, Z, A, R, T>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
@@ -509,10 +621,13 @@ where
         session::read,
         session::sign_out,
         session::verify_totp,
+        recovery_code::complete,
         second_factors::list,
         second_factors::begin_totp,
         second_factors::confirm_totp,
         second_factors::remove_totp,
+        second_factors::issue_recovery_codes,
+        second_factor_reset::reset,
         tokens::list,
         tokens::mint,
         tokens::revoke,

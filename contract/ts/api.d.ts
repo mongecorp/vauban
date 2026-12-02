@@ -76,6 +76,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/principals/{name}/second-factors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes every second factor and recovery code the named principal holds, and ends its
+         *     sessions.
+         */
+        delete: operations["reset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/second-factors": {
         parameters: {
             query?: never;
@@ -87,6 +107,23 @@ export interface paths {
         get: operations["list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/second-factors/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issues the caller a new set of recovery codes, shown this once, in place of any before. */
+        post: operations["issue_recovery_codes"];
         delete?: never;
         options?: never;
         head?: never;
@@ -211,6 +248,23 @@ export interface paths {
         post: operations["sign_in"];
         /** Signs out: the session ends everywhere, at once. */
         delete: operations["sign_out"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/session/recovery-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Completes the pending session with one of the principal's recovery codes, used up by it. */
+        post: operations["complete"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -370,6 +424,8 @@ export interface components {
             /** @example DELETE */
             method: string;
         };
+        /** @description Why a change to the caller's second factors was refused. */
+        ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
         CreateServiceAccount: {
             /** @example ci-releases */
             name: string;
@@ -414,6 +470,15 @@ export interface components {
             name: string;
             secret: string;
         };
+        /** @description A new set of recovery codes, shown this once. */
+        IssuedRecoveryCodesView: {
+            /**
+             * @example [
+             *       "abcd-efgh-ijkm-npqr"
+             *     ]
+             */
+            codes: string[];
+        };
         /** @description A token to mint: it must expire, and may be narrowed to some repositories and actions. */
         MintToken: {
             /**
@@ -441,6 +506,19 @@ export interface components {
             /** @example urn:vauban:problem:session-required */
             type: string;
         };
+        ProofAffordances: {
+            /** @description The same request, with a current code in its body. */
+            proveWithTotp: components["schemas"]["Affordance"];
+        };
+        /** @description A change refused until the second factor is proven again: what proves it. */
+        ProofRequiredView: {
+            affordances: components["schemas"]["ProofAffordances"];
+            detail: string;
+            /** Format: int32 */
+            status: number;
+            /** @example urn:vauban:problem:second-factor-proof-required */
+            type: string;
+        };
         RequestSignUp: {
             /** @example sam */
             name: string;
@@ -460,6 +538,7 @@ export interface components {
         };
         SecondFactorAffordances: {
             signOut: components["schemas"]["Affordance"];
+            useRecoveryCode: components["schemas"]["Affordance"];
             verifyTotp: components["schemas"]["Affordance"];
         };
         /**
@@ -477,6 +556,9 @@ export interface components {
         /** @description The caller's second factors, and how to enrol another. */
         SecondFactorsView: {
             enrolTotp: components["schemas"]["Affordance"];
+            issueRecoveryCodes: components["schemas"]["Affordance"];
+            /** Format: int64 */
+            recoveryCodesLeft: number;
             totp: components["schemas"]["TotpFactorView"][];
         };
         ServiceAccountAffordances: {
@@ -595,6 +677,10 @@ export interface components {
             /** Format: uuid */
             id: string;
             remove: components["schemas"]["Affordance"];
+        };
+        TypedRecoveryCode: {
+            /** @example abcd-efgh-ijkm-npqr */
+            code: string;
         };
         /** @description A chosen password refused: the rule it failed, and what the estimator suggests. */
         WeakPasswordProblem: {
@@ -855,6 +941,54 @@ export interface operations {
             };
         };
     };
+    reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The principal whose second factors are reset */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reset; the principal's sessions have ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install, or sent this from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No principal of that name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list: {
         parameters: {
             query?: never;
@@ -876,6 +1010,60 @@ export interface operations {
             /** @description No session */
             401: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    issue_recovery_codes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A current code, when the caller holds a factor and its second step is not fresh */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TotpCode"] | null;
+            };
+        };
+        responses: {
+            /** @description Ten recovery codes, each signing in once */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedRecoveryCodesView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A fresh proof of the second factor is required, or the request came from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
+                };
+            };
+            /** @description Too many proofs attempted on the principal */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -941,7 +1129,12 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description A current code, when the session's second step is not fresh */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TotpCode"] | null;
+            };
+        };
         responses: {
             /** @description Removed */
             204: {
@@ -959,8 +1152,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Sent from another origin */
+            /** @description A fresh proof of the second factor is required, or the request came from another origin */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
+                };
+            };
+            /** @description The caller holds no factor by that id */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -968,9 +1170,11 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The caller holds no factor by that id */
-            404: {
+            /** @description Too many proofs attempted on the principal */
+            429: {
                 headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1406,6 +1610,61 @@ export interface operations {
             /** @description Sent from another origin */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    complete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TypedRecoveryCode"];
+            };
+        };
+        responses: {
+            /** @description Signed in; the recovery code is used up */
+            201: {
+                headers: {
+                    /** @description The session cookie, under a new secret */
+                    "set-cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description No session pending, or the code is not right */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sent from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts on the principal; the pending session has ended */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "retry-after"?: number;
                     [name: string]: unknown;
                 };
                 content: {

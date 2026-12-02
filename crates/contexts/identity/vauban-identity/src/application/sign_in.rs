@@ -199,6 +199,13 @@ mod tests {
         async fn open(&self, _: &SessionHash, _: PrincipalId) -> Result<(), IdentityStoreError> {
             Ok(())
         }
+        async fn open_after_second_step(
+            &self,
+            _: &SessionHash,
+            _: PrincipalId,
+        ) -> Result<(), IdentityStoreError> {
+            Ok(())
+        }
         async fn find(&self, _: &SessionHash) -> Result<Option<HeldSession>, IdentityStoreError> {
             Ok(None)
         }
