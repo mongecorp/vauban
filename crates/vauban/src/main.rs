@@ -22,13 +22,15 @@ use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::http::{
     self as session, InvitationsApi, PasskeySignInApi, RecoveryApi, RegistryTokenApi,
-    SecondFactorResetApi, SecondFactorsApi, SessionApi, SignUpApi, TokensApi, TrustedProxies,
+    SecondFactorPolicyApi, SecondFactorResetApi, SecondFactorsApi, SessionApi, SignUpApi,
+    TokensApi, TrustedProxies,
 };
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
     PostgresGrants, PostgresInvitations, PostgresPasskeyCeremonies, PostgresPasskeys,
-    PostgresPendingSessions, PostgresPrincipals, PostgresRecoveryCodes, PostgresSecondFactorReset,
-    PostgresSessions, PostgresSignInThrottle, PostgresSignUps, PostgresTokens, PostgresTotpFactors,
+    PostgresPendingSessions, PostgresPrincipals, PostgresRecoveryCodes, PostgresSecondFactorPolicy,
+    PostgresSecondFactorReset, PostgresSessions, PostgresSignInThrottle, PostgresSignUps,
+    PostgresTokens, PostgresTotpFactors,
 };
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
@@ -528,6 +530,13 @@ async fn web_session(
         authorisation(),
         audit.clone(),
     );
+    let policy = SecondFactorPolicyApi::new(
+        PostgresSessions::new(pool.clone()),
+        lifetime,
+        PostgresSecondFactorPolicy::new(pool.clone()),
+        authorisation(),
+        audit.clone(),
+    );
     let corpus = || {
         settings
             .breached_passwords_url
@@ -563,7 +572,8 @@ async fn web_session(
         .merge(session::second_factors_router(second_factors))
         .merge(session::recovery_router(recovery))
         .merge(session::passkey_sign_in_router(passkey_sign_in))
-        .merge(session::second_factor_reset_router(reset));
+        .merge(session::second_factor_reset_router(reset))
+        .merge(session::second_factor_policy_router(policy));
     Ok(routes)
 }
 

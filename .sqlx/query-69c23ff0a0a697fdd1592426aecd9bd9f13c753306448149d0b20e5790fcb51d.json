@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM second_factor_policy",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "69c23ff0a0a697fdd1592426aecd9bd9f13c753306448149d0b20e5790fcb51d"
+}

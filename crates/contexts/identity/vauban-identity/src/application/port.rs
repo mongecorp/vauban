@@ -300,6 +300,21 @@ pub trait SecondFactorReset: Send + Sync {
     ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
 }
 
+/// Whether the install requires a second factor of every local principal, or leaves it to each.
+pub trait SecondFactorPolicy: Send + Sync {
+    fn is_required(&self) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+}
+
+/// Where the install's second-factor policy is kept and changed.
+pub trait SecondFactorPolicySwitch: SecondFactorPolicy {
+    /// Requires a second factor of every local principal, or leaves it to each; answers whether
+    /// the policy changed.
+    fn set_required(
+        &self,
+        is_required: bool,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+}
+
 /// Where TOTP factors are kept, each with its secret sealed; one enrolled once its first code is
 /// confirmed.
 pub trait TotpFactors: Send + Sync {

@@ -8,6 +8,7 @@ mod passkey_enrolment;
 mod password_choice;
 mod port;
 mod recovery_codes;
+mod second_factor_policy;
 mod second_factor_reset;
 mod second_step;
 mod session;
@@ -40,10 +41,13 @@ pub use port::{
     HeldPasskeyCeremony, HeldPendingSession, HeldSession, HeldToken, IdentityStoreError,
     Invitations, LiveToken, OpenInvitation, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys,
     Passwords, PasswordsBusy, PendingInvitation, PendingRequest, PendingSessions, Principals,
-    RecoveryCodes, RepositoryDirectory, SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch,
-    SignUps, Tokens, TotpFactors,
+    RecoveryCodes, RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch,
+    SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
 pub use recovery_codes::{RecoveryCodesError, issue_recovery_codes, recovery_codes_left};
+pub use second_factor_policy::{
+    SecondFactorPolicyError, change_second_factor_policy, second_factor_policy,
+};
 pub use second_factor_reset::{ResetError, reset_second_factors};
 pub use second_step::{
     PasskeyAttempt, RecoveryAttempt, SecondStepError, TotpAttempt, challenge_with_passkey,

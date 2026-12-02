@@ -7,6 +7,7 @@ mod passkey_sign_in;
 mod recovery_code;
 mod registry_token;
 mod same_origin;
+mod second_factor_policy;
 mod second_factor_reset;
 mod second_factors;
 mod session;
@@ -29,6 +30,7 @@ pub use invitations::{
 };
 pub use passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
 pub use recovery_code::TypedRecoveryCode;
+pub use second_factor_policy::{ChangeSecondFactorPolicy, SecondFactorPolicyView};
 pub use second_factors::{
     ChangeRefusedView, EnrolledPasskeyView, IssuedRecoveryCodesView, PasskeyCredential,
     PasskeyRegistrationView, PasskeyView, ProofAffordances, ProofRequiredView, SecondFactorsView,
@@ -47,7 +49,8 @@ pub use tokens::{
 use crate::application::{
     BreachedPasswords, IdentityStoreError, Invitations, NoSecondFactors, PasskeyCeremonies,
     Passkeys, Passwords, PendingSessions, Principals, RecoveryCodes, RepositoryDirectory,
-    SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
+    SecondFactorPolicySwitch, SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps,
+    Tokens, TotpFactors,
 };
 use crate::domain::{PasskeyRelyingParty, SessionLifetime, TotpKeyring};
 use crate::infrastructure::breached_passwords::NoBreachCheck;
@@ -280,6 +283,52 @@ where
         .route(
             second_factor_reset::PATH,
             delete(second_factor_reset::reset::<S, P, X, Z, A>),
+        )
+        .layer(middleware::from_fn(same_origin::refuse_another_origin))
+        .with_state(Arc::new(api))
+}
+
+/// What the second-factor policy needs: whose session asks, where the policy is kept, who
+/// administers the install, and where a change is recorded.
+pub struct SecondFactorPolicyApi<S, X, Z, A> {
+    sessions: S,
+    lifetime: SessionLifetime,
+    policy: X,
+    authorisation: Z,
+    audit: A,
+}
+
+impl<S, X, Z, A> SecondFactorPolicyApi<S, X, Z, A> {
+    pub fn new(
+        sessions: S,
+        lifetime: SessionLifetime,
+        policy: X,
+        authorisation: Z,
+        audit: A,
+    ) -> Self {
+        Self {
+            sessions,
+            lifetime,
+            policy,
+            authorisation,
+            audit,
+        }
+    }
+}
+
+/// The route an administrator reads and changes the second-factor policy by.
+pub fn second_factor_policy_router<S, X, Z, A>(api: SecondFactorPolicyApi<S, X, Z, A>) -> Router
+where
+    S: Sessions + 'static,
+    X: SecondFactorPolicySwitch + 'static,
+    Z: Authorisation + 'static,
+    A: Audit + 'static,
+{
+    Router::new()
+        .route(
+            second_factor_policy::PATH,
+            get(second_factor_policy::read::<S, X, Z, A>)
+                .put(second_factor_policy::change::<S, X, Z, A>),
         )
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
@@ -775,6 +824,8 @@ where
         second_factors::challenge_passkey_proof,
         second_factors::prove_with_passkey,
         second_factor_reset::reset,
+        second_factor_policy::read,
+        second_factor_policy::change,
         tokens::list,
         tokens::mint,
         tokens::revoke,

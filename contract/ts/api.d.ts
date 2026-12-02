@@ -96,6 +96,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/second-factor-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the install requires a second factor of every local principal. */
+        get: operations["read"];
+        /** Requires a second factor of every local principal, or leaves it to each; audited. */
+        put: operations["change"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/second-factors": {
         parameters: {
             query?: never;
@@ -557,6 +575,9 @@ export interface components {
         };
         /** @description Why a change to the caller's second factors was refused. */
         ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
+        ChangeSecondFactorPolicy: {
+            isRequired: boolean;
+        };
         CreateServiceAccount: {
             /** @example ci-releases */
             name: string;
@@ -720,6 +741,12 @@ export interface components {
             status: number;
             /** @example urn:vauban:problem:second-factor-required */
             type: string;
+        };
+        /** @description The install's second-factor policy, and how to change it. */
+        SecondFactorPolicyView: {
+            change: components["schemas"]["Affordance"];
+            /** @description Required of every local principal, or left to each. */
+            isRequired: boolean;
         };
         /** @description The caller's second factors, and how to enrol another. */
         SecondFactorsView: {
@@ -1150,6 +1177,84 @@ export interface operations {
             };
             /** @description No principal of that name */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecondFactorPolicyView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not an install administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeSecondFactorPolicy"];
+            };
+        };
+        responses: {
+            /** @description Changed, or already so */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not an install administrator, or sent from another origin */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

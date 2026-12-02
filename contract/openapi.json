@@ -363,6 +363,89 @@
         }
       }
     },
+    "/api/second-factor-policy": {
+      "get": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Whether the install requires a second factor of every local principal.",
+        "operationId": "read",
+        "responses": {
+          "200": {
+            "description": "The policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorPolicyView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Requires a second factor of every local principal, or leaves it to each; audited.",
+        "operationId": "change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSecondFactorPolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed, or already so"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator, or sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/second-factors": {
       "get": {
         "tags": [
@@ -2354,6 +2437,17 @@
         ],
         "description": "Why a change to the caller's second factors was refused."
       },
+      "ChangeSecondFactorPolicy": {
+        "type": "object",
+        "required": [
+          "isRequired"
+        ],
+        "properties": {
+          "isRequired": {
+            "type": "boolean"
+          }
+        }
+      },
       "CreateServiceAccount": {
         "type": "object",
         "required": [
@@ -2803,6 +2897,23 @@
           "type": {
             "type": "string",
             "example": "urn:vauban:problem:second-factor-required"
+          }
+        }
+      },
+      "SecondFactorPolicyView": {
+        "type": "object",
+        "description": "The install's second-factor policy, and how to change it.",
+        "required": [
+          "isRequired",
+          "change"
+        ],
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "isRequired": {
+            "type": "boolean",
+            "description": "Required of every local principal, or left to each."
           }
         }
       },
