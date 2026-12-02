@@ -21,6 +21,7 @@ sqlx.workspace = true
 thiserror.workspace = true
 time = { version = "0.3", features = ["formatting"] }
 tokio = { workspace = true, features = ["sync", "time"] }
+zxcvbn = { version = "3.1", default-features = false }
 utoipa = { version = "6.0.0", features = ["axum_extras", "uuid"] }
 uuid.workspace = true
 vauban-identity-contract.workspace = true
