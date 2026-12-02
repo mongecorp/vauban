@@ -394,6 +394,185 @@
         }
       }
     },
+    "/api/second-factors/passkeys": {
+      "post": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Begins enrolling a passkey: the options for the browser, kept for this session alone for five\nminutes.",
+        "operationId": "begin_passkey",
+        "requestBody": {
+          "description": "A current code, when the caller holds a factor and its second step is not fresh",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TotpCode"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The registration in flight",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyRegistrationView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A fresh proof of the second factor is required, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many proofs attempted on the principal",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No public URL is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/second-factors/passkeys/registration": {
+      "post": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Enrols the passkey that answers this session's registration in flight.",
+        "operationId": "finish_passkey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyCredential"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Enrolled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrolledPasskeyView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No registration of this session's is in flight",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The passkey is already enrolled",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The passkey was refused: no user verification, another origin, a bad signature",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No public URL is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/second-factors/recovery-codes": {
       "post": {
         "tags": [
@@ -1829,6 +2008,19 @@
           }
         }
       },
+      "EnrolledPasskeyView": {
+        "type": "object",
+        "description": "The passkey enrolled.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "required": [
@@ -2005,6 +2197,46 @@
         ],
         "description": "What a request without a live session is told: to sign in, or to finish signing in."
       },
+      "PasskeyCredential": {
+        "type": "object",
+        "description": "What `navigator.credentials.create` answered, as WebAuthn encodes it."
+      },
+      "PasskeyRegistrationView": {
+        "type": "object",
+        "description": "A passkey registration in flight: the options for `navigator.credentials.create`, and where\nto post what it answers.",
+        "required": [
+          "options",
+          "finish"
+        ],
+        "properties": {
+          "finish": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "options": {
+            "type": "object"
+          }
+        }
+      },
+      "PasskeyView": {
+        "type": "object",
+        "description": "An enrolled passkey: never more than when it was enrolled.",
+        "required": [
+          "id",
+          "enrolledAt"
+        ],
+        "properties": {
+          "enrolledAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the Unix epoch.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "Problem": {
         "type": "object",
         "description": "An RFC 9457 problem: a stable `type`, and a `detail` a person can read.",
@@ -2030,13 +2262,17 @@
       },
       "ProofAffordances": {
         "type": "object",
-        "required": [
-          "proveWithTotp"
-        ],
         "properties": {
           "proveWithTotp": {
-            "$ref": "#/components/schemas/Affordance",
-            "description": "The same request, with a current code in its body."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The same request, with a current code in its body; offered to a principal holding a TOTP\nfactor."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -2166,14 +2402,25 @@
           "totp",
           "enrolTotp",
           "recoveryCodesLeft",
-          "issueRecoveryCodes"
+          "issueRecoveryCodes",
+          "passkeys",
+          "enrolPasskey"
         ],
         "properties": {
+          "enrolPasskey": {
+            "$ref": "#/components/schemas/Affordance"
+          },
           "enrolTotp": {
             "$ref": "#/components/schemas/Affordance"
           },
           "issueRecoveryCodes": {
             "$ref": "#/components/schemas/Affordance"
+          },
+          "passkeys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PasskeyView"
+            }
           },
           "recoveryCodesLeft": {
             "type": "integer",

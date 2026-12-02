@@ -1,0 +1,122 @@
+use vauban_identity_contract::{Audit, AuditCode, Authorisation};
+
+use super::{
+    FreshProof, FreshProofCheck, HeldSession, IdentityStoreError, OwnCredentials,
+    OwnCredentialsError, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, ProofError,
+    SignInThrottle, TotpFactors,
+};
+use crate::domain::{
+    CreationChallengeResponse, PASSKEY_CEREMONY_LIFETIME, PasskeyRefused, PasskeyRegistration,
+    PasskeyRelyingParty, RegisterPublicKeyCredential, SessionHash,
+};
+
+/// Where a session's passkey ceremonies are verified and kept: the relying party, if the install
+/// has a public URL, and the ceremonies in flight.
+pub struct PasskeyCeremony<'a, C> {
+    pub relying_party: Option<&'a PasskeyRelyingParty>,
+    pub ceremonies: &'a C,
+    pub session: &'a SessionHash,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PasskeyEnrolmentError {
+    /// The install has no public URL to serve passkeys under.
+    #[error("passkeys are unavailable without a public URL")]
+    Unavailable,
+    /// The session has no registration in flight: never begun, answered, or past its time.
+    #[error("no passkey registration is in flight")]
+    NoCeremony,
+    #[error(transparent)]
+    Refused(#[from] PasskeyRefused),
+    /// Another principal, or this one, already holds the credential.
+    #[error("the passkey is already enrolled")]
+    AlreadyHeld,
+    #[error(transparent)]
+    Store(#[from] IdentityStoreError),
+    #[error(transparent)]
+    OwnCredentials(#[from] OwnCredentialsError),
+    #[error(transparent)]
+    Proof(#[from] ProofError),
+}
+
+fn state_error(error: serde_json::Error) -> IdentityStoreError {
+    IdentityStoreError(format!("a passkey ceremony cannot be kept: {error}"))
+}
+
+/// Begins registering a passkey for the session's principal, given a fresh proof of any factor
+/// it holds, excluding the passkeys it holds already.
+pub async fn begin_passkey_enrolment<P: Passkeys>(
+    ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
+    proofs: &FreshProofCheck<'_, impl TotpFactors, P, impl SignInThrottle>,
+    session: &HeldSession,
+    proof: FreshProof<'_>,
+) -> Result<CreationChallengeResponse, PasskeyEnrolmentError> {
+    let relying_party = ceremony
+        .relying_party
+        .ok_or(PasskeyEnrolmentError::Unavailable)?;
+    proofs.require(session, proof).await?;
+    let principal = &session.principal;
+    let holding = proofs
+        .passkeys
+        .enrolled(principal.id)
+        .await?
+        .into_iter()
+        .map(|held| held.passkey.cred_id().clone())
+        .collect();
+    let (options, state) = relying_party.begin_registration(
+        principal.id.as_uuid(),
+        &principal.name.to_string(),
+        holding,
+    )?;
+    let state = serde_json::to_value(&state).map_err(state_error)?;
+    ceremony
+        .ceremonies
+        .begin(
+            ceremony.session,
+            principal.id,
+            PasskeyCeremonyKind::Registration,
+            &state,
+        )
+        .await?;
+    Ok(options)
+}
+
+/// Enrols the passkey that answers the session's registration in flight, which it uses up.
+pub async fn finish_passkey_enrolment(
+    ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
+    passkeys: &impl Passkeys,
+    own: OwnCredentials<'_, impl Authorisation, impl Audit>,
+    session: &HeldSession,
+    credential: &RegisterPublicKeyCredential,
+) -> Result<uuid::Uuid, PasskeyEnrolmentError> {
+    let relying_party = ceremony
+        .relying_party
+        .ok_or(PasskeyEnrolmentError::Unavailable)?;
+    let principal = session.principal.id;
+    let held = ceremony
+        .ceremonies
+        .take(
+            ceremony.session,
+            principal,
+            PasskeyCeremonyKind::Registration,
+        )
+        .await?
+        .filter(|held| held.age < PASSKEY_CEREMONY_LIFETIME)
+        .ok_or(PasskeyEnrolmentError::NoCeremony)?;
+    let state: PasskeyRegistration = serde_json::from_value(held.state).map_err(state_error)?;
+    let decision = own.decide(principal).await?;
+    let passkey = relying_party.finish_registration(credential, &state)?;
+    let id = uuid::Uuid::now_v7();
+    if !passkeys.add(principal, id, &passkey).await? {
+        return Err(PasskeyEnrolmentError::AlreadyHeld);
+    }
+    own.record(&decision, AuditCode::PasskeyEnrolled).await;
+    Ok(id)
+}
+
+/// Closes the passkey ceremonies past their five minutes.
+pub async fn close_ended_passkey_ceremonies(
+    ceremonies: &impl PasskeyCeremonies,
+) -> Result<u64, IdentityStoreError> {
+    ceremonies.close_older_than(PASSKEY_CEREMONY_LIFETIME).await
+}

@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, credential, EXTRACT(EPOCH FROM enrolled_at)::float8 AS \"enrolled_at!\"\n               FROM passkey WHERE principal_id = $1 ORDER BY enrolled_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "passkey",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "credential",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "passkey",
+            "name": "credential"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "enrolled_at!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "653a9f111f159903fe9ccf37f5f1a73eee54cbe9399cd4b9075451fc21c651b3"
+}

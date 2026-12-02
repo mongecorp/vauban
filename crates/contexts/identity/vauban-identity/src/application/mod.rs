@@ -4,6 +4,7 @@ mod fresh_proof;
 mod invitations;
 mod no_second_factors;
 mod own_credentials;
+mod passkey_enrolment;
 mod password_choice;
 mod port;
 mod recovery_codes;
@@ -19,20 +20,25 @@ pub use authorise::{
     Holder, LocalAuthorisation, appoint_install_administrator, declare_repository_grants,
 };
 pub use exchange::{ExchangeAttempt, ExchangeError, exchange_token};
-pub use fresh_proof::{FreshProof, FreshProofCheck, ProofError};
+pub use fresh_proof::{FreshProof, FreshProofCheck, HeldFactorKinds, ProofError};
 pub use invitations::{
     Acceptance, AcceptanceError, InvitationError, IssuedInvitation, accept_invitation,
     forget_expired_invitations, invite, pending_invitations, withdraw_invitation,
 };
 pub use no_second_factors::NoSecondFactors;
 pub use own_credentials::{OwnCredentials, OwnCredentialsError};
+pub use passkey_enrolment::{
+    PasskeyCeremony, PasskeyEnrolmentError, begin_passkey_enrolment,
+    close_ended_passkey_ceremonies, finish_passkey_enrolment,
+};
 pub use password_choice::{ChoiceError, PasswordChoice};
 pub use port::{
-    BreachedPasswords, EnrolledTotp, Filing, Grants, HeldCredential, HeldPendingSession,
-    HeldSession, HeldToken, IdentityStoreError, Invitations, LiveToken, OpenInvitation, Passwords,
-    PasswordsBusy, PendingInvitation, PendingRequest, PendingSessions, Principals, RecoveryCodes,
-    RepositoryDirectory, SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps,
-    Tokens, TotpFactors,
+    BreachedPasswords, EnrolledTotp, Filing, Grants, HeldCredential, HeldPasskey,
+    HeldPasskeyCeremony, HeldPendingSession, HeldSession, HeldToken, IdentityStoreError,
+    Invitations, LiveToken, OpenInvitation, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys,
+    Passwords, PasswordsBusy, PendingInvitation, PendingRequest, PendingSessions, Principals,
+    RecoveryCodes, RepositoryDirectory, SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch,
+    SignUps, Tokens, TotpFactors,
 };
 pub use recovery_codes::{RecoveryCodesError, issue_recovery_codes, recovery_codes_left};
 pub use second_factor_reset::{ResetError, reset_second_factors};

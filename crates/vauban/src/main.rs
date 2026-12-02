@@ -9,11 +9,14 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
-    appoint_install_administrator, bootstrap_principal, close_ended_pending_sessions,
-    close_ended_sessions, declare_repository_grants, forget_expired_invitations,
-    forget_expired_sign_up_requests, forget_quiet_attempts, reseal_totp_secrets,
+    appoint_install_administrator, bootstrap_principal, close_ended_passkey_ceremonies,
+    close_ended_pending_sessions, close_ended_sessions, declare_repository_grants,
+    forget_expired_invitations, forget_expired_sign_up_requests, forget_quiet_attempts,
+    reseal_totp_secrets,
 };
-use vauban_identity::domain::{Password, PrincipalName, SessionLifetime, TotpKeyring};
+use vauban_identity::domain::{
+    PasskeyRelyingParty, Password, PrincipalName, SessionLifetime, TotpKeyring,
+};
 use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
 use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
@@ -23,9 +26,9 @@ use vauban_identity::infrastructure::http::{
 };
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
-    PostgresGrants, PostgresInvitations, PostgresPendingSessions, PostgresPrincipals,
-    PostgresRecoveryCodes, PostgresSecondFactorReset, PostgresSessions, PostgresSignInThrottle,
-    PostgresSignUps, PostgresTokens, PostgresTotpFactors,
+    PostgresGrants, PostgresInvitations, PostgresPasskeyCeremonies, PostgresPasskeys,
+    PostgresPendingSessions, PostgresPrincipals, PostgresRecoveryCodes, PostgresSecondFactorReset,
+    PostgresSessions, PostgresSignInThrottle, PostgresSignUps, PostgresTokens, PostgresTotpFactors,
 };
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
@@ -141,6 +144,11 @@ struct IdentitySettings {
     lifetime: LifetimeSettings,
     #[command(flatten)]
     totp: TotpSettings,
+    /// The URL people reach Vauban at, such as `https://vauban.example`: its host is the
+    /// passkeys' relying party, and its origin the only one they may answer from; unset, no
+    /// passkey can be enrolled.
+    #[arg(long, env = "VAUBAN_PUBLIC_URL")]
+    public_url: Option<String>,
     /// The proxies in front of serve whose `X-Forwarded-For` names the client, as addresses or
     /// CIDR blocks, comma-separated; unset, the peer is the client.
     #[arg(long, env = "VAUBAN_TRUSTED_PROXIES", default_value = "")]
@@ -433,6 +441,11 @@ async fn web_session(
     }
     let lifetime = settings.lifetime.lifetime();
     let keyring = settings.totp.keyring()?;
+    let relying_party = settings
+        .public_url
+        .as_deref()
+        .map(str::parse::<PasskeyRelyingParty>)
+        .transpose()?;
     let tokens = TokensApi::new(
         PostgresSessions::new(pool.clone()),
         lifetime,
@@ -480,6 +493,11 @@ async fn web_session(
         PostgresSignInThrottle::new(pool.clone()),
         authorisation(),
         audit.clone(),
+    )
+    .enrolling_passkeys(
+        PostgresPasskeys::new(pool.clone()),
+        PostgresPasskeyCeremonies::new(pool.clone()),
+        relying_party,
     );
     let recovery = RecoveryApi::new(
         PostgresPendingSessions::new(pool.clone()),
@@ -629,12 +647,14 @@ async fn tidy_sign_in(
         close_ended_sessions(&PostgresSessions::new(pool.clone()), lifetime.lifetime()).await?;
     let unfinished =
         close_ended_pending_sessions(&PostgresPendingSessions::new(pool.clone())).await?;
+    let unanswered =
+        close_ended_passkey_ceremonies(&PostgresPasskeyCeremonies::new(pool.clone())).await?;
     let forgotten = forget_quiet_attempts(&PostgresSignInThrottle::new(pool.clone())).await?;
     let expired = forget_expired_invitations(&PostgresInvitations::new(pool.clone())).await?;
     let unreviewed = forget_expired_sign_up_requests(&PostgresSignUps::new(pool)).await?;
     println!(
-        "vauban maintain: closed {closed} ended sessions and {unfinished} unfinished sign-ins, \
-         forgot {forgotten} quiet sign-in keys, {expired} expired invitations and {unreviewed} \
+        "vauban maintain: closed {closed} ended sessions, {unfinished} unfinished sign-ins and \
+         {unanswered} unanswered passkey ceremonies, forgot {forgotten} quiet sign-in keys, {expired} expired invitations and {unreviewed} \
          unreviewed sign-up requests"
     );
     Ok(())

@@ -15,19 +15,24 @@ use vauban_identity_contract::{Audit, Authorisation};
 use super::session::{Affordance, Problem, throttled};
 use super::{SecondFactorsApi, cookie};
 use crate::application::{
-    self, FreshProof, FreshProofCheck, HeldSession, OwnCredentials, ProofError, RecoveryCodes,
+    self, FreshProof, FreshProofCheck, HeldSession, OwnCredentials, PasskeyCeremonies,
+    PasskeyCeremony, PasskeyEnrolmentError, Passkeys, ProofError, RecoveryCodes,
     RecoveryCodesError, Sessions, SignInThrottle, TotpEnrolmentError, TotpFactors,
 };
-use crate::domain::RecoveryCode;
+use crate::domain::{
+    CreationChallengeResponse, RecoveryCode, RegisterPublicKeyCredential, SessionHash,
+};
 
 pub const SECOND_FACTORS: &str = "/api/second-factors";
 pub const TOTP_FACTORS: &str = "/api/second-factors/totp";
 pub const TOTP_FACTOR: &str = "/api/second-factors/totp/{id}";
 pub const TOTP_CONFIRMATION: &str = "/api/second-factors/totp/{id}/confirmation";
 pub const RECOVERY_CODES: &str = "/api/second-factors/recovery-codes";
+pub const PASSKEYS: &str = "/api/second-factors/passkeys";
+pub const PASSKEY_REGISTRATION: &str = "/api/second-factors/passkeys/registration";
 
 /// The second-factor routes' state, as every request shares it.
-type Shared<S, F, Z, A, R, T> = Arc<SecondFactorsApi<S, F, Z, A, R, T>>;
+type Shared<S, F, Z, A, R, T, P, C> = State<Arc<SecondFactorsApi<S, F, Z, A, R, T, P, C>>>;
 
 /// The caller's second factors, and how to enrol another.
 #[derive(Serialize, ToSchema)]
@@ -37,6 +42,38 @@ pub struct SecondFactorsView {
     pub enrol_totp: Affordance,
     pub recovery_codes_left: u64,
     pub issue_recovery_codes: Affordance,
+    pub passkeys: Vec<PasskeyView>,
+    pub enrol_passkey: Affordance,
+}
+
+/// An enrolled passkey: never more than when it was enrolled.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyView {
+    pub id: uuid::Uuid,
+    /// Seconds since the Unix epoch.
+    pub enrolled_at: u64,
+}
+
+/// A passkey registration in flight: the options for `navigator.credentials.create`, and where
+/// to post what it answers.
+#[derive(Serialize, ToSchema)]
+pub struct PasskeyRegistrationView {
+    #[schema(value_type = Object)]
+    pub options: CreationChallengeResponse,
+    pub finish: Affordance,
+}
+
+/// What `navigator.credentials.create` answered, as WebAuthn encodes it.
+#[derive(Deserialize, ToSchema)]
+#[serde(transparent)]
+#[schema(value_type = Object)]
+pub struct PasskeyCredential(pub RegisterPublicKeyCredential);
+
+/// The passkey enrolled.
+#[derive(Serialize, ToSchema)]
+pub struct EnrolledPasskeyView {
+    pub id: uuid::Uuid,
 }
 
 /// An enrolled TOTP factor, never its secret.
@@ -89,8 +126,10 @@ pub enum ChangeRefusedView {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProofAffordances {
-    /// The same request, with a current code in its body.
-    pub prove_with_totp: Affordance,
+    /// The same request, with a current code in its body; offered to a principal holding a TOTP
+    /// factor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prove_with_totp: Option<Affordance>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -99,7 +138,7 @@ pub struct TotpCode {
     pub code: String,
 }
 
-impl<S: Sessions, F, Z, A, R, T> SecondFactorsApi<S, F, Z, A, R, T> {
+impl<S: Sessions, F, Z, A, R, T, P, C> SecondFactorsApi<S, F, Z, A, R, T, P, C> {
     /// The request's live session.
     async fn caller(&self, headers: &HeaderMap) -> Result<HeldSession, Problem> {
         let Some(secret) = cookie::secret_of(headers) else {
@@ -112,9 +151,10 @@ impl<S: Sessions, F, Z, A, R, T> SecondFactorsApi<S, F, Z, A, R, T> {
         }
     }
 
-    fn proofs(&self) -> FreshProofCheck<'_, F, T> {
+    fn proofs(&self) -> FreshProofCheck<'_, F, P, T> {
         FreshProofCheck {
             factors: &self.totp,
+            passkeys: &self.passkeys,
             keyring: &self.keyring,
             throttle: &self.throttle,
         }
@@ -183,16 +223,18 @@ fn malformed() -> Problem {
 
 /// The answer to a change that needs a fresh proof of the second factor, offering the same
 /// request with a code.
-fn unproven(error: ProofError, prove_with_totp: Affordance) -> Response {
+fn unproven(error: ProofError, retried: Affordance) -> Response {
     match error {
-        ProofError::Required => (
+        ProofError::Required(held) => (
             StatusCode::FORBIDDEN,
             [(header::CONTENT_TYPE, "application/problem+json")],
             Json(ChangeRefusedView::ProofRequired(ProofRequiredView {
                 kind: "urn:vauban:problem:second-factor-proof-required".to_owned(),
                 detail: "Type the code your authenticator shows now to confirm this change.",
                 status: StatusCode::FORBIDDEN.as_u16(),
-                affordances: ProofAffordances { prove_with_totp },
+                affordances: ProofAffordances {
+                    prove_with_totp: held.totp.then_some(retried),
+                },
             })),
         )
             .into_response(),
@@ -220,8 +262,8 @@ fn factor_href(template: &str, id: uuid::Uuid) -> String {
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes, T>(
-    State(api): State<Shared<S, F, Z, A, R, T>>,
+pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes, T, P: Passkeys, C>(
+    State(api): Shared<S, F, Z, A, R, T, P, C>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match api.caller(&headers).await {
@@ -231,6 +273,16 @@ pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes, T>(
     let Ok(enrolled) = application::totp_factors(&api.totp, caller.principal.id).await else {
         return unavailable().into_response();
     };
+    let Ok(passkeys) = api.passkeys.enrolled(caller.principal.id).await else {
+        return unavailable().into_response();
+    };
+    let passkeys = passkeys
+        .into_iter()
+        .map(|held| PasskeyView {
+            id: held.id,
+            enrolled_at: epoch_seconds(held.enrolled_at),
+        })
+        .collect();
     let Ok(recovery_codes_left) =
         application::recovery_codes_left(&api.recovery, caller.principal.id).await
     else {
@@ -249,6 +301,8 @@ pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes, T>(
         enrol_totp: Affordance::post(TOTP_FACTORS),
         recovery_codes_left,
         issue_recovery_codes: Affordance::post(RECOVERY_CODES),
+        passkeys,
+        enrol_passkey: Affordance::post(PASSKEYS),
     })
     .into_response()
 }
@@ -272,8 +326,8 @@ pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes, T>(
          content_type = "application/problem+json")
     )
 )]
-pub async fn begin_totp<S: Sessions, F: TotpFactors, Z, A, R, T: SignInThrottle>(
-    State(api): State<Shared<S, F, Z, A, R, T>>,
+pub async fn begin_totp<S: Sessions, F: TotpFactors, Z, A, R, T: SignInThrottle, P: Passkeys, C>(
+    State(api): Shared<S, F, Z, A, R, T, P, C>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -322,8 +376,8 @@ pub async fn begin_totp<S: Sessions, F: TotpFactors, Z, A, R, T: SignInThrottle>
          content_type = "application/problem+json")
     )
 )]
-pub async fn confirm_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audit, R, T>(
-    State(api): State<Shared<S, F, Z, A, R, T>>,
+pub async fn confirm_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audit, R, T, P, C>(
+    State(api): Shared<S, F, Z, A, R, T, P, C>,
     Path(id): Path<uuid::Uuid>,
     headers: HeaderMap,
     Json(asked): Json<TotpCode>,
@@ -375,8 +429,10 @@ pub async fn remove_totp<
     A: Audit,
     R,
     T: SignInThrottle,
+    P: Passkeys,
+    C,
 >(
-    State(api): State<Shared<S, F, Z, A, R, T>>,
+    State(api): Shared<S, F, Z, A, R, T, P, C>,
     Path(id): Path<uuid::Uuid>,
     headers: HeaderMap,
     body: Bytes,
@@ -428,8 +484,10 @@ pub async fn issue_recovery_codes<
     A: Audit,
     R: RecoveryCodes,
     T: SignInThrottle,
+    P: Passkeys,
+    C,
 >(
-    State(api): State<Shared<S, F, Z, A, R, T>>,
+    State(api): Shared<S, F, Z, A, R, T, P, C>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -459,5 +517,166 @@ pub async fn issue_recovery_codes<
         }
         Err(RecoveryCodesError::Proof(error)) => unproven(error, Affordance::post(RECOVERY_CODES)),
         Err(_) => unavailable().into_response(),
+    }
+}
+
+impl<S, F, Z, A, R, T, P, C> SecondFactorsApi<S, F, Z, A, R, T, P, C> {
+    fn ceremony<'a>(&'a self, session: &'a SessionHash) -> PasskeyCeremony<'a, C> {
+        PasskeyCeremony {
+            relying_party: self.relying_party.as_ref(),
+            ceremonies: &self.ceremonies,
+            session,
+        }
+    }
+}
+
+fn passkey_refused(error: PasskeyEnrolmentError) -> Response {
+    let (status, kind, detail) = match error {
+        PasskeyEnrolmentError::Unavailable => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "passkey-unavailable",
+            "Passkeys cannot be enrolled until the operator configures the public URL.",
+        ),
+        PasskeyEnrolmentError::NoCeremony => (
+            StatusCode::NOT_FOUND,
+            "no-passkey-ceremony",
+            "No passkey registration of this session's is waiting. Begin again.",
+        ),
+        PasskeyEnrolmentError::Refused(_) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "passkey-refused",
+            "The passkey was refused. It must verify you, and answer for this site.",
+        ),
+        PasskeyEnrolmentError::AlreadyHeld => (
+            StatusCode::CONFLICT,
+            "passkey-already-enrolled",
+            "That passkey is already enrolled.",
+        ),
+        PasskeyEnrolmentError::Proof(error) => {
+            return unproven(error, Affordance::post(PASSKEYS));
+        }
+        PasskeyEnrolmentError::Store(_) | PasskeyEnrolmentError::OwnCredentials(_) => {
+            return unavailable().into_response();
+        }
+    };
+    Problem::new(status, kind, detail).into_response()
+}
+
+/// Begins enrolling a passkey: the options for the browser, kept for this session alone for five
+/// minutes.
+#[utoipa::path(
+    post,
+    path = PASSKEYS,
+    tag = "second-factors",
+    request_body(content = Option<TotpCode>,
+        description = "A current code, when the caller holds a factor and its second step is not fresh"),
+    responses(
+        (status = 200, description = "The registration in flight", body = PasskeyRegistrationView),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "A fresh proof of the second factor is required, or the request came from another origin",
+         body = ChangeRefusedView, content_type = "application/problem+json"),
+        (status = 429, description = "Too many proofs attempted on the principal", body = Problem,
+         content_type = "application/problem+json",
+         headers(("Retry-After" = u64, description = "Seconds to wait"))),
+        (status = 503, description = "No public URL is configured", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn begin_passkey<
+    S: Sessions,
+    F: TotpFactors,
+    Z,
+    A,
+    R,
+    T: SignInThrottle,
+    P: Passkeys,
+    C: PasskeyCeremonies,
+>(
+    State(api): Shared<S, F, Z, A, R, T, P, C>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let Some(secret) = cookie::secret_of(&headers) else {
+        return Problem::session_required().into_response();
+    };
+    let Ok(code) = offered_code(&body) else {
+        return malformed().into_response();
+    };
+    let proof = FreshProof {
+        totp_code: code.as_deref(),
+        now: SystemTime::now(),
+    };
+    let hash = secret.hash();
+    let begun =
+        application::begin_passkey_enrolment(api.ceremony(&hash), &api.proofs(), &caller, proof)
+            .await;
+    match begun {
+        Ok(options) => Json(PasskeyRegistrationView {
+            options,
+            finish: Affordance::post(PASSKEY_REGISTRATION),
+        })
+        .into_response(),
+        Err(error) => passkey_refused(error),
+    }
+}
+
+/// Enrols the passkey that answers this session's registration in flight.
+#[utoipa::path(
+    post,
+    path = PASSKEY_REGISTRATION,
+    tag = "second-factors",
+    request_body = PasskeyCredential,
+    responses(
+        (status = 201, description = "Enrolled", body = EnrolledPasskeyView),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Sent from another origin", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 404, description = "No registration of this session's is in flight", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 409, description = "The passkey is already enrolled", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 422, description = "The passkey was refused: no user verification, another origin, a bad signature",
+         body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "No public URL is configured", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn finish_passkey<
+    S: Sessions,
+    F,
+    Z: Authorisation,
+    A: Audit,
+    R,
+    T,
+    P: Passkeys,
+    C: PasskeyCeremonies,
+>(
+    State(api): Shared<S, F, Z, A, R, T, P, C>,
+    headers: HeaderMap,
+    Json(PasskeyCredential(credential)): Json<PasskeyCredential>,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let Some(secret) = cookie::secret_of(&headers) else {
+        return Problem::session_required().into_response();
+    };
+    let hash = secret.hash();
+    let enrolled = application::finish_passkey_enrolment(
+        api.ceremony(&hash),
+        &api.passkeys,
+        api.own_credentials(),
+        &caller,
+        &credential,
+    )
+    .await;
+    match enrolled {
+        Ok(id) => (StatusCode::CREATED, Json(EnrolledPasskeyView { id })).into_response(),
+        Err(error) => passkey_refused(error),
     }
 }

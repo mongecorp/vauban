@@ -5,7 +5,7 @@ use vauban_identity_contract::{PrincipalId, Resource};
 
 use super::SignedInPrincipal;
 use crate::domain::{
-    Grant, InvitationHash, Password, PasswordHash, PrincipalName, RecoveryCodeHash,
+    Grant, InvitationHash, Passkey, Password, PasswordHash, PrincipalName, RecoveryCodeHash,
     SealedTotpSecret, SessionHash, SessionLifetime, ThrottleKey, ThrottlePolicy, TimeStep,
     TokenHash, TokenKind, TokenName, TokenScope, TokenTerms,
 };
@@ -184,6 +184,68 @@ pub struct HeldPendingSession {
     pub age: Duration,
 }
 
+/// Where passkeys are kept: their public key and signature counter, never a secret.
+pub trait Passkeys: Send + Sync {
+    fn enrolled(
+        &self,
+        principal: PrincipalId,
+    ) -> impl Future<Output = Result<Vec<HeldPasskey>, IdentityStoreError>> + Send;
+
+    /// Keeps the passkey for the principal; answers false if any principal holds its credential.
+    fn add(
+        &self,
+        principal: PrincipalId,
+        id: uuid::Uuid,
+        passkey: &Passkey,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+}
+
+#[derive(Debug, Clone)]
+pub struct HeldPasskey {
+    pub id: uuid::Uuid,
+    pub passkey: Passkey,
+    pub enrolled_at: SystemTime,
+}
+
+/// Which passkey ceremony a session has in flight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasskeyCeremonyKind {
+    Registration,
+    Authentication,
+}
+
+/// Where passkey ceremonies in flight are kept, one of each kind per session, until answered.
+pub trait PasskeyCeremonies: Send + Sync {
+    /// Keeps the ceremony's state in place of any of its kind the session had in flight.
+    fn begin(
+        &self,
+        session: &SessionHash,
+        principal: PrincipalId,
+        kind: PasskeyCeremonyKind,
+        state: &serde_json::Value,
+    ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
+    /// Removes the session's ceremony of that kind for the principal, answering its state and age.
+    fn take(
+        &self,
+        session: &SessionHash,
+        principal: PrincipalId,
+        kind: PasskeyCeremonyKind,
+    ) -> impl Future<Output = Result<Option<HeldPasskeyCeremony>, IdentityStoreError>> + Send;
+
+    /// Closes every ceremony older than `age`; answers how many.
+    fn close_older_than(
+        &self,
+        age: Duration,
+    ) -> impl Future<Output = Result<u64, IdentityStoreError>> + Send;
+}
+
+#[derive(Debug, Clone)]
+pub struct HeldPasskeyCeremony {
+    pub state: serde_json::Value,
+    pub age: Duration,
+}
+
 /// Where a principal's recovery codes are kept, as hashes.
 pub trait RecoveryCodes: Send + Sync {
     /// Keeps these codes in place of any the principal held.
@@ -208,8 +270,8 @@ pub trait RecoveryCodes: Send + Sync {
 
 /// Where a principal's second factors are reset, all at once.
 pub trait SecondFactorReset: Send + Sync {
-    /// Removes every TOTP factor and recovery code the principal holds, and ends its sessions,
-    /// pending or not.
+    /// Removes every TOTP factor, passkey and recovery code the principal holds, and ends its
+    /// sessions, pending or not, with their passkey ceremonies.
     fn reset(
         &self,
         principal: PrincipalId,

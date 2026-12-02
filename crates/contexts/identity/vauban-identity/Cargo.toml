@@ -31,6 +31,7 @@ utoipa = { version = "6.0.0", features = ["axum_extras", "uuid"] }
 uuid.workspace = true
 vauban-identity-contract.workspace = true
 vauban-telemetry.workspace = true
+webauthn-rs = { version = "=0.6.2", features = ["danger-allow-state-serialisation"] }
 
 [dev-dependencies]
 sha1 = "0.11"
@@ -45,3 +46,5 @@ totp-rs = { version = "6", default-features = false, features = ["alloc"] }
 tower = { version = "0.5.2", features = ["util"] }
 uuid.workspace = true
 vauban-storage.workspace = true
+p256 = { version = "0.14", features = ["ecdsa"] }
+serde_cbor_2 = "0.13"

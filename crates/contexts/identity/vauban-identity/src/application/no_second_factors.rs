@@ -3,10 +3,10 @@ use std::time::Duration;
 use vauban_identity_contract::PrincipalId;
 
 use super::{
-    EnrolledTotp, HeldPendingSession, IdentityStoreError, PendingSessions, RecoveryCodes,
-    TotpFactors,
+    EnrolledTotp, HeldPasskey, HeldPasskeyCeremony, HeldPendingSession, IdentityStoreError,
+    PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, PendingSessions, RecoveryCodes, TotpFactors,
 };
-use crate::domain::{RecoveryCodeHash, SealedTotpSecret, SessionHash, TimeStep};
+use crate::domain::{Passkey, RecoveryCodeHash, SealedTotpSecret, SessionHash, TimeStep};
 
 /// An install where no principal holds a second factor, so no session is ever pending one.
 pub struct NoSecondFactors;
@@ -105,5 +105,45 @@ impl RecoveryCodes for NoSecondFactors {
 
     async fn take(&self, _: PrincipalId, _: &RecoveryCodeHash) -> Result<bool, IdentityStoreError> {
         Ok(false)
+    }
+}
+
+impl Passkeys for NoSecondFactors {
+    async fn enrolled(&self, _: PrincipalId) -> Result<Vec<HeldPasskey>, IdentityStoreError> {
+        Ok(Vec::new())
+    }
+
+    async fn add(
+        &self,
+        _: PrincipalId,
+        _: uuid::Uuid,
+        _: &Passkey,
+    ) -> Result<bool, IdentityStoreError> {
+        Err(IdentityStoreError("no second factor is kept".to_owned()))
+    }
+}
+
+impl PasskeyCeremonies for NoSecondFactors {
+    async fn begin(
+        &self,
+        _: &SessionHash,
+        _: PrincipalId,
+        _: PasskeyCeremonyKind,
+        _: &serde_json::Value,
+    ) -> Result<(), IdentityStoreError> {
+        Err(IdentityStoreError("no second factor is kept".to_owned()))
+    }
+
+    async fn take(
+        &self,
+        _: &SessionHash,
+        _: PrincipalId,
+        _: PasskeyCeremonyKind,
+    ) -> Result<Option<HeldPasskeyCeremony>, IdentityStoreError> {
+        Ok(None)
+    }
+
+    async fn close_older_than(&self, _: Duration) -> Result<u64, IdentityStoreError> {
+        Ok(0)
     }
 }

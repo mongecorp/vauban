@@ -82,6 +82,7 @@ migrate:
 ingress:
   enabled: false
   className: ""
+  # Also the public URL serve is reached at, https://<host>: passkeys are enrolled for it.
   host: ""
   annotations: {}
   tlsSecret: ""
