@@ -344,3 +344,9 @@ pub struct PendingRequest {
     pub name: PrincipalName,
     pub requested_at: SystemTime,
 }
+
+/// A corpus of passwords known from breaches, asked whether it holds one.
+pub trait BreachedPasswords: Send + Sync {
+    /// Whether the corpus holds `password`; none when it could not be asked in time.
+    fn is_breached(&self, password: &Password) -> impl Future<Output = Option<bool>> + Send;
+}
