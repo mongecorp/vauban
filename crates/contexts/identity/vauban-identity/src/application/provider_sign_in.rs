@@ -1,3 +1,4 @@
+use subtle::ConstantTimeEq;
 use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditEvent, Authorisation, PrincipalId, Resource,
 };
@@ -105,7 +106,10 @@ async fn take(
     sign_ins: &impl ProviderSignIns,
     returned: &ProviderReturn<'_>,
 ) -> Result<ProviderSignIn, ProviderSignInError> {
-    if returned.cookie_state != Some(returned.state) {
+    let is_the_cookies = returned.cookie_state.is_some_and(|cookie_state| {
+        bool::from(cookie_state.as_bytes().ct_eq(returned.state.as_bytes()))
+    });
+    if !is_the_cookies {
         return Err(ProviderSignInError::Unknown);
     }
     let held = sign_ins
