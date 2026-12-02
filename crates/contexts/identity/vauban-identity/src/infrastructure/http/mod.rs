@@ -37,7 +37,8 @@ pub use second_factors::{
     TotpCode, TotpEnrolmentView, TotpFactorView,
 };
 pub use session::{
-    Affordance, NoSessionView, Problem, SecondFactorAffordances, SecondFactorDueView,
+    Affordance, NoSessionView, PendingSessionView, Problem, SecondFactorAffordances,
+    SecondFactorDueView, SecondFactorEnrolmentAffordances, SecondFactorEnrolmentDueView,
     SessionAffordances, SessionPrincipal, SessionView, SignIn, SignedOutAffordances, SignedOutView,
 };
 pub use sign_up::{RequestSignUp, SignUpRequestView, SignUpRequestsView, SwitchSignUp};
@@ -49,8 +50,8 @@ pub use tokens::{
 use crate::application::{
     BreachedPasswords, IdentityStoreError, Invitations, NoSecondFactors, PasskeyCeremonies,
     Passkeys, Passwords, PendingSessions, Principals, RecoveryCodes, RepositoryDirectory,
-    SecondFactorPolicySwitch, SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps,
-    Tokens, TotpFactors,
+    SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset, Sessions, SignInThrottle,
+    SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
 use crate::domain::{PasskeyRelyingParty, SessionLifetime, TotpKeyring};
 use crate::infrastructure::breached_passwords::NoBreachCheck;
@@ -68,6 +69,7 @@ pub struct SessionApi<
     Q = NoSecondFactors,
     F = NoSecondFactors,
     K = NoSecondFactors,
+    X = NoSecondFactors,
 > {
     principals: P,
     sessions: S,
@@ -80,6 +82,7 @@ pub struct SessionApi<
     totp: F,
     passkeys: K,
     keyring: TotpKeyring,
+    policy: X,
 }
 
 /// An install that offers no sign-up.
@@ -114,13 +117,14 @@ impl<P, S, H, T> SessionApi<P, S, H, T> {
             totp: NoSecondFactors,
             passkeys: NoSecondFactors,
             keyring: TotpKeyring::empty(),
+            policy: NoSecondFactors,
         }
     }
 }
 
-impl<P, S, H, T, Q, F, K> SessionApi<P, S, H, T, NoSignUp, Q, F, K> {
+impl<P, S, H, T, Q, F, K, X> SessionApi<P, S, H, T, NoSignUp, Q, F, K, X> {
     /// Offers sign-up to a signed-out visitor while `sign_up` says it is open.
-    pub fn offering_sign_up<U>(self, sign_up: U) -> SessionApi<P, S, H, T, U, Q, F, K> {
+    pub fn offering_sign_up<U>(self, sign_up: U) -> SessionApi<P, S, H, T, U, Q, F, K, X> {
         SessionApi {
             principals: self.principals,
             sessions: self.sessions,
@@ -133,6 +137,7 @@ impl<P, S, H, T, Q, F, K> SessionApi<P, S, H, T, NoSignUp, Q, F, K> {
             totp: self.totp,
             passkeys: self.passkeys,
             keyring: self.keyring,
+            policy: self.policy,
         }
     }
 }
@@ -160,6 +165,31 @@ impl<P, S, H, T, U> SessionApi<P, S, H, T, U> {
             totp,
             passkeys,
             keyring,
+            policy: self.policy,
+        }
+    }
+}
+
+impl<P, S, H, T, U, Q, F, K> SessionApi<P, S, H, T, U, Q, F, K> {
+    /// Leaves the session of a principal holding no second factor pending its enrolment while
+    /// `policy` requires one of every principal (SAD §4.6.7).
+    pub fn following_second_factor_policy<X>(
+        self,
+        policy: X,
+    ) -> SessionApi<P, S, H, T, U, Q, F, K, X> {
+        SessionApi {
+            principals: self.principals,
+            sessions: self.sessions,
+            passwords: self.passwords,
+            throttle: self.throttle,
+            lifetime: self.lifetime,
+            proxies: self.proxies,
+            sign_up: self.sign_up,
+            pending: self.pending,
+            totp: self.totp,
+            passkeys: self.passkeys,
+            keyring: self.keyring,
+            policy,
         }
     }
 }
@@ -169,7 +199,7 @@ const SIGN_IN_BODY_LIMIT: usize = 8 * 1024;
 
 /// The session routes. The server must be run with `ConnectInfo<SocketAddr>`, which sign-in
 /// throttles by.
-pub fn router<P, S, H, T, U, Q, F, K>(api: SessionApi<P, S, H, T, U, Q, F, K>) -> Router
+pub fn router<P, S, H, T, U, Q, F, K, X>(api: SessionApi<P, S, H, T, U, Q, F, K, X>) -> Router
 where
     P: Principals + 'static,
     S: Sessions + 'static,
@@ -179,17 +209,18 @@ where
     Q: PendingSessions + 'static,
     F: TotpFactors + 'static,
     K: Passkeys + 'static,
+    X: SecondFactorPolicy + 'static,
 {
     Router::new()
         .route(
             session::PATH,
-            post(session::sign_in::<P, S, H, T, U, Q, F, K>)
-                .get(session::read::<P, S, H, T, U, Q, F, K>)
-                .delete(session::sign_out::<P, S, H, T, U, Q, F, K>),
+            post(session::sign_in::<P, S, H, T, U, Q, F, K, X>)
+                .get(session::read::<P, S, H, T, U, Q, F, K, X>)
+                .delete(session::sign_out::<P, S, H, T, U, Q, F, K, X>),
         )
         .route(
             session::TOTP,
-            post(session::verify_totp::<P, S, H, T, U, Q, F, K>),
+            post(session::verify_totp::<P, S, H, T, U, Q, F, K, X>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))

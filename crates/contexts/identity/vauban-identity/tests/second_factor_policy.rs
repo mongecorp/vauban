@@ -12,21 +12,26 @@ use sqlx::PgPool;
 use tokio::sync::{Mutex, MutexGuard};
 use tower::ServiceExt;
 use vauban_identity::application::{
-    LocalAuthorisation, appoint_install_administrator, bootstrap_principal,
+    IdentityStoreError, LocalAuthorisation, SecondFactorPolicy, appoint_install_administrator,
+    bootstrap_principal,
 };
-use vauban_identity::domain::{Password, SessionLifetime};
+use vauban_identity::domain::{Password, SessionLifetime, TotpKeyring};
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::http::{
-    self, SecondFactorPolicyApi, SessionApi, TrustedProxies,
+    self, SecondFactorPolicyApi, SecondFactorsApi, SessionApi, TrustedProxies,
 };
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
-    PostgresGrants, PostgresPrincipals, PostgresSecondFactorPolicy, PostgresSessions,
-    PostgresSignInThrottle,
+    PostgresGrants, PostgresPasskeyCeremonies, PostgresPasskeys, PostgresPendingSessions,
+    PostgresPrincipals, PostgresRecoveryCodes, PostgresSecondFactorPolicy, PostgresSessions,
+    PostgresSignInThrottle, PostgresTotpFactors,
 };
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const AUDIT_WRITER: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
+const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
+const KEY: &str = "new=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI";
+const ORIGIN: &str = "https://vauban.example";
 const PASSWORD: &str = "correct horse battery staple";
 const POLICY: &str = "/api/second-factor-policy";
 
@@ -45,7 +50,7 @@ struct Install {
     pool: PgPool,
     audit: PgPool,
     client: SocketAddr,
-    _turn: MutexGuard<'static, ()>,
+    _turn: Option<MutexGuard<'static, ()>>,
 }
 
 /// An install whose policy is left to each, held until the test ends.
@@ -77,8 +82,78 @@ async fn install() -> Install {
         pool,
         audit,
         client: a_client_of_its_own(),
-        _turn: turn,
+        _turn: Some(turn),
     }
+}
+
+/// A policy fixed for the test, so that no other test's change reaches it.
+struct Fixed {
+    is_required: bool,
+}
+
+impl SecondFactorPolicy for Fixed {
+    async fn is_required(&self) -> Result<bool, IdentityStoreError> {
+        Ok(self.is_required)
+    }
+}
+
+/// An install whose policy is fixed: requiring a second factor of every principal, or not.
+async fn install_where_a_second_factor_is(is_required: bool) -> Install {
+    let pool = connect("DATABASE_URL", APP).await;
+    let audit = connect("VAUBAN_AUDIT_DATABASE_URL", AUDIT_WRITER).await;
+    let keyring: TotpKeyring = KEY.parse().unwrap();
+    let sessions = SessionApi::new(
+        PostgresPrincipals::new(pool.clone()),
+        PostgresSessions::new(pool.clone()),
+        Argon2Passwords::new(4),
+        PostgresSignInThrottle::new(pool.clone()),
+        SessionLifetime::default(),
+        TrustedProxies::default(),
+    )
+    .challenging_second_factors(
+        PostgresPendingSessions::new(pool.clone()),
+        PostgresTotpFactors::new(pool.clone()),
+        PostgresPasskeys::new(pool.clone()),
+        keyring.clone(),
+    )
+    .following_second_factor_policy(Fixed { is_required });
+    let second_factors = SecondFactorsApi::new(
+        PostgresSessions::new(pool.clone()),
+        SessionLifetime::default(),
+        PostgresTotpFactors::new(pool.clone()),
+        keyring,
+        PostgresRecoveryCodes::new(pool.clone()),
+        PostgresSignInThrottle::new(pool.clone()),
+        LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+        PostgresAudit::new(audit.clone()),
+    )
+    .enrolling_passkeys(
+        PostgresPasskeys::new(pool.clone()),
+        PostgresPasskeyCeremonies::new(pool.clone()),
+        Some(ORIGIN.parse().expect("a valid public URL")),
+    );
+    Install {
+        app: http::router(sessions).merge(http::second_factors_router(second_factors)),
+        pool,
+        audit,
+        client: a_client_of_its_own(),
+        _turn: None,
+    }
+}
+
+/// Ages the principal's pending sessions as the migration role: the application never updates
+/// one.
+async fn age_pending_sessions(name: &str, age: &str) {
+    let pool = connect("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
+    sqlx::query(
+        "UPDATE vauban.pending_session SET created_at = now() - $2::interval
+         WHERE principal_id = (SELECT id FROM vauban.principal WHERE name = $1)",
+    )
+    .bind(name)
+    .bind(age)
+    .execute(&pool)
+    .await
+    .unwrap();
 }
 
 fn a_client_of_its_own() -> SocketAddr {
@@ -144,12 +219,20 @@ fn request(method: &str, uri: &str, cookie: Option<&str>, body: Option<Value>) -
     builder.body(body).unwrap()
 }
 
-async fn signed_in(install: &Install, name: &str) -> String {
+async fn sign_in(install: &Install, name: &str) -> Answer {
     let body = json!({ "name": name, "password": PASSWORD });
-    send(install, request("POST", "/api/session", None, Some(body)))
+    send(install, request("POST", "/api/session", None, Some(body))).await
+}
+
+async fn signed_in(install: &Install, name: &str) -> String {
+    sign_in(install, name)
         .await
         .cookie
         .expect("a session cookie")
+}
+
+async fn read_session(install: &Install, cookie: &str) -> Answer {
+    send(install, request("GET", "/api/session", Some(cookie), None)).await
 }
 
 /// A principal appointed to administer the install, signed in: its name and session.
@@ -306,4 +389,67 @@ async fn the_policy_is_refused_without_a_session() {
     let install = install().await;
     let read = send(&install, request("GET", POLICY, None, None)).await;
     assert_eq!(read.status, StatusCode::UNAUTHORIZED);
+}
+
+fn enrolment_due(status: StatusCode) -> Value {
+    json!({
+        "type": "urn:vauban:problem:second-factor-enrolment-required",
+        "detail": "Enrol a second factor to finish signing in.",
+        "status": status.as_u16(),
+        "affordances": {
+            "enrolTotp": { "method": "POST", "href": "/api/session/enrolment/totp" },
+            "enrolPasskey": { "method": "POST", "href": "/api/session/enrolment/passkey" },
+            "signOut": { "method": "DELETE", "href": "/api/session" },
+        },
+    })
+}
+
+#[tokio::test]
+async fn a_principal_without_a_factor_is_left_pending_its_enrolment_when_one_is_required() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let signed_in = sign_in(&install, &name).await;
+    assert_eq!(signed_in.status, StatusCode::ACCEPTED, "{}", signed_in.body);
+    assert_eq!(signed_in.body, enrolment_due(StatusCode::ACCEPTED));
+}
+
+#[tokio::test]
+async fn a_session_pending_enrolment_reads_as_what_completes_it() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let read = read_session(&install, &pending).await;
+    assert_eq!(read.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(read.body, enrolment_due(StatusCode::UNAUTHORIZED));
+}
+
+#[tokio::test]
+async fn a_session_pending_enrolment_authorises_nothing() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let listed = send(
+        &install,
+        request("GET", "/api/second-factors", Some(&pending), None),
+    )
+    .await;
+    assert_eq!(listed.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_session_pending_enrolment_ends_after_five_minutes() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    age_pending_sessions(&name, "5 minutes").await;
+    let read = read_session(&install, &pending).await;
+    assert_eq!(read.body["type"], "urn:vauban:problem:session-required");
+}
+
+#[tokio::test]
+async fn a_principal_without_a_factor_signs_in_with_its_password_when_it_is_left_to_each() {
+    let install = install_where_a_second_factor_is(false).await;
+    let name = principal(&install).await;
+    let signed_in = sign_in(&install, &name).await;
+    assert_eq!(signed_in.status, StatusCode::CREATED, "{}", signed_in.body);
 }

@@ -654,7 +654,7 @@ export interface components {
             token: components["schemas"]["TokenView"];
         };
         /** @description What a request without a live session is told: to sign in, or to finish signing in. */
-        NoSessionView: components["schemas"]["SignedOutView"] | components["schemas"]["SecondFactorDueView"];
+        NoSessionView: components["schemas"]["SignedOutView"] | components["schemas"]["SecondFactorDueView"] | components["schemas"]["SecondFactorEnrolmentDueView"];
         /** @description What `navigator.credentials.get` answered, as WebAuthn encodes it. */
         PasskeyAssertion: Record<string, never>;
         /**
@@ -686,6 +686,8 @@ export interface components {
             id: string;
             remove: components["schemas"]["Affordance"];
         };
+        /** @description What a right password leads to when the session is not yet complete. */
+        PendingSessionView: components["schemas"]["SecondFactorDueView"] | components["schemas"]["SecondFactorEnrolmentDueView"];
         /** @description An RFC 9457 problem: a stable `type`, and a `detail` a person can read. */
         Problem: {
             detail: string;
@@ -740,6 +742,23 @@ export interface components {
             /** Format: int32 */
             status: number;
             /** @example urn:vauban:problem:second-factor-required */
+            type: string;
+        };
+        SecondFactorEnrolmentAffordances: {
+            enrolPasskey: components["schemas"]["Affordance"];
+            enrolTotp: components["schemas"]["Affordance"];
+            signOut: components["schemas"]["Affordance"];
+        };
+        /**
+         * @description A session pending the enrolment of a second factor the install requires: it authorises
+         *     nothing, and offers only what enrols one, which completes it, or ends it.
+         */
+        SecondFactorEnrolmentDueView: {
+            affordances: components["schemas"]["SecondFactorEnrolmentAffordances"];
+            detail: string;
+            /** Format: int32 */
+            status: number;
+            /** @example urn:vauban:problem:second-factor-enrolment-required */
             type: string;
         };
         /** @description The install's second-factor policy, and how to change it. */
@@ -2141,7 +2160,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionView"];
                 };
             };
-            /** @description The password is right and a second factor is due; the cookie is set to a session pending it */
+            /** @description The password is right and a second factor is due, or its enrolment; the cookie is set to a session pending it */
             202: {
                 headers: {
                     /** @description The pending session's cookie: HttpOnly, Secure, SameSite=Lax */
@@ -2149,7 +2168,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SecondFactorDueView"];
+                    "application/json": components["schemas"]["PendingSessionView"];
                 };
             };
             /** @description The name or the password is not right */

@@ -5,7 +5,8 @@ use vauban_identity_contract::PrincipalId;
 
 use super::{
     HeldFactorKinds, IdentityStoreError, Passkeys, Passwords, PasswordsBusy, PendingSessions,
-    Principals, Sessions, SignInThrottle, SignedInPrincipal, TotpFactors, held_factor_kinds,
+    Principals, SecondFactorPolicy, Sessions, SignInThrottle, SignedInPrincipal, TotpFactors,
+    held_factor_kinds,
 };
 use crate::domain::{
     ADDRESS_POLICY, LONGEST_PASSWORD, NAME_POLICY, Password, PrincipalName, SessionSecret,
@@ -25,18 +26,21 @@ pub struct SignedIn {
     pub principal: SignedInPrincipal,
 }
 
-/// Where a right password leads: a session, or one pending one of the second factors held.
+/// Where a right password leads: a session, one pending one of the second factors held, or one
+/// pending the enrolment of a factor the install requires.
 #[derive(Debug)]
 pub enum SignInStep {
     SignedIn(SignedIn),
     SecondFactorDue(SessionSecret, HeldFactorKinds),
+    SecondFactorEnrolmentDue(SessionSecret),
 }
 
 /// Where a sign-in finds whether a second factor is due, and keeps the session pending it.
-pub struct SecondFactors<'a, Q, F, K> {
+pub struct SecondFactors<'a, Q, F, K, X> {
     pub pending: &'a Q,
     pub totp: &'a F,
     pub passkeys: &'a K,
+    pub policy: &'a X,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -59,13 +63,20 @@ impl From<PasswordsBusy> for SignInError {
     }
 }
 
-/// Signs in with a password; a principal holding a second factor is left pending it.
+/// Signs in with a password; a principal holding a second factor is left pending it, and one
+/// holding none pending its enrolment while the install requires one.
 pub async fn sign_in(
     principals: &impl Principals,
     sessions: &impl Sessions,
     passwords: &impl Passwords,
     throttle: &impl SignInThrottle,
-    second_factors: SecondFactors<'_, impl PendingSessions, impl TotpFactors, impl Passkeys>,
+    second_factors: SecondFactors<
+        '_,
+        impl PendingSessions,
+        impl TotpFactors,
+        impl Passkeys,
+        impl SecondFactorPolicy,
+    >,
     attempt: SignInAttempt<'_>,
 ) -> Result<SignInStep, SignInError> {
     let name_key = ThrottleKey::for_name(attempt.name);
@@ -98,6 +109,13 @@ pub async fn sign_in(
             .open(&secret.hash(), principal)
             .await?;
         return Ok(SignInStep::SecondFactorDue(secret, held));
+    }
+    if second_factors.policy.is_required().await? {
+        second_factors
+            .pending
+            .open(&secret.hash(), principal)
+            .await?;
+        return Ok(SignInStep::SecondFactorEnrolmentDue(secret));
     }
     sessions.open(&secret.hash(), principal).await?;
     Ok(SignInStep::SignedIn(SignedIn {
@@ -320,6 +338,7 @@ mod tests {
                     pending: &NoSecondFactors,
                     totp: &NoSecondFactors,
                     passkeys: &NoSecondFactors,
+                    policy: &NoSecondFactors,
                 },
                 SignInAttempt {
                     name,

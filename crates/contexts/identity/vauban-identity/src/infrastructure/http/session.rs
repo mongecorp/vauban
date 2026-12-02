@@ -15,17 +15,19 @@ use super::second_factors::TotpCode;
 use super::sign_up::REQUESTS as SIGN_UP_REQUESTS;
 use super::{SessionApi, cookie};
 use crate::application::{
-    self, HeldFactorKinds, Passkeys, Passwords, PendingSessions, Principals, SecondFactors,
-    SecondStepError, Sessions, SignInAttempt, SignInError, SignInStep, SignInThrottle,
-    SignUpSwitch, SignedIn, SignedInPrincipal, TotpAttempt, TotpFactors,
+    self, HeldFactorKinds, Passkeys, Passwords, PendingSessions, Principals, SecondFactorPolicy,
+    SecondFactors, SecondStepError, Sessions, SignInAttempt, SignInError, SignInStep,
+    SignInThrottle, SignUpSwitch, SignedIn, SignedInPrincipal, TotpAttempt, TotpFactors,
 };
 use crate::domain::Password;
 
 pub const PATH: &str = "/api/session";
 pub const TOTP: &str = "/api/session/totp";
+pub const ENROL_TOTP: &str = "/api/session/enrolment/totp";
+pub const ENROL_PASSKEY: &str = "/api/session/enrolment/passkey";
 
 /// The session routes' state, as every request shares it.
-type Shared<P, S, H, T, U, Q, F, K> = State<Arc<SessionApi<P, S, H, T, U, Q, F, K>>>;
+type Shared<P, S, H, T, U, Q, F, K, X> = State<Arc<SessionApi<P, S, H, T, U, Q, F, K, X>>>;
 
 #[derive(Deserialize, ToSchema)]
 pub struct SignIn {
@@ -100,12 +102,41 @@ pub struct SecondFactorAffordances {
     pub sign_out: Affordance,
 }
 
+/// A session pending the enrolment of a second factor the install requires: it authorises
+/// nothing, and offers only what enrols one, which completes it, or ends it.
+#[derive(Serialize, ToSchema)]
+pub struct SecondFactorEnrolmentDueView {
+    #[serde(rename = "type")]
+    #[schema(example = "urn:vauban:problem:second-factor-enrolment-required")]
+    pub kind: String,
+    pub detail: &'static str,
+    pub status: u16,
+    pub affordances: SecondFactorEnrolmentAffordances,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SecondFactorEnrolmentAffordances {
+    pub enrol_totp: Affordance,
+    pub enrol_passkey: Affordance,
+    pub sign_out: Affordance,
+}
+
+/// What a right password leads to when the session is not yet complete.
+#[derive(Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum PendingSessionView {
+    SecondFactorDue(SecondFactorDueView),
+    SecondFactorEnrolmentDue(SecondFactorEnrolmentDueView),
+}
+
 /// What a request without a live session is told: to sign in, or to finish signing in.
 #[derive(Serialize, ToSchema)]
 #[serde(untagged)]
 pub enum NoSessionView {
     SignedOut(SignedOutView),
     SecondFactorDue(SecondFactorDueView),
+    SecondFactorEnrolmentDue(SecondFactorEnrolmentDueView),
 }
 
 /// A transition the server offers: the request that takes it.
@@ -214,6 +245,28 @@ fn second_factor_due(status: StatusCode, held: HeldFactorKinds) -> SecondFactorD
     }
 }
 
+fn second_factor_enrolment_due(status: StatusCode) -> SecondFactorEnrolmentDueView {
+    SecondFactorEnrolmentDueView {
+        kind: "urn:vauban:problem:second-factor-enrolment-required".to_owned(),
+        detail: "Enrol a second factor to finish signing in.",
+        status: status.as_u16(),
+        affordances: SecondFactorEnrolmentAffordances {
+            enrol_totp: Affordance::post(ENROL_TOTP),
+            enrol_passkey: Affordance::post(ENROL_PASSKEY),
+            sign_out: Affordance::delete(PATH),
+        },
+    }
+}
+
+/// What a pending session asks of its principal: to prove a factor it holds, or to enrol one.
+fn pending_view(status: StatusCode, held: HeldFactorKinds) -> Response {
+    let headers = [(header::CONTENT_TYPE, "application/problem+json")];
+    if held.holds_any() {
+        return (status, headers, Json(second_factor_due(status, held))).into_response();
+    }
+    (status, headers, Json(second_factor_enrolment_due(status))).into_response()
+}
+
 pub(super) fn signed_in(signed_in: SignedIn) -> Response {
     (
         StatusCode::CREATED,
@@ -252,8 +305,8 @@ fn refused() -> Response {
     responses(
         (status = 201, description = "Signed in; the cookie is set", body = SessionView,
          headers(("Set-Cookie" = String, description = "The session cookie: HttpOnly, Secure, SameSite=Lax"))),
-        (status = 202, description = "The password is right and a second factor is due; the cookie is set to a session pending it",
-         body = SecondFactorDueView,
+        (status = 202, description = "The password is right and a second factor is due, or its enrolment; the cookie is set to a session pending it",
+         body = PendingSessionView,
          headers(("Set-Cookie" = String, description = "The pending session's cookie: HttpOnly, Secure, SameSite=Lax"))),
         (status = 401, description = "The name or the password is not right", body = Problem,
          content_type = "application/problem+json"),
@@ -276,8 +329,9 @@ pub async fn sign_in<
     Q: PendingSessions,
     F: TotpFactors,
     K: Passkeys,
+    X: SecondFactorPolicy,
 >(
-    State(api): Shared<P, S, H, T, U, Q, F, K>,
+    State(api): Shared<P, S, H, T, U, Q, F, K, X>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<SignIn>,
@@ -297,6 +351,7 @@ pub async fn sign_in<
             pending: &api.pending,
             totp: &api.totp,
             passkeys: &api.passkeys,
+            policy: &api.policy,
         },
         attempt,
     )
@@ -307,6 +362,12 @@ pub async fn sign_in<
             StatusCode::ACCEPTED,
             [(header::SET_COOKIE, cookie::set(&pending))],
             Json(second_factor_due(StatusCode::ACCEPTED, held)),
+        )
+            .into_response(),
+        Ok(SignInStep::SecondFactorEnrolmentDue(pending)) => (
+            StatusCode::ACCEPTED,
+            [(header::SET_COOKIE, cookie::set(&pending))],
+            Json(second_factor_enrolment_due(StatusCode::ACCEPTED)),
         )
             .into_response(),
         Err(SignInError::Refused) => refused(),
@@ -350,8 +411,9 @@ pub async fn verify_totp<
     Q: PendingSessions,
     F: TotpFactors,
     K,
+    X,
 >(
-    State(api): Shared<P, S, H, T, U, Q, F, K>,
+    State(api): Shared<P, S, H, T, U, Q, F, K, X>,
     headers: HeaderMap,
     Json(asked): Json<TotpCode>,
 ) -> Response {
@@ -415,8 +477,9 @@ pub async fn read<
     Q: PendingSessions,
     F: TotpFactors,
     K: Passkeys,
+    X,
 >(
-    State(api): Shared<P, S, H, T, U, Q, F, K>,
+    State(api): Shared<P, S, H, T, U, Q, F, K, X>,
     headers: HeaderMap,
 ) -> Response {
     let Some(secret) = cookie::secret_of(&headers) else {
@@ -436,13 +499,7 @@ pub async fn read<
     else {
         return Problem::unavailable().into_response();
     };
-    let status = StatusCode::UNAUTHORIZED;
-    (
-        status,
-        [(header::CONTENT_TYPE, "application/problem+json")],
-        Json(second_factor_due(status, held)),
-    )
-        .into_response()
+    pending_view(StatusCode::UNAUTHORIZED, held)
 }
 
 /// No session: `401`, with what a signed-out visitor may do instead.
@@ -479,8 +536,8 @@ async fn signed_out(sign_up: &impl SignUpSwitch) -> Response {
          content_type = "application/problem+json")
     )
 )]
-pub async fn sign_out<P, S: Sessions, H, T, U, Q: PendingSessions, F, K>(
-    State(api): Shared<P, S, H, T, U, Q, F, K>,
+pub async fn sign_out<P, S: Sessions, H, T, U, Q: PendingSessions, F, K, X>(
+    State(api): Shared<P, S, H, T, U, Q, F, K, X>,
     headers: HeaderMap,
 ) -> Response {
     if let Some(secret) = cookie::secret_of(&headers)
