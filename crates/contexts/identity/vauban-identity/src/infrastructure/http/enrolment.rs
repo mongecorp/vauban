@@ -10,20 +10,34 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use vauban_identity_contract::{Audit, Authorisation};
 
-use super::second_factors::{TotpCode, TotpEnrolmentView, refused as totp_refused};
+use super::second_factors::{
+    PasskeyCredential, PasskeyRegistrationView, TotpCode, TotpEnrolmentView, passkey_refused,
+    refused as totp_refused,
+};
 use super::session::{self, Affordance, Problem, signed_in, throttled};
 use super::{EnrolmentApi, cookie};
 use crate::application::{
-    self, DueEnrolmentError, DueTotpConfirmation, OwnCredentials, Passkeys, PendingSessions,
-    SecondStepError, Sessions, SignInThrottle, TotpFactors,
+    self, DueEnrolmentError, DueTotpConfirmation, OwnCredentials, PasskeyCeremonies,
+    PasskeyCeremony, Passkeys, PendingSessions, SecondStepError, Sessions, SignInThrottle,
+    TotpFactors,
 };
+use crate::domain::SessionHash;
 
 pub const TOTP_CONFIRMATION: &str = "/api/session/enrolment/totp/{id}/confirmation";
+pub const PASSKEY_REGISTRATION: &str = "/api/session/enrolment/passkey/registration";
 
 /// The enrolment routes' state, as every request shares it.
-type Shared<Q, S, T, F, K, Z, A> = State<Arc<EnrolmentApi<Q, S, T, F, K, Z, A>>>;
+type Shared<Q, S, T, F, K, Z, A, C> = State<Arc<EnrolmentApi<Q, S, T, F, K, Z, A, C>>>;
 
-impl<Q, S, T, F, K, Z, A> EnrolmentApi<Q, S, T, F, K, Z, A> {
+impl<Q, S, T, F, K, Z, A, C> EnrolmentApi<Q, S, T, F, K, Z, A, C> {
+    fn ceremony<'a>(&'a self, pending: &'a SessionHash) -> PasskeyCeremony<'a, C> {
+        PasskeyCeremony {
+            relying_party: self.relying_party.as_ref(),
+            ceremonies: &self.ceremonies,
+            session: pending,
+        }
+    }
+
     fn own_credentials(&self) -> OwnCredentials<'_, Z, A> {
         OwnCredentials {
             authorisation: &self.authorisation,
@@ -45,6 +59,9 @@ fn refused(error: DueEnrolmentError) -> Response {
         }
         DueEnrolmentError::SecondStep(SecondStepError::Throttled(wait)) => throttled(wait),
         DueEnrolmentError::Totp(error) => totp_refused(error).into_response(),
+        DueEnrolmentError::Passkey(error) => {
+            passkey_refused(error, Affordance::post(session::ENROL_PASSKEY))
+        }
         DueEnrolmentError::SecondStep(_) | DueEnrolmentError::Store(_) => {
             Problem::unavailable().into_response()
         }
@@ -67,8 +84,8 @@ fn refused(error: DueEnrolmentError) -> Response {
          content_type = "application/problem+json")
     )
 )]
-pub async fn begin_totp<Q: PendingSessions, S, T, F: TotpFactors, K: Passkeys, Z, A>(
-    State(api): Shared<Q, S, T, F, K, Z, A>,
+pub async fn begin_totp<Q: PendingSessions, S, T, F: TotpFactors, K: Passkeys, Z, A, C>(
+    State(api): Shared<Q, S, T, F, K, Z, A, C>,
     headers: HeaderMap,
 ) -> Response {
     let Some(pending) = cookie::secret_of(&headers) else {
@@ -132,8 +149,9 @@ pub async fn confirm_totp<
     K: Passkeys,
     Z: Authorisation,
     A: Audit,
+    C,
 >(
-    State(api): Shared<Q, S, T, F, K, Z, A>,
+    State(api): Shared<Q, S, T, F, K, Z, A, C>,
     Path(id): Path<uuid::Uuid>,
     headers: HeaderMap,
     Json(asked): Json<TotpCode>,
@@ -156,6 +174,121 @@ pub async fn confirm_totp<
         &api.throttle,
         api.own_credentials(),
         confirmation,
+    )
+    .await;
+    match completed {
+        Ok(session) => signed_in(session),
+        Err(error) => refused(error),
+    }
+}
+
+/// Begins registering a passkey for the principal the pending session waits for: the options for
+/// `navigator.credentials.create`, and where to answer.
+#[utoipa::path(
+    post,
+    path = session::ENROL_PASSKEY,
+    tag = "session",
+    responses(
+        (status = 200, description = "A registration in flight for five minutes", body = PasskeyRegistrationView),
+        (status = 401, description = "No session is pending", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 403, description = "The principal holds a second factor already, or the request came from another origin",
+         body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "No public URL is configured", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn begin_passkey<
+    Q: PendingSessions,
+    S,
+    T,
+    F: TotpFactors,
+    K: Passkeys,
+    Z,
+    A,
+    C: PasskeyCeremonies,
+>(
+    State(api): Shared<Q, S, T, F, K, Z, A, C>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(pending) = cookie::secret_of(&headers) else {
+        return Problem::session_required().into_response();
+    };
+    let hash = pending.hash();
+    let begun = application::begin_due_passkey_enrolment(
+        &api.pending,
+        &api.totp,
+        &api.passkeys,
+        api.ceremony(&hash),
+        &pending,
+    )
+    .await;
+    match begun {
+        Ok(options) => Json(PasskeyRegistrationView {
+            options,
+            finish: Affordance::post(PASSKEY_REGISTRATION),
+        })
+        .into_response(),
+        Err(error) => refused(error),
+    }
+}
+
+/// Enrols the passkey that answers the pending session's registration, which completes the
+/// session; the cookie is set anew.
+#[utoipa::path(
+    post,
+    path = PASSKEY_REGISTRATION,
+    tag = "session",
+    request_body = PasskeyCredential,
+    responses(
+        (status = 201, description = "Enrolled and signed in; the cookie is set to a new session",
+         body = session::SessionView,
+         headers(("Set-Cookie" = String, description = "The session cookie: HttpOnly, Secure, SameSite=Lax"))),
+        (status = 401, description = "No session is pending", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 403, description = "The principal holds a second factor already, or the request came from another origin",
+         body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "No registration of this session's is in flight", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 409, description = "The passkey is already enrolled", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 422, description = "The passkey was refused: it did not verify its user, or answered for another site",
+         body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many attempts on the principal; the pending session has ended",
+         body = Problem, content_type = "application/problem+json",
+         headers(("Retry-After" = u64, description = "Seconds to wait"))),
+        (status = 503, description = "No public URL is configured", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn finish_passkey<
+    Q: PendingSessions,
+    S: Sessions,
+    T: SignInThrottle,
+    F: TotpFactors,
+    K: Passkeys,
+    Z: Authorisation,
+    A: Audit,
+    C: PasskeyCeremonies,
+>(
+    State(api): Shared<Q, S, T, F, K, Z, A, C>,
+    headers: HeaderMap,
+    Json(PasskeyCredential(credential)): Json<PasskeyCredential>,
+) -> Response {
+    let Some(pending) = cookie::secret_of(&headers) else {
+        return Problem::session_required().into_response();
+    };
+    let hash = pending.hash();
+    let completed = application::complete_with_passkey_enrolment(
+        &api.pending,
+        &api.sessions,
+        &api.totp,
+        &api.passkeys,
+        api.ceremony(&hash),
+        &api.throttle,
+        api.own_credentials(),
+        &pending,
+        &credential,
     )
     .await;
     match completed {

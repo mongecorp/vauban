@@ -1,5 +1,8 @@
 //! The install's second-factor policy: required of every local principal, or left to each.
 
+#[allow(dead_code)]
+mod support;
+
 use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
 
@@ -9,6 +12,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use support::SoftPasskey;
 use tokio::sync::{Mutex, MutexGuard};
 use tower::ServiceExt;
 use vauban_identity::application::{
@@ -126,6 +130,10 @@ async fn install_where_a_second_factor_is(is_required: bool) -> Install {
         PostgresPasskeys::new(pool.clone()),
         LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
         PostgresAudit::new(audit.clone()),
+    )
+    .enrolling_passkeys(
+        PostgresPasskeyCeremonies::new(pool.clone()),
+        Some(ORIGIN.parse().expect("a valid public URL")),
     );
     let second_factors = SecondFactorsApi::new(
         PostgresSessions::new(pool.clone()),
@@ -684,5 +692,143 @@ async fn a_factor_enrolled_elsewhere_meanwhile_stops_the_pending_enrolment() {
     enrolled_by_totp(&install, &name).await;
     let code = code_for_the_step_after(&awaiting.secret, SystemTime::now());
     let refused = confirm(&install, &pending, &awaiting, &code).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+}
+
+async fn begin_passkey_enrolment(install: &Install, pending: &str) -> Answer {
+    send(
+        install,
+        request(
+            "POST",
+            "/api/session/enrolment/passkey",
+            Some(pending),
+            None,
+        ),
+    )
+    .await
+}
+
+async fn finish_passkey_enrolment(install: &Install, pending: &str, answer: Value) -> Answer {
+    send(
+        install,
+        request(
+            "POST",
+            "/api/session/enrolment/passkey/registration",
+            Some(pending),
+            Some(answer),
+        ),
+    )
+    .await
+}
+
+/// Registers the passkey from the pending session, as a browser at `origin` would answer.
+async fn register_from(
+    install: &Install,
+    pending: &str,
+    passkey: &SoftPasskey,
+    origin: &str,
+) -> Answer {
+    let begun = begin_passkey_enrolment(install, pending).await;
+    assert_eq!(begun.status, StatusCode::OK, "{}", begun.body);
+    let answer = passkey.register(&begun.body["options"], origin);
+    finish_passkey_enrolment(install, pending, answer).await
+}
+
+#[tokio::test]
+async fn enrolling_a_passkey_completes_the_session_pending_it() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let completed = register_from(&install, &pending, &SoftPasskey::counting(), ORIGIN).await;
+    assert_eq!(completed.status, StatusCode::CREATED, "{}", completed.body);
+    assert_eq!(completed.body["principal"]["name"], name.as_str());
+    let session = completed.cookie.unwrap();
+    assert_eq!(
+        read_session(&install, &session).await.status,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn the_passkey_registration_says_where_to_answer() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let begun = begin_passkey_enrolment(&install, &pending).await;
+    assert_eq!(
+        begun.body["finish"],
+        json!({ "method": "POST", "href": "/api/session/enrolment/passkey/registration" })
+    );
+}
+
+#[tokio::test]
+async fn once_a_passkey_is_enrolled_the_next_sign_in_asks_for_it() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    register_from(&install, &pending, &SoftPasskey::counting(), ORIGIN).await;
+    let signed_in = sign_in(&install, &name).await;
+    assert_eq!(
+        signed_in.body["type"],
+        "urn:vauban:problem:second-factor-required"
+    );
+    assert!(signed_in.body["affordances"]["usePasskey"].is_object());
+}
+
+#[tokio::test]
+async fn a_passkey_answering_for_another_site_leaves_the_session_pending_enrolment() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let passkey = SoftPasskey::counting();
+    let refused = register_from(&install, &pending, &passkey, "https://elsewhere.example").await;
+    assert_eq!(
+        refused.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        refused.body
+    );
+    let read = read_session(&install, &pending).await;
+    assert_eq!(read.body, enrolment_due(StatusCode::UNAUTHORIZED));
+}
+
+#[tokio::test]
+async fn after_five_refused_answers_the_passkey_enrolment_waits() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let passkey = SoftPasskey::counting();
+    for _ in 0..5 {
+        register_from(&install, &pending, &passkey, "https://elsewhere.example").await;
+    }
+    let begun = begin_passkey_enrolment(&install, &pending).await;
+    let answer = passkey.register(&begun.body["options"], ORIGIN);
+    let throttled = finish_passkey_enrolment(&install, &pending, answer).await;
+    assert_eq!(throttled.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn a_session_pending_a_factor_its_principal_holds_cannot_enrol_a_passkey() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    enrolled_by_totp(&install, &name).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let refused = begin_passkey_enrolment(&install, &pending).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+    assert_eq!(
+        refused.body["type"],
+        "urn:vauban:problem:second-factor-held"
+    );
+}
+
+#[tokio::test]
+async fn a_factor_enrolled_elsewhere_meanwhile_stops_the_pending_passkey_enrolment() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let begun = begin_passkey_enrolment(&install, &pending).await;
+    enrolled_by_totp(&install, &name).await;
+    let answer = SoftPasskey::counting().register(&begun.body["options"], ORIGIN);
+    let refused = finish_passkey_enrolment(&install, &pending, answer).await;
     assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
 }

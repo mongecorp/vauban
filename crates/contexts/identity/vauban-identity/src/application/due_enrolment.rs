@@ -2,14 +2,18 @@ use std::time::SystemTime;
 
 use vauban_identity_contract::{Audit, Authorisation, PrincipalId};
 
+use super::passkey_enrolment::{begin_registration, enrol_answered_passkey};
 use super::second_step::{complete, waiting_principal};
 use super::totp_enrolment::await_first_code;
 use super::{
-    IdentityStoreError, OwnCredentials, Passkeys, PendingSessions, SecondStepError, Sessions,
-    SignInThrottle, SignedIn, SignedInPrincipal, TotpEnrolment, TotpEnrolmentError, TotpFactors,
-    confirm_totp_enrolment, held_factor_kinds, read_pending_session,
+    IdentityStoreError, OwnCredentials, PasskeyCeremonies, PasskeyCeremony, PasskeyEnrolmentError,
+    Passkeys, PendingSessions, SecondStepError, Sessions, SignInThrottle, SignedIn,
+    SignedInPrincipal, TotpEnrolment, TotpEnrolmentError, TotpFactors, confirm_totp_enrolment,
+    held_factor_kinds, read_pending_session,
 };
-use crate::domain::{SessionSecret, TotpKeyring};
+use crate::domain::{
+    CreationChallengeResponse, RegisterPublicKeyCredential, SessionSecret, TotpKeyring,
+};
 
 /// The first code of a factor a pending session enrols, as it arrived.
 pub struct DueTotpConfirmation<'a> {
@@ -28,6 +32,8 @@ pub enum DueEnrolmentError {
     SecondStep(#[from] SecondStepError),
     #[error(transparent)]
     Totp(#[from] TotpEnrolmentError),
+    #[error(transparent)]
+    Passkey(#[from] PasskeyEnrolmentError),
     #[error(transparent)]
     Store(#[from] IdentityStoreError),
 }
@@ -75,6 +81,45 @@ pub async fn complete_with_totp_enrolment(
     )
     .await?;
     Ok(complete(pending, sessions, throttle, confirmation.pending, principal).await?)
+}
+
+/// Begins registering a passkey for the principal a pending session waits for, which must hold no
+/// factor yet; the registration is kept for that pending session alone.
+pub async fn begin_due_passkey_enrolment(
+    pending: &impl PendingSessions,
+    factors: &impl TotpFactors,
+    passkeys: &impl Passkeys,
+    ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
+    secret: &SessionSecret,
+) -> Result<CreationChallengeResponse, DueEnrolmentError> {
+    let relying_party = ceremony
+        .relying_party
+        .ok_or(PasskeyEnrolmentError::Unavailable)?;
+    let principal = read_pending_session(pending, secret)
+        .await?
+        .ok_or(SecondStepError::NotPending)?;
+    holding_none(factors, passkeys, principal.id).await?;
+    Ok(begin_registration(relying_party, ceremony, passkeys, &principal).await?)
+}
+
+/// Enrols the passkey that answers the pending session's registration, which completes the
+/// session: it ends, and a session under a new secret opens. Throttled as the second step is.
+#[allow(clippy::too_many_arguments)]
+pub async fn complete_with_passkey_enrolment(
+    pending: &impl PendingSessions,
+    sessions: &impl Sessions,
+    factors: &impl TotpFactors,
+    passkeys: &impl Passkeys,
+    ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
+    throttle: &impl SignInThrottle,
+    own: OwnCredentials<'_, impl Authorisation, impl Audit>,
+    secret: &SessionSecret,
+    credential: &RegisterPublicKeyCredential,
+) -> Result<SignedIn, DueEnrolmentError> {
+    let principal = waiting_principal(pending, throttle, secret).await?;
+    holding_none(factors, passkeys, principal.id).await?;
+    enrol_answered_passkey(ceremony, passkeys, own, principal.id, credential).await?;
+    Ok(complete(pending, sessions, throttle, secret, principal).await?)
 }
 
 async fn holding_none(

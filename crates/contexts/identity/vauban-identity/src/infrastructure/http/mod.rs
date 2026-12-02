@@ -323,7 +323,7 @@ where
 /// What enrolling a second factor in a pending session needs: where pending sessions, sessions,
 /// attempts and factors are kept, the keyring that seals TOTP secrets, and where the enrolment is
 /// decided and recorded.
-pub struct EnrolmentApi<Q, S, T, F, K, Z, A> {
+pub struct EnrolmentApi<Q, S, T, F, K, Z, A, C = NoSecondFactors> {
     pending: Q,
     sessions: S,
     throttle: T,
@@ -332,6 +332,8 @@ pub struct EnrolmentApi<Q, S, T, F, K, Z, A> {
     passkeys: K,
     authorisation: Z,
     audit: A,
+    ceremonies: C,
+    relying_party: Option<PasskeyRelyingParty>,
 }
 
 impl<Q, S, T, F, K, Z, A> EnrolmentApi<Q, S, T, F, K, Z, A> {
@@ -355,12 +357,35 @@ impl<Q, S, T, F, K, Z, A> EnrolmentApi<Q, S, T, F, K, Z, A> {
             passkeys,
             authorisation,
             audit,
+            ceremonies: NoSecondFactors,
+            relying_party: None,
+        }
+    }
+
+    /// Enrols passkeys too, their ceremonies kept in `ceremonies`, for the relying party the
+    /// install's public URL names; without one, passkeys are unavailable.
+    pub fn enrolling_passkeys<C>(
+        self,
+        ceremonies: C,
+        relying_party: Option<PasskeyRelyingParty>,
+    ) -> EnrolmentApi<Q, S, T, F, K, Z, A, C> {
+        EnrolmentApi {
+            pending: self.pending,
+            sessions: self.sessions,
+            throttle: self.throttle,
+            totp: self.totp,
+            keyring: self.keyring,
+            passkeys: self.passkeys,
+            authorisation: self.authorisation,
+            audit: self.audit,
+            ceremonies,
+            relying_party,
         }
     }
 }
 
 /// The routes a session pending the enrolment of a second factor completes by.
-pub fn enrolment_router<Q, S, T, F, K, Z, A>(api: EnrolmentApi<Q, S, T, F, K, Z, A>) -> Router
+pub fn enrolment_router<Q, S, T, F, K, Z, A, C>(api: EnrolmentApi<Q, S, T, F, K, Z, A, C>) -> Router
 where
     Q: PendingSessions + 'static,
     S: Sessions + 'static,
@@ -369,17 +394,26 @@ where
     K: Passkeys + 'static,
     Z: Authorisation + 'static,
     A: Audit + 'static,
+    C: PasskeyCeremonies + 'static,
 {
     Router::new()
         .route(
             session::ENROL_TOTP,
-            post(enrolment::begin_totp::<Q, S, T, F, K, Z, A>),
+            post(enrolment::begin_totp::<Q, S, T, F, K, Z, A, C>),
         )
         .route(
             enrolment::TOTP_CONFIRMATION,
-            post(enrolment::confirm_totp::<Q, S, T, F, K, Z, A>),
+            post(enrolment::confirm_totp::<Q, S, T, F, K, Z, A, C>),
         )
-        .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
+        .route(
+            session::ENROL_PASSKEY,
+            post(enrolment::begin_passkey::<Q, S, T, F, K, Z, A, C>),
+        )
+        .route(
+            enrolment::PASSKEY_REGISTRATION,
+            post(enrolment::finish_passkey::<Q, S, T, F, K, Z, A, C>),
+        )
+        .layer(DefaultBodyLimit::max(PASSKEY_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
 }
@@ -908,6 +942,8 @@ where
         session::verify_totp,
         enrolment::begin_totp,
         enrolment::confirm_totp,
+        enrolment::begin_passkey,
+        enrolment::finish_passkey,
         recovery_code::complete,
         passkey_sign_in::challenge,
         passkey_sign_in::answer,

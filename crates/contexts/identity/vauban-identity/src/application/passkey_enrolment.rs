@@ -1,9 +1,9 @@
-use vauban_identity_contract::{Audit, AuditCode, Authorisation};
+use vauban_identity_contract::{Audit, AuditCode, Authorisation, PrincipalId};
 
 use super::{
     FreshProof, FreshProofCheck, HeldSession, IdentityStoreError, OwnCredentials,
     OwnCredentialsError, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, ProofError,
-    SignInThrottle, TotpFactors,
+    SignInThrottle, SignedInPrincipal, TotpFactors,
 };
 use crate::domain::{
     CreationChallengeResponse, PASSKEY_CEREMONY_LIFETIME, PasskeyRefused, PasskeyRegistration,
@@ -57,9 +57,18 @@ pub async fn begin_passkey_enrolment<P: Passkeys>(
         .relying_party
         .ok_or(PasskeyEnrolmentError::Unavailable)?;
     proofs.require(session, proof).await?;
-    let principal = &session.principal;
-    let holding = proofs
-        .passkeys
+    begin_registration(relying_party, ceremony, proofs.passkeys, &session.principal).await
+}
+
+/// Begins registering a passkey for the principal, excluding the passkeys it holds already; the
+/// registration is kept for the ceremony's session.
+pub(super) async fn begin_registration(
+    relying_party: &PasskeyRelyingParty,
+    ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
+    passkeys: &impl Passkeys,
+    principal: &SignedInPrincipal,
+) -> Result<CreationChallengeResponse, PasskeyEnrolmentError> {
+    let holding = passkeys
         .enrolled(principal.id)
         .await?
         .into_iter()
@@ -91,10 +100,21 @@ pub async fn finish_passkey_enrolment(
     session: &HeldSession,
     credential: &RegisterPublicKeyCredential,
 ) -> Result<uuid::Uuid, PasskeyEnrolmentError> {
+    enrol_answered_passkey(ceremony, passkeys, own, session.principal.id, credential).await
+}
+
+/// Enrols for the principal the passkey that answers the ceremony session's registration in
+/// flight, which it uses up; audited.
+pub(super) async fn enrol_answered_passkey(
+    ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
+    passkeys: &impl Passkeys,
+    own: OwnCredentials<'_, impl Authorisation, impl Audit>,
+    principal: PrincipalId,
+    credential: &RegisterPublicKeyCredential,
+) -> Result<uuid::Uuid, PasskeyEnrolmentError> {
     let relying_party = ceremony
         .relying_party
         .ok_or(PasskeyEnrolmentError::Unavailable)?;
-    let principal = session.principal.id;
     let held = ceremony
         .ceremonies
         .take(
