@@ -6,6 +6,7 @@ mod invitations;
 mod registry_token;
 mod same_origin;
 mod session;
+mod sign_up;
 mod tokens;
 
 use std::sync::Arc;
@@ -13,7 +14,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::middleware;
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use utoipa::OpenApi;
 use vauban_identity_contract::{Audit, Authorisation};
 
@@ -22,27 +23,45 @@ pub use invitations::{
     AcceptInvitation, InvitationView, InvitationsView, Invite, IssuedInvitationView,
     WeakPasswordProblem,
 };
-pub use session::{Affordance, Problem, SessionAffordances, SessionPrincipal, SessionView, SignIn};
+pub use session::{
+    Affordance, Problem, SessionAffordances, SessionPrincipal, SessionView, SignIn,
+    SignedOutAffordances, SignedOutView,
+};
+pub use sign_up::{RequestSignUp, SignUpRequestView, SignUpRequestsView, SwitchSignUp};
 pub use tokens::{
     CreateServiceAccount, MintToken, MintedTokenView, ScopeAction, ScopeEntry, ServiceAccountView,
     ServiceAccountsView, TokenView, TokensView,
 };
 
 use crate::application::{
-    Invitations, Passwords, Principals, RepositoryDirectory, Sessions, SignInThrottle, Tokens,
+    IdentityStoreError, Invitations, Passwords, Principals, RepositoryDirectory, Sessions,
+    SignInThrottle, SignUpSwitch, SignUps, Tokens,
 };
 use crate::domain::SessionLifetime;
 use crate::infrastructure::registry_token::SigningKeys;
 
 /// What the session routes need: where principals, sessions and attempts are kept, how long a
-/// session lives, and which proxies name the client.
-pub struct SessionApi<P, S, H, T> {
+/// session lives, which proxies name the client, and whether a signed-out visitor is offered
+/// sign-up.
+pub struct SessionApi<P, S, H, T, U = NoSignUp> {
     principals: P,
     sessions: S,
     passwords: H,
     throttle: T,
     lifetime: SessionLifetime,
     proxies: TrustedProxies,
+    sign_up: U,
+}
+
+/// An install that offers no sign-up.
+pub struct NoSignUp;
+
+impl SignUpSwitch for NoSignUp {
+    async fn opened_by(
+        &self,
+    ) -> Result<Option<vauban_identity_contract::PrincipalId>, IdentityStoreError> {
+        Ok(None)
+    }
 }
 
 impl<P, S, H, T> SessionApi<P, S, H, T> {
@@ -61,6 +80,20 @@ impl<P, S, H, T> SessionApi<P, S, H, T> {
             throttle,
             lifetime,
             proxies,
+            sign_up: NoSignUp,
+        }
+    }
+
+    /// Offers sign-up to a signed-out visitor while `sign_up` says it is open.
+    pub fn offering_sign_up<U>(self, sign_up: U) -> SessionApi<P, S, H, T, U> {
+        SessionApi {
+            principals: self.principals,
+            sessions: self.sessions,
+            passwords: self.passwords,
+            throttle: self.throttle,
+            lifetime: self.lifetime,
+            proxies: self.proxies,
+            sign_up,
         }
     }
 }
@@ -70,19 +103,20 @@ const SIGN_IN_BODY_LIMIT: usize = 8 * 1024;
 
 /// The session routes. The server must be run with `ConnectInfo<SocketAddr>`, which sign-in
 /// throttles by.
-pub fn router<P, S, H, T>(api: SessionApi<P, S, H, T>) -> Router
+pub fn router<P, S, H, T, U>(api: SessionApi<P, S, H, T, U>) -> Router
 where
     P: Principals + 'static,
     S: Sessions + 'static,
     H: Passwords + 'static,
     T: SignInThrottle + 'static,
+    U: SignUpSwitch + 'static,
 {
     Router::new()
         .route(
             session::PATH,
-            post(session::sign_in::<P, S, H, T>)
-                .get(session::read::<P, S, H, T>)
-                .delete(session::sign_out::<P, S, H, T>),
+            post(session::sign_in::<P, S, H, T, U>)
+                .get(session::read::<P, S, H, T, U>)
+                .delete(session::sign_out::<P, S, H, T, U>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
@@ -258,6 +292,74 @@ where
         .with_state(Arc::new(api))
 }
 
+/// What the sign-up routes need: whose session asks, where sign-ups and attempts are kept, who
+/// administers the install, where events are recorded, and which proxies name the client.
+pub struct SignUpApi<S, U, H, T, Z, A> {
+    sessions: S,
+    lifetime: SessionLifetime,
+    sign_ups: U,
+    passwords: H,
+    throttle: T,
+    authorisation: Z,
+    audit: A,
+    proxies: TrustedProxies,
+}
+
+impl<S, U, H, T, Z, A> SignUpApi<S, U, H, T, Z, A> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        sessions: S,
+        lifetime: SessionLifetime,
+        sign_ups: U,
+        passwords: H,
+        throttle: T,
+        authorisation: Z,
+        audit: A,
+        proxies: TrustedProxies,
+    ) -> Self {
+        Self {
+            sessions,
+            lifetime,
+            sign_ups,
+            passwords,
+            throttle,
+            authorisation,
+            audit,
+            proxies,
+        }
+    }
+}
+
+/// The sign-up routes. The server must be run with `ConnectInfo<SocketAddr>`, which a request
+/// is bounded by.
+pub fn sign_up_router<S, U, H, T, Z, A>(api: SignUpApi<S, U, H, T, Z, A>) -> Router
+where
+    S: Sessions + 'static,
+    U: SignUps + 'static,
+    H: Passwords + 'static,
+    T: SignInThrottle + 'static,
+    Z: Authorisation + 'static,
+    A: Audit + 'static,
+{
+    Router::new()
+        .route(sign_up::SWITCH, put(sign_up::switch::<S, U, H, T, Z, A>))
+        .route(
+            sign_up::REQUESTS,
+            get(sign_up::list::<S, U, H, T, Z, A>).post(sign_up::request::<S, U, H, T, Z, A>),
+        )
+        .route(
+            sign_up::REQUEST,
+            delete(sign_up::decline::<S, U, H, T, Z, A>),
+        )
+        .route(
+            sign_up::APPROVAL,
+            post(sign_up::approve::<S, U, H, T, Z, A>),
+        )
+        .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
+        .layer(middleware::from_fn(same_origin::refuse_another_origin))
+        .with_state(Arc::new(api))
+}
+
 #[derive(OpenApi)]
 #[openapi(
     paths(
@@ -275,12 +377,18 @@ where
         invitations::invite,
         invitations::list,
         invitations::withdraw,
-        invitations::accept
+        invitations::accept,
+        sign_up::switch,
+        sign_up::list,
+        sign_up::approve,
+        sign_up::decline,
+        sign_up::request
     ),
     tags(
         (name = "session", description = "Signing in to the web interface, and out of it."),
         (name = "tokens", description = "What registry clients sign in with, and the service accounts that hold them."),
-        (name = "invitations", description = "Joining by an administrator's invitation.")
+        (name = "invitations", description = "Joining by an administrator's invitation."),
+        (name = "sign-up", description = "Joining by a request an administrator approves.")
     )
 )]
 struct SessionDocument;

@@ -10,18 +10,20 @@ use sqlx::postgres::PgPoolOptions;
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
     appoint_install_administrator, bootstrap_principal, close_ended_sessions,
-    declare_repository_grants, forget_expired_invitations, forget_quiet_attempts,
+    declare_repository_grants, forget_expired_invitations, forget_expired_sign_up_requests,
+    forget_quiet_attempts,
 };
 use vauban_identity::domain::{Password, PrincipalName, SessionLifetime};
 use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::http::{
-    self as session, InvitationsApi, RegistryTokenApi, SessionApi, TokensApi, TrustedProxies,
+    self as session, InvitationsApi, RegistryTokenApi, SessionApi, SignUpApi, TokensApi,
+    TrustedProxies,
 };
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
     PostgresGrants, PostgresInvitations, PostgresPrincipals, PostgresSessions,
-    PostgresSignInThrottle, PostgresTokens,
+    PostgresSignInThrottle, PostgresSignUps, PostgresTokens,
 };
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
@@ -409,36 +411,51 @@ async fn web_session(
         ),
         DeclaredRepositories(PostgresRepositories::new(pool.clone())),
     );
-    let mut routes = session::router(SessionApi::new(
+    let session_api = SessionApi::new(
         principals,
         PostgresSessions::new(pool.clone()),
         passwords.clone(),
         PostgresSignInThrottle::new(pool.clone()),
         lifetime,
         settings.trusted_proxies.clone(),
-    ))
-    .merge(session::tokens_router(tokens));
-    match audit_url {
-        Some(url) => {
-            let audit = PostgresAudit::new(PgPoolOptions::new().connect(url).await?);
-            routes = routes.merge(session::invitations_router(InvitationsApi::new(
-                PostgresSessions::new(pool.clone()),
-                lifetime,
-                PostgresInvitations::new(pool.clone()),
-                passwords,
-                PostgresSignInThrottle::new(pool.clone()),
-                CachedAuthorisation::new(
-                    LocalAuthorisation::new(PostgresGrants::new(pool)),
-                    DEFAULT_LIFETIME,
-                ),
-                audit,
-                settings.trusted_proxies,
-            )));
-        }
-        None => {
-            println!("vauban serve: invitations are off until VAUBAN_AUDIT_DATABASE_URL is set")
-        }
-    }
+    );
+    let Some(url) = audit_url else {
+        println!(
+            "vauban serve: invitations and sign-up are off until VAUBAN_AUDIT_DATABASE_URL is set"
+        );
+        return Ok(session::router(session_api).merge(session::tokens_router(tokens)));
+    };
+    let audit = PostgresAudit::new(PgPoolOptions::new().connect(url).await?);
+    let authorisation = || {
+        CachedAuthorisation::new(
+            LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+            DEFAULT_LIFETIME,
+        )
+    };
+    let invitations = InvitationsApi::new(
+        PostgresSessions::new(pool.clone()),
+        lifetime,
+        PostgresInvitations::new(pool.clone()),
+        passwords.clone(),
+        PostgresSignInThrottle::new(pool.clone()),
+        authorisation(),
+        audit.clone(),
+        settings.trusted_proxies.clone(),
+    );
+    let sign_up = SignUpApi::new(
+        PostgresSessions::new(pool.clone()),
+        lifetime,
+        PostgresSignUps::new(pool.clone()),
+        passwords,
+        PostgresSignInThrottle::new(pool.clone()),
+        authorisation(),
+        audit,
+        settings.trusted_proxies,
+    );
+    let routes = session::router(session_api.offering_sign_up(PostgresSignUps::new(pool.clone())))
+        .merge(session::tokens_router(tokens))
+        .merge(session::invitations_router(invitations))
+        .merge(session::sign_up_router(sign_up));
     Ok(routes)
 }
 
@@ -534,10 +551,11 @@ async fn tidy_sign_in(
     let closed =
         close_ended_sessions(&PostgresSessions::new(pool.clone()), lifetime.lifetime()).await?;
     let forgotten = forget_quiet_attempts(&PostgresSignInThrottle::new(pool.clone())).await?;
-    let expired = forget_expired_invitations(&PostgresInvitations::new(pool)).await?;
+    let expired = forget_expired_invitations(&PostgresInvitations::new(pool.clone())).await?;
+    let unreviewed = forget_expired_sign_up_requests(&PostgresSignUps::new(pool)).await?;
     println!(
-        "vauban maintain: closed {closed} ended sessions, forgot {forgotten} quiet sign-in keys \
-         and {expired} expired invitations"
+        "vauban maintain: closed {closed} ended sessions, forgot {forgotten} quiet sign-in keys, \
+         {expired} expired invitations and {unreviewed} unreviewed sign-up requests"
     );
     Ok(())
 }

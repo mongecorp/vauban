@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM sign_up",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "ec6054f4f7ea37f23c34e36655623f3a16b471f0ee49802acf6707fe52f6b8e9"
+}

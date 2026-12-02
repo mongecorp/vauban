@@ -284,3 +284,63 @@ pub struct OpenInvitation {
     pub name: PrincipalName,
     pub invited_by: PrincipalId,
 }
+
+/// Whether sign-up is open, and who opened it.
+pub trait SignUpSwitch: Send + Sync {
+    /// The administrator who opened sign-up; none while it is closed.
+    fn opened_by(
+        &self,
+    ) -> impl Future<Output = Result<Option<PrincipalId>, IdentityStoreError>> + Send;
+}
+
+/// Where sign-up's switch and its pending requests are kept.
+pub trait SignUps: SignUpSwitch {
+    fn open(&self, by: PrincipalId) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
+    fn close(&self) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
+    /// Files a request as a pre-activated principal holding its password, unless the name is
+    /// taken or `ceiling` requests are already pending.
+    fn file(
+        &self,
+        name: &PrincipalName,
+        password: &PasswordHash,
+        ceiling: u32,
+    ) -> impl Future<Output = Result<Filing, IdentityStoreError>> + Send;
+
+    fn pending(
+        &self,
+    ) -> impl Future<Output = Result<Vec<PendingRequest>, IdentityStoreError>> + Send;
+
+    /// Activates the principal the pending request by that name filed, if there is one.
+    fn approve(
+        &self,
+        name: &PrincipalName,
+    ) -> impl Future<Output = Result<Option<PrincipalId>, IdentityStoreError>> + Send;
+
+    /// Deletes the pending request by that name with its principal, if there is one.
+    fn decline(
+        &self,
+        name: &PrincipalName,
+    ) -> impl Future<Output = Result<Option<PrincipalId>, IdentityStoreError>> + Send;
+
+    /// Deletes every request pending longer than `age` with its principal; answers how many.
+    fn forget_older_than(
+        &self,
+        age: Duration,
+    ) -> impl Future<Output = Result<u64, IdentityStoreError>> + Send;
+}
+
+/// How filing a request ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Filing {
+    Filed(PrincipalId),
+    NameTaken,
+    Full,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingRequest {
+    pub name: PrincipalName,
+    pub requested_at: SystemTime,
+}

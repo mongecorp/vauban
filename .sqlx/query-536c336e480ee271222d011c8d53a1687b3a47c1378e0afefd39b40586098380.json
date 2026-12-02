@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO sign_up (id, opened_by) VALUES (1, $1)\n             ON CONFLICT (id) DO UPDATE SET opened_by = EXCLUDED.opened_by",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "536c336e480ee271222d011c8d53a1687b3a47c1378e0afefd39b40586098380"
+}

@@ -1,0 +1,200 @@
+use core::net::IpAddr;
+use std::time::Duration;
+
+use vauban_identity_contract::{
+    Action, Audit, AuditCode, AuditEvent, Authorisation, AuthorisationError, Decision, Outcome,
+    PrincipalId, Resource,
+};
+
+use super::{
+    Filing, IdentityStoreError, Passwords, PasswordsBusy, PendingRequest, SignInThrottle, SignUps,
+};
+use crate::domain::{
+    ChosenPassword, PENDING_SIGN_UP_CEILING, Password, PrincipalName, SIGN_UP_POLICY,
+    SIGN_UP_REQUEST_LIFETIME, ThrottleKey, WeakPassword,
+};
+
+#[derive(Debug, thiserror::Error)]
+pub enum SignUpAdministrationError {
+    #[error("only an install administrator may do this")]
+    NotAdministrator,
+    #[error("no sign-up request is pending for that name")]
+    NoSuchRequest,
+    #[error(transparent)]
+    Store(#[from] IdentityStoreError),
+    #[error(transparent)]
+    Authorisation(#[from] AuthorisationError),
+}
+
+/// Opens or closes sign-up; only an install administrator may.
+pub async fn switch_sign_up(
+    sign_ups: &impl SignUps,
+    authorisation: &impl Authorisation,
+    caller: PrincipalId,
+    is_open: bool,
+) -> Result<(), SignUpAdministrationError> {
+    administering(authorisation, caller).await?;
+    if is_open {
+        sign_ups.open(caller).await?;
+    } else {
+        sign_ups.close().await?;
+    }
+    Ok(())
+}
+
+/// Whether sign-up is open, and the requests waiting; only an install administrator may see them.
+pub async fn sign_up_requests(
+    sign_ups: &impl SignUps,
+    authorisation: &impl Authorisation,
+    caller: PrincipalId,
+) -> Result<(bool, Vec<PendingRequest>), SignUpAdministrationError> {
+    administering(authorisation, caller).await?;
+    let is_open = sign_ups.opened_by().await?.is_some();
+    Ok((is_open, sign_ups.pending().await?))
+}
+
+/// Approves a pending request, activating its principal; only an install administrator may.
+pub async fn approve_sign_up(
+    sign_ups: &impl SignUps,
+    authorisation: &impl Authorisation,
+    audit: &impl Audit,
+    caller: PrincipalId,
+    name: &PrincipalName,
+) -> Result<(), SignUpAdministrationError> {
+    let decision = administering(authorisation, caller).await?;
+    let principal = sign_ups
+        .approve(name)
+        .await?
+        .ok_or(SignUpAdministrationError::NoSuchRequest)?;
+    record(audit, &decision, AuditCode::SignUpApproved, principal).await;
+    Ok(())
+}
+
+/// Declines a pending request, deleting its principal; only an install administrator may.
+pub async fn decline_sign_up(
+    sign_ups: &impl SignUps,
+    authorisation: &impl Authorisation,
+    audit: &impl Audit,
+    caller: PrincipalId,
+    name: &PrincipalName,
+) -> Result<(), SignUpAdministrationError> {
+    let decision = administering(authorisation, caller).await?;
+    let principal = sign_ups
+        .decline(name)
+        .await?
+        .ok_or(SignUpAdministrationError::NoSuchRequest)?;
+    record(audit, &decision, AuditCode::SignUpDeclined, principal).await;
+    Ok(())
+}
+
+/// Deletes the requests nobody reviewed in time, with their principals.
+pub async fn forget_expired_sign_up_requests(
+    sign_ups: &impl SignUps,
+) -> Result<u64, IdentityStoreError> {
+    sign_ups.forget_older_than(SIGN_UP_REQUEST_LIFETIME).await
+}
+
+/// A sign-up as it arrived: the name and password chosen, the client it came from, and the host
+/// it was sent to.
+pub struct SignUpRequest<'a> {
+    pub name: &'a PrincipalName,
+    pub password: Password,
+    pub address: IpAddr,
+    pub host: &'a str,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SignUpError {
+    /// Off, or opened by someone who no longer administers the install.
+    #[error("sign-up is closed")]
+    Closed,
+    #[error("sign-up is closed until pending requests are reviewed")]
+    Full,
+    #[error(transparent)]
+    Weak(#[from] WeakPassword),
+    #[error("too many requests; try again in {} seconds", .0.as_secs())]
+    Throttled(Duration),
+    #[error("every password check is in use")]
+    Busy,
+    #[error(transparent)]
+    Store(#[from] IdentityStoreError),
+    #[error(transparent)]
+    Authorisation(#[from] AuthorisationError),
+}
+
+impl From<PasswordsBusy> for SignUpError {
+    fn from(_: PasswordsBusy) -> Self {
+        Self::Busy
+    }
+}
+
+/// Files a request for an administrator to review. A name already taken is answered alike and
+/// files nothing, so a request never tells which names exist.
+pub async fn request_sign_up(
+    sign_ups: &impl SignUps,
+    passwords: &impl Passwords,
+    throttle: &impl SignInThrottle,
+    authorisation: &impl Authorisation,
+    audit: &impl Audit,
+    request: SignUpRequest<'_>,
+) -> Result<(), SignUpError> {
+    let opener = sign_ups.opened_by().await?.ok_or(SignUpError::Closed)?;
+    let decision = authorisation
+        .check(opener, Action::Administer, Resource::install())
+        .await?;
+    if decision.outcome() != Outcome::Permitted {
+        return Err(SignUpError::Closed);
+    }
+    let name = request.name.to_string();
+    let chosen = ChosenPassword::new(request.password, &[name.as_str(), request.host])?;
+    let client = ThrottleKey::for_sign_up_from(request.address);
+    if let Some(wait) = throttle.attempt(&client, &SIGN_UP_POLICY).await? {
+        return Err(SignUpError::Throttled(wait));
+    }
+    let filed = file(sign_ups, passwords, request.name, &chosen.into_password()).await;
+    if matches!(filed, Err(SignUpError::Busy | SignUpError::Full)) {
+        throttle.refund(&client).await?;
+    }
+    if let Filing::Filed(principal) = filed? {
+        record(audit, &decision, AuditCode::SignUpRequested, principal).await;
+    }
+    Ok(())
+}
+
+async fn file(
+    sign_ups: &impl SignUps,
+    passwords: &impl Passwords,
+    name: &PrincipalName,
+    password: &Password,
+) -> Result<Filing, SignUpError> {
+    let hash = passwords.hash(password).await?;
+    match sign_ups.file(name, &hash, PENDING_SIGN_UP_CEILING).await? {
+        Filing::Full => Err(SignUpError::Full),
+        filing => Ok(filing),
+    }
+}
+
+async fn administering(
+    authorisation: &impl Authorisation,
+    caller: PrincipalId,
+) -> Result<Decision, SignUpAdministrationError> {
+    let decision = authorisation
+        .check(caller, Action::Administer, Resource::install())
+        .await?;
+    if decision.outcome() != Outcome::Permitted {
+        return Err(SignUpAdministrationError::NotAdministrator);
+    }
+    Ok(decision)
+}
+
+/// Records the event; an audit write never fails the action that produced it.
+async fn record(audit: &impl Audit, decision: &Decision, code: AuditCode, principal: PrincipalId) {
+    let event = AuditEvent {
+        code,
+        artefact: None,
+        principal: Some(principal),
+    };
+    if let Err(error) = audit.record(decision, event).await {
+        tracing::error!(%error, code = code.code(), "an event could not be audited");
+    }
+}

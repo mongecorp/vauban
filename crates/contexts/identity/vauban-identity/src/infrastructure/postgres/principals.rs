@@ -24,7 +24,7 @@ impl Principals for PostgresPrincipals {
         let held = sqlx::query!(
             "SELECT principal.id, password_credential.hash
              FROM principal JOIN password_credential ON password_credential.principal_id = principal.id
-             WHERE principal.name = $1",
+             WHERE principal.name = $1 AND principal.state = 'active'",
             name.to_string()
         )
         .fetch_optional(&self.pool)

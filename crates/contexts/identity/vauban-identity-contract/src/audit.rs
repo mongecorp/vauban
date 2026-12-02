@@ -12,6 +12,9 @@ pub enum AuditCode {
     InvitationWithdrawn,
     ManifestDeleted,
     ManifestExpired,
+    SignUpApproved,
+    SignUpDeclined,
+    SignUpRequested,
     TagMoveRefused,
 }
 
@@ -23,6 +26,9 @@ impl AuditCode {
             Self::InvitationWithdrawn => "invitation_withdrawn",
             Self::ManifestDeleted => "manifest_deleted",
             Self::ManifestExpired => "manifest_expired",
+            Self::SignUpApproved => "sign_up_approved",
+            Self::SignUpDeclined => "sign_up_declined",
+            Self::SignUpRequested => "sign_up_requested",
             Self::TagMoveRefused => "tag_move_refused",
         }
     }
