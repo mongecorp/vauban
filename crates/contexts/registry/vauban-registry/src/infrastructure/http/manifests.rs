@@ -7,8 +7,10 @@ use sha2::{Digest as _, Sha256};
 use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, BlobUploads, Digest};
 
 use super::error::OciError;
-use super::{Oci, remote};
-use crate::application::port::{AuditTrail, Manifests, ManifestsError, ReadAccess, Repositories};
+use super::{Oci, Use, Who, remote};
+use crate::application::port::{
+    AuditTrail, Manifests, ManifestsError, Repositories, RepositoryAccess,
+};
 use crate::domain::{
     PushedManifest, Referrer, Repository, RepositoryKind, RepositoryName, TagName,
 };
@@ -18,6 +20,7 @@ const LARGEST_MANIFEST: usize = 4 * 1024 * 1024;
 
 pub(super) async fn put<R, M, S, T, G>(
     oci: &Oci<R, M, S, T, G>,
+    who: &Who,
     name: &str,
     reference: &str,
     headers: &HeaderMap,
@@ -28,9 +31,9 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
     T: AuditTrail,
-    G: ReadAccess,
+    G: RepositoryAccess,
 {
-    let repository = oci.declared_local(name).await?;
+    let repository = oci.writable(name, who).await?;
     let bytes = to_bytes(body, LARGEST_MANIFEST)
         .await
         .map_err(|_| OciError::ManifestInvalid)?;
@@ -40,7 +43,7 @@ where
     let pushed = match store(oci, repository.name(), reference, &bytes, declared_type).await {
         Err(OciError::TagImmutable) => {
             oci.trail
-                .tag_move_refused(&repository, &digest_of(&bytes))
+                .tag_move_refused(who.principal(), &repository, &digest_of(&bytes))
                 .await;
             return Err(OciError::TagImmutable);
         }
@@ -95,6 +98,7 @@ fn subject_of(
 /// A manifest read back by tag or digest.
 pub(super) async fn get<R, M, S, T, G>(
     oci: &Oci<R, M, S, T, G>,
+    who: &Who,
     name: &str,
     reference: &str,
 ) -> Result<Response, OciError>
@@ -103,9 +107,9 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
     T: AuditTrail,
-    G: ReadAccess,
+    G: RepositoryAccess,
 {
-    let (digest, media_type, blob) = locate(oci, name, reference).await?;
+    let (digest, media_type, blob) = locate(oci, who, name, reference).await?;
     let mut bytes = Vec::new();
     let mut content = blob.content;
     tokio::io::AsyncReadExt::read_to_end(&mut content, &mut bytes)
@@ -117,6 +121,7 @@ where
 /// Deletes a manifest by digest; a tag is not deleted through this URL.
 pub(super) async fn delete<R, M, S, T, G>(
     oci: &Oci<R, M, S, T, G>,
+    who: &Who,
     name: &str,
     reference: &str,
 ) -> Result<Response, OciError>
@@ -124,9 +129,10 @@ where
     R: Repositories,
     M: Manifests,
     T: AuditTrail,
-    G: ReadAccess,
+    G: RepositoryAccess,
 {
     let repository = oci.declared(name).await?;
+    oci.may(&repository, Use::Write, who).await?;
     let digest: Digest = reference.parse().map_err(|_| OciError::Unsupported)?;
     let deleted = oci
         .manifests
@@ -139,13 +145,16 @@ where
     if !deleted {
         return Err(OciError::ManifestUnknown);
     }
-    oci.trail.manifest_deleted(&repository, &digest).await;
+    oci.trail
+        .manifest_deleted(who.principal(), &repository, &digest)
+        .await;
     Ok(StatusCode::ACCEPTED.into_response())
 }
 
 /// What a manifest read would answer, without its bytes.
 pub(super) async fn head<R, M, S, T, G>(
     oci: &Oci<R, M, S, T, G>,
+    who: &Who,
     name: &str,
     reference: &str,
 ) -> Result<Response, OciError>
@@ -154,14 +163,15 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
     T: AuditTrail,
-    G: ReadAccess,
+    G: RepositoryAccess,
 {
-    let (digest, media_type, blob) = locate(oci, name, reference).await?;
+    let (digest, media_type, blob) = locate(oci, who, name, reference).await?;
     Ok((described(&digest, media_type, blob.size), Body::empty()).into_response())
 }
 
 async fn locate<R, M, S, T, G>(
     oci: &Oci<R, M, S, T, G>,
+    who: &Who,
     name: &str,
     reference: &str,
 ) -> Result<(Digest, String, Blob), OciError>
@@ -170,11 +180,11 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
     T: AuditTrail,
-    G: ReadAccess,
+    G: RepositoryAccess,
 {
-    let repository = oci.readable(name).await?;
+    let repository = oci.readable(name, who).await?;
     if repository.kind() == RepositoryKind::Virtual {
-        return locate_through(oci, &repository, reference).await;
+        return locate_through(oci, who, &repository, reference).await;
     }
     locate_in(oci, &repository, reference).await
 }
@@ -183,6 +193,7 @@ where
 /// names.
 async fn locate_through<R, M, S, T, G>(
     oci: &Oci<R, M, S, T, G>,
+    who: &Who,
     group: &Repository,
     reference: &str,
 ) -> Result<(Digest, String, Blob), OciError>
@@ -191,11 +202,11 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
     T: AuditTrail,
-    G: ReadAccess,
+    G: RepositoryAccess,
 {
     let order = oci.resolution_order(group).await?;
     for member in order.repositories() {
-        if oci.may_read(member).await.is_err() {
+        if oci.may(member, Use::Read, who).await.is_err() {
             continue;
         }
         let located = match locate_in(oci, member, reference).await {
@@ -224,7 +235,7 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
     T: AuditTrail,
-    G: ReadAccess,
+    G: RepositoryAccess,
 {
     let held = recorded(oci, repository.name(), reference).await?;
     let (digest, media_type) = match (held, repository.upstream()) {
@@ -340,7 +351,7 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
     T: AuditTrail,
-    G: ReadAccess,
+    G: RepositoryAccess,
 {
     let digest = digest_of(bytes);
     let tag = tag_of(reference, &digest)?;

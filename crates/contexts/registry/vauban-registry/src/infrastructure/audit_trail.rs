@@ -8,8 +8,8 @@ use vauban_storage::contract::Digest;
 use crate::application::port::AuditTrail;
 use crate::domain::Repository;
 
-/// Accounts for each event against the decision that let its actor write: the anonymous principal
-/// for what a request did, the system for what `vauban maintain` did.
+/// Accounts for each event against the decision that let its actor write: the principal a request
+/// acted as, or the system for what `vauban maintain` did.
 pub struct AuditedTrail<Z, A> {
     authorisation: Z,
     audit: A,
@@ -32,7 +32,7 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
         code: AuditCode,
         digest: &Digest,
     ) {
-        let resource = Resource::repository(repository.id().as_uuid());
+        let resource = Resource::repository(repository.authority().as_uuid());
         let decision = match self
             .authorisation
             .check(actor, Action::Write, resource)
@@ -55,24 +55,14 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
 }
 
 impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
-    async fn tag_move_refused(&self, repository: &Repository, digest: &Digest) {
-        self.account(
-            PrincipalId::ANONYMOUS,
-            repository,
-            AuditCode::TagMoveRefused,
-            digest,
-        )
-        .await;
+    async fn tag_move_refused(&self, actor: PrincipalId, repository: &Repository, digest: &Digest) {
+        self.account(actor, repository, AuditCode::TagMoveRefused, digest)
+            .await;
     }
 
-    async fn manifest_deleted(&self, repository: &Repository, digest: &Digest) {
-        self.account(
-            PrincipalId::ANONYMOUS,
-            repository,
-            AuditCode::ManifestDeleted,
-            digest,
-        )
-        .await;
+    async fn manifest_deleted(&self, actor: PrincipalId, repository: &Repository, digest: &Digest) {
+        self.account(actor, repository, AuditCode::ManifestDeleted, digest)
+            .await;
     }
 
     async fn manifest_expired(&self, repository: &Repository, digest: &Digest) {

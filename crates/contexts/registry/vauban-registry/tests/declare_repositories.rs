@@ -30,6 +30,7 @@ fn local(name: &RepositoryName) -> RepositoryDeclaration {
         kind: DeclaredKind::Local,
         rules: RepositoryRules::default(),
         is_anonymous_readable: false,
+        grants: Vec::new(),
     }
 }
 
