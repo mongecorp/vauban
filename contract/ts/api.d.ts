@@ -1079,7 +1079,12 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description A current code, when the caller holds a factor and its second step is not fresh */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TotpCode"] | null;
+            };
+        };
         responses: {
             /** @description The factor awaits its first code */
             201: {
@@ -1099,9 +1104,20 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Sent from another origin */
+            /** @description A fresh proof of the second factor is required, or the request came from another origin */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
+                };
+            };
+            /** @description Too many proofs attempted on the principal */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {

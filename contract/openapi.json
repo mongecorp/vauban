@@ -479,6 +479,23 @@
         ],
         "summary": "Begins enrolling a TOTP factor: its secret, shown this once, awaiting a first code.",
         "operationId": "begin_totp",
+        "requestBody": {
+          "description": "A current code, when the caller holds a factor and its second step is not fresh",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TotpCode"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "The factor awaits its first code",
@@ -501,7 +518,27 @@
             }
           },
           "403": {
-            "description": "Sent from another origin",
+            "description": "A fresh proof of the second factor is required, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many proofs attempted on the principal",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
