@@ -5,6 +5,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use sha2::{Digest as _, Sha256};
+use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
 
 use super::error::OciError;
@@ -57,6 +58,7 @@ where
             reference,
             &fetched.bytes,
             Some(&fetched.media_type),
+            PrincipalId::SYSTEM,
         )
         .await?;
         Ok(stored.digest)

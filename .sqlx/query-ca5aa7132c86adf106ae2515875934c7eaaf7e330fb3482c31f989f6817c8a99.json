@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO tag_move (id, repository_id, tag, artefact_id, moved_by)\n             SELECT $4, repository.id, $3, artefact.id, $5\n             FROM repository, artefact\n             WHERE repository.name = $1 AND artefact.digest = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ca5aa7132c86adf106ae2515875934c7eaaf7e330fb3482c31f989f6817c8a99"
+}

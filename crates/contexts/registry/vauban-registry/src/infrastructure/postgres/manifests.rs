@@ -4,6 +4,7 @@ use sqlx::{PgConnection, PgPool};
 
 use crate::application::port::{Manifests, ManifestsError};
 use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested};
+use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::Digest;
 
 use std::time::Duration;
@@ -171,7 +172,7 @@ impl Manifests for PostgresManifests {
         tag: &TagName,
     ) -> Result<Vec<TagMove>, ManifestsError> {
         let rows = sqlx::query!(
-            "SELECT artefact.digest, tag_move.moved_at
+            "SELECT artefact.digest, tag_move.moved_at, tag_move.moved_by
              FROM tag_move
              JOIN repository ON repository.id = tag_move.repository_id
              JOIN artefact ON artefact.id = tag_move.artefact_id
@@ -188,6 +189,7 @@ impl Manifests for PostgresManifests {
                 Ok(TagMove {
                     digest: row.digest.parse().map_err(unavailable)?,
                     moved_at: row.moved_at.into(),
+                    moved_by: row.moved_by.map(PrincipalId::from_uuid),
                 })
             })
             .collect()
@@ -353,14 +355,15 @@ async fn record(
             return Err(ManifestsError::TagImmutable(tag.clone()));
         }
         sqlx::query!(
-            "INSERT INTO tag_move (id, repository_id, tag, artefact_id)
-             SELECT $4, repository.id, $3, artefact.id
+            "INSERT INTO tag_move (id, repository_id, tag, artefact_id, moved_by)
+             SELECT $4, repository.id, $3, artefact.id, $5
              FROM repository, artefact
              WHERE repository.name = $1 AND artefact.digest = $2",
             repository,
             digest,
             tag.to_string(),
             uuid::Uuid::now_v7(),
+            manifest.pushed_by.as_uuid(),
         )
         .execute(&mut *transaction)
         .await
