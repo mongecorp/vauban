@@ -1,3 +1,4 @@
+mod chosen_password;
 mod grant;
 mod password;
 mod principal_name;
@@ -7,6 +8,9 @@ mod throttle;
 mod token;
 mod token_secret;
 
+pub use chosen_password::{
+    ChosenPassword, LONGEST_PASSWORD, SHORTEST_CHOSEN_PASSWORD, WeakPassword,
+};
 pub use grant::{Grant, InvalidGrant};
 pub use password::{Password, PasswordHash};
 pub use principal_name::{InvalidPrincipalName, PrincipalName};
