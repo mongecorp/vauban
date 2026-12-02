@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH created AS (\n                 INSERT INTO principal (id, name, state) VALUES ($1, $2, 'pre_activated')\n                 ON CONFLICT (name) DO NOTHING\n                 RETURNING id\n             )\n             INSERT INTO invitation (principal_id, secret_hash, invited_by, expires_at)\n             SELECT id, $3, $4, now() + make_interval(secs => $5::bigint) FROM created\n             RETURNING principal_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "principal_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "invitation",
+            "name": "principal_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bytea",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "63646b6c642e1dcb9b9b4c24255ae02dddd830bfa149b139cb15bf944a1232b1"
+}

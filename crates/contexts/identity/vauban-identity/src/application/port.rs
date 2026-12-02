@@ -5,8 +5,8 @@ use vauban_identity_contract::{PrincipalId, Resource};
 
 use super::SignedInPrincipal;
 use crate::domain::{
-    Grant, Password, PasswordHash, PrincipalName, SessionHash, SessionLifetime, ThrottleKey,
-    ThrottlePolicy, TokenHash, TokenKind, TokenName, TokenScope, TokenTerms,
+    Grant, InvitationHash, Password, PasswordHash, PrincipalName, SessionHash, SessionLifetime,
+    ThrottleKey, ThrottlePolicy, TokenHash, TokenKind, TokenName, TokenScope, TokenTerms,
 };
 
 /// Where principals and their password credentials are kept, found by name.
@@ -230,3 +230,57 @@ pub struct HeldSession {
 #[derive(Debug, thiserror::Error)]
 #[error("the identity store failed: {0}")]
 pub struct IdentityStoreError(pub String);
+
+/// Where invitations are kept, each with the pre-activated principal it was issued for.
+pub trait Invitations: Send + Sync {
+    /// Creates the pre-activated principal and its invitation, or answers `None` when the name
+    /// is taken.
+    fn issue(
+        &self,
+        name: &PrincipalName,
+        invited_by: PrincipalId,
+        secret: &InvitationHash,
+        lifetime: Duration,
+    ) -> impl Future<Output = Result<Option<PrincipalId>, IdentityStoreError>> + Send;
+
+    /// The invitations that may still be accepted.
+    fn pending(
+        &self,
+    ) -> impl Future<Output = Result<Vec<PendingInvitation>, IdentityStoreError>> + Send;
+
+    /// Deletes the pre-activated principal invited by that name, if there is one.
+    fn withdraw(
+        &self,
+        name: &PrincipalName,
+    ) -> impl Future<Output = Result<Option<PrincipalId>, IdentityStoreError>> + Send;
+
+    /// The live invitation whose secret hashes to `secret`.
+    fn open(
+        &self,
+        secret: &InvitationHash,
+    ) -> impl Future<Output = Result<Option<OpenInvitation>, IdentityStoreError>> + Send;
+
+    /// Consumes the live invitation, sets the password and activates the principal, at once;
+    /// answers `false` when the invitation was already consumed or has expired.
+    fn accept(
+        &self,
+        secret: &InvitationHash,
+        password: &PasswordHash,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+
+    /// Deletes every expired invitation with its principal; answers how many.
+    fn forget_expired(&self) -> impl Future<Output = Result<u64, IdentityStoreError>> + Send;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingInvitation {
+    pub name: PrincipalName,
+    pub expires_at: SystemTime,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenInvitation {
+    pub principal: PrincipalId,
+    pub name: PrincipalName,
+    pub invited_by: PrincipalId,
+}

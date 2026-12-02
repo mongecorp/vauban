@@ -90,7 +90,7 @@ impl Problem {
         }
     }
 
-    fn session_required() -> Self {
+    pub(super) fn session_required() -> Self {
         Self::new(
             StatusCode::UNAUTHORIZED,
             "session-required",
@@ -119,7 +119,7 @@ impl IntoResponse for Problem {
     }
 }
 
-fn view(principal: SignedInPrincipal) -> SessionView {
+pub(super) fn view(principal: SignedInPrincipal) -> SessionView {
     SessionView {
         principal: SessionPrincipal {
             id: principal.id.as_uuid(),
@@ -209,7 +209,7 @@ pub async fn sign_in<P: Principals, S: Sessions, H: Passwords, T: SignInThrottle
     }
 }
 
-fn come_back_after(wait: Duration, problem: Problem) -> Response {
+pub(super) fn come_back_after(wait: Duration, problem: Problem) -> Response {
     let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
     ([(header::RETRY_AFTER, seconds.to_string())], problem).into_response()
 }

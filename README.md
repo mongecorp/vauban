@@ -80,7 +80,7 @@ migrate hook fails at its first migration otherwise, naming the role it cannot f
 | --- | --- | --- |
 | `vauban_migration` | owns the schema: the only role with DDL | `migrate.databaseSecret` |
 | `vauban_app` | reads and writes what each migration grants it, nothing more | `serve.databaseSecret` |
-| `vauban_audit_writer` | inserts and reads the audit record, and cannot change it | `VAUBAN_AUDIT_DATABASE_URL`, once the registry is on |
+| `vauban_audit_writer` | inserts and reads the audit record, and cannot change it | `VAUBAN_AUDIT_DATABASE_URL`, for invitations and the registry |
 
 ```sql
 CREATE ROLE vauban_migration    LOGIN PASSWORD '…';
@@ -110,10 +110,11 @@ kubectl -n vauban create secret generic vauban-bootstrap \
   --from-literal=name=operator --from-literal=password="$(openssl rand -base64 24)"
 ```
 
-The registry at `/v2` is off until `registry.enabled`, and needs three more Secrets: the audit
-writer's URL in `registry.auditDatabaseSecret`, the keys `/v2/token` signs with in
-`registry.signingKeysSecret` (key `keys`), and the S3 store's credentials in
-`registry.store.credentialsSecret` (keys `access-key-id` and `secret-access-key`):
+Invitations need the audit writer's URL, in `registry.auditDatabaseSecret`. The registry at
+`/v2` is off until `registry.enabled`, and needs it too, with two more Secrets: the keys
+`/v2/token` signs with in `registry.signingKeysSecret` (key `keys`), and the S3 store's
+credentials in `registry.store.credentialsSecret` (keys `access-key-id` and
+`secret-access-key`):
 
 ```sh
 kubectl -n vauban create secret generic vauban-token-signing \
@@ -137,7 +138,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_SESSION_IDLE_SECONDS` · `VAUBAN_SESSION_ABSOLUTE_SECONDS` | `serve` · `maintain` | How long a web session lives unused, eight hours by default, and at most, seven days by default; `maintain` purges the ones past either |
 | `VAUBAN_TRUSTED_PROXIES` | `serve` | The proxies in front of `serve` whose `X-Forwarded-For` names the client sign-in is throttled by, as addresses or CIDR blocks. Unset, every client behind a gateway counts as one, and fifty failed sign-ins from any of them make all of them wait |
 | `VAUBAN_MIGRATION_DATABASE_URL` | `migrate` · `maintain` | PostgreSQL as `vauban_migration`, the only role holding DDL; `maintain` uses it for the audit record's partitions |
-| `VAUBAN_AUDIT_DATABASE_URL` | `serve` (with the registry on) · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record |
+| `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations and no registry |
 | `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped. Unset keeps everything: no period is decided yet |
 | `VAUBAN_S3_ENDPOINT` · `_REGION` · `_BUCKET` · `_ACCESS_KEY_ID` · `_SECRET_ACCESS_KEY` | `serve` · `maintain` | The durable store |
 | `VAUBAN_LISTEN` | `serve` | The address to serve on, `0.0.0.0:8080` by default |

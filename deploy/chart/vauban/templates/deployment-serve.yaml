@@ -38,6 +38,13 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- with $.Values.registry }}
+            {{- if or .enabled .auditDatabaseSecret.name }}
+            - name: VAUBAN_AUDIT_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "registry.auditDatabaseSecret.name must name the Secret holding the audit writer's URL" .auditDatabaseSecret.name }}
+                  key: {{ .auditDatabaseSecret.key }}
+            {{- end }}
             {{- if .enabled }}
             - name: VAUBAN_OCI_ENABLED
               value: "true"
@@ -48,11 +55,6 @@ spec:
                 secretKeyRef:
                   name: {{ required "registry.signingKeysSecret.name must name the Secret holding the token signing keys" .signingKeysSecret.name }}
                   key: {{ .signingKeysSecret.key }}
-            - name: VAUBAN_AUDIT_DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ required "registry.auditDatabaseSecret.name must name the Secret holding the audit writer's URL" .auditDatabaseSecret.name }}
-                  key: {{ .auditDatabaseSecret.key }}
             - name: VAUBAN_S3_ENDPOINT
               value: {{ required "registry.store.endpoint is the durable store's URL" .store.endpoint | quote }}
             - name: VAUBAN_S3_REGION
