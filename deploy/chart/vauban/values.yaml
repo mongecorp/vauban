@@ -38,7 +38,8 @@ registry:
   signingKeysSecret:
     name: ""
     key: keys
-  # The audit writer's URL, `vauban_audit_writer` (README, Installing).
+  # The audit writer's URL, `vauban_audit_writer` (README, Installing). Named, it is set
+  # with the registry off too: invitations are audited.
   auditDatabaseSecret:
     name: ""
     key: uri
