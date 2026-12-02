@@ -2,6 +2,7 @@
 
 mod client_address;
 mod cookie;
+mod enrolment;
 mod invitations;
 mod passkey_sign_in;
 mod recovery_code;
@@ -316,6 +317,70 @@ where
             second_factor_reset::PATH,
             delete(second_factor_reset::reset::<S, P, X, Z, A>),
         )
+        .layer(middleware::from_fn(same_origin::refuse_another_origin))
+        .with_state(Arc::new(api))
+}
+
+/// What enrolling a second factor in a pending session needs: where pending sessions, sessions,
+/// attempts and factors are kept, the keyring that seals TOTP secrets, and where the enrolment is
+/// decided and recorded.
+pub struct EnrolmentApi<Q, S, T, F, K, Z, A> {
+    pending: Q,
+    sessions: S,
+    throttle: T,
+    totp: F,
+    keyring: TotpKeyring,
+    passkeys: K,
+    authorisation: Z,
+    audit: A,
+}
+
+impl<Q, S, T, F, K, Z, A> EnrolmentApi<Q, S, T, F, K, Z, A> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        pending: Q,
+        sessions: S,
+        throttle: T,
+        totp: F,
+        keyring: TotpKeyring,
+        passkeys: K,
+        authorisation: Z,
+        audit: A,
+    ) -> Self {
+        Self {
+            pending,
+            sessions,
+            throttle,
+            totp,
+            keyring,
+            passkeys,
+            authorisation,
+            audit,
+        }
+    }
+}
+
+/// The routes a session pending the enrolment of a second factor completes by.
+pub fn enrolment_router<Q, S, T, F, K, Z, A>(api: EnrolmentApi<Q, S, T, F, K, Z, A>) -> Router
+where
+    Q: PendingSessions + 'static,
+    S: Sessions + 'static,
+    T: SignInThrottle + 'static,
+    F: TotpFactors + 'static,
+    K: Passkeys + 'static,
+    Z: Authorisation + 'static,
+    A: Audit + 'static,
+{
+    Router::new()
+        .route(
+            session::ENROL_TOTP,
+            post(enrolment::begin_totp::<Q, S, T, F, K, Z, A>),
+        )
+        .route(
+            enrolment::TOTP_CONFIRMATION,
+            post(enrolment::confirm_totp::<Q, S, T, F, K, Z, A>),
+        )
+        .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
 }
@@ -842,6 +907,8 @@ where
         session::read,
         session::sign_out,
         session::verify_totp,
+        enrolment::begin_totp,
+        enrolment::confirm_totp,
         recovery_code::complete,
         passkey_sign_in::challenge,
         passkey_sign_in::answer,

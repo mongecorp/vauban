@@ -185,7 +185,7 @@ fn unavailable() -> Problem {
     )
 }
 
-fn refused(error: TotpEnrolmentError) -> Problem {
+pub(super) fn refused(error: TotpEnrolmentError) -> Problem {
     let (status, kind, detail) = match error {
         TotpEnrolmentError::NoKey(_) => (
             StatusCode::SERVICE_UNAVAILABLE,

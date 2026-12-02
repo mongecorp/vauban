@@ -1,0 +1,92 @@
+use std::time::SystemTime;
+
+use vauban_identity_contract::{Audit, Authorisation, PrincipalId};
+
+use super::second_step::{complete, waiting_principal};
+use super::totp_enrolment::await_first_code;
+use super::{
+    IdentityStoreError, OwnCredentials, Passkeys, PendingSessions, SecondStepError, Sessions,
+    SignInThrottle, SignedIn, SignedInPrincipal, TotpEnrolment, TotpEnrolmentError, TotpFactors,
+    confirm_totp_enrolment, held_factor_kinds, read_pending_session,
+};
+use crate::domain::{SessionSecret, TotpKeyring};
+
+/// The first code of a factor a pending session enrols, as it arrived.
+pub struct DueTotpConfirmation<'a> {
+    pub pending: &'a SessionSecret,
+    pub factor: uuid::Uuid,
+    pub code: &'a str,
+    pub now: SystemTime,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum DueEnrolmentError {
+    /// The principal holds a factor, which the pending session must prove instead.
+    #[error("the principal holds a second factor already")]
+    FactorHeld,
+    #[error(transparent)]
+    SecondStep(#[from] SecondStepError),
+    #[error(transparent)]
+    Totp(#[from] TotpEnrolmentError),
+    #[error(transparent)]
+    Store(#[from] IdentityStoreError),
+}
+
+/// Starts enrolling a TOTP factor for the principal a pending session waits for, which must hold
+/// no factor yet; answers that principal with the factor.
+pub async fn begin_due_totp_enrolment(
+    pending: &impl PendingSessions,
+    factors: &impl TotpFactors,
+    passkeys: &impl Passkeys,
+    keyring: &TotpKeyring,
+    secret: &SessionSecret,
+) -> Result<(SignedInPrincipal, TotpEnrolment), DueEnrolmentError> {
+    let principal = read_pending_session(pending, secret)
+        .await?
+        .ok_or(SecondStepError::NotPending)?;
+    holding_none(factors, passkeys, principal.id).await?;
+    let enrolment = await_first_code(factors, keyring, principal.id).await?;
+    Ok((principal, enrolment))
+}
+
+/// Enrols the awaiting factor with its first code, which completes the pending session: it ends,
+/// and a session under a new secret opens. The code is throttled as the second step is.
+#[allow(clippy::too_many_arguments)]
+pub async fn complete_with_totp_enrolment(
+    pending: &impl PendingSessions,
+    sessions: &impl Sessions,
+    factors: &impl TotpFactors,
+    passkeys: &impl Passkeys,
+    keyring: &TotpKeyring,
+    throttle: &impl SignInThrottle,
+    own: OwnCredentials<'_, impl Authorisation, impl Audit>,
+    confirmation: DueTotpConfirmation<'_>,
+) -> Result<SignedIn, DueEnrolmentError> {
+    let principal = waiting_principal(pending, throttle, confirmation.pending).await?;
+    holding_none(factors, passkeys, principal.id).await?;
+    confirm_totp_enrolment(
+        factors,
+        keyring,
+        own,
+        principal.id,
+        confirmation.factor,
+        confirmation.code,
+        confirmation.now,
+    )
+    .await?;
+    Ok(complete(pending, sessions, throttle, confirmation.pending, principal).await?)
+}
+
+async fn holding_none(
+    factors: &impl TotpFactors,
+    passkeys: &impl Passkeys,
+    principal: PrincipalId,
+) -> Result<(), DueEnrolmentError> {
+    if held_factor_kinds(factors, passkeys, principal)
+        .await?
+        .holds_any()
+    {
+        return Err(DueEnrolmentError::FactorHeld);
+    }
+    Ok(())
+}
