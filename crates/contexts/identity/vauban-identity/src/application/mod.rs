@@ -20,7 +20,9 @@ pub use authorise::{
     Holder, LocalAuthorisation, appoint_install_administrator, declare_repository_grants,
 };
 pub use exchange::{ExchangeAttempt, ExchangeError, exchange_token};
-pub use fresh_proof::{FreshProof, FreshProofCheck, HeldFactorKinds, ProofError};
+pub use fresh_proof::{
+    FreshProof, FreshProofCheck, HeldFactorKinds, ProofError, held_factor_kinds,
+};
 pub use invitations::{
     Acceptance, AcceptanceError, InvitationError, IssuedInvitation, accept_invitation,
     forget_expired_invitations, invite, pending_invitations, withdraw_invitation,
@@ -43,8 +45,9 @@ pub use port::{
 pub use recovery_codes::{RecoveryCodesError, issue_recovery_codes, recovery_codes_left};
 pub use second_factor_reset::{ResetError, reset_second_factors};
 pub use second_step::{
-    RecoveryAttempt, SecondStepError, TotpAttempt, close_ended_pending_sessions,
-    complete_with_recovery_code, complete_with_totp, read_pending_session,
+    PasskeyAttempt, RecoveryAttempt, SecondStepError, TotpAttempt, challenge_with_passkey,
+    close_ended_pending_sessions, complete_with_passkey, complete_with_recovery_code,
+    complete_with_totp, read_pending_session,
 };
 pub use session::{
     SignedInPrincipal, bootstrap_principal, close_ended_sessions, read_live_session, read_session,

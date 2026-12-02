@@ -307,6 +307,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/session/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Completes the pending session with a passkey's answer to its challenge. */
+        post: operations["answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/session/passkey-challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Challenges the pending principal's passkeys; the challenge is kept for this pending session
+         *     alone, for five minutes.
+         */
+        post: operations["challenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/session/recovery-code": {
         parameters: {
             query?: never;
@@ -557,6 +594,16 @@ export interface components {
         };
         /** @description What a request without a live session is told: to sign in, or to finish signing in. */
         NoSessionView: components["schemas"]["SignedOutView"] | components["schemas"]["SecondFactorDueView"];
+        /** @description What `navigator.credentials.get` answered, as WebAuthn encodes it. */
+        PasskeyAssertion: Record<string, never>;
+        /**
+         * @description A challenge to the pending principal's passkeys: the options for `navigator.credentials.get`,
+         *     and where to post what it answers.
+         */
+        PasskeyChallengeView: {
+            options: Record<string, never>;
+            verify: components["schemas"]["Affordance"];
+        };
         /** @description What `navigator.credentials.create` answered, as WebAuthn encodes it. */
         PasskeyCredential: Record<string, never>;
         /**
@@ -617,8 +664,9 @@ export interface components {
         };
         SecondFactorAffordances: {
             signOut: components["schemas"]["Affordance"];
+            usePasskey?: components["schemas"]["Affordance"] | null;
             useRecoveryCode: components["schemas"]["Affordance"];
-            verifyTotp: components["schemas"]["Affordance"];
+            verifyTotp?: components["schemas"]["Affordance"] | null;
         };
         /**
          * @description A session pending its second factor: it authorises nothing, and offers only what completes
@@ -1911,6 +1959,117 @@ export interface operations {
             };
             /** @description Sent from another origin */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyAssertion"];
+            };
+        };
+        responses: {
+            /** @description Signed in */
+            201: {
+                headers: {
+                    /** @description The session cookie, under a new secret */
+                    "set-cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description No session pending, or the passkey did not prove it: no user verification, another origin, a counter gone backwards, a challenge already answered or past its time */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sent from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts on the principal; the pending session has ended */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "retry-after"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No public URL is configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    challenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The challenge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyChallengeView"];
+                };
+            };
+            /** @description No session pending, or none of its principal's passkeys to challenge */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sent from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No public URL is configured */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

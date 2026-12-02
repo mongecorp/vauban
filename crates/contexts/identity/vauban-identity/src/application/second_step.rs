@@ -3,11 +3,14 @@ use std::time::{Duration, SystemTime};
 use vauban_identity_contract::{Audit, AuditCode, Authorisation, PrincipalId};
 
 use super::{
-    IdentityStoreError, OwnCredentials, OwnCredentialsError, PendingSessions, RecoveryCodes,
-    Sessions, SignInThrottle, SignedIn, SignedInPrincipal, TotpFactors,
+    IdentityStoreError, OwnCredentials, OwnCredentialsError, PasskeyCeremonies, PasskeyCeremony,
+    PasskeyCeremonyKind, Passkeys, PendingSessions, RecoveryCodes, Sessions, SignInThrottle,
+    SignedIn, SignedInPrincipal, TotpFactors,
 };
 use crate::domain::{
-    NAME_POLICY, PENDING_SESSION_LIFETIME, RecoveryCode, SessionSecret, ThrottleKey, TotpKeyring,
+    NAME_POLICY, PASSKEY_CEREMONY_LIFETIME, PENDING_SESSION_LIFETIME, PasskeyAuthentication,
+    PublicKeyCredential, RecoveryCode, RequestChallengeResponse, SessionHash, SessionSecret,
+    ThrottleKey, TotpKeyring,
 };
 
 /// A second step as it arrived: the pending session's secret, and the code typed.
@@ -21,6 +24,12 @@ pub struct TotpAttempt<'a> {
 pub struct RecoveryAttempt<'a> {
     pub pending: &'a SessionSecret,
     pub code: &'a str,
+}
+
+/// A passkey's answer to the pending session's challenge.
+pub struct PasskeyAttempt<'a> {
+    pub pending: &'a SessionSecret,
+    pub credential: &'a PublicKeyCredential,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -38,6 +47,9 @@ pub enum SecondStepError {
     Store(#[from] IdentityStoreError),
     #[error(transparent)]
     OwnCredentials(#[from] OwnCredentialsError),
+    /// The install has no public URL to serve passkeys under.
+    #[error("passkeys are unavailable without a public URL")]
+    PasskeysUnavailable,
 }
 
 /// The principal a live pending session waits for; one past its five minutes is closed and none.
@@ -91,6 +103,133 @@ pub async fn complete_with_recovery_code(
     }
     own.record(&decision, AuditCode::RecoveryCodeUsed).await;
     complete(pending, sessions, throttle, attempt.pending, principal).await
+}
+
+/// Challenges the principal a pending session waits for to prove one of its passkeys; the
+/// challenge is kept for that pending session alone.
+pub async fn challenge_with_passkey(
+    pending: &impl PendingSessions,
+    passkeys: &impl Passkeys,
+    ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
+    secret: &SessionSecret,
+) -> Result<RequestChallengeResponse, SecondStepError> {
+    let principal = read_pending_session(pending, secret)
+        .await?
+        .ok_or(SecondStepError::NotPending)?;
+    challenge(passkeys, ceremony, principal.id.as_uuid()).await
+}
+
+/// Completes a pending session with a passkey's answer to its challenge; throttled with the TOTP
+/// step, and refused as a wrong code is.
+pub async fn complete_with_passkey(
+    pending: &impl PendingSessions,
+    sessions: &impl Sessions,
+    passkeys: &impl Passkeys,
+    ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
+    throttle: &impl SignInThrottle,
+    own: OwnCredentials<'_, impl Authorisation, impl Audit>,
+    attempt: PasskeyAttempt<'_>,
+) -> Result<SignedIn, SecondStepError> {
+    let principal = waiting_principal(pending, throttle, attempt.pending).await?;
+    if !is_proven_by_passkey(passkeys, ceremony, own, principal.id, attempt.credential).await? {
+        return Err(SecondStepError::Refused);
+    }
+    complete(pending, sessions, throttle, attempt.pending, principal).await
+}
+
+/// Begins a challenge to the principal's passkeys, kept for the ceremony's session.
+pub(super) async fn challenge(
+    passkeys: &impl Passkeys,
+    ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
+    principal: uuid::Uuid,
+) -> Result<RequestChallengeResponse, SecondStepError> {
+    let relying_party = ceremony
+        .relying_party
+        .ok_or(SecondStepError::PasskeysUnavailable)?;
+    let principal = PrincipalId::from_uuid(principal);
+    let held: Vec<_> = passkeys
+        .enrolled(principal)
+        .await?
+        .into_iter()
+        .map(|held| held.passkey)
+        .collect();
+    if held.is_empty() {
+        return Err(SecondStepError::Refused);
+    }
+    let (options, state) = relying_party
+        .begin_authentication(&held)
+        .map_err(|_| SecondStepError::Refused)?;
+    let state = serde_json::to_value(&state).map_err(|error| {
+        IdentityStoreError(format!("a passkey ceremony cannot be kept: {error}"))
+    })?;
+    ceremony
+        .ceremonies
+        .begin(
+            ceremony.session,
+            principal,
+            PasskeyCeremonyKind::Authentication,
+            &state,
+        )
+        .await?;
+    Ok(options)
+}
+
+/// Whether the credential answers the challenge kept for the ceremony's session with one of the
+/// principal's passkeys, its counter moved on; the challenge is used up, and the passkey's use
+/// recorded and audited.
+pub(super) async fn is_proven_by_passkey(
+    passkeys: &impl Passkeys,
+    ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
+    own: OwnCredentials<'_, impl Authorisation, impl Audit>,
+    principal: PrincipalId,
+    credential: &PublicKeyCredential,
+) -> Result<bool, SecondStepError> {
+    let relying_party = ceremony
+        .relying_party
+        .ok_or(SecondStepError::PasskeysUnavailable)?;
+    let Some(state) = taken_challenge(ceremony.ceremonies, ceremony.session, principal).await?
+    else {
+        return Ok(false);
+    };
+    let Ok(result) = relying_party.finish_authentication(credential, &state) else {
+        return Ok(false);
+    };
+    let decision = own.decide(principal).await?;
+    for mut held in passkeys.enrolled(principal).await? {
+        if held.passkey.cred_id() != result.cred_id() {
+            continue;
+        }
+        held.passkey.update_credential(&result);
+        if !passkeys
+            .record_use(held.id, &held.passkey, result.counter())
+            .await?
+        {
+            return Ok(false);
+        }
+        own.record(&decision, AuditCode::PasskeyUsed).await;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// The session's challenge for the principal, used up, unless it is past its five minutes.
+async fn taken_challenge(
+    ceremonies: &impl PasskeyCeremonies,
+    session: &SessionHash,
+    principal: PrincipalId,
+) -> Result<Option<PasskeyAuthentication>, IdentityStoreError> {
+    let Some(held) = ceremonies
+        .take(session, principal, PasskeyCeremonyKind::Authentication)
+        .await?
+        .filter(|held| held.age < PASSKEY_CEREMONY_LIFETIME)
+    else {
+        return Ok(None);
+    };
+    serde_json::from_value(held.state)
+        .map(Some)
+        .map_err(|error| {
+            IdentityStoreError(format!("a kept passkey challenge is invalid: {error}"))
+        })
 }
 
 /// The principal the pending session waits for, once the throttle lets this attempt through;

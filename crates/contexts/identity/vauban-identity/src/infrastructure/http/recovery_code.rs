@@ -88,8 +88,10 @@ pub async fn complete<
         )
         .into_response(),
         Err(SecondStepError::Throttled(wait)) => throttled(wait),
-        Err(SecondStepError::Store(_) | SecondStepError::OwnCredentials(_)) => {
-            Problem::unavailable().into_response()
-        }
+        Err(
+            SecondStepError::Store(_)
+            | SecondStepError::OwnCredentials(_)
+            | SecondStepError::PasskeysUnavailable,
+        ) => Problem::unavailable().into_response(),
     }
 }

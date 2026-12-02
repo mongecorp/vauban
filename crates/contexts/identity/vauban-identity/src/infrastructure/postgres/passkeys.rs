@@ -72,6 +72,25 @@ impl Passkeys for PostgresPasskeys {
         Ok(added.rows_affected() == 1)
     }
 
+    async fn record_use(
+        &self,
+        id: uuid::Uuid,
+        passkey: &Passkey,
+        counter: u32,
+    ) -> Result<bool, IdentityStoreError> {
+        let recorded = sqlx::query!(
+            "UPDATE passkey SET credential = $2, counter = $3
+             WHERE id = $1 AND (counter < $3 OR ($3 = 0 AND counter = 0))",
+            id,
+            stored(passkey)?,
+            i64::from(counter)
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(store_error)?;
+        Ok(recorded.rows_affected() == 1)
+    }
+
     async fn remove(
         &self,
         principal: PrincipalId,

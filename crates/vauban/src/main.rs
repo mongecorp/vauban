@@ -21,8 +21,8 @@ use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
 use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::http::{
-    self as session, InvitationsApi, RecoveryApi, RegistryTokenApi, SecondFactorResetApi,
-    SecondFactorsApi, SessionApi, SignUpApi, TokensApi, TrustedProxies,
+    self as session, InvitationsApi, PasskeySignInApi, RecoveryApi, RegistryTokenApi,
+    SecondFactorResetApi, SecondFactorsApi, SessionApi, SignUpApi, TokensApi, TrustedProxies,
 };
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
@@ -441,11 +441,13 @@ async fn web_session(
     }
     let lifetime = settings.lifetime.lifetime();
     let keyring = settings.totp.keyring()?;
-    let relying_party = settings
-        .public_url
-        .as_deref()
-        .map(str::parse::<PasskeyRelyingParty>)
-        .transpose()?;
+    let relying_party = || {
+        settings
+            .public_url
+            .as_deref()
+            .map(str::parse::<PasskeyRelyingParty>)
+            .transpose()
+    };
     let tokens = TokensApi::new(
         PostgresSessions::new(pool.clone()),
         lifetime,
@@ -468,6 +470,7 @@ async fn web_session(
     .challenging_second_factors(
         PostgresPendingSessions::new(pool.clone()),
         PostgresTotpFactors::new(pool.clone()),
+        PostgresPasskeys::new(pool.clone()),
         keyring.clone(),
     );
     let Some(url) = audit_url else {
@@ -497,7 +500,17 @@ async fn web_session(
     .enrolling_passkeys(
         PostgresPasskeys::new(pool.clone()),
         PostgresPasskeyCeremonies::new(pool.clone()),
-        relying_party,
+        relying_party()?,
+    );
+    let passkey_sign_in = PasskeySignInApi::new(
+        PostgresPendingSessions::new(pool.clone()),
+        PostgresSessions::new(pool.clone()),
+        PostgresSignInThrottle::new(pool.clone()),
+        PostgresPasskeys::new(pool.clone()),
+        PostgresPasskeyCeremonies::new(pool.clone()),
+        relying_party()?,
+        authorisation(),
+        audit.clone(),
     );
     let recovery = RecoveryApi::new(
         PostgresPendingSessions::new(pool.clone()),
@@ -549,6 +562,7 @@ async fn web_session(
         .merge(session::sign_up_router(sign_up))
         .merge(session::second_factors_router(second_factors))
         .merge(session::recovery_router(recovery))
+        .merge(session::passkey_sign_in_router(passkey_sign_in))
         .merge(session::second_factor_reset_router(reset));
     Ok(routes)
 }
