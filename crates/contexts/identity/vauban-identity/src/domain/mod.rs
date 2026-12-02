@@ -4,6 +4,7 @@ mod invitation;
 mod passkey_relying_party;
 mod password;
 mod principal_name;
+mod provider_identity;
 mod recovery_code;
 mod session_lifetime;
 mod session_secret;
@@ -26,9 +27,11 @@ pub use passkey_relying_party::{
 };
 pub use password::{Password, PasswordHash};
 pub use principal_name::{InvalidPrincipalName, PrincipalName};
+pub use provider_identity::{ExternalIdentity, ProviderClaims, ProviderSignIn, ProviderStateHash};
 pub use recovery_code::{RECOVERY_CODES_ISSUED, RecoveryCode, RecoveryCodeHash};
 pub use session_lifetime::{
-    PASSKEY_CEREMONY_LIFETIME, PENDING_SESSION_LIFETIME, SECOND_STEP_FRESHNESS, SessionLifetime,
+    PASSKEY_CEREMONY_LIFETIME, PENDING_SESSION_LIFETIME, PROVIDER_SIGN_IN_LIFETIME,
+    SECOND_STEP_FRESHNESS, SessionLifetime,
 };
 pub use session_secret::{SessionHash, SessionSecret};
 pub use sign_up::{PENDING_SIGN_UP_CEILING, SIGN_UP_REQUEST_LIFETIME};
