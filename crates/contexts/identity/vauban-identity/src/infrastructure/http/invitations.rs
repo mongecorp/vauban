@@ -16,8 +16,8 @@ use vauban_identity_contract::{Audit, Authorisation, PrincipalId};
 use super::session::{Affordance, Problem, SessionView, come_back_after, view};
 use super::{InvitationsApi, cookie};
 use crate::application::{
-    self, Acceptance, AcceptanceError, InvitationError, Invitations, Passwords, PendingInvitation,
-    Sessions, SignInThrottle,
+    self, Acceptance, AcceptanceError, BreachedPasswords, InvitationError, Invitations,
+    PasswordChoice, Passwords, PendingInvitation, Sessions, SignInThrottle,
 };
 use crate::domain::{Password, PrincipalName, WeakPassword};
 
@@ -26,7 +26,7 @@ pub const INVITATION: &str = "/api/invitations/{name}";
 pub const ACCEPTANCES: &str = "/api/invitation-acceptances";
 
 /// The invitation routes' state, as every request shares it.
-type Shared<S, I, H, T, Z, A> = Arc<InvitationsApi<S, I, H, T, Z, A>>;
+type Shared<S, I, H, T, Z, A, B> = Arc<InvitationsApi<S, I, H, T, Z, A, B>>;
 
 #[derive(Deserialize, ToSchema)]
 pub struct Invite {
@@ -81,7 +81,7 @@ pub struct WeakPasswordProblem {
     pub suggestions: Vec<String>,
 }
 
-impl<S, I, H, T, Z, A> InvitationsApi<S, I, H, T, Z, A>
+impl<S, I, H, T, Z, A, B> InvitationsApi<S, I, H, T, Z, A, B>
 where
     S: Sessions,
 {
@@ -152,8 +152,8 @@ fn name_invalid() -> Problem {
         (status = 422, description = "Not a valid name", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn invite<S: Sessions, I: Invitations, H, T, Z: Authorisation, A: Audit>(
-    State(api): State<Shared<S, I, H, T, Z, A>>,
+pub async fn invite<S: Sessions, I: Invitations, H, T, Z: Authorisation, A: Audit, B>(
+    State(api): State<Shared<S, I, H, T, Z, A, B>>,
     headers: HeaderMap,
     Json(asked): Json<Invite>,
 ) -> Response {
@@ -199,8 +199,8 @@ pub async fn invite<S: Sessions, I: Invitations, H, T, Z: Authorisation, A: Audi
          content_type = "application/problem+json")
     )
 )]
-pub async fn list<S: Sessions, I: Invitations, H, T, Z: Authorisation, A>(
-    State(api): State<Shared<S, I, H, T, Z, A>>,
+pub async fn list<S: Sessions, I: Invitations, H, T, Z: Authorisation, A, B>(
+    State(api): State<Shared<S, I, H, T, Z, A, B>>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match api.caller(&headers).await {
@@ -242,8 +242,8 @@ fn listed(invitation: PendingInvitation) -> InvitationView {
          content_type = "application/problem+json")
     )
 )]
-pub async fn withdraw<S: Sessions, I: Invitations, H, T, Z: Authorisation, A: Audit>(
-    State(api): State<Shared<S, I, H, T, Z, A>>,
+pub async fn withdraw<S: Sessions, I: Invitations, H, T, Z: Authorisation, A: Audit, B>(
+    State(api): State<Shared<S, I, H, T, Z, A, B>>,
     headers: HeaderMap,
     Path(name): Path<String>,
 ) -> Response {
@@ -298,8 +298,9 @@ pub async fn accept<
     T: SignInThrottle,
     Z: Authorisation,
     A: Audit,
+    B: BreachedPasswords,
 >(
-    State(api): State<Shared<S, I, H, T, Z, A>>,
+    State(api): State<Shared<S, I, H, T, Z, A, B>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(asked): Json<AcceptInvitation>,
@@ -317,7 +318,10 @@ pub async fn accept<
     let accepted = application::accept_invitation(
         &api.invitations,
         &api.sessions,
-        &api.passwords,
+        &PasswordChoice {
+            passwords: &api.passwords,
+            breaches: &api.breaches,
+        },
         &api.throttle,
         &api.authorisation,
         &api.audit,
@@ -365,11 +369,12 @@ pub(super) fn weak_password(weak: WeakPassword) -> Response {
         WeakPassword::TooShort => "password-too-short",
         WeakPassword::TooLong => "password-too-long",
         WeakPassword::Guessable { .. } => "password-guessable",
+        WeakPassword::Breached => "password-breached",
     };
     let detail = weak.to_string();
     let suggestions = match weak {
         WeakPassword::Guessable { suggestions } => suggestions,
-        WeakPassword::TooShort | WeakPassword::TooLong => Vec::new(),
+        WeakPassword::TooShort | WeakPassword::TooLong | WeakPassword::Breached => Vec::new(),
     };
     (
         StatusCode::UNPROCESSABLE_ENTITY,

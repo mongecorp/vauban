@@ -17,8 +17,8 @@ use super::invitations::{WeakPasswordProblem, weak_password};
 use super::session::{Affordance, Problem, come_back_after};
 use super::{SignUpApi, cookie};
 use crate::application::{
-    self, Passwords, PendingRequest, Sessions, SignInThrottle, SignUpAdministrationError,
-    SignUpError, SignUpRequest, SignUps,
+    self, BreachedPasswords, PasswordChoice, Passwords, PendingRequest, Sessions, SignInThrottle,
+    SignUpAdministrationError, SignUpError, SignUpRequest, SignUps,
 };
 use crate::domain::{Password, PrincipalName};
 
@@ -28,7 +28,7 @@ pub const REQUEST: &str = "/api/sign-up-requests/{name}";
 pub const APPROVAL: &str = "/api/sign-up-requests/{name}/approval";
 
 /// The sign-up routes' state, as every request shares it.
-type Shared<S, U, H, T, Z, A> = Arc<SignUpApi<S, U, H, T, Z, A>>;
+type Shared<S, U, H, T, Z, A, B> = Arc<SignUpApi<S, U, H, T, Z, A, B>>;
 
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -66,7 +66,7 @@ pub struct SignUpRequestView {
     pub decline: Affordance,
 }
 
-impl<S: Sessions, U, H, T, Z, A> SignUpApi<S, U, H, T, Z, A> {
+impl<S: Sessions, U, H, T, Z, A, B> SignUpApi<S, U, H, T, Z, A, B> {
     /// The principal the request's session belongs to.
     async fn caller(&self, headers: &HeaderMap) -> Result<PrincipalId, Problem> {
         let Some(secret) = cookie::secret_of(headers) else {
@@ -125,8 +125,8 @@ fn epoch_seconds(at: SystemTime) -> u64 {
          body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn switch<S: Sessions, U: SignUps, H, T, Z: Authorisation, A>(
-    State(api): State<Shared<S, U, H, T, Z, A>>,
+pub async fn switch<S: Sessions, U: SignUps, H, T, Z: Authorisation, A, B>(
+    State(api): State<Shared<S, U, H, T, Z, A, B>>,
     headers: HeaderMap,
     Json(asked): Json<SwitchSignUp>,
 ) -> Response {
@@ -154,8 +154,8 @@ pub async fn switch<S: Sessions, U: SignUps, H, T, Z: Authorisation, A>(
          content_type = "application/problem+json")
     )
 )]
-pub async fn list<S: Sessions, U: SignUps, H, T, Z: Authorisation, A>(
-    State(api): State<Shared<S, U, H, T, Z, A>>,
+pub async fn list<S: Sessions, U: SignUps, H, T, Z: Authorisation, A, B>(
+    State(api): State<Shared<S, U, H, T, Z, A, B>>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match api.caller(&headers).await {
@@ -198,8 +198,8 @@ fn listed(request: PendingRequest) -> SignUpRequestView {
          content_type = "application/problem+json")
     )
 )]
-pub async fn approve<S: Sessions, U: SignUps, H, T, Z: Authorisation, A: Audit>(
-    State(api): State<Shared<S, U, H, T, Z, A>>,
+pub async fn approve<S: Sessions, U: SignUps, H, T, Z: Authorisation, A: Audit, B>(
+    State(api): State<Shared<S, U, H, T, Z, A, B>>,
     headers: HeaderMap,
     Path(name): Path<String>,
 ) -> Response {
@@ -234,8 +234,8 @@ pub async fn approve<S: Sessions, U: SignUps, H, T, Z: Authorisation, A: Audit>(
          content_type = "application/problem+json")
     )
 )]
-pub async fn decline<S: Sessions, U: SignUps, H, T, Z: Authorisation, A: Audit>(
-    State(api): State<Shared<S, U, H, T, Z, A>>,
+pub async fn decline<S: Sessions, U: SignUps, H, T, Z: Authorisation, A: Audit, B>(
+    State(api): State<Shared<S, U, H, T, Z, A, B>>,
     headers: HeaderMap,
     Path(name): Path<String>,
 ) -> Response {
@@ -274,8 +274,16 @@ pub async fn decline<S: Sessions, U: SignUps, H, T, Z: Authorisation, A: Audit>(
          body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn request<S, U: SignUps, H: Passwords, T: SignInThrottle, Z: Authorisation, A: Audit>(
-    State(api): State<Shared<S, U, H, T, Z, A>>,
+pub async fn request<
+    S,
+    U: SignUps,
+    H: Passwords,
+    T: SignInThrottle,
+    Z: Authorisation,
+    A: Audit,
+    B: BreachedPasswords,
+>(
+    State(api): State<Shared<S, U, H, T, Z, A, B>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(asked): Json<RequestSignUp>,
@@ -300,7 +308,10 @@ pub async fn request<S, U: SignUps, H: Passwords, T: SignInThrottle, Z: Authoris
     };
     let filed = application::request_sign_up(
         &api.sign_ups,
-        &api.passwords,
+        &PasswordChoice {
+            passwords: &api.passwords,
+            breaches: &api.breaches,
+        },
         &api.throttle,
         &api.authorisation,
         &api.audit,

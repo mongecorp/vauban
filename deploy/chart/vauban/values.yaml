@@ -26,6 +26,10 @@ serve:
   # addresses or CIDR blocks, comma-separated — typically the gateway's pod network. Unset, every
   # client behind the gateway counts as one.
   trustedProxies: ""
+  # A Pwned Passwords range endpoint, e.g. https://api.pwnedpasswords.com, that every password a
+  # person chooses is checked against by the first five characters of its SHA-1. Empty, nothing
+  # leaves the install (VADR-030).
+  breachedPasswordsUrl: ""
 
 # The OCI registry at /v2, off unless enabled. Requires serve.databaseSecret: every request is
 # decided as the principal its bearer token names (README, Configuration).

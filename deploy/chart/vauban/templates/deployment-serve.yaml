@@ -37,6 +37,10 @@ spec:
             - name: VAUBAN_TRUSTED_PROXIES
               value: {{ . | quote }}
             {{- end }}
+            {{- with $.Values.serve.breachedPasswordsUrl }}
+            - name: VAUBAN_BREACHED_PASSWORDS_URL
+              value: {{ . | quote }}
+            {{- end }}
             {{- with $.Values.registry }}
             {{- if or .enabled .auditDatabaseSecret.name }}
             - name: VAUBAN_AUDIT_DATABASE_URL

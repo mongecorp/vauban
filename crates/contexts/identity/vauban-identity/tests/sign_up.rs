@@ -11,11 +11,12 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_identity::application::{
-    Filing, Grants, LocalAuthorisation, Passwords, SignUps, appoint_install_administrator,
-    bootstrap_principal, forget_expired_sign_up_requests,
+    BreachedPasswords, Filing, Grants, LocalAuthorisation, Passwords, SignUps,
+    appoint_install_administrator, bootstrap_principal, forget_expired_sign_up_requests,
 };
 use vauban_identity::domain::{Grant, Password, SessionLifetime};
 use vauban_identity::infrastructure::audit::PostgresAudit;
+use vauban_identity::infrastructure::breached_passwords::NoBreachCheck;
 use vauban_identity::infrastructure::http::{self, SessionApi, SignUpApi, TrustedProxies};
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
@@ -27,6 +28,15 @@ const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 const AUDIT_WRITER: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
 const ADMINISTRATOR_PASSWORD: &str = "correct horse battery staple";
+/// A corpus that holds every password it is asked about.
+struct EveryPasswordBreached;
+
+impl BreachedPasswords for EveryPasswordBreached {
+    async fn is_breached(&self, _: &Password) -> Option<bool> {
+        Some(true)
+    }
+}
+
 const CHOSEN: &str = "violet tractor mumbles quietly";
 
 async fn connect(variable: &str, default: &str) -> PgPool {
@@ -43,6 +53,11 @@ struct Install {
 }
 
 async fn install() -> Install {
+    install_checking(NoBreachCheck).await
+}
+
+/// An install whose chosen passwords are checked against `breaches`.
+async fn install_checking(breaches: impl BreachedPasswords + 'static) -> Install {
     let pool = connect("DATABASE_URL", APP).await;
     let audit = connect("VAUBAN_AUDIT_DATABASE_URL", AUDIT_WRITER).await;
     let session = SessionApi::new(
@@ -63,7 +78,8 @@ async fn install() -> Install {
         LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
         PostgresAudit::new(audit.clone()),
         TrustedProxies::default(),
-    );
+    )
+    .checking_breaches(breaches);
     Install {
         app: http::router(session).merge(http::sign_up_router(sign_up)),
         pool,
@@ -568,5 +584,21 @@ async fn at_the_ceiling_a_request_files_nothing() {
         .unwrap();
 
     assert_eq!(filing, Filing::Full);
+    assert!(!install.is_named(&name).await);
+}
+
+#[tokio::test]
+async fn a_request_with_a_password_known_from_a_breach_files_nothing() {
+    let _switch = SWITCH.lock().await;
+    let install = install_checking(EveryPasswordBreached).await;
+    install.opened().await;
+    let name = a_name();
+
+    let requested = install.request(&name, CHOSEN).await;
+
+    assert_eq!(
+        requested.body["type"],
+        "urn:vauban:problem:password-breached"
+    );
     assert!(!install.is_named(&name).await);
 }
