@@ -1,3 +1,4 @@
+use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::Digest;
 
 use super::{Referrer, RepositoryName, TagName};
@@ -13,4 +14,6 @@ pub struct PushedManifest {
     pub subject: Option<(Digest, Referrer)>,
     /// The blobs and manifests it points at, each counted once while it is kept.
     pub references: Vec<Digest>,
+    /// Whose push it is: the principal a request acted as, or Vauban itself pulling through.
+    pub pushed_by: PrincipalId,
 }
