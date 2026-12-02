@@ -32,6 +32,8 @@ pub enum CaseResource {
     /// Readable without a credential.
     Public,
     Install,
+    /// The developer itself: what its own credentials, its second factors, bind to.
+    DeveloperPrincipal,
 }
 
 /// A grant the table starts from.
@@ -86,7 +88,7 @@ use Action::{Administer, Promote, Read, SetPolicy, Waive, Write};
 use CaseActor::{
     Anonymous, Departed, Developer, InstallAdministrator, Lead, Pipeline, Stranger, System,
 };
-use CaseResource::{Install, Public, Releases, Staging};
+use CaseResource::{DeveloperPrincipal, Install, Public, Releases, Staging};
 use Outcome::{Denied, Permitted};
 
 pub const CASES: &[DecisionCase] = &[
@@ -306,6 +308,41 @@ pub const CASES: &[DecisionCase] = &[
         System,
         Administer,
         Install,
+        Denied,
+    ),
+    case(
+        "a principal writes its own credentials, by rule",
+        Developer,
+        Write,
+        DeveloperPrincipal,
+        Permitted,
+    ),
+    case(
+        "writing its own credentials is not administering them",
+        Developer,
+        Administer,
+        DeveloperPrincipal,
+        Denied,
+    ),
+    case(
+        "a principal never writes another's credentials",
+        Stranger,
+        Write,
+        DeveloperPrincipal,
+        Denied,
+    ),
+    case(
+        "administering the install writes no principal's credentials",
+        InstallAdministrator,
+        Write,
+        DeveloperPrincipal,
+        Denied,
+    ),
+    case(
+        "the system writes no principal's credentials",
+        System,
+        Write,
+        DeveloperPrincipal,
         Denied,
     ),
 ];
