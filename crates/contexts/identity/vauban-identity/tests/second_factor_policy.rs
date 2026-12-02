@@ -22,8 +22,8 @@ use vauban_identity::application::{
 use vauban_identity::domain::{Password, SessionLifetime, TimeStep, TotpKeyring, TotpSecret};
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::http::{
-    self, EnrolmentApi, InvitationsApi, SecondFactorPolicyApi, SecondFactorsApi, SessionApi,
-    TrustedProxies,
+    self, EnrolmentApi, InvitationsApi, PasskeySignInApi, SecondFactorPolicyApi, SecondFactorsApi,
+    SessionApi, TrustedProxies,
 };
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
@@ -197,6 +197,16 @@ async fn install_where_a_second_factor_is(is_required: bool) -> Install {
         PostgresPendingSessions::new(pool.clone()),
         Fixed { is_required },
     );
+    let passkey_sign_in = PasskeySignInApi::new(
+        PostgresPendingSessions::new(pool.clone()),
+        PostgresSessions::new(pool.clone()),
+        PostgresSignInThrottle::new(pool.clone()),
+        PostgresPasskeys::new(pool.clone()),
+        PostgresPasskeyCeremonies::new(pool.clone()),
+        Some(ORIGIN.parse().expect("a valid public URL")),
+        LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+        PostgresAudit::new(audit.clone()),
+    );
     let second_factors = SecondFactorsApi::new(
         PostgresSessions::new(pool.clone()),
         SessionLifetime::default(),
@@ -217,6 +227,7 @@ async fn install_where_a_second_factor_is(is_required: bool) -> Install {
         app: http::router(sessions)
             .merge(http::enrolment_router(enrolment))
             .merge(http::invitations_router(invitations))
+            .merge(http::passkey_sign_in_router(passkey_sign_in))
             .merge(http::second_factors_router(second_factors)),
         pool,
         audit,
@@ -1226,4 +1237,50 @@ async fn required_from_install_time_the_bootstrap_principal_enrols_at_its_first_
     assert_eq!(first.body, enrolment_due(StatusCode::ACCEPTED));
     let (completed, _) = enrolled_by_totp(&install, &operator).await;
     assert_eq!(completed.status, StatusCode::CREATED, "{}", completed.body);
+}
+
+/// Signs in with the password, then with the passkey alone.
+async fn sign_in_with_passkey(install: &Install, name: &str, passkey: &mut SoftPasskey) -> Answer {
+    let pending = sign_in(install, name).await.cookie.unwrap();
+    let challenged = send(
+        install,
+        request(
+            "POST",
+            "/api/session/passkey-challenge",
+            Some(&pending),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(challenged.status, StatusCode::OK, "{}", challenged.body);
+    let answer = passkey.assert(&challenged.body["options"], ORIGIN);
+    let verify = challenged.body["verify"]["href"].as_str().unwrap();
+    send(
+        install,
+        request("POST", verify, Some(&pending), Some(answer)),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn operators_sharing_the_bootstrap_principal_each_sign_in_with_a_passkey_of_their_own() {
+    let install = install_where_a_second_factor_is(true).await;
+    let operator = format!("operator-{}", uuid::Uuid::now_v7().simple());
+    bootstrap_principal(
+        &PostgresPrincipals::new(install.pool.clone()),
+        &Argon2Passwords::new(1),
+        &operator.parse().unwrap(),
+        &Password::new(PASSWORD.to_owned()),
+    )
+    .await
+    .unwrap();
+    let pending = sign_in(&install, &operator).await.cookie.unwrap();
+    let first = SoftPasskey::counting();
+    let completed = register_from(&install, &pending, &first, ORIGIN).await;
+    let session = completed.cookie.unwrap();
+    let mut second = SoftPasskey::counting();
+    let enrolled = enrol_passkey_beside(&install, &session, &second).await;
+    assert_eq!(enrolled.status, StatusCode::CREATED, "{}", enrolled.body);
+    let signed_in = sign_in_with_passkey(&install, &operator, &mut second).await;
+    assert_eq!(signed_in.status, StatusCode::CREATED, "{}", signed_in.body);
 }
