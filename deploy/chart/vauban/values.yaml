@@ -27,6 +27,33 @@ serve:
   # client behind the gateway counts as one.
   trustedProxies: ""
 
+# The OCI registry at /v2, off unless enabled. Requires serve.databaseSecret: every request is
+# decided as the principal its bearer token names (README, Configuration).
+registry:
+  enabled: false
+  # One declaration per entry, rules and grants included, e.g.
+  # "team/app;read=jordan+ci;write=ci" (README, Configuration).
+  repositories: []
+  # The keys /v2/token signs bearer tokens with: `id=base64` pairs, comma-separated.
+  signingKeysSecret:
+    name: ""
+    key: keys
+  # The audit writer's URL, `vauban_audit_writer` (README, Installing).
+  auditDatabaseSecret:
+    name: ""
+    key: uri
+  # The S3-compatible durable store blobs are kept in.
+  store:
+    endpoint: ""
+    region: ""
+    bucket: ""
+    credentialsSecret:
+      name: ""
+      accessKeyIdKey: access-key-id
+      secretAccessKeyKey: secret-access-key
+  # Bytes of memory the read cache keeps small blobs in; zero runs without it.
+  cacheMemorySize: 0
+
 web:
   repository: vauban-web
   replicas: 2

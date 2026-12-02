@@ -110,6 +110,21 @@ kubectl -n vauban create secret generic vauban-bootstrap \
   --from-literal=name=operator --from-literal=password="$(openssl rand -base64 24)"
 ```
 
+The registry at `/v2` is off until `registry.enabled`, and needs three more Secrets: the audit
+writer's URL in `registry.auditDatabaseSecret`, the keys `/v2/token` signs with in
+`registry.signingKeysSecret` (key `keys`), and the S3 store's credentials in
+`registry.store.credentialsSecret` (keys `access-key-id` and `secret-access-key`):
+
+```sh
+kubectl -n vauban create secret generic vauban-token-signing \
+  --from-literal=keys="$(date +%Y-%m)=$(openssl rand -base64 32)"
+kubectl -n vauban create secret generic vauban-s3 \
+  --from-literal=access-key-id=… --from-literal=secret-access-key=…
+```
+
+Layers are pushed in a single request as large as the layer: the ingress in front of `serve` must
+let one through, `nginx.ingress.kubernetes.io/proxy-body-size: "0"` on ingress-nginx.
+
 ## Configuration
 
 Every setting is a flag and an environment variable of the same name; `vauban <command> --help`
