@@ -569,7 +569,11 @@ async fn web_session(
         audit.clone(),
         settings.trusted_proxies.clone(),
     )
-    .checking_breaches(corpus());
+    .checking_breaches(corpus())
+    .following_second_factor_policy(
+        PostgresPendingSessions::new(pool.clone()),
+        PostgresSecondFactorPolicy::new(pool.clone()),
+    );
     let sign_up = SignUpApi::new(
         PostgresSessions::new(pool.clone()),
         lifetime,

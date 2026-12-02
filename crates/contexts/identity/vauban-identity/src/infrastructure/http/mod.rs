@@ -636,7 +636,17 @@ const TOKEN_BODY_LIMIT: usize = 64 * 1024;
 /// What the invitation routes need: whose session asks, where invitations, sessions and
 /// attempts are kept, who administers the install, where events are recorded, and which proxies
 /// name the client.
-pub struct InvitationsApi<S, I, H, T, Z, A, B = NoBreachCheck> {
+pub struct InvitationsApi<
+    S,
+    I,
+    H,
+    T,
+    Z,
+    A,
+    B = NoBreachCheck,
+    Q = NoSecondFactors,
+    X = NoSecondFactors,
+> {
     sessions: S,
     lifetime: SessionLifetime,
     invitations: I,
@@ -646,6 +656,8 @@ pub struct InvitationsApi<S, I, H, T, Z, A, B = NoBreachCheck> {
     audit: A,
     proxies: TrustedProxies,
     breaches: B,
+    pending: Q,
+    policy: X,
 }
 
 impl<S, I, H, T, Z, A> InvitationsApi<S, I, H, T, Z, A> {
@@ -670,6 +682,8 @@ impl<S, I, H, T, Z, A> InvitationsApi<S, I, H, T, Z, A> {
             audit,
             proxies,
             breaches: NoBreachCheck,
+            pending: NoSecondFactors,
+            policy: NoSecondFactors,
         }
     }
 
@@ -685,13 +699,41 @@ impl<S, I, H, T, Z, A> InvitationsApi<S, I, H, T, Z, A> {
             audit: self.audit,
             proxies: self.proxies,
             breaches,
+            pending: self.pending,
+            policy: self.policy,
+        }
+    }
+}
+
+impl<S, I, H, T, Z, A, B> InvitationsApi<S, I, H, T, Z, A, B> {
+    /// Leaves the session an acceptance opens pending the enrolment of a second factor, kept in
+    /// `pending`, while `policy` requires one of every principal.
+    pub fn following_second_factor_policy<Q, X>(
+        self,
+        pending: Q,
+        policy: X,
+    ) -> InvitationsApi<S, I, H, T, Z, A, B, Q, X> {
+        InvitationsApi {
+            sessions: self.sessions,
+            lifetime: self.lifetime,
+            invitations: self.invitations,
+            passwords: self.passwords,
+            throttle: self.throttle,
+            authorisation: self.authorisation,
+            audit: self.audit,
+            proxies: self.proxies,
+            breaches: self.breaches,
+            pending,
+            policy,
         }
     }
 }
 
 /// The invitation routes. The server must be run with `ConnectInfo<SocketAddr>`, which
 /// acceptance throttles by.
-pub fn invitations_router<S, I, H, T, Z, A, B>(api: InvitationsApi<S, I, H, T, Z, A, B>) -> Router
+pub fn invitations_router<S, I, H, T, Z, A, B, Q, X>(
+    api: InvitationsApi<S, I, H, T, Z, A, B, Q, X>,
+) -> Router
 where
     S: Sessions + 'static,
     I: Invitations + 'static,
@@ -700,20 +742,22 @@ where
     Z: Authorisation + 'static,
     A: Audit + 'static,
     B: BreachedPasswords + 'static,
+    Q: PendingSessions + 'static,
+    X: SecondFactorPolicy + 'static,
 {
     Router::new()
         .route(
             invitations::INVITATIONS,
-            get(invitations::list::<S, I, H, T, Z, A, B>)
-                .post(invitations::invite::<S, I, H, T, Z, A, B>),
+            get(invitations::list::<S, I, H, T, Z, A, B, Q, X>)
+                .post(invitations::invite::<S, I, H, T, Z, A, B, Q, X>),
         )
         .route(
             invitations::INVITATION,
-            delete(invitations::withdraw::<S, I, H, T, Z, A, B>),
+            delete(invitations::withdraw::<S, I, H, T, Z, A, B, Q, X>),
         )
         .route(
             invitations::ACCEPTANCES,
-            post(invitations::accept::<S, I, H, T, Z, A, B>),
+            post(invitations::accept::<S, I, H, T, Z, A, B, Q, X>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))

@@ -31,8 +31,9 @@ pub use fresh_proof::{
     held_factor_kinds, prove_with_passkey,
 };
 pub use invitations::{
-    Acceptance, AcceptanceError, InvitationError, IssuedInvitation, accept_invitation,
-    forget_expired_invitations, invite, pending_invitations, withdraw_invitation,
+    Acceptance, AcceptanceError, Accepted, InvitationError, IssuedInvitation, RequiredEnrolment,
+    accept_invitation, forget_expired_invitations, invite, pending_invitations,
+    withdraw_invitation,
 };
 pub use no_second_factors::NoSecondFactors;
 pub use own_credentials::{OwnCredentials, OwnCredentialsError};

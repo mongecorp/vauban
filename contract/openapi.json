@@ -49,6 +49,24 @@
               }
             }
           },
+          "202": {
+            "description": "Joined; the install requires a second factor, and the cookie is set to a session pending its enrolment",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The pending session's cookie: HttpOnly, Secure, SameSite=Lax"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorEnrolmentDueView"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Sent from another origin",
             "content": {

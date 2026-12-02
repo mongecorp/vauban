@@ -1020,6 +1020,17 @@ export interface operations {
                     "application/json": components["schemas"]["SessionView"];
                 };
             };
+            /** @description Joined; the install requires a second factor, and the cookie is set to a session pending its enrolment */
+            202: {
+                headers: {
+                    /** @description The pending session's cookie: HttpOnly, Secure, SameSite=Lax */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecondFactorEnrolmentDueView"];
+                };
+            };
             /** @description Sent from another origin */
             403: {
                 headers: {
