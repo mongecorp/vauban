@@ -233,7 +233,7 @@ async fn taken_challenge(
 
 /// The principal the pending session waits for, once the throttle lets this attempt through;
 /// a throttled attempt ends the pending session.
-async fn waiting_principal(
+pub(super) async fn waiting_principal(
     pending: &impl PendingSessions,
     throttle: &impl SignInThrottle,
     secret: &SessionSecret,
@@ -250,7 +250,7 @@ async fn waiting_principal(
 }
 
 /// Ends the pending session and opens one under a new secret.
-async fn complete(
+pub(super) async fn complete(
     pending: &impl PendingSessions,
     sessions: &impl Sessions,
     throttle: &impl SignInThrottle,

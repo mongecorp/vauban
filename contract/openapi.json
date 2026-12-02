@@ -49,6 +49,24 @@
               }
             }
           },
+          "202": {
+            "description": "Joined; the install requires a second factor, and the cookie is set to a session pending its enrolment",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The pending session's cookie: HttpOnly, Secure, SameSite=Lax"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorEnrolmentDueView"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Sent from another origin",
             "content": {
@@ -352,6 +370,89 @@
           },
           "404": {
             "description": "No principal of that name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/second-factor-policy": {
+      "get": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Whether the install requires a second factor of every local principal.",
+        "operationId": "read",
+        "responses": {
+          "200": {
+            "description": "The policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorPolicyView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Requires a second factor of every local principal, or leaves it to each; audited.",
+        "operationId": "change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSecondFactorPolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed, or already so"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator, or sent from another origin",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1482,7 +1583,7 @@
             }
           },
           "202": {
-            "description": "The password is right and a second factor is due; the cookie is set to a session pending it",
+            "description": "The password is right and a second factor is due, or its enrolment; the cookie is set to a session pending it",
             "headers": {
               "Set-Cookie": {
                 "schema": {
@@ -1494,7 +1595,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SecondFactorDueView"
+                  "$ref": "#/components/schemas/PendingSessionView"
                 }
               }
             }
@@ -1573,6 +1674,338 @@
           },
           "403": {
             "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/session/enrolment/passkey": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Begins registering a passkey for the principal the pending session waits for: the options for\n`navigator.credentials.create`, and where to answer.",
+        "operationId": "begin_passkey",
+        "responses": {
+          "200": {
+            "description": "A registration in flight for five minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyRegistrationView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session is pending",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The principal holds a second factor already, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No public URL is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/session/enrolment/passkey/registration": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Enrols the passkey that answers the pending session's registration, which completes the\nsession; the cookie is set anew.",
+        "operationId": "finish_passkey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyCredential"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Enrolled and signed in; the cookie is set to a new session",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The session cookie: HttpOnly, Secure, SameSite=Lax"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session is pending",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The principal holds a second factor already, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No registration of this session's is in flight",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The passkey is already enrolled",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The passkey was refused: it did not verify its user, or answered for another site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts on the principal; the pending session has ended",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No public URL is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/session/enrolment/totp": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Begins enrolling a TOTP factor for the principal the pending session waits for: its secret,\nshown this once, awaiting a first code.",
+        "operationId": "begin_totp",
+        "responses": {
+          "201": {
+            "description": "The factor awaits its first code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpEnrolmentView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session is pending",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The principal holds a second factor already, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No TOTP key is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/session/enrolment/totp/{id}/confirmation": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Enrols the awaiting TOTP factor with a code its authenticator shows, which completes the\npending session; the cookie is set anew.",
+        "operationId": "confirm_totp",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The factor awaiting its first code",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Enrolled and signed in; the cookie is set to a new session",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The session cookie: HttpOnly, Secure, SameSite=Lax"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session is pending",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The principal holds a second factor already, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No factor awaits a code by that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The code is not right",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts on the principal; the pending session has ended",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2354,6 +2787,17 @@
         ],
         "description": "Why a change to the caller's second factors was refused."
       },
+      "ChangeSecondFactorPolicy": {
+        "type": "object",
+        "required": [
+          "isRequired"
+        ],
+        "properties": {
+          "isRequired": {
+            "type": "boolean"
+          }
+        }
+      },
       "CreateServiceAccount": {
         "type": "object",
         "required": [
@@ -2551,6 +2995,9 @@
           },
           {
             "$ref": "#/components/schemas/SecondFactorDueView"
+          },
+          {
+            "$ref": "#/components/schemas/SecondFactorEnrolmentDueView"
           }
         ],
         "description": "What a request without a live session is told: to sign in, or to finish signing in."
@@ -2618,6 +3065,17 @@
             "$ref": "#/components/schemas/Affordance"
           }
         }
+      },
+      "PendingSessionView": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SecondFactorDueView"
+          },
+          {
+            "$ref": "#/components/schemas/SecondFactorEnrolmentDueView"
+          }
+        ],
+        "description": "What a right password leads to when the session is not yet complete."
       },
       "Problem": {
         "type": "object",
@@ -2803,6 +3261,69 @@
           "type": {
             "type": "string",
             "example": "urn:vauban:problem:second-factor-required"
+          }
+        }
+      },
+      "SecondFactorEnrolmentAffordances": {
+        "type": "object",
+        "required": [
+          "enrolTotp",
+          "enrolPasskey",
+          "signOut"
+        ],
+        "properties": {
+          "enrolPasskey": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "enrolTotp": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "signOut": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "SecondFactorEnrolmentDueView": {
+        "type": "object",
+        "description": "A session pending the enrolment of a second factor the install requires: it authorises\nnothing, and offers only what enrols one, which completes it, or ends it.",
+        "required": [
+          "type",
+          "detail",
+          "status",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/SecondFactorEnrolmentAffordances"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "example": "urn:vauban:problem:second-factor-enrolment-required"
+          }
+        }
+      },
+      "SecondFactorPolicyView": {
+        "type": "object",
+        "description": "The install's second-factor policy, and how to change it.",
+        "required": [
+          "isRequired",
+          "change"
+        ],
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "isRequired": {
+            "type": "boolean",
+            "description": "Required of every local principal, or left to each."
           }
         }
       },

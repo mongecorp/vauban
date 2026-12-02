@@ -2,11 +2,13 @@
 
 mod client_address;
 mod cookie;
+mod enrolment;
 mod invitations;
 mod passkey_sign_in;
 mod recovery_code;
 mod registry_token;
 mod same_origin;
+mod second_factor_policy;
 mod second_factor_reset;
 mod second_factors;
 mod session;
@@ -29,13 +31,15 @@ pub use invitations::{
 };
 pub use passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
 pub use recovery_code::TypedRecoveryCode;
+pub use second_factor_policy::{ChangeSecondFactorPolicy, SecondFactorPolicyView};
 pub use second_factors::{
     ChangeRefusedView, EnrolledPasskeyView, IssuedRecoveryCodesView, PasskeyCredential,
     PasskeyRegistrationView, PasskeyView, ProofAffordances, ProofRequiredView, SecondFactorsView,
     TotpCode, TotpEnrolmentView, TotpFactorView,
 };
 pub use session::{
-    Affordance, NoSessionView, Problem, SecondFactorAffordances, SecondFactorDueView,
+    Affordance, NoSessionView, PendingSessionView, Problem, SecondFactorAffordances,
+    SecondFactorDueView, SecondFactorEnrolmentAffordances, SecondFactorEnrolmentDueView,
     SessionAffordances, SessionPrincipal, SessionView, SignIn, SignedOutAffordances, SignedOutView,
 };
 pub use sign_up::{RequestSignUp, SignUpRequestView, SignUpRequestsView, SwitchSignUp};
@@ -47,7 +51,8 @@ pub use tokens::{
 use crate::application::{
     BreachedPasswords, IdentityStoreError, Invitations, NoSecondFactors, PasskeyCeremonies,
     Passkeys, Passwords, PendingSessions, Principals, RecoveryCodes, RepositoryDirectory,
-    SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
+    SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset, Sessions, SignInThrottle,
+    SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
 use crate::domain::{PasskeyRelyingParty, SessionLifetime, TotpKeyring};
 use crate::infrastructure::breached_passwords::NoBreachCheck;
@@ -65,6 +70,7 @@ pub struct SessionApi<
     Q = NoSecondFactors,
     F = NoSecondFactors,
     K = NoSecondFactors,
+    X = NoSecondFactors,
 > {
     principals: P,
     sessions: S,
@@ -77,6 +83,7 @@ pub struct SessionApi<
     totp: F,
     passkeys: K,
     keyring: TotpKeyring,
+    policy: X,
 }
 
 /// An install that offers no sign-up.
@@ -111,13 +118,14 @@ impl<P, S, H, T> SessionApi<P, S, H, T> {
             totp: NoSecondFactors,
             passkeys: NoSecondFactors,
             keyring: TotpKeyring::empty(),
+            policy: NoSecondFactors,
         }
     }
 }
 
-impl<P, S, H, T, Q, F, K> SessionApi<P, S, H, T, NoSignUp, Q, F, K> {
+impl<P, S, H, T, Q, F, K, X> SessionApi<P, S, H, T, NoSignUp, Q, F, K, X> {
     /// Offers sign-up to a signed-out visitor while `sign_up` says it is open.
-    pub fn offering_sign_up<U>(self, sign_up: U) -> SessionApi<P, S, H, T, U, Q, F, K> {
+    pub fn offering_sign_up<U>(self, sign_up: U) -> SessionApi<P, S, H, T, U, Q, F, K, X> {
         SessionApi {
             principals: self.principals,
             sessions: self.sessions,
@@ -130,6 +138,7 @@ impl<P, S, H, T, Q, F, K> SessionApi<P, S, H, T, NoSignUp, Q, F, K> {
             totp: self.totp,
             passkeys: self.passkeys,
             keyring: self.keyring,
+            policy: self.policy,
         }
     }
 }
@@ -157,6 +166,31 @@ impl<P, S, H, T, U> SessionApi<P, S, H, T, U> {
             totp,
             passkeys,
             keyring,
+            policy: self.policy,
+        }
+    }
+}
+
+impl<P, S, H, T, U, Q, F, K> SessionApi<P, S, H, T, U, Q, F, K> {
+    /// Leaves the session of a principal holding no second factor pending its enrolment while
+    /// `policy` requires one of every principal (SAD §4.6.7).
+    pub fn following_second_factor_policy<X>(
+        self,
+        policy: X,
+    ) -> SessionApi<P, S, H, T, U, Q, F, K, X> {
+        SessionApi {
+            principals: self.principals,
+            sessions: self.sessions,
+            passwords: self.passwords,
+            throttle: self.throttle,
+            lifetime: self.lifetime,
+            proxies: self.proxies,
+            sign_up: self.sign_up,
+            pending: self.pending,
+            totp: self.totp,
+            passkeys: self.passkeys,
+            keyring: self.keyring,
+            policy,
         }
     }
 }
@@ -166,7 +200,7 @@ const SIGN_IN_BODY_LIMIT: usize = 8 * 1024;
 
 /// The session routes. The server must be run with `ConnectInfo<SocketAddr>`, which sign-in
 /// throttles by.
-pub fn router<P, S, H, T, U, Q, F, K>(api: SessionApi<P, S, H, T, U, Q, F, K>) -> Router
+pub fn router<P, S, H, T, U, Q, F, K, X>(api: SessionApi<P, S, H, T, U, Q, F, K, X>) -> Router
 where
     P: Principals + 'static,
     S: Sessions + 'static,
@@ -176,17 +210,18 @@ where
     Q: PendingSessions + 'static,
     F: TotpFactors + 'static,
     K: Passkeys + 'static,
+    X: SecondFactorPolicy + 'static,
 {
     Router::new()
         .route(
             session::PATH,
-            post(session::sign_in::<P, S, H, T, U, Q, F, K>)
-                .get(session::read::<P, S, H, T, U, Q, F, K>)
-                .delete(session::sign_out::<P, S, H, T, U, Q, F, K>),
+            post(session::sign_in::<P, S, H, T, U, Q, F, K, X>)
+                .get(session::read::<P, S, H, T, U, Q, F, K, X>)
+                .delete(session::sign_out::<P, S, H, T, U, Q, F, K, X>),
         )
         .route(
             session::TOTP,
-            post(session::verify_totp::<P, S, H, T, U, Q, F, K>),
+            post(session::verify_totp::<P, S, H, T, U, Q, F, K, X>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
@@ -281,6 +316,150 @@ where
         .route(
             second_factor_reset::PATH,
             delete(second_factor_reset::reset::<S, P, X, Z, A>),
+        )
+        .layer(middleware::from_fn(same_origin::refuse_another_origin))
+        .with_state(Arc::new(api))
+}
+
+/// What enrolling a second factor in a pending session needs: where pending sessions, sessions,
+/// attempts and factors are kept, the keyring that seals TOTP secrets, and where the enrolment is
+/// decided and recorded.
+pub struct EnrolmentApi<Q, S, T, F, K, Z, A, C = NoSecondFactors> {
+    pending: Q,
+    sessions: S,
+    throttle: T,
+    totp: F,
+    keyring: TotpKeyring,
+    passkeys: K,
+    authorisation: Z,
+    audit: A,
+    ceremonies: C,
+    relying_party: Option<PasskeyRelyingParty>,
+}
+
+impl<Q, S, T, F, K, Z, A> EnrolmentApi<Q, S, T, F, K, Z, A> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        pending: Q,
+        sessions: S,
+        throttle: T,
+        totp: F,
+        keyring: TotpKeyring,
+        passkeys: K,
+        authorisation: Z,
+        audit: A,
+    ) -> Self {
+        Self {
+            pending,
+            sessions,
+            throttle,
+            totp,
+            keyring,
+            passkeys,
+            authorisation,
+            audit,
+            ceremonies: NoSecondFactors,
+            relying_party: None,
+        }
+    }
+
+    /// Enrols passkeys too, their ceremonies kept in `ceremonies`, for the relying party the
+    /// install's public URL names; without one, passkeys are unavailable.
+    pub fn enrolling_passkeys<C>(
+        self,
+        ceremonies: C,
+        relying_party: Option<PasskeyRelyingParty>,
+    ) -> EnrolmentApi<Q, S, T, F, K, Z, A, C> {
+        EnrolmentApi {
+            pending: self.pending,
+            sessions: self.sessions,
+            throttle: self.throttle,
+            totp: self.totp,
+            keyring: self.keyring,
+            passkeys: self.passkeys,
+            authorisation: self.authorisation,
+            audit: self.audit,
+            ceremonies,
+            relying_party,
+        }
+    }
+}
+
+/// The routes a session pending the enrolment of a second factor completes by.
+pub fn enrolment_router<Q, S, T, F, K, Z, A, C>(api: EnrolmentApi<Q, S, T, F, K, Z, A, C>) -> Router
+where
+    Q: PendingSessions + 'static,
+    S: Sessions + 'static,
+    T: SignInThrottle + 'static,
+    F: TotpFactors + 'static,
+    K: Passkeys + 'static,
+    Z: Authorisation + 'static,
+    A: Audit + 'static,
+    C: PasskeyCeremonies + 'static,
+{
+    Router::new()
+        .route(
+            session::ENROL_TOTP,
+            post(enrolment::begin_totp::<Q, S, T, F, K, Z, A, C>),
+        )
+        .route(
+            enrolment::TOTP_CONFIRMATION,
+            post(enrolment::confirm_totp::<Q, S, T, F, K, Z, A, C>),
+        )
+        .route(
+            session::ENROL_PASSKEY,
+            post(enrolment::begin_passkey::<Q, S, T, F, K, Z, A, C>),
+        )
+        .route(
+            enrolment::PASSKEY_REGISTRATION,
+            post(enrolment::finish_passkey::<Q, S, T, F, K, Z, A, C>),
+        )
+        .layer(DefaultBodyLimit::max(PASSKEY_BODY_LIMIT))
+        .layer(middleware::from_fn(same_origin::refuse_another_origin))
+        .with_state(Arc::new(api))
+}
+
+/// What the second-factor policy needs: whose session asks, where the policy is kept, who
+/// administers the install, and where a change is recorded.
+pub struct SecondFactorPolicyApi<S, X, Z, A> {
+    sessions: S,
+    lifetime: SessionLifetime,
+    policy: X,
+    authorisation: Z,
+    audit: A,
+}
+
+impl<S, X, Z, A> SecondFactorPolicyApi<S, X, Z, A> {
+    pub fn new(
+        sessions: S,
+        lifetime: SessionLifetime,
+        policy: X,
+        authorisation: Z,
+        audit: A,
+    ) -> Self {
+        Self {
+            sessions,
+            lifetime,
+            policy,
+            authorisation,
+            audit,
+        }
+    }
+}
+
+/// The route an administrator reads and changes the second-factor policy by.
+pub fn second_factor_policy_router<S, X, Z, A>(api: SecondFactorPolicyApi<S, X, Z, A>) -> Router
+where
+    S: Sessions + 'static,
+    X: SecondFactorPolicySwitch + 'static,
+    Z: Authorisation + 'static,
+    A: Audit + 'static,
+{
+    Router::new()
+        .route(
+            second_factor_policy::PATH,
+            get(second_factor_policy::read::<S, X, Z, A>)
+                .put(second_factor_policy::change::<S, X, Z, A>),
         )
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
@@ -458,7 +637,17 @@ const TOKEN_BODY_LIMIT: usize = 64 * 1024;
 /// What the invitation routes need: whose session asks, where invitations, sessions and
 /// attempts are kept, who administers the install, where events are recorded, and which proxies
 /// name the client.
-pub struct InvitationsApi<S, I, H, T, Z, A, B = NoBreachCheck> {
+pub struct InvitationsApi<
+    S,
+    I,
+    H,
+    T,
+    Z,
+    A,
+    B = NoBreachCheck,
+    Q = NoSecondFactors,
+    X = NoSecondFactors,
+> {
     sessions: S,
     lifetime: SessionLifetime,
     invitations: I,
@@ -468,6 +657,8 @@ pub struct InvitationsApi<S, I, H, T, Z, A, B = NoBreachCheck> {
     audit: A,
     proxies: TrustedProxies,
     breaches: B,
+    pending: Q,
+    policy: X,
 }
 
 impl<S, I, H, T, Z, A> InvitationsApi<S, I, H, T, Z, A> {
@@ -492,6 +683,8 @@ impl<S, I, H, T, Z, A> InvitationsApi<S, I, H, T, Z, A> {
             audit,
             proxies,
             breaches: NoBreachCheck,
+            pending: NoSecondFactors,
+            policy: NoSecondFactors,
         }
     }
 
@@ -507,13 +700,41 @@ impl<S, I, H, T, Z, A> InvitationsApi<S, I, H, T, Z, A> {
             audit: self.audit,
             proxies: self.proxies,
             breaches,
+            pending: self.pending,
+            policy: self.policy,
+        }
+    }
+}
+
+impl<S, I, H, T, Z, A, B> InvitationsApi<S, I, H, T, Z, A, B> {
+    /// Leaves the session an acceptance opens pending the enrolment of a second factor, kept in
+    /// `pending`, while `policy` requires one of every principal (SAD §4.6.7).
+    pub fn following_second_factor_policy<Q, X>(
+        self,
+        pending: Q,
+        policy: X,
+    ) -> InvitationsApi<S, I, H, T, Z, A, B, Q, X> {
+        InvitationsApi {
+            sessions: self.sessions,
+            lifetime: self.lifetime,
+            invitations: self.invitations,
+            passwords: self.passwords,
+            throttle: self.throttle,
+            authorisation: self.authorisation,
+            audit: self.audit,
+            proxies: self.proxies,
+            breaches: self.breaches,
+            pending,
+            policy,
         }
     }
 }
 
 /// The invitation routes. The server must be run with `ConnectInfo<SocketAddr>`, which
 /// acceptance throttles by.
-pub fn invitations_router<S, I, H, T, Z, A, B>(api: InvitationsApi<S, I, H, T, Z, A, B>) -> Router
+pub fn invitations_router<S, I, H, T, Z, A, B, Q, X>(
+    api: InvitationsApi<S, I, H, T, Z, A, B, Q, X>,
+) -> Router
 where
     S: Sessions + 'static,
     I: Invitations + 'static,
@@ -522,20 +743,22 @@ where
     Z: Authorisation + 'static,
     A: Audit + 'static,
     B: BreachedPasswords + 'static,
+    Q: PendingSessions + 'static,
+    X: SecondFactorPolicy + 'static,
 {
     Router::new()
         .route(
             invitations::INVITATIONS,
-            get(invitations::list::<S, I, H, T, Z, A, B>)
-                .post(invitations::invite::<S, I, H, T, Z, A, B>),
+            get(invitations::list::<S, I, H, T, Z, A, B, Q, X>)
+                .post(invitations::invite::<S, I, H, T, Z, A, B, Q, X>),
         )
         .route(
             invitations::INVITATION,
-            delete(invitations::withdraw::<S, I, H, T, Z, A, B>),
+            delete(invitations::withdraw::<S, I, H, T, Z, A, B, Q, X>),
         )
         .route(
             invitations::ACCEPTANCES,
-            post(invitations::accept::<S, I, H, T, Z, A, B>),
+            post(invitations::accept::<S, I, H, T, Z, A, B, Q, X>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
@@ -762,6 +985,10 @@ where
         session::read,
         session::sign_out,
         session::verify_totp,
+        enrolment::begin_totp,
+        enrolment::confirm_totp,
+        enrolment::begin_passkey,
+        enrolment::finish_passkey,
         recovery_code::complete,
         passkey_sign_in::challenge,
         passkey_sign_in::answer,
@@ -776,6 +1003,8 @@ where
         second_factors::challenge_passkey_proof,
         second_factors::prove_with_passkey,
         second_factor_reset::reset,
+        second_factor_policy::read,
+        second_factor_policy::change,
         tokens::list,
         tokens::mint,
         tokens::revoke,
