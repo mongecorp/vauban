@@ -49,9 +49,9 @@ pub use port::{
     IdentityProvider, IdentityStoreError, Invitations, LiveToken, OpenInvitation,
     PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, Passwords, PasswordsBusy, PendingInvitation,
     PendingRequest, PendingSessions, Principals, ProviderCreation, ProviderError,
-    ProviderPrincipals, ProviderSignIns, RecoveryCodes, RepositoryDirectory, SecondFactorPolicy,
-    SecondFactorPolicySwitch, SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps,
-    Tokens, TotpFactors,
+    ProviderPrincipal, ProviderPrincipals, ProviderSignIns, RecoveryCodes, RepositoryDirectory,
+    SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset, Sessions, SignInThrottle,
+    SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
 pub use provider_sign_in::{
     ProviderReturn, ProviderSignInError, ProviderSignInStores, begin_provider_sign_in,

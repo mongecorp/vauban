@@ -38,6 +38,8 @@ pub enum ProviderSignInError {
     NameInvalid,
     #[error("another principal holds the name the identity provider offered")]
     NameTaken,
+    #[error("the principal the identity provider names is not active")]
+    Inactive,
     #[error(transparent)]
     Store(#[from] IdentityStoreError),
     #[error(transparent)]
@@ -73,12 +75,17 @@ pub async fn complete_provider_sign_in(
     let sign_in = take(stores.sign_ins, &returned).await?;
     let claims = provider.verified_claims(returned.code, &sign_in).await?;
     let known = stores.principals.find(&claims.identity).await?;
+    let known_id = known.as_ref().map(|known| known.principal.id);
+    if known.as_ref().is_some_and(|known| !known.is_active) {
+        refuse(recorded, known_id).await;
+        return Err(ProviderSignInError::Inactive);
+    }
     if stores.policy.is_required().await? && !claims.asserts_second_factor(required_context) {
-        refuse(recorded, known.map(|principal| principal.id)).await;
+        refuse(recorded, known_id).await;
         return Err(ProviderSignInError::SecondFactorMissing);
     }
     let principal = match known {
-        Some(principal) => principal,
+        Some(known) => known.principal,
         None => create(stores.principals, recorded, &claims).await?,
     };
     let secret = SessionSecret::generate();

@@ -3,7 +3,7 @@ use vauban_identity_contract::PrincipalId;
 
 use super::store_error;
 use crate::application::{
-    IdentityStoreError, ProviderCreation, ProviderPrincipals, SignedInPrincipal,
+    IdentityStoreError, ProviderCreation, ProviderPrincipal, ProviderPrincipals, SignedInPrincipal,
 };
 use crate::domain::{ExternalIdentity, PrincipalName};
 
@@ -22,9 +22,9 @@ impl ProviderPrincipals for PostgresProviderPrincipals {
     async fn find(
         &self,
         identity: &ExternalIdentity,
-    ) -> Result<Option<SignedInPrincipal>, IdentityStoreError> {
+    ) -> Result<Option<ProviderPrincipal>, IdentityStoreError> {
         let found = sqlx::query!(
-            "SELECT principal.id, principal.name
+            "SELECT principal.id, principal.name, principal.state = 'active' AS \"is_active!\"
              FROM provider_identity JOIN principal ON principal.id = provider_identity.principal_id
              WHERE provider_identity.issuer = $1 AND provider_identity.subject = $2",
             identity.issuer,
@@ -38,9 +38,12 @@ impl ProviderPrincipals for PostgresProviderPrincipals {
                 let name = row.name.parse().map_err(|_| {
                     IdentityStoreError(format!("a stored name is invalid: {}", row.name))
                 })?;
-                Ok(SignedInPrincipal {
-                    id: PrincipalId::from_uuid(row.id),
-                    name,
+                Ok(ProviderPrincipal {
+                    principal: SignedInPrincipal {
+                        id: PrincipalId::from_uuid(row.id),
+                        name,
+                    },
+                    is_active: row.is_active,
                 })
             })
             .transpose()

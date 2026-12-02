@@ -108,7 +108,7 @@ pub async fn depart<I: IdentityProvider, P, R: ProviderSignIns, S, X, Z, A>(
                  ("Set-Cookie" = String, description = "The session cookie: HttpOnly, Secure, SameSite=Lax"))),
         (status = 401, description = "No sign-in awaits this return, or the provider's ID token was refused",
          body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "The provider asserted no second factor the install requires, or offered no valid name",
+        (status = 403, description = "The provider asserted no second factor the install requires, offered no valid name, or names a principal not active",
          body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "Another principal holds the name the provider offered", body = Problem,
          content_type = "application/problem+json"),
@@ -191,6 +191,11 @@ fn refused(error: &ProviderSignInError) -> Response {
             "provider-name-invalid",
             "The identity provider gave no name Vauban can use: lowercase letters, digits, `.`, \
              `_` or `-`. Ask an administrator.",
+        ),
+        ProviderSignInError::Inactive => Problem::new(
+            StatusCode::FORBIDDEN,
+            "provider-principal-inactive",
+            "This account is not active. Ask an administrator.",
         ),
         ProviderSignInError::NameTaken => Problem::new(
             StatusCode::CONFLICT,
