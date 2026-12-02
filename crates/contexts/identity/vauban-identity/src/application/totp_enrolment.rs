@@ -2,9 +2,10 @@ use std::time::SystemTime;
 
 use vauban_identity_contract::{Audit, AuditCode, Authorisation, PrincipalId};
 
+use super::second_factor_policy::is_last_required_factor;
 use super::{
     EnrolledTotp, FreshProof, FreshProofCheck, HeldSession, IdentityStoreError, OwnCredentials,
-    OwnCredentialsError, Passkeys, ProofError, SignInThrottle, TotpFactors,
+    OwnCredentialsError, Passkeys, ProofError, SecondFactorPolicy, SignInThrottle, TotpFactors,
 };
 use crate::domain::{NoTotpKey, TotpKeyring, TotpSecret};
 
@@ -26,6 +27,9 @@ pub enum TotpEnrolmentError {
     WrongCode,
     #[error("the principal holds no TOTP factor by that id")]
     NoSuchFactor,
+    /// The install requires a second factor, and this is the principal's last.
+    #[error("the principal's last second factor cannot be removed while one is required")]
+    LastFactor,
     #[error(transparent)]
     Store(#[from] IdentityStoreError),
     #[error(transparent)]
@@ -96,9 +100,11 @@ pub async fn totp_factors(
     factors.enrolled(principal).await
 }
 
-/// Removes one of the session's principal's factors, given a fresh proof of its second factor.
+/// Removes one of the session's principal's factors, given a fresh proof of its second factor;
+/// never its last while the install requires one.
 pub async fn remove_totp_factor<F: TotpFactors>(
     proofs: &FreshProofCheck<'_, F, impl Passkeys, impl SignInThrottle>,
+    policy: &impl SecondFactorPolicy,
     own: OwnCredentials<'_, impl Authorisation, impl Audit>,
     session: &HeldSession,
     proof: FreshProof<'_>,
@@ -106,6 +112,9 @@ pub async fn remove_totp_factor<F: TotpFactors>(
 ) -> Result<(), TotpEnrolmentError> {
     let principal = session.principal.id;
     let decision = own.decide(principal).await?;
+    if is_last_required_factor(policy, proofs.factors, proofs.passkeys, principal, factor).await? {
+        return Err(TotpEnrolmentError::LastFactor);
+    }
     proofs.require(session, proof).await?;
     if !proofs.factors.remove(principal, factor).await? {
         return Err(TotpEnrolmentError::NoSuchFactor);

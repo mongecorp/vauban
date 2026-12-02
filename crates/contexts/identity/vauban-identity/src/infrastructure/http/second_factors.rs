@@ -18,7 +18,8 @@ use super::{SecondFactorsApi, cookie};
 use crate::application::{
     self, FreshProof, FreshProofCheck, HeldSession, OwnCredentials, PasskeyCeremonies,
     PasskeyCeremony, PasskeyEnrolmentError, Passkeys, ProofError, RecoveryCodes,
-    RecoveryCodesError, SecondStepError, Sessions, SignInThrottle, TotpEnrolmentError, TotpFactors,
+    RecoveryCodesError, SecondFactorPolicy, SecondStepError, Sessions, SignInThrottle,
+    TotpEnrolmentError, TotpFactors,
 };
 use crate::domain::{
     CreationChallengeResponse, RecoveryCode, RegisterPublicKeyCredential, SessionHash,
@@ -36,7 +37,7 @@ pub const PASSKEY_PROOF_CHALLENGE: &str = "/api/second-factors/passkey-proof-cha
 pub const PASSKEY_PROOF: &str = "/api/second-factors/passkey-proof";
 
 /// The second-factor routes' state, as every request shares it.
-type Shared<S, F, Z, A, R, T, P, C> = State<Arc<SecondFactorsApi<S, F, Z, A, R, T, P, C>>>;
+type Shared<S, F, Z, A, R, T, P, C, X> = State<Arc<SecondFactorsApi<S, F, Z, A, R, T, P, C, X>>>;
 
 /// The caller's second factors, and how to enrol another.
 #[derive(Serialize, ToSchema)]
@@ -147,7 +148,7 @@ pub struct TotpCode {
     pub code: String,
 }
 
-impl<S: Sessions, F, Z, A, R, T, P, C> SecondFactorsApi<S, F, Z, A, R, T, P, C> {
+impl<S: Sessions, F, Z, A, R, T, P, C, X> SecondFactorsApi<S, F, Z, A, R, T, P, C, X> {
     /// The request's live session.
     async fn caller(&self, headers: &HeaderMap) -> Result<HeldSession, Problem> {
         let Some(secret) = cookie::secret_of(headers) else {
@@ -207,11 +208,20 @@ pub(super) fn refused(error: TotpEnrolmentError) -> Problem {
             "no-such-totp-factor",
             "You hold no one-time code factor by that id.",
         ),
+        TotpEnrolmentError::LastFactor => return last_factor(),
         TotpEnrolmentError::Store(_)
         | TotpEnrolmentError::OwnCredentials(_)
         | TotpEnrolmentError::Proof(_) => return unavailable(),
     };
     Problem::new(status, kind, detail)
+}
+
+fn last_factor() -> Problem {
+    Problem::new(
+        StatusCode::CONFLICT,
+        "last-second-factor",
+        "The install requires a second factor. Enrol another before removing this one.",
+    )
 }
 
 /// The TOTP code a request body offers as proof, if any; an empty body offers none.
@@ -274,8 +284,8 @@ fn factor_href(template: &str, id: uuid::Uuid) -> String {
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes, T, P: Passkeys, C>(
-    State(api): Shared<S, F, Z, A, R, T, P, C>,
+pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes, T, P: Passkeys, C, X>(
+    State(api): Shared<S, F, Z, A, R, T, P, C, X>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match api.caller(&headers).await {
@@ -339,8 +349,18 @@ pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes, T, P: Pas
          content_type = "application/problem+json")
     )
 )]
-pub async fn begin_totp<S: Sessions, F: TotpFactors, Z, A, R, T: SignInThrottle, P: Passkeys, C>(
-    State(api): Shared<S, F, Z, A, R, T, P, C>,
+pub async fn begin_totp<
+    S: Sessions,
+    F: TotpFactors,
+    Z,
+    A,
+    R,
+    T: SignInThrottle,
+    P: Passkeys,
+    C,
+    X,
+>(
+    State(api): Shared<S, F, Z, A, R, T, P, C, X>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -389,8 +409,18 @@ pub async fn begin_totp<S: Sessions, F: TotpFactors, Z, A, R, T: SignInThrottle,
          content_type = "application/problem+json")
     )
 )]
-pub async fn confirm_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audit, R, T, P, C>(
-    State(api): Shared<S, F, Z, A, R, T, P, C>,
+pub async fn confirm_totp<
+    S: Sessions,
+    F: TotpFactors,
+    Z: Authorisation,
+    A: Audit,
+    R,
+    T,
+    P,
+    C,
+    X,
+>(
+    State(api): Shared<S, F, Z, A, R, T, P, C, X>,
     Path(id): Path<uuid::Uuid>,
     headers: HeaderMap,
     Json(asked): Json<TotpCode>,
@@ -432,7 +462,9 @@ pub async fn confirm_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audi
          content_type = "application/problem+json",
          headers(("Retry-After" = u64, description = "Seconds to wait"))),
         (status = 404, description = "The caller holds no factor by that id", body = Problem,
-         content_type = "application/problem+json")
+         content_type = "application/problem+json"),
+        (status = 409, description = "The install requires a second factor, and this is the caller's last",
+         body = Problem, content_type = "application/problem+json")
     )
 )]
 pub async fn remove_totp<
@@ -444,8 +476,9 @@ pub async fn remove_totp<
     T: SignInThrottle,
     P: Passkeys,
     C,
+    X: SecondFactorPolicy,
 >(
-    State(api): Shared<S, F, Z, A, R, T, P, C>,
+    State(api): Shared<S, F, Z, A, R, T, P, C, X>,
     Path(id): Path<uuid::Uuid>,
     headers: HeaderMap,
     body: Bytes,
@@ -461,9 +494,15 @@ pub async fn remove_totp<
         totp_code: code.as_deref(),
         now: SystemTime::now(),
     };
-    let removed =
-        application::remove_totp_factor(&api.proofs(), api.own_credentials(), &caller, proof, id)
-            .await;
+    let removed = application::remove_totp_factor(
+        &api.proofs(),
+        &api.policy,
+        api.own_credentials(),
+        &caller,
+        proof,
+        id,
+    )
+    .await;
     match removed {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(TotpEnrolmentError::Proof(error)) => {
@@ -499,8 +538,9 @@ pub async fn issue_recovery_codes<
     T: SignInThrottle,
     P: Passkeys,
     C,
+    X,
 >(
-    State(api): Shared<S, F, Z, A, R, T, P, C>,
+    State(api): Shared<S, F, Z, A, R, T, P, C, X>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -533,7 +573,7 @@ pub async fn issue_recovery_codes<
     }
 }
 
-impl<S, F, Z, A, R, T, P, C> SecondFactorsApi<S, F, Z, A, R, T, P, C> {
+impl<S, F, Z, A, R, T, P, C, X> SecondFactorsApi<S, F, Z, A, R, T, P, C, X> {
     fn ceremony<'a>(&'a self, session: &'a SessionHash) -> PasskeyCeremony<'a, C> {
         PasskeyCeremony {
             relying_party: self.relying_party.as_ref(),
@@ -566,6 +606,7 @@ pub(super) fn passkey_refused(error: PasskeyEnrolmentError, retried: Affordance)
             "no-such-passkey",
             "You hold no passkey by that id.",
         ),
+        PasskeyEnrolmentError::LastFactor => return last_factor().into_response(),
         PasskeyEnrolmentError::AlreadyHeld => (
             StatusCode::CONFLICT,
             "passkey-already-enrolled",
@@ -610,8 +651,9 @@ pub async fn begin_passkey<
     T: SignInThrottle,
     P: Passkeys,
     C: PasskeyCeremonies,
+    X,
 >(
-    State(api): Shared<S, F, Z, A, R, T, P, C>,
+    State(api): Shared<S, F, Z, A, R, T, P, C, X>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -673,8 +715,9 @@ pub async fn finish_passkey<
     T,
     P: Passkeys,
     C: PasskeyCeremonies,
+    X,
 >(
-    State(api): Shared<S, F, Z, A, R, T, P, C>,
+    State(api): Shared<S, F, Z, A, R, T, P, C, X>,
     headers: HeaderMap,
     Json(PasskeyCredential(credential)): Json<PasskeyCredential>,
 ) -> Response {
@@ -715,6 +758,8 @@ pub async fn finish_passkey<
          body = ChangeRefusedView, content_type = "application/problem+json"),
         (status = 404, description = "The caller holds no passkey by that id", body = Problem,
          content_type = "application/problem+json"),
+        (status = 409, description = "The install requires a second factor, and this is the caller's last",
+         body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many proofs attempted on the principal", body = Problem,
          content_type = "application/problem+json",
          headers(("Retry-After" = u64, description = "Seconds to wait")))
@@ -729,8 +774,9 @@ pub async fn remove_passkey<
     T: SignInThrottle,
     P: Passkeys,
     C,
+    X: SecondFactorPolicy,
 >(
-    State(api): Shared<S, F, Z, A, R, T, P, C>,
+    State(api): Shared<S, F, Z, A, R, T, P, C, X>,
     Path(id): Path<uuid::Uuid>,
     headers: HeaderMap,
     body: Bytes,
@@ -746,8 +792,15 @@ pub async fn remove_passkey<
         totp_code: code.as_deref(),
         now: SystemTime::now(),
     };
-    let removed =
-        application::remove_passkey(&api.proofs(), api.own_credentials(), &caller, proof, id).await;
+    let removed = application::remove_passkey(
+        &api.proofs(),
+        &api.policy,
+        api.own_credentials(),
+        &caller,
+        proof,
+        id,
+    )
+    .await;
     match removed {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => passkey_refused(error, Affordance::delete(factor_href(PASSKEY, id))),
@@ -799,8 +852,9 @@ pub async fn challenge_passkey_proof<
     T,
     P: Passkeys,
     C: PasskeyCeremonies,
+    X,
 >(
-    State(api): Shared<S, F, Z, A, R, T, P, C>,
+    State(api): Shared<S, F, Z, A, R, T, P, C, X>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match api.caller(&headers).await {
@@ -851,8 +905,9 @@ pub async fn prove_with_passkey<
     T: SignInThrottle,
     P: Passkeys,
     C: PasskeyCeremonies,
+    X,
 >(
-    State(api): Shared<S, F, Z, A, R, T, P, C>,
+    State(api): Shared<S, F, Z, A, R, T, P, C, X>,
     headers: HeaderMap,
     Json(PasskeyAssertion(credential)): Json<PasskeyAssertion>,
 ) -> Response {

@@ -41,6 +41,10 @@ spec:
             - name: VAUBAN_BREACHED_PASSWORDS_URL
               value: {{ . | quote }}
             {{- end }}
+            {{- if $.Values.serve.secondFactors.required }}
+            - name: VAUBAN_SECOND_FACTORS_REQUIRED
+              value: "true"
+            {{- end }}
             {{- with $.Values.serve.totpKeysSecret.name }}
             - name: VAUBAN_TOTP_KEYS
               valueFrom:
