@@ -6,13 +6,15 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{DateTime, TimeDelta, Utc};
 use openidconnect::core::{
-    CoreAuthenticationFlow, CoreClient, CoreIdTokenClaims, CoreJwsSigningAlgorithm,
-    CoreProviderMetadata,
+    CoreAuthenticationFlow, CoreClient, CoreIdToken, CoreIdTokenClaims, CoreIdTokenVerifier,
+    CoreJwsSigningAlgorithm, CoreProviderMetadata,
 };
 use openidconnect::{
-    AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, Nonce, PkceCodeChallenge,
-    PkceCodeVerifier, RedirectUrl, RequestTokenError, Scope, TokenResponse,
+    AuthorizationCode, ClaimsVerificationError, ClientId, ClientSecret, CsrfToken, IssuerUrl,
+    Nonce, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RequestTokenError, Scope,
+    SignatureVerificationError, TokenResponse,
 };
+use tokio::sync::Mutex;
 
 use crate::application::{IdentityProvider, ProviderError};
 use crate::domain::{ExternalIdentity, ProviderClaims, ProviderSignIn};
@@ -29,7 +31,8 @@ const ALLOWED_ALGORITHMS: [CoreJwsSigningAlgorithm; 2] = [
     CoreJwsSigningAlgorithm::EcdsaP256Sha256,
 ];
 
-/// One provider, found by discovery from its issuer on every sign-in, so its keys stay current.
+/// One provider, found by discovery from its issuer; its keys are kept, and fetched again from
+/// its published key set when a token names one not yet known.
 pub struct OpenIdProvider {
     issuer: IssuerUrl,
     client_id: ClientId,
@@ -37,6 +40,7 @@ pub struct OpenIdProvider {
     redirect_uri: RedirectUrl,
     name_claim: String,
     http: reqwest::Client,
+    discovered: Mutex<Option<CoreProviderMetadata>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -67,13 +71,74 @@ impl OpenIdProvider {
                 .map_err(|error| invalid(&error))?,
             name_claim: name_claim.to_owned(),
             http,
+            discovered: Mutex::new(None),
         })
     }
 
+    /// The provider's metadata and keys as last discovered; discovered now if never.
     async fn metadata(&self) -> Result<CoreProviderMetadata, ProviderError> {
+        let mut discovered = self.discovered.lock().await;
+        if let Some(metadata) = discovered.as_ref() {
+            return Ok(metadata.clone());
+        }
+        let metadata = self.discover().await?;
+        *discovered = Some(metadata.clone());
+        Ok(metadata)
+    }
+
+    /// Discovers the provider again, for a key one of its tokens names that is not yet known.
+    async fn rediscover(&self) -> Result<CoreProviderMetadata, ProviderError> {
+        let metadata = self.discover().await?;
+        *self.discovered.lock().await = Some(metadata.clone());
+        Ok(metadata)
+    }
+
+    async fn discover(&self) -> Result<CoreProviderMetadata, ProviderError> {
         CoreProviderMetadata::discover_async(self.issuer.clone(), &self.http)
             .await
             .map_err(|error| ProviderError::Unreachable(error.to_string()))
+    }
+
+    fn client(
+        &self,
+        metadata: CoreProviderMetadata,
+    ) -> CoreClient<
+        openidconnect::EndpointSet,
+        openidconnect::EndpointNotSet,
+        openidconnect::EndpointNotSet,
+        openidconnect::EndpointNotSet,
+        openidconnect::EndpointMaybeSet,
+        openidconnect::EndpointMaybeSet,
+    > {
+        CoreClient::from_provider_metadata(
+            metadata,
+            self.client_id.clone(),
+            Some(self.client_secret.clone()),
+        )
+        .set_redirect_uri(self.redirect_uri.clone())
+    }
+
+    /// The token's claims, checked in full against the keys `metadata` publishes.
+    fn verify<'t>(
+        &self,
+        metadata: &CoreProviderMetadata,
+        token: &'t CoreIdToken,
+        nonce: &Nonce,
+    ) -> Result<&'t CoreIdTokenClaims, ClaimsVerificationError> {
+        let verifier = CoreIdTokenVerifier::new_public_client(
+            self.client_id.clone(),
+            self.issuer.clone(),
+            metadata.jwks().clone(),
+        )
+        .set_allowed_algs(ALLOWED_ALGORITHMS)
+        .set_other_audience_verifier_fn(|_| true)
+        .set_time_fn(|| Utc::now() - SKEW)
+        .set_issue_time_verifier_fn(|issued| {
+            is_within_skew(issued)
+                .then_some(())
+                .ok_or_else(|| "issued more than a minute away from now".to_owned())
+        });
+        token.claims(&verifier, nonce)
     }
 
     /// The configured claim as text, read from the token's payload once its signature verified.
@@ -99,12 +164,7 @@ fn is_within_skew(time: DateTime<Utc>) -> bool {
 
 impl IdentityProvider for OpenIdProvider {
     async fn authorisation_url(&self, sign_in: &ProviderSignIn) -> Result<String, ProviderError> {
-        let client = CoreClient::from_provider_metadata(
-            self.metadata().await?,
-            self.client_id.clone(),
-            Some(self.client_secret.clone()),
-        )
-        .set_redirect_uri(self.redirect_uri.clone());
+        let client = self.client(self.metadata().await?);
         let verifier = PkceCodeVerifier::new(sign_in.pkce_verifier.clone());
         let (state, nonce) = (sign_in.state.clone(), sign_in.nonce.clone());
         let (url, _, _) = client
@@ -124,13 +184,9 @@ impl IdentityProvider for OpenIdProvider {
         code: &str,
         sign_in: &ProviderSignIn,
     ) -> Result<ProviderClaims, ProviderError> {
-        let client = CoreClient::from_provider_metadata(
-            self.metadata().await?,
-            self.client_id.clone(),
-            Some(self.client_secret.clone()),
-        )
-        .set_redirect_uri(self.redirect_uri.clone());
-        let answer = client
+        let metadata = self.metadata().await?;
+        let answer = self
+            .client(metadata.clone())
             .exchange_code(AuthorizationCode::new(code.to_owned()))
             .map_err(|error| ProviderError::Unreachable(error.to_string()))?
             .set_pkce_verifier(PkceCodeVerifier::new(sign_in.pkce_verifier.clone()))
@@ -145,19 +201,14 @@ impl IdentityProvider for OpenIdProvider {
         let token = answer
             .id_token()
             .ok_or_else(|| ProviderError::TokenRefused("no ID token".to_owned()))?;
-        let verifier = client
-            .id_token_verifier()
-            .set_allowed_algs(ALLOWED_ALGORITHMS)
-            .set_other_audience_verifier_fn(|_| true)
-            .set_time_fn(|| Utc::now() - SKEW)
-            .set_issue_time_verifier_fn(|issued| {
-                is_within_skew(issued)
-                    .then_some(())
-                    .ok_or_else(|| "issued more than a minute away from now".to_owned())
-            });
-        let claims = token
-            .claims(&verifier, &Nonce::new(sign_in.nonce.clone()))
-            .map_err(|error| ProviderError::TokenRefused(error.to_string()))?;
+        let nonce = Nonce::new(sign_in.nonce.clone());
+        let claims = match self.verify(&metadata, token, &nonce) {
+            Err(ClaimsVerificationError::SignatureVerification(
+                SignatureVerificationError::NoMatchingKey,
+            )) => self.verify(&self.rediscover().await?, token, &nonce),
+            verified => verified,
+        }
+        .map_err(|error| ProviderError::TokenRefused(error.to_string()))?;
         if !self.authorised_party_is_vauban(claims) {
             return Err(ProviderError::TokenRefused(
                 "another party is authorised".to_owned(),
