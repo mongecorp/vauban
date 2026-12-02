@@ -116,7 +116,7 @@ pub async fn challenge_with_passkey(
     let principal = read_pending_session(pending, secret)
         .await?
         .ok_or(SecondStepError::NotPending)?;
-    challenge(passkeys, ceremony, principal.id.as_uuid()).await
+    challenge(passkeys, ceremony, principal.id).await
 }
 
 /// Completes a pending session with a passkey's answer to its challenge; throttled with the TOTP
@@ -141,12 +141,11 @@ pub async fn complete_with_passkey(
 pub(super) async fn challenge(
     passkeys: &impl Passkeys,
     ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
-    principal: uuid::Uuid,
+    principal: PrincipalId,
 ) -> Result<RequestChallengeResponse, SecondStepError> {
     let relying_party = ceremony
         .relying_party
         .ok_or(SecondStepError::PasskeysUnavailable)?;
-    let principal = PrincipalId::from_uuid(principal);
     let held: Vec<_> = passkeys
         .enrolled(principal)
         .await?

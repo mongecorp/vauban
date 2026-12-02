@@ -110,7 +110,7 @@ pub async fn challenge_passkey_proof(
     ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
     session: &HeldSession,
 ) -> Result<RequestChallengeResponse, SecondStepError> {
-    challenge(passkeys, ceremony, session.principal.id.as_uuid()).await
+    challenge(passkeys, ceremony, session.principal.id).await
 }
 
 /// Proves the session's second factor afresh with a passkey's answer to its challenge, so the
