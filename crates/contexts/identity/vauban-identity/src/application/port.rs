@@ -648,11 +648,20 @@ pub trait ProviderSignIns: Send + Sync {
     ) -> impl Future<Output = Result<u64, IdentityStoreError>> + Send;
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct HeldProviderSignIn {
     pub nonce: String,
     pub pkce_verifier: String,
     pub age: Duration,
+}
+
+impl std::fmt::Debug for HeldProviderSignIn {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("HeldProviderSignIn")
+            .field("age", &self.age)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The external identity provider the install signs people in through.

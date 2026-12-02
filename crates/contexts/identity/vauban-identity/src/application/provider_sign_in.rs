@@ -172,3 +172,21 @@ async fn refuse(
         tracing::error!(%error, "a refused provider sign-in could not be audited");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::super::HeldProviderSignIn;
+
+    #[test]
+    fn a_held_sign_in_never_shows_its_nonce_or_verifier_in_debug_output() {
+        let held = HeldProviderSignIn {
+            nonce: "the-nonce-sent".to_owned(),
+            pkce_verifier: "the-pkce-verifier".to_owned(),
+            age: Duration::ZERO,
+        };
+        let shown = format!("{held:?}");
+        assert!(!shown.contains("the-nonce-sent") && !shown.contains("the-pkce-verifier"));
+    }
+}
