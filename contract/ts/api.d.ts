@@ -96,6 +96,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/second-factor-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the install requires a second factor of every local principal. */
+        get: operations["read"];
+        /** Requires a second factor of every local principal, or leaves it to each; audited. */
+        put: operations["change"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/second-factors": {
         parameters: {
             query?: never;
@@ -347,6 +365,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/session/enrolment/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Begins registering a passkey for the principal the pending session waits for: the options for
+         *     `navigator.credentials.create`, and where to answer.
+         */
+        post: operations["begin_passkey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/session/enrolment/passkey/registration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enrols the passkey that answers the pending session's registration, which completes the
+         *     session; the cookie is set anew.
+         */
+        post: operations["finish_passkey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/session/enrolment/totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Begins enrolling a TOTP factor for the principal the pending session waits for: its secret,
+         *     shown this once, awaiting a first code.
+         */
+        post: operations["begin_totp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/session/enrolment/totp/{id}/confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enrols the awaiting TOTP factor with a code its authenticator shows, which completes the
+         *     pending session; the cookie is set anew.
+         */
+        post: operations["confirm_totp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/session/passkey": {
         parameters: {
             query?: never;
@@ -557,6 +655,9 @@ export interface components {
         };
         /** @description Why a change to the caller's second factors was refused. */
         ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
+        ChangeSecondFactorPolicy: {
+            isRequired: boolean;
+        };
         CreateServiceAccount: {
             /** @example ci-releases */
             name: string;
@@ -633,7 +734,7 @@ export interface components {
             token: components["schemas"]["TokenView"];
         };
         /** @description What a request without a live session is told: to sign in, or to finish signing in. */
-        NoSessionView: components["schemas"]["SignedOutView"] | components["schemas"]["SecondFactorDueView"];
+        NoSessionView: components["schemas"]["SignedOutView"] | components["schemas"]["SecondFactorDueView"] | components["schemas"]["SecondFactorEnrolmentDueView"];
         /** @description What `navigator.credentials.get` answered, as WebAuthn encodes it. */
         PasskeyAssertion: Record<string, never>;
         /**
@@ -665,6 +766,8 @@ export interface components {
             id: string;
             remove: components["schemas"]["Affordance"];
         };
+        /** @description What a right password leads to when the session is not yet complete. */
+        PendingSessionView: components["schemas"]["SecondFactorDueView"] | components["schemas"]["SecondFactorEnrolmentDueView"];
         /** @description An RFC 9457 problem: a stable `type`, and a `detail` a person can read. */
         Problem: {
             detail: string;
@@ -720,6 +823,29 @@ export interface components {
             status: number;
             /** @example urn:vauban:problem:second-factor-required */
             type: string;
+        };
+        SecondFactorEnrolmentAffordances: {
+            enrolPasskey: components["schemas"]["Affordance"];
+            enrolTotp: components["schemas"]["Affordance"];
+            signOut: components["schemas"]["Affordance"];
+        };
+        /**
+         * @description A session pending the enrolment of a second factor the install requires: it authorises
+         *     nothing, and offers only what enrols one, which completes it, or ends it.
+         */
+        SecondFactorEnrolmentDueView: {
+            affordances: components["schemas"]["SecondFactorEnrolmentAffordances"];
+            detail: string;
+            /** Format: int32 */
+            status: number;
+            /** @example urn:vauban:problem:second-factor-enrolment-required */
+            type: string;
+        };
+        /** @description The install's second-factor policy, and how to change it. */
+        SecondFactorPolicyView: {
+            change: components["schemas"]["Affordance"];
+            /** @description Required of every local principal, or left to each. */
+            isRequired: boolean;
         };
         /** @description The caller's second factors, and how to enrol another. */
         SecondFactorsView: {
@@ -892,6 +1018,17 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description Joined; the install requires a second factor, and the cookie is set to a session pending its enrolment */
+            202: {
+                headers: {
+                    /** @description The pending session's cookie: HttpOnly, Secure, SameSite=Lax */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecondFactorEnrolmentDueView"];
                 };
             };
             /** @description Sent from another origin */
@@ -1150,6 +1287,84 @@ export interface operations {
             };
             /** @description No principal of that name */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecondFactorPolicyView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not an install administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeSecondFactorPolicy"];
+            };
+        };
+        responses: {
+            /** @description Changed, or already so */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not an install administrator, or sent from another origin */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2036,7 +2251,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionView"];
                 };
             };
-            /** @description The password is right and a second factor is due; the cookie is set to a session pending it */
+            /** @description The password is right and a second factor is due, or its enrolment; the cookie is set to a session pending it */
             202: {
                 headers: {
                     /** @description The pending session's cookie: HttpOnly, Secure, SameSite=Lax */
@@ -2044,7 +2259,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SecondFactorDueView"];
+                    "application/json": components["schemas"]["PendingSessionView"];
                 };
             };
             /** @description The name or the password is not right */
@@ -2108,6 +2323,267 @@ export interface operations {
             /** @description Sent from another origin */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    begin_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A registration in flight for five minutes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyRegistrationView"];
+                };
+            };
+            /** @description No session is pending */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The principal holds a second factor already, or the request came from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No public URL is configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    finish_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyCredential"];
+            };
+        };
+        responses: {
+            /** @description Enrolled and signed in; the cookie is set to a new session */
+            201: {
+                headers: {
+                    /** @description The session cookie: HttpOnly, Secure, SameSite=Lax */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description No session is pending */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The principal holds a second factor already, or the request came from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No registration of this session's is in flight */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The passkey is already enrolled */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The passkey was refused: it did not verify its user, or answered for another site */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts on the principal; the pending session has ended */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No public URL is configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    begin_totp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The factor awaits its first code */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpEnrolmentView"];
+                };
+            };
+            /** @description No session is pending */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The principal holds a second factor already, or the request came from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No TOTP key is configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirm_totp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The factor awaiting its first code */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpCode"];
+            };
+        };
+        responses: {
+            /** @description Enrolled and signed in; the cookie is set to a new session */
+            201: {
+                headers: {
+                    /** @description The session cookie: HttpOnly, Secure, SameSite=Lax */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description No session is pending */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The principal holds a second factor already, or the request came from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No factor awaits a code by that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The code is not right */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts on the principal; the pending session has ended */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {

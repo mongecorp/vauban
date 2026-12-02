@@ -13,11 +13,15 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use vauban_identity_contract::{Audit, Authorisation, PrincipalId};
 
-use super::session::{Affordance, Problem, SessionView, come_back_after, view};
+use super::session::{
+    Affordance, Problem, SecondFactorEnrolmentDueView, SessionView, come_back_after,
+    second_factor_enrolment_due, view,
+};
 use super::{InvitationsApi, cookie};
 use crate::application::{
-    self, Acceptance, AcceptanceError, BreachedPasswords, InvitationError, Invitations,
-    PasswordChoice, Passwords, PendingInvitation, Sessions, SignInThrottle,
+    self, Acceptance, AcceptanceError, Accepted, BreachedPasswords, InvitationError, Invitations,
+    PasswordChoice, Passwords, PendingInvitation, PendingSessions, RequiredEnrolment,
+    SecondFactorPolicy, Sessions, SignInThrottle,
 };
 use crate::domain::{Password, PrincipalName, WeakPassword};
 
@@ -26,7 +30,7 @@ pub const INVITATION: &str = "/api/invitations/{name}";
 pub const ACCEPTANCES: &str = "/api/invitation-acceptances";
 
 /// The invitation routes' state, as every request shares it.
-type Shared<S, I, H, T, Z, A, B> = Arc<InvitationsApi<S, I, H, T, Z, A, B>>;
+type Shared<S, I, H, T, Z, A, B, Q, X> = State<Arc<InvitationsApi<S, I, H, T, Z, A, B, Q, X>>>;
 
 #[derive(Deserialize, ToSchema)]
 pub struct Invite {
@@ -81,7 +85,7 @@ pub struct WeakPasswordProblem {
     pub suggestions: Vec<String>,
 }
 
-impl<S, I, H, T, Z, A, B> InvitationsApi<S, I, H, T, Z, A, B>
+impl<S, I, H, T, Z, A, B, Q, X> InvitationsApi<S, I, H, T, Z, A, B, Q, X>
 where
     S: Sessions,
 {
@@ -152,8 +156,8 @@ fn name_invalid() -> Problem {
         (status = 422, description = "Not a valid name", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn invite<S: Sessions, I: Invitations, H, T, Z: Authorisation, A: Audit, B>(
-    State(api): State<Shared<S, I, H, T, Z, A, B>>,
+pub async fn invite<S: Sessions, I: Invitations, H, T, Z: Authorisation, A: Audit, B, Q, X>(
+    State(api): Shared<S, I, H, T, Z, A, B, Q, X>,
     headers: HeaderMap,
     Json(asked): Json<Invite>,
 ) -> Response {
@@ -199,8 +203,8 @@ pub async fn invite<S: Sessions, I: Invitations, H, T, Z: Authorisation, A: Audi
          content_type = "application/problem+json")
     )
 )]
-pub async fn list<S: Sessions, I: Invitations, H, T, Z: Authorisation, A, B>(
-    State(api): State<Shared<S, I, H, T, Z, A, B>>,
+pub async fn list<S: Sessions, I: Invitations, H, T, Z: Authorisation, A, B, Q, X>(
+    State(api): Shared<S, I, H, T, Z, A, B, Q, X>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match api.caller(&headers).await {
@@ -242,8 +246,8 @@ fn listed(invitation: PendingInvitation) -> InvitationView {
          content_type = "application/problem+json")
     )
 )]
-pub async fn withdraw<S: Sessions, I: Invitations, H, T, Z: Authorisation, A: Audit, B>(
-    State(api): State<Shared<S, I, H, T, Z, A, B>>,
+pub async fn withdraw<S: Sessions, I: Invitations, H, T, Z: Authorisation, A: Audit, B, Q, X>(
+    State(api): Shared<S, I, H, T, Z, A, B, Q, X>,
     headers: HeaderMap,
     Path(name): Path<String>,
 ) -> Response {
@@ -277,6 +281,9 @@ pub async fn withdraw<S: Sessions, I: Invitations, H, T, Z: Authorisation, A: Au
     responses(
         (status = 201, description = "Joined and signed in; the cookie is set", body = SessionView,
          headers(("Set-Cookie" = String, description = "The session cookie: HttpOnly, Secure, SameSite=Lax"))),
+        (status = 202, description = "Joined; the install requires a second factor, and the cookie is set to a session pending its enrolment",
+         body = SecondFactorEnrolmentDueView,
+         headers(("Set-Cookie" = String, description = "The pending session's cookie: HttpOnly, Secure, SameSite=Lax"))),
         (status = 403, description = "Sent from another origin", body = Problem,
          content_type = "application/problem+json"),
         (status = 404, description = "No such invitation, or one used, expired or withdrawn", body = Problem,
@@ -299,8 +306,10 @@ pub async fn accept<
     Z: Authorisation,
     A: Audit,
     B: BreachedPasswords,
+    Q: PendingSessions,
+    X: SecondFactorPolicy,
 >(
-    State(api): State<Shared<S, I, H, T, Z, A, B>>,
+    State(api): Shared<S, I, H, T, Z, A, B, Q, X>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(asked): Json<AcceptInvitation>,
@@ -318,6 +327,10 @@ pub async fn accept<
     let accepted = application::accept_invitation(
         &api.invitations,
         &api.sessions,
+        RequiredEnrolment {
+            pending: &api.pending,
+            policy: &api.policy,
+        },
         &PasswordChoice {
             passwords: &api.passwords,
             breaches: &api.breaches,
@@ -329,10 +342,16 @@ pub async fn accept<
     )
     .await;
     match accepted {
-        Ok(signed_in) => (
+        Ok(Accepted::SignedIn(signed_in)) => (
             StatusCode::CREATED,
             [(header::SET_COOKIE, cookie::set(&signed_in.secret))],
             Json(view(signed_in.principal)),
+        )
+            .into_response(),
+        Ok(Accepted::SecondFactorEnrolmentDue(pending)) => (
+            StatusCode::ACCEPTED,
+            [(header::SET_COOKIE, cookie::set(&pending))],
+            Json(second_factor_enrolment_due(StatusCode::ACCEPTED)),
         )
             .into_response(),
         Err(AcceptanceError::Invalid) => Problem::new(

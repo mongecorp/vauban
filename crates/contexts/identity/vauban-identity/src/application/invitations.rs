@@ -8,7 +8,8 @@ use vauban_identity_contract::{
 
 use super::{
     BreachedPasswords, ChoiceError, IdentityStoreError, Invitations, PasswordChoice, Passwords,
-    PendingInvitation, Sessions, SignInThrottle, SignedIn, SignedInPrincipal,
+    PendingInvitation, PendingSessions, SecondFactorPolicy, Sessions, SignInThrottle, SignedIn,
+    SignedInPrincipal,
 };
 use crate::domain::{
     ADDRESS_POLICY, INVITATION_LIFETIME, InvitationSecret, Password, PrincipalName, SessionSecret,
@@ -124,17 +125,35 @@ impl From<ChoiceError> for AcceptanceError {
     }
 }
 
-/// Accepts an invitation: sets the chosen password, activates the principal and signs it in.
-/// It holds only while whoever issued it still administers the install.
+/// Where an acceptance finds whether the install requires a second factor, and keeps the session
+/// pending its enrolment.
+pub struct RequiredEnrolment<'a, Q, X> {
+    pub pending: &'a Q,
+    pub policy: &'a X,
+}
+
+/// Where an accepted invitation leads: a session, or one pending the enrolment of the second
+/// factor the install requires.
+#[derive(Debug)]
+pub enum Accepted {
+    SignedIn(SignedIn),
+    SecondFactorEnrolmentDue(SessionSecret),
+}
+
+/// Accepts an invitation: sets the chosen password, activates the principal and signs it in,
+/// pending the enrolment of a second factor while the install requires one. It holds only while
+/// whoever issued it still administers the install.
+#[allow(clippy::too_many_arguments)]
 pub async fn accept_invitation(
     invitations: &impl Invitations,
     sessions: &impl Sessions,
+    enrolment: RequiredEnrolment<'_, impl PendingSessions, impl SecondFactorPolicy>,
     choice: &PasswordChoice<'_, impl Passwords, impl BreachedPasswords>,
     throttle: &impl SignInThrottle,
     authorisation: &impl Authorisation,
     audit: &impl Audit,
     acceptance: Acceptance<'_>,
-) -> Result<SignedIn, AcceptanceError> {
+) -> Result<Accepted, AcceptanceError> {
     let address = ThrottleKey::for_address(acceptance.address);
     if let Some(wait) = throttle.attempt(&address, &ADDRESS_POLICY).await? {
         return Err(AcceptanceError::Throttled(wait));
@@ -176,14 +195,21 @@ pub async fn accept_invitation(
     )
     .await;
     let session = SessionSecret::generate();
+    if enrolment.policy.is_required().await? {
+        enrolment
+            .pending
+            .open(&session.hash(), invitation.principal)
+            .await?;
+        return Ok(Accepted::SecondFactorEnrolmentDue(session));
+    }
     sessions.open(&session.hash(), invitation.principal).await?;
-    Ok(SignedIn {
+    Ok(Accepted::SignedIn(SignedIn {
         secret: session,
         principal: SignedInPrincipal {
             id: invitation.principal,
             name: invitation.name,
         },
-    })
+    }))
 }
 
 async fn administering(

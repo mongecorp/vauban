@@ -42,12 +42,20 @@ pub async fn begin_totp_enrolment<F: TotpFactors>(
     proof: FreshProof<'_>,
 ) -> Result<TotpEnrolment, TotpEnrolmentError> {
     proofs.require(session, proof).await?;
+    await_first_code(proofs.factors, proofs.keyring, session.principal.id).await
+}
+
+/// Keeps a new factor for the principal, its secret sealed, until its first code confirms it.
+pub(super) async fn await_first_code(
+    factors: &impl TotpFactors,
+    keyring: &TotpKeyring,
+    principal: PrincipalId,
+) -> Result<TotpEnrolment, TotpEnrolmentError> {
     let factor = uuid::Uuid::now_v7();
     let secret = TotpSecret::generate();
-    let sealed = proofs.keyring.seal(factor, &secret)?;
-    proofs
-        .factors
-        .await_confirmation(session.principal.id, factor, &sealed)
+    let sealed = keyring.seal(factor, &secret)?;
+    factors
+        .await_confirmation(principal, factor, &sealed)
         .await?;
     Ok(TotpEnrolment { factor, secret })
 }

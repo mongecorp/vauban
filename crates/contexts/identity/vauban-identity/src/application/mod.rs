@@ -1,4 +1,5 @@
 mod authorise;
+mod due_enrolment;
 mod exchange;
 mod fresh_proof;
 mod invitations;
@@ -8,6 +9,7 @@ mod passkey_enrolment;
 mod password_choice;
 mod port;
 mod recovery_codes;
+mod second_factor_policy;
 mod second_factor_reset;
 mod second_step;
 mod session;
@@ -19,14 +21,19 @@ mod totp_enrolment;
 pub use authorise::{
     Holder, LocalAuthorisation, appoint_install_administrator, declare_repository_grants,
 };
+pub use due_enrolment::{
+    DueEnrolmentError, DueTotpConfirmation, begin_due_passkey_enrolment, begin_due_totp_enrolment,
+    complete_with_passkey_enrolment, complete_with_totp_enrolment,
+};
 pub use exchange::{ExchangeAttempt, ExchangeError, exchange_token};
 pub use fresh_proof::{
     FreshProof, FreshProofCheck, HeldFactorKinds, ProofError, challenge_passkey_proof,
     held_factor_kinds, prove_with_passkey,
 };
 pub use invitations::{
-    Acceptance, AcceptanceError, InvitationError, IssuedInvitation, accept_invitation,
-    forget_expired_invitations, invite, pending_invitations, withdraw_invitation,
+    Acceptance, AcceptanceError, Accepted, InvitationError, IssuedInvitation, RequiredEnrolment,
+    accept_invitation, forget_expired_invitations, invite, pending_invitations,
+    withdraw_invitation,
 };
 pub use no_second_factors::NoSecondFactors;
 pub use own_credentials::{OwnCredentials, OwnCredentialsError};
@@ -40,10 +47,13 @@ pub use port::{
     HeldPasskeyCeremony, HeldPendingSession, HeldSession, HeldToken, IdentityStoreError,
     Invitations, LiveToken, OpenInvitation, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys,
     Passwords, PasswordsBusy, PendingInvitation, PendingRequest, PendingSessions, Principals,
-    RecoveryCodes, RepositoryDirectory, SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch,
-    SignUps, Tokens, TotpFactors,
+    RecoveryCodes, RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch,
+    SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
 pub use recovery_codes::{RecoveryCodesError, issue_recovery_codes, recovery_codes_left};
+pub use second_factor_policy::{
+    SecondFactorPolicyError, change_second_factor_policy, second_factor_policy,
+};
 pub use second_factor_reset::{ResetError, reset_second_factors};
 pub use second_step::{
     PasskeyAttempt, RecoveryAttempt, SecondStepError, TotpAttempt, challenge_with_passkey,
