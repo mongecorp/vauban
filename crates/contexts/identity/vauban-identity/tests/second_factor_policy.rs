@@ -1297,3 +1297,20 @@ async fn after_a_restart_the_policy_an_administrator_left_to_each_stays_left_to_
         false
     );
 }
+
+/// Requires the policy as the previous release did: without recording that it was decided.
+async fn require_as_the_previous_release(install: &Install) {
+    sqlx::query("INSERT INTO second_factor_policy (id) VALUES (1)")
+        .execute(&install.pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn requiring_from_install_time_a_policy_already_required_records_nothing() {
+    let install = install().await;
+    require_as_the_previous_release(&install).await;
+    let since = now(&install).await;
+    require_from_install_time(&install).await;
+    assert_eq!(decided_by_the_system_since(&install, since).await, []);
+}
