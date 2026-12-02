@@ -6,6 +6,7 @@ use vauban_identity_contract::{Audit, AuditError, AuditEvent, Decision};
 /// What every record names as its writer, as the core's record does.
 const MODULE: &str = "vauban";
 
+#[derive(Clone)]
 pub struct PostgresAudit {
     pool: PgPool,
 }

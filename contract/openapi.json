@@ -617,11 +617,11 @@
             }
           },
           "401": {
-            "description": "No session, or one that has ended",
+            "description": "No session, or one that has ended, and what to do instead",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/SignedOutView"
                 }
               }
             }
@@ -737,6 +737,273 @@
           },
           "403": {
             "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sign-up": {
+      "put": {
+        "tags": [
+          "sign-up"
+        ],
+        "summary": "Opens or closes sign-up; only an install administrator may.",
+        "operationId": "switch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchSignUp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Switched"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator, or sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sign-up-requests": {
+      "get": {
+        "tags": [
+          "sign-up"
+        ],
+        "summary": "Whether sign-up is open, and the requests waiting; only an install administrator may see them.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "The switch and the pending requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignUpRequestsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "sign-up"
+        ],
+        "summary": "Files a request for an administrator to review. A name already taken is answered alike.",
+        "operationId": "request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestSignUp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Filed, for an administrator to review"
+          },
+          "403": {
+            "description": "Sign-up is closed, or the request was sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name is not valid, or the password is too short, too long or guessable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeakPasswordProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Three requests a day from one client",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many requests wait for review, or every password check is in use",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sign-up-requests/{name}": {
+      "delete": {
+        "tags": [
+          "sign-up"
+        ],
+        "summary": "Declines a pending request, deleting it; only an install administrator may.",
+        "operationId": "decline",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The name requested",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Declined and deleted"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator, or sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No request is pending for that name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sign-up-requests/{name}/approval": {
+      "post": {
+        "tags": [
+          "sign-up"
+        ],
+        "summary": "Approves a pending request; only an install administrator may.",
+        "operationId": "approve",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The name requested",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Approved: the principal may sign in"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator, or sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No request is pending for that name",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1124,6 +1391,23 @@
           }
         }
       },
+      "RequestSignUp": {
+        "type": "object",
+        "required": [
+          "name",
+          "password"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "sam"
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          }
+        }
+      },
       "ScopeAction": {
         "type": "string",
         "description": "An action a token's scope may name, as the API spells it.",
@@ -1269,6 +1553,118 @@
           }
         }
       },
+      "SignUpRequestView": {
+        "type": "object",
+        "description": "A pending request, never with its password.",
+        "required": [
+          "name",
+          "requestedAt",
+          "approve",
+          "decline"
+        ],
+        "properties": {
+          "approve": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "decline": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "name": {
+            "type": "string",
+            "example": "sam"
+          },
+          "requestedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the Unix epoch.",
+            "minimum": 0
+          }
+        }
+      },
+      "SignUpRequestsView": {
+        "type": "object",
+        "description": "Whether sign-up is open, and the requests waiting for review.",
+        "required": [
+          "isOpen",
+          "requests",
+          "switch"
+        ],
+        "properties": {
+          "isOpen": {
+            "type": "boolean"
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignUpRequestView"
+            }
+          },
+          "switch": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "Opens sign-up when it is closed, and closes it when it is open."
+          }
+        }
+      },
+      "SignedOutAffordances": {
+        "type": "object",
+        "required": [
+          "signIn"
+        ],
+        "properties": {
+          "signIn": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "signUp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Offered only while sign-up is open."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SignedOutView": {
+        "type": "object",
+        "description": "No session: the problem, and what a signed-out visitor may do instead.",
+        "required": [
+          "type",
+          "detail",
+          "status",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/SignedOutAffordances"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "example": "urn:vauban:problem:session-required"
+          }
+        }
+      },
+      "SwitchSignUp": {
+        "type": "object",
+        "required": [
+          "isOpen"
+        ],
+        "properties": {
+          "isOpen": {
+            "type": "boolean"
+          }
+        }
+      },
       "TokenAffordances": {
         "type": "object",
         "properties": {
@@ -1408,6 +1804,10 @@
     {
       "name": "invitations",
       "description": "Joining by an administrator's invitation."
+    },
+    {
+      "name": "sign-up",
+      "description": "Joining by a request an administrator approves."
     }
   ]
 }

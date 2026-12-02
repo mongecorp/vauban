@@ -360,7 +360,7 @@ pub async fn accept<
     }
 }
 
-fn weak_password(weak: WeakPassword) -> Response {
+pub(super) fn weak_password(weak: WeakPassword) -> Response {
     let kind = match &weak {
         WeakPassword::TooShort => "password-too-short",
         WeakPassword::TooLong => "password-too-long",

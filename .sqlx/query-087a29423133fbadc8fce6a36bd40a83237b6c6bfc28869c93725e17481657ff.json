@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT opened_by FROM sign_up WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "opened_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sign_up",
+            "name": "opened_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "087a29423133fbadc8fce6a36bd40a83237b6c6bfc28869c93725e17481657ff"
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH created AS (\n                 INSERT INTO principal (id, name, state) VALUES ($1, $2, 'pre_activated')\n                 ON CONFLICT (name) DO NOTHING\n                 RETURNING id\n             ),\n             credential AS (\n                 INSERT INTO password_credential (principal_id, hash)\n                 SELECT id, $3 FROM created\n             )\n             INSERT INTO sign_up_request (principal_id) SELECT id FROM created\n             RETURNING principal_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "principal_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sign_up_request",
+            "name": "principal_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6f6aa3f9d395ac3ed175bf8ea8debf133da782a3a301a79c7f1a4984abb7934a"
+}

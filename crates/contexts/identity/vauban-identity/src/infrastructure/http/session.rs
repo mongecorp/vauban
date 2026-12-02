@@ -9,14 +9,18 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use super::sign_up::REQUESTS as SIGN_UP_REQUESTS;
 use super::{SessionApi, cookie};
 use crate::application::{
     self, Passwords, Principals, Sessions, SignInAttempt, SignInError, SignInThrottle,
-    SignedInPrincipal,
+    SignUpSwitch, SignedInPrincipal,
 };
 use crate::domain::Password;
 
 pub const PATH: &str = "/api/session";
+
+/// The session routes' state, as every request shares it.
+type Shared<P, S, H, T, U> = Arc<SessionApi<P, S, H, T, U>>;
 
 #[derive(Deserialize, ToSchema)]
 pub struct SignIn {
@@ -46,6 +50,26 @@ pub struct SessionAffordances {
     pub sign_out: Affordance,
 }
 
+/// No session: the problem, and what a signed-out visitor may do instead.
+#[derive(Serialize, ToSchema)]
+pub struct SignedOutView {
+    #[serde(rename = "type")]
+    #[schema(example = "urn:vauban:problem:session-required")]
+    pub kind: String,
+    pub detail: &'static str,
+    pub status: u16,
+    pub affordances: SignedOutAffordances,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SignedOutAffordances {
+    pub sign_in: Affordance,
+    /// Offered only while sign-up is open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign_up: Option<Affordance>,
+}
+
 /// A transition the server offers: the request that takes it.
 #[derive(Serialize, ToSchema)]
 pub struct Affordance {
@@ -59,6 +83,13 @@ impl Affordance {
     pub fn post(href: impl Into<String>) -> Self {
         Self {
             method: "POST",
+            href: href.into(),
+        }
+    }
+
+    pub fn put(href: impl Into<String>) -> Self {
+        Self {
+            method: "PUT",
             href: href.into(),
         }
     }
@@ -161,8 +192,8 @@ fn refused() -> Response {
          headers(("Retry-After" = u64, description = "Seconds to wait")))
     )
 )]
-pub async fn sign_in<P: Principals, S: Sessions, H: Passwords, T: SignInThrottle>(
-    State(api): State<Arc<SessionApi<P, S, H, T>>>,
+pub async fn sign_in<P: Principals, S: Sessions, H: Passwords, T: SignInThrottle, U>(
+    State(api): State<Shared<P, S, H, T, U>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<SignIn>,
@@ -221,22 +252,45 @@ pub(super) fn come_back_after(wait: Duration, problem: Problem) -> Response {
     tag = "session",
     responses(
         (status = 200, description = "The signed-in principal", body = SessionView),
-        (status = 401, description = "No session, or one that has ended", body = Problem,
-         content_type = "application/problem+json")
+        (status = 401, description = "No session, or one that has ended, and what to do instead",
+         body = SignedOutView, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P: Principals, S: Sessions, H: Passwords, T: SignInThrottle>(
-    State(api): State<Arc<SessionApi<P, S, H, T>>>,
+pub async fn read<P, S: Sessions, H, T, U: SignUpSwitch>(
+    State(api): State<Shared<P, S, H, T, U>>,
     headers: HeaderMap,
 ) -> Response {
     let Some(secret) = cookie::secret_of(&headers) else {
-        return Problem::session_required().into_response();
+        return signed_out(&api.sign_up).await;
     };
     match application::read_session(&api.sessions, api.lifetime, &secret).await {
         Ok(Some(principal)) => Json(view(principal)).into_response(),
-        Ok(None) => Problem::session_required().into_response(),
+        Ok(None) => signed_out(&api.sign_up).await,
         Err(_) => Problem::unavailable().into_response(),
     }
+}
+
+/// No session: `401`, with what a signed-out visitor may do instead.
+async fn signed_out(sign_up: &impl SignUpSwitch) -> Response {
+    let is_offered = match sign_up.opened_by().await {
+        Ok(opener) => opener.is_some(),
+        Err(_) => return Problem::unavailable().into_response(),
+    };
+    let status = StatusCode::UNAUTHORIZED;
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/problem+json")],
+        Json(SignedOutView {
+            kind: "urn:vauban:problem:session-required".to_owned(),
+            detail: "Sign in to continue.",
+            status: status.as_u16(),
+            affordances: SignedOutAffordances {
+                sign_in: Affordance::post(PATH),
+                sign_up: is_offered.then(|| Affordance::post(SIGN_UP_REQUESTS)),
+            },
+        }),
+    )
+        .into_response()
 }
 
 /// Signs out: the session ends everywhere, at once.
@@ -250,8 +304,8 @@ pub async fn read<P: Principals, S: Sessions, H: Passwords, T: SignInThrottle>(
          content_type = "application/problem+json")
     )
 )]
-pub async fn sign_out<P: Principals, S: Sessions, H: Passwords, T: SignInThrottle>(
-    State(api): State<Arc<SessionApi<P, S, H, T>>>,
+pub async fn sign_out<P, S: Sessions, H, T, U>(
+    State(api): State<Shared<P, S, H, T, U>>,
     headers: HeaderMap,
 ) -> Response {
     if let Some(secret) = cookie::secret_of(&headers)
