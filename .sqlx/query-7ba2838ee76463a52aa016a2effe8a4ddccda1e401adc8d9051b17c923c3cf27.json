@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH consumed AS (\n                 DELETE FROM invitation WHERE secret_hash = $1 AND expires_at > now()\n                 RETURNING principal_id\n             ),\n             activated AS (\n                 UPDATE principal SET state = 'active'\n                 WHERE id IN (SELECT principal_id FROM consumed)\n                 RETURNING id\n             )\n             INSERT INTO password_credential (principal_id, hash)\n             SELECT id, $2 FROM activated",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7ba2838ee76463a52aa016a2effe8a4ddccda1e401adc8d9051b17c923c3cf27"
+}

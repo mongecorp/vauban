@@ -22,8 +22,8 @@ impl Audit for PostgresAudit {
         let actor = decision.actor().as_uuid();
         sqlx::query!(
             "INSERT INTO audit_record
-               (id, module, actor, authority, action, repository, code, artefact, outcome, decision_reference)
-             VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9)",
+               (id, module, actor, authority, action, repository, code, artefact, outcome, decision_reference, principal)
+             VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10)",
             uuid::Uuid::now_v7(),
             MODULE,
             actor,
@@ -33,6 +33,7 @@ impl Audit for PostgresAudit {
             event.artefact.map(|digest| digest.to_string()),
             decision.outcome().code(),
             decision.reference().map(|reference| reference.as_str().to_owned()),
+            event.principal.map(|principal| principal.as_uuid()),
         )
         .execute(&self.pool)
         .await

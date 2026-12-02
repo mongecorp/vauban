@@ -1,4 +1,6 @@
+mod chosen_password;
 mod grant;
+mod invitation;
 mod password;
 mod principal_name;
 mod session_lifetime;
@@ -7,7 +9,11 @@ mod throttle;
 mod token;
 mod token_secret;
 
+pub use chosen_password::{
+    ChosenPassword, LONGEST_PASSWORD, SHORTEST_CHOSEN_PASSWORD, WeakPassword,
+};
 pub use grant::{Grant, InvalidGrant};
+pub use invitation::{INVITATION_LIFETIME, InvitationHash, InvitationSecret};
 pub use password::{Password, PasswordHash};
 pub use principal_name::{InvalidPrincipalName, PrincipalName};
 pub use session_lifetime::SessionLifetime;

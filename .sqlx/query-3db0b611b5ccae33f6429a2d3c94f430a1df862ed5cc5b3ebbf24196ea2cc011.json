@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM principal\n             WHERE id IN (SELECT principal_id FROM invitation WHERE expires_at <= now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "3db0b611b5ccae33f6429a2d3c94f430a1df862ed5cc5b3ebbf24196ea2cc011"
+}

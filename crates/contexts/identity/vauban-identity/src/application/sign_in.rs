@@ -8,11 +8,9 @@ use super::{
     SignedInPrincipal,
 };
 use crate::domain::{
-    ADDRESS_POLICY, NAME_POLICY, Password, PrincipalName, SessionSecret, ThrottleKey,
+    ADDRESS_POLICY, LONGEST_PASSWORD, NAME_POLICY, Password, PrincipalName, SessionSecret,
+    ThrottleKey,
 };
-
-/// Bytes of password checked at most; a longer one is refused unhashed.
-pub const MAXIMUM_PASSWORD_LENGTH: usize = 1024;
 
 /// A sign-in as it arrived: the name exactly as typed, and the client it came from.
 pub struct SignInAttempt<'a> {
@@ -63,7 +61,7 @@ pub async fn sign_in(
         throttle.refund(&name_key).await?;
         return Err(SignInError::Throttled(wait));
     }
-    if attempt.password.expose().len() > MAXIMUM_PASSWORD_LENGTH {
+    if attempt.password.expose().len() > LONGEST_PASSWORD {
         return Err(SignInError::Refused);
     }
     let verified = verify(principals, passwords, &attempt).await;
@@ -343,7 +341,7 @@ mod tests {
     #[tokio::test]
     async fn an_overlong_password_is_refused_without_being_checked() {
         let install = Install::default();
-        let overlong = "a".repeat(MAXIMUM_PASSWORD_LENGTH + 1);
+        let overlong = "a".repeat(LONGEST_PASSWORD + 1);
         let refused = install.sign_in("alex", &overlong).await;
         assert!(matches!(refused, Err(SignInError::Refused)));
         assert!(install.checks().is_empty());
