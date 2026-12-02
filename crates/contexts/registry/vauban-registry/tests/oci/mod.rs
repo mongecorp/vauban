@@ -471,6 +471,18 @@ impl Registry {
             .expect("the repositories answer")
     }
 
+    /// The principal a bearer token from [`Registry::holder`] names.
+    pub fn principal_of(&self, bearer: &str) -> PrincipalId {
+        self.access
+            .holders
+            .lock()
+            .expect("an unpoisoned set of holders")
+            .get(bearer)
+            .expect("a bearer token this registry handed out")
+            .0
+            .principal()
+    }
+
     /// How often access was asked.
     pub fn read_checks(&self) -> usize {
         self.access.asked.load(std::sync::atomic::Ordering::SeqCst)

@@ -4,6 +4,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use sha2::{Digest as _, Sha256};
+use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, BlobUploads, Digest};
 
 use super::error::OciError;
@@ -40,7 +41,15 @@ where
     let declared_type = headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok());
-    let pushed = match store(oci, repository.name(), reference, &bytes, declared_type).await {
+    let pushed = store(
+        oci,
+        repository.name(),
+        reference,
+        &bytes,
+        declared_type,
+        who.principal(),
+    );
+    let pushed = match pushed.await {
         Err(OciError::TagImmutable) => {
             oci.trail
                 .tag_move_refused(who.principal(), &repository, &digest_of(&bytes))
@@ -345,6 +354,7 @@ pub(super) async fn store<R, M, S, T, G>(
     reference: &str,
     bytes: &[u8],
     declared_type: Option<&str>,
+    pushed_by: PrincipalId,
 ) -> Result<PushedManifest, OciError>
 where
     R: Repositories,
@@ -387,6 +397,7 @@ where
         tag,
         subject,
         references: blobs.into_iter().chain(children).collect(),
+        pushed_by,
     };
     oci.manifests
         .record(&pushed)
