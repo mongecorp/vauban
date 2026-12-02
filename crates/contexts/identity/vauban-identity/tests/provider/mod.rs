@@ -15,7 +15,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{KeyInit, Mac};
 use p256::ecdsa::signature::Signer;
 use rsa::pkcs1v15::SigningKey as RsaSigningKey;
-use rsa::signature::{SignatureEncoding, Signer as RsaSigner};
+use rsa::signature::SignatureEncoding;
 use rsa::traits::PublicKeyParts;
 use rsa::{Generate, PrivateKey};
 use serde_json::{Map, Value, json};
