@@ -12,6 +12,8 @@ serve:
     name: vauban-bootstrap
   trustedProxies: 10.42.0.0/16
   breachedPasswordsUrl: https://api.pwnedpasswords.com
+  totpKeysSecret:
+    name: vauban-totp-keys
 
 registry:
   enabled: true

@@ -41,6 +41,13 @@ spec:
             - name: VAUBAN_BREACHED_PASSWORDS_URL
               value: {{ . | quote }}
             {{- end }}
+            {{- with $.Values.serve.totpKeysSecret.name }}
+            - name: VAUBAN_TOTP_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $.Values.serve.totpKeysSecret.key }}
+            {{- end }}
             {{- with $.Values.registry }}
             {{- if or .enabled .auditDatabaseSecret.name }}
             - name: VAUBAN_AUDIT_DATABASE_URL

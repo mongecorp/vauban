@@ -30,6 +30,11 @@ serve:
   # person chooses is checked against by the first five characters of its SHA-1. Empty, nothing
   # leaves the install.
   breachedPasswordsUrl: ""
+  # The keys TOTP secrets are kept encrypted under: `id=base64` pairs of 32 bytes, comma-separated,
+  # the first encrypting. Unnamed, no principal can enrol a one-time code.
+  totpKeysSecret:
+    name: ""
+    key: keys
 
 # The OCI registry at /v2, off unless enabled. Requires serve.databaseSecret: every request is
 # decided as the principal its bearer token names (README, Configuration).
