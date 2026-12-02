@@ -13,9 +13,11 @@ aes-gcm = "0.11"
 argon2 = "0.5"
 axum.workspace = true
 base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 getrandom = "0.4"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 hmac = "0.13"
+openidconnect = { version = "=4.1.0", default-features = false, features = ["reqwest"] }
 serde.workspace = true
 serde_json.workspace = true
 sha1 = "0.11"
@@ -48,3 +50,5 @@ uuid.workspace = true
 vauban-storage.workspace = true
 p256 = { version = "0.14", features = ["ecdsa"] }
 serde_cbor_2 = "0.13"
+rsa = { version = "0.10", features = ["pkcs1v15"] }
+serde_urlencoded = "0.7"

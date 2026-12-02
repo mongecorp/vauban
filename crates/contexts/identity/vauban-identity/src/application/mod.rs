@@ -8,6 +8,7 @@ mod own_credentials;
 mod passkey_enrolment;
 mod password_choice;
 mod port;
+mod provider_sign_in;
 mod recovery_codes;
 mod second_factor_policy;
 mod second_factor_reset;
@@ -44,11 +45,17 @@ pub use passkey_enrolment::{
 pub use password_choice::{ChoiceError, PasswordChoice};
 pub use port::{
     BreachedPasswords, EnrolledTotp, Filing, Grants, HeldCredential, HeldPasskey,
-    HeldPasskeyCeremony, HeldPendingSession, HeldSession, HeldToken, IdentityStoreError,
-    Invitations, LiveToken, OpenInvitation, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys,
-    Passwords, PasswordsBusy, PendingInvitation, PendingRequest, PendingSessions, Principals,
-    RecoveryCodes, RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch,
-    SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
+    HeldPasskeyCeremony, HeldPendingSession, HeldProviderSignIn, HeldSession, HeldToken,
+    IdentityProvider, IdentityStoreError, Invitations, LiveToken, OpenInvitation,
+    PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, Passwords, PasswordsBusy, PendingInvitation,
+    PendingRequest, PendingSessions, Principals, ProviderCreation, ProviderError,
+    ProviderPrincipals, ProviderSignIns, RecoveryCodes, RepositoryDirectory, SecondFactorPolicy,
+    SecondFactorPolicySwitch, SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps,
+    Tokens, TotpFactors,
+};
+pub use provider_sign_in::{
+    ProviderReturn, ProviderSignInError, ProviderSignInStores, begin_provider_sign_in,
+    close_ended_provider_sign_ins, complete_provider_sign_in,
 };
 pub use recovery_codes::{RecoveryCodesError, issue_recovery_codes, recovery_codes_left};
 pub use second_factor_policy::{

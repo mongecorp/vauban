@@ -5,6 +5,7 @@ mod cookie;
 mod enrolment;
 mod invitations;
 mod passkey_sign_in;
+mod provider_sign_in;
 mod recovery_code;
 mod registry_token;
 mod same_origin;
@@ -30,6 +31,7 @@ pub use invitations::{
     WeakPasswordProblem,
 };
 pub use passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
+pub use provider_sign_in::CALLBACK as PROVIDER_SIGN_IN_CALLBACK;
 pub use recovery_code::TypedRecoveryCode;
 pub use second_factor_policy::{ChangeSecondFactorPolicy, SecondFactorPolicyView};
 pub use second_factors::{
@@ -49,10 +51,11 @@ pub use tokens::{
 };
 
 use crate::application::{
-    BreachedPasswords, IdentityStoreError, Invitations, NoSecondFactors, PasskeyCeremonies,
-    Passkeys, Passwords, PendingSessions, Principals, RecoveryCodes, RepositoryDirectory,
-    SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset, Sessions, SignInThrottle,
-    SignUpSwitch, SignUps, Tokens, TotpFactors,
+    BreachedPasswords, IdentityProvider, IdentityStoreError, Invitations, NoSecondFactors,
+    PasskeyCeremonies, Passkeys, Passwords, PendingSessions, Principals, ProviderPrincipals,
+    ProviderSignIns, RecoveryCodes, RepositoryDirectory, SecondFactorPolicy,
+    SecondFactorPolicySwitch, SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps,
+    Tokens, TotpFactors,
 };
 use crate::domain::{PasskeyRelyingParty, SessionLifetime, TotpKeyring};
 use crate::infrastructure::breached_passwords::NoBreachCheck;
@@ -84,6 +87,7 @@ pub struct SessionApi<
     passkeys: K,
     keyring: TotpKeyring,
     policy: X,
+    offers_provider_sign_in: bool,
 }
 
 /// An install that offers no sign-up.
@@ -119,6 +123,17 @@ impl<P, S, H, T> SessionApi<P, S, H, T> {
             passkeys: NoSecondFactors,
             keyring: TotpKeyring::empty(),
             policy: NoSecondFactors,
+            offers_provider_sign_in: false,
+        }
+    }
+}
+
+impl<P, S, H, T, U, Q, F, K, X> SessionApi<P, S, H, T, U, Q, F, K, X> {
+    /// Offers a signed-out visitor to sign in through the install's identity provider.
+    pub fn offering_provider_sign_in(self) -> Self {
+        Self {
+            offers_provider_sign_in: true,
+            ..self
         }
     }
 }
@@ -139,6 +154,7 @@ impl<P, S, H, T, Q, F, K, X> SessionApi<P, S, H, T, NoSignUp, Q, F, K, X> {
             passkeys: self.passkeys,
             keyring: self.keyring,
             policy: self.policy,
+            offers_provider_sign_in: self.offers_provider_sign_in,
         }
     }
 }
@@ -166,6 +182,7 @@ impl<P, S, H, T, U> SessionApi<P, S, H, T, U> {
             passkeys,
             keyring,
             policy: self.policy,
+            offers_provider_sign_in: self.offers_provider_sign_in,
         }
     }
 }
@@ -190,6 +207,7 @@ impl<P, S, H, T, U, Q, F, K> SessionApi<P, S, H, T, U, Q, F, K> {
             passkeys: self.passkeys,
             keyring: self.keyring,
             policy,
+            offers_provider_sign_in: self.offers_provider_sign_in,
         }
     }
 }
@@ -224,6 +242,77 @@ where
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
+        .with_state(Arc::new(api))
+}
+
+/// What signing in through the identity provider needs: the provider, where its principals and
+/// the sign-ins awaiting their return are kept, where sessions open, the second-factor policy,
+/// and where the sign-in is decided and recorded.
+pub struct ProviderSignInApi<I, P, R, S, X, Z, A> {
+    provider: I,
+    principals: P,
+    sign_ins: R,
+    sessions: S,
+    policy: X,
+    authorisation: Z,
+    audit: A,
+    required_context: Option<String>,
+}
+
+impl<I, P, R, S, X, Z, A> ProviderSignInApi<I, P, R, S, X, Z, A> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        provider: I,
+        principals: P,
+        sign_ins: R,
+        sessions: S,
+        policy: X,
+        authorisation: Z,
+        audit: A,
+    ) -> Self {
+        Self {
+            provider,
+            principals,
+            sign_ins,
+            sessions,
+            policy,
+            authorisation,
+            audit,
+            required_context: None,
+        }
+    }
+
+    /// Takes the `acr` given as a second factor too, while the policy requires one.
+    pub fn requiring_context(self, required_context: Option<String>) -> Self {
+        Self {
+            required_context,
+            ..self
+        }
+    }
+}
+
+/// The routes a browser signs in through the identity provider by: there, and back.
+pub fn provider_sign_in_router<I, P, R, S, X, Z, A>(
+    api: ProviderSignInApi<I, P, R, S, X, Z, A>,
+) -> Router
+where
+    I: IdentityProvider + 'static,
+    P: ProviderPrincipals + 'static,
+    R: ProviderSignIns + 'static,
+    S: Sessions + 'static,
+    X: SecondFactorPolicy + 'static,
+    Z: Authorisation + 'static,
+    A: Audit + 'static,
+{
+    Router::new()
+        .route(
+            provider_sign_in::PATH,
+            get(provider_sign_in::depart::<I, P, R, S, X, Z, A>),
+        )
+        .route(
+            provider_sign_in::CALLBACK,
+            get(provider_sign_in::callback::<I, P, R, S, X, Z, A>),
+        )
         .with_state(Arc::new(api))
 }
 
@@ -1021,6 +1110,8 @@ where
         session::read,
         session::sign_out,
         session::verify_totp,
+        provider_sign_in::depart,
+        provider_sign_in::callback,
         enrolment::begin_totp,
         enrolment::confirm_totp,
         enrolment::begin_passkey,
