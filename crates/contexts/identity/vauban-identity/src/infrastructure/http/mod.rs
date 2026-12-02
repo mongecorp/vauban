@@ -24,7 +24,9 @@ pub use invitations::{
     AcceptInvitation, InvitationView, InvitationsView, Invite, IssuedInvitationView,
     WeakPasswordProblem,
 };
-pub use second_factors::{SecondFactorsView, TotpCode, TotpEnrolmentView, TotpFactorView};
+pub use second_factors::{
+    IssuedRecoveryCodesView, SecondFactorsView, TotpCode, TotpEnrolmentView, TotpFactorView,
+};
 pub use session::{
     Affordance, NoSessionView, Problem, SecondFactorAffordances, SecondFactorDueView,
     SessionAffordances, SessionPrincipal, SessionView, SignIn, SignedOutAffordances, SignedOutView,
@@ -37,8 +39,8 @@ pub use tokens::{
 
 use crate::application::{
     BreachedPasswords, IdentityStoreError, Invitations, NoSecondFactors, Passwords,
-    PendingSessions, Principals, RepositoryDirectory, Sessions, SignInThrottle, SignUpSwitch,
-    SignUps, Tokens, TotpFactors,
+    PendingSessions, Principals, RecoveryCodes, RepositoryDirectory, Sessions, SignInThrottle,
+    SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
 use crate::domain::{SessionLifetime, TotpKeyring};
 use crate::infrastructure::breached_passwords::NoBreachCheck;
@@ -443,21 +445,23 @@ where
 
 /// What the second-factor routes need: whose session asks, where factors and their keys are
 /// kept, who decides a principal may write its own, and where that is recorded.
-pub struct SecondFactorsApi<S, F, Z, A> {
+pub struct SecondFactorsApi<S, F, Z, A, R> {
     sessions: S,
     lifetime: SessionLifetime,
     totp: F,
     keyring: TotpKeyring,
+    recovery: R,
     authorisation: Z,
     audit: A,
 }
 
-impl<S, F, Z, A> SecondFactorsApi<S, F, Z, A> {
+impl<S, F, Z, A, R> SecondFactorsApi<S, F, Z, A, R> {
     pub fn new(
         sessions: S,
         lifetime: SessionLifetime,
         totp: F,
         keyring: TotpKeyring,
+        recovery: R,
         authorisation: Z,
         audit: A,
     ) -> Self {
@@ -466,6 +470,7 @@ impl<S, F, Z, A> SecondFactorsApi<S, F, Z, A> {
             lifetime,
             totp,
             keyring,
+            recovery,
             authorisation,
             audit,
         }
@@ -473,29 +478,34 @@ impl<S, F, Z, A> SecondFactorsApi<S, F, Z, A> {
 }
 
 /// The signed-in principal's own second factors.
-pub fn second_factors_router<S, F, Z, A>(api: SecondFactorsApi<S, F, Z, A>) -> Router
+pub fn second_factors_router<S, F, Z, A, R>(api: SecondFactorsApi<S, F, Z, A, R>) -> Router
 where
     S: Sessions + 'static,
     F: TotpFactors + 'static,
     Z: Authorisation + 'static,
     A: Audit + 'static,
+    R: RecoveryCodes + 'static,
 {
     Router::new()
         .route(
             second_factors::SECOND_FACTORS,
-            get(second_factors::list::<S, F, Z, A>),
+            get(second_factors::list::<S, F, Z, A, R>),
         )
         .route(
             second_factors::TOTP_FACTORS,
-            post(second_factors::begin_totp::<S, F, Z, A>),
+            post(second_factors::begin_totp::<S, F, Z, A, R>),
         )
         .route(
             second_factors::TOTP_FACTOR,
-            delete(second_factors::remove_totp::<S, F, Z, A>),
+            delete(second_factors::remove_totp::<S, F, Z, A, R>),
+        )
+        .route(
+            second_factors::RECOVERY_CODES,
+            post(second_factors::issue_recovery_codes::<S, F, Z, A, R>),
         )
         .route(
             second_factors::TOTP_CONFIRMATION,
-            post(second_factors::confirm_totp::<S, F, Z, A>),
+            post(second_factors::confirm_totp::<S, F, Z, A, R>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
@@ -513,6 +523,7 @@ where
         second_factors::begin_totp,
         second_factors::confirm_totp,
         second_factors::remove_totp,
+        second_factors::issue_recovery_codes,
         tokens::list,
         tokens::mint,
         tokens::revoke,

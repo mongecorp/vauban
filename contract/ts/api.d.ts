@@ -93,6 +93,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/second-factors/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issues the caller a new set of recovery codes, shown this once, in place of any before. */
+        post: operations["issue_recovery_codes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/second-factors/totp": {
         parameters: {
             query?: never;
@@ -414,6 +431,15 @@ export interface components {
             name: string;
             secret: string;
         };
+        /** @description A new set of recovery codes, shown this once. */
+        IssuedRecoveryCodesView: {
+            /**
+             * @example [
+             *       "abcd-efgh-ijkm-npqr"
+             *     ]
+             */
+            codes: string[];
+        };
         /** @description A token to mint: it must expire, and may be narrowed to some repositories and actions. */
         MintToken: {
             /**
@@ -477,6 +503,9 @@ export interface components {
         /** @description The caller's second factors, and how to enrol another. */
         SecondFactorsView: {
             enrolTotp: components["schemas"]["Affordance"];
+            issueRecoveryCodes: components["schemas"]["Affordance"];
+            /** Format: int64 */
+            recoveryCodesLeft: number;
             totp: components["schemas"]["TotpFactorView"][];
         };
         ServiceAccountAffordances: {
@@ -875,6 +904,44 @@ export interface operations {
             };
             /** @description No session */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    issue_recovery_codes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ten recovery codes, each signing in once */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedRecoveryCodesView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sent from another origin */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -339,6 +339,47 @@
         }
       }
     },
+    "/api/second-factors/recovery-codes": {
+      "post": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Issues the caller a new set of recovery codes, shown this once, in place of any before.",
+        "operationId": "issue_recovery_codes",
+        "responses": {
+          "201": {
+            "description": "Ten recovery codes, each signing in once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedRecoveryCodesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/second-factors/totp": {
       "post": {
         "tags": [
@@ -1632,6 +1673,24 @@
           }
         }
       },
+      "IssuedRecoveryCodesView": {
+        "type": "object",
+        "description": "A new set of recovery codes, shown this once.",
+        "required": [
+          "codes"
+        ],
+        "properties": {
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "abcd-efgh-ijkm-npqr"
+            ]
+          }
+        }
+      },
       "MintToken": {
         "type": "object",
         "description": "A token to mint: it must expire, and may be narrowed to some repositories and actions.",
@@ -1806,11 +1865,21 @@
         "description": "The caller's second factors, and how to enrol another.",
         "required": [
           "totp",
-          "enrolTotp"
+          "enrolTotp",
+          "recoveryCodesLeft",
+          "issueRecoveryCodes"
         ],
         "properties": {
           "enrolTotp": {
             "$ref": "#/components/schemas/Affordance"
+          },
+          "issueRecoveryCodes": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "recoveryCodesLeft": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           },
           "totp": {
             "type": "array",

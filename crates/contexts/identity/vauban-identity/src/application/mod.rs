@@ -2,8 +2,10 @@ mod authorise;
 mod exchange;
 mod invitations;
 mod no_second_factors;
+mod own_credentials;
 mod password_choice;
 mod port;
+mod recovery_codes;
 mod second_step;
 mod session;
 mod sign_in;
@@ -20,13 +22,15 @@ pub use invitations::{
     forget_expired_invitations, invite, pending_invitations, withdraw_invitation,
 };
 pub use no_second_factors::NoSecondFactors;
+pub use own_credentials::{OwnCredentials, OwnCredentialsError};
 pub use password_choice::{ChoiceError, PasswordChoice};
 pub use port::{
     BreachedPasswords, EnrolledTotp, Filing, Grants, HeldCredential, HeldPendingSession,
     HeldSession, HeldToken, IdentityStoreError, Invitations, LiveToken, OpenInvitation, Passwords,
-    PasswordsBusy, PendingInvitation, PendingRequest, PendingSessions, Principals,
+    PasswordsBusy, PendingInvitation, PendingRequest, PendingSessions, Principals, RecoveryCodes,
     RepositoryDirectory, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
+pub use recovery_codes::{RecoveryCodesError, issue_recovery_codes, recovery_codes_left};
 pub use second_step::{
     SecondStepError, TotpAttempt, close_ended_pending_sessions, complete_with_totp,
     read_pending_session,
@@ -47,6 +51,6 @@ pub use tokens::{
     tokens_of,
 };
 pub use totp_enrolment::{
-    OwnCredentials, Resealing, TotpEnrolment, TotpEnrolmentError, begin_totp_enrolment,
-    confirm_totp_enrolment, remove_totp_factor, reseal_totp_secrets, totp_factors,
+    Resealing, TotpEnrolment, TotpEnrolmentError, begin_totp_enrolment, confirm_totp_enrolment,
+    remove_totp_factor, reseal_totp_secrets, totp_factors,
 };

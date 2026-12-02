@@ -2,8 +2,11 @@ use std::time::Duration;
 
 use vauban_identity_contract::PrincipalId;
 
-use super::{EnrolledTotp, HeldPendingSession, IdentityStoreError, PendingSessions, TotpFactors};
-use crate::domain::{SealedTotpSecret, SessionHash, TimeStep};
+use super::{
+    EnrolledTotp, HeldPendingSession, IdentityStoreError, PendingSessions, RecoveryCodes,
+    TotpFactors,
+};
+use crate::domain::{RecoveryCodeHash, SealedTotpSecret, SessionHash, TimeStep};
 
 /// An install where no principal holds a second factor, so no session is ever pending one.
 pub struct NoSecondFactors;
@@ -84,5 +87,19 @@ impl TotpFactors for NoSecondFactors {
         _: &SealedTotpSecret,
     ) -> Result<bool, IdentityStoreError> {
         Ok(false)
+    }
+}
+
+impl RecoveryCodes for NoSecondFactors {
+    async fn replace(
+        &self,
+        _: PrincipalId,
+        _: &[RecoveryCodeHash],
+    ) -> Result<(), IdentityStoreError> {
+        Err(IdentityStoreError("no second factor is kept".to_owned()))
+    }
+
+    async fn left(&self, _: PrincipalId) -> Result<u64, IdentityStoreError> {
+        Ok(0)
     }
 }

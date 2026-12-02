@@ -24,7 +24,8 @@ use vauban_identity::infrastructure::http::{
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
     PostgresGrants, PostgresInvitations, PostgresPendingSessions, PostgresPrincipals,
-    PostgresSessions, PostgresSignInThrottle, PostgresSignUps, PostgresTokens, PostgresTotpFactors,
+    PostgresRecoveryCodes, PostgresSessions, PostgresSignInThrottle, PostgresSignUps,
+    PostgresTokens, PostgresTotpFactors,
 };
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
@@ -475,6 +476,7 @@ async fn web_session(
         lifetime,
         PostgresTotpFactors::new(pool.clone()),
         keyring,
+        PostgresRecoveryCodes::new(pool.clone()),
         authorisation(),
         audit.clone(),
     );
