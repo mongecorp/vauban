@@ -27,6 +27,14 @@ pub const ADDRESS_POLICY: ThrottlePolicy = ThrottlePolicy {
     ..NAME_POLICY
 };
 
+/// What one client address may file as sign-up requests: three a day (VADR-030).
+pub const SIGN_UP_POLICY: ThrottlePolicy = ThrottlePolicy {
+    allowance: 3,
+    quiet_period: Duration::from_secs(24 * 60 * 60),
+    first_delay: Duration::from_secs(24 * 60 * 60),
+    longest_delay: Duration::from_secs(24 * 60 * 60),
+};
+
 impl ThrottlePolicy {
     /// The wait that follows the `attempts`-th attempt since the key went quiet, if any.
     pub fn delay_after(&self, attempts: u32) -> Option<Duration> {
@@ -56,6 +64,12 @@ impl ThrottleKey {
         }
     }
 
+    /// The sign-up requests a client files, counted apart from its sign-in attempts.
+    pub fn for_sign_up_from(address: IpAddr) -> Self {
+        let address = Self::for_address(address);
+        Self::of(b"sign-up", &address.0)
+    }
+
     fn of(kind: &[u8], value: &[u8]) -> Self {
         let mut hash = Sha256::new();
         hash.update(kind);
@@ -70,6 +84,12 @@ mod tests {
     use super::*;
 
     const SECOND: Duration = Duration::from_secs(1);
+
+    #[test]
+    fn a_client_files_three_sign_up_requests_then_waits_a_day() {
+        assert_eq!(SIGN_UP_POLICY.delay_after(3), None);
+        assert_eq!(SIGN_UP_POLICY.delay_after(4), Some(24 * 60 * 60 * SECOND));
+    }
 
     #[test]
     fn a_name_is_tried_five_times_before_anything_waits() {

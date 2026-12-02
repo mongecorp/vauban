@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT principal.id, password_credential.hash\n             FROM principal JOIN password_credential ON password_credential.principal_id = principal.id\n             WHERE principal.name = $1",
+  "query": "SELECT principal.id, password_credential.hash\n             FROM principal JOIN password_credential ON password_credential.principal_id = principal.id\n             WHERE principal.name = $1 AND principal.state = 'active'",
   "describe": {
     "columns": [
       {
@@ -36,5 +36,5 @@
       false
     ]
   },
-  "hash": "2707a4b2b2b75a987b685804593b2a6646f71c02509954034aa59a894e7f50a8"
+  "hash": "6feba1d0743afee2c8e6077e891f03429d285c825f2e98e7cba7e34eb1f47052"
 }

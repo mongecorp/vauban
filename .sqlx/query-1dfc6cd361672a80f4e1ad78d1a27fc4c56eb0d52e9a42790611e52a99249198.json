@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH reviewed AS (\n                 DELETE FROM sign_up_request\n                 WHERE principal_id = (SELECT id FROM principal WHERE name = $1)\n                 RETURNING principal_id\n             )\n             UPDATE principal SET state = 'active'\n             WHERE id IN (SELECT principal_id FROM reviewed)\n             RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "principal",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1dfc6cd361672a80f4e1ad78d1a27fc4c56eb0d52e9a42790611e52a99249198"
+}
