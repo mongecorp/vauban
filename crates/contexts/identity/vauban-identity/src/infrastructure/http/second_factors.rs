@@ -544,7 +544,7 @@ impl<S, F, Z, A, R, T, P, C> SecondFactorsApi<S, F, Z, A, R, T, P, C> {
 }
 
 /// The answer to a passkey request refused; a missing proof offers `retried`.
-fn passkey_refused(error: PasskeyEnrolmentError, retried: Affordance) -> Response {
+pub(super) fn passkey_refused(error: PasskeyEnrolmentError, retried: Affordance) -> Response {
     let (status, kind, detail) = match error {
         PasskeyEnrolmentError::Unavailable => (
             StatusCode::SERVICE_UNAVAILABLE,
