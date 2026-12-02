@@ -1,6 +1,6 @@
 use vauban_identity_contract::PrincipalId;
 
-use super::{IdentityStoreError, Passwords, Principals, Sessions};
+use super::{IdentityStoreError, Passwords, PendingSessions, Principals, Sessions};
 use crate::domain::{Password, PrincipalName, SessionLifetime, SessionSecret};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,11 +29,14 @@ pub async fn read_session(
     Ok(Some(held.principal))
 }
 
+/// Ends the session the secret opens, live or pending its second factor.
 pub async fn sign_out(
     sessions: &impl Sessions,
+    pending: &impl PendingSessions,
     secret: &SessionSecret,
 ) -> Result<(), IdentityStoreError> {
-    sessions.close(&secret.hash()).await
+    sessions.close(&secret.hash()).await?;
+    pending.close(&secret.hash()).await
 }
 
 /// The operator's principal, created at startup unless it exists; an existing one is untouched.

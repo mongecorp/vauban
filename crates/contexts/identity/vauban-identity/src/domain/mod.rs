@@ -9,6 +9,8 @@ mod sign_up;
 mod throttle;
 mod token;
 mod token_secret;
+mod totp;
+mod totp_keyring;
 
 pub use chosen_password::{
     ChosenPassword, LONGEST_PASSWORD, SHORTEST_CHOSEN_PASSWORD, WeakPassword,
@@ -17,7 +19,7 @@ pub use grant::{Grant, InvalidGrant};
 pub use invitation::{INVITATION_LIFETIME, InvitationHash, InvitationSecret};
 pub use password::{Password, PasswordHash};
 pub use principal_name::{InvalidPrincipalName, PrincipalName};
-pub use session_lifetime::SessionLifetime;
+pub use session_lifetime::{PENDING_SESSION_LIFETIME, SessionLifetime};
 pub use session_secret::{SessionHash, SessionSecret};
 pub use sign_up::{PENDING_SIGN_UP_CEILING, SIGN_UP_REQUEST_LIFETIME};
 pub use throttle::{ADDRESS_POLICY, NAME_POLICY, SIGN_UP_POLICY, ThrottleKey, ThrottlePolicy};
@@ -26,3 +28,5 @@ pub use token::{
     TokenTerms,
 };
 pub use token_secret::{TokenHash, TokenSecret};
+pub use totp::{TimeStep, TotpSecret};
+pub use totp_keyring::{InvalidTotpKeyring, NoTotpKey, SealedTotpSecret, TotpKeyring};

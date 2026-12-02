@@ -42,27 +42,46 @@ impl Action {
     }
 }
 
-/// What authority binds to, by reference: one repository, or the install as a whole.
+/// What authority binds to, by reference: one repository, one principal's own credentials, or
+/// the install as a whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Resource {
     repository: Option<uuid::Uuid>,
+    principal: Option<PrincipalId>,
 }
 
 impl Resource {
     pub fn repository(repository: uuid::Uuid) -> Self {
         Self {
             repository: Some(repository),
+            principal: None,
+        }
+    }
+
+    /// A principal's own credentials, such as its second factors.
+    pub fn principal(principal: PrincipalId) -> Self {
+        Self {
+            repository: None,
+            principal: Some(principal),
         }
     }
 
     /// The install itself: who may invite, approve and set install-wide policy.
     pub fn install() -> Self {
-        Self { repository: None }
+        Self {
+            repository: None,
+            principal: None,
+        }
     }
 
-    /// The repository this resource is; none for the install.
+    /// The repository this resource is; none for the install or a principal.
     pub fn repository_id(&self) -> Option<uuid::Uuid> {
         self.repository
+    }
+
+    /// The principal whose credentials this resource is; none for the install or a repository.
+    pub fn principal_id(&self) -> Option<PrincipalId> {
+        self.principal
     }
 }
 
@@ -166,6 +185,22 @@ mod tests {
     #[test]
     fn the_install_is_no_repository() {
         assert_eq!(Resource::install().repository_id(), None);
+    }
+
+    #[test]
+    fn a_principal_resource_names_its_principal_and_no_repository() {
+        let principal = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+        let resource = Resource::principal(principal);
+        assert_eq!(
+            (resource.principal_id(), resource.repository_id()),
+            (Some(principal), None)
+        );
+    }
+
+    #[test]
+    fn a_principal_is_never_mistaken_for_the_install() {
+        let principal = PrincipalId::from_uuid(uuid::Uuid::nil());
+        assert_ne!(Resource::install(), Resource::principal(principal));
     }
 
     #[test]

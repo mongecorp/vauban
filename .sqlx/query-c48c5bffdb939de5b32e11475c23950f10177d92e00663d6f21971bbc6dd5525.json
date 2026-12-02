@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM totp_factor WHERE principal_id = $1 AND enrolled_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c48c5bffdb939de5b32e11475c23950f10177d92e00663d6f21971bbc6dd5525"
+}
