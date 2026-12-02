@@ -2,6 +2,8 @@
 
 mod grants;
 mod invitations;
+mod passkey_ceremonies;
+mod passkeys;
 mod pending_sessions;
 mod principals;
 mod recovery_codes;
@@ -14,6 +16,8 @@ mod totp_factors;
 
 pub use grants::PostgresGrants;
 pub use invitations::PostgresInvitations;
+pub use passkey_ceremonies::PostgresPasskeyCeremonies;
+pub use passkeys::PostgresPasskeys;
 pub use pending_sessions::PostgresPendingSessions;
 pub use principals::PostgresPrincipals;
 pub use recovery_codes::PostgresRecoveryCodes;

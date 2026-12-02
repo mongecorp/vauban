@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE session SET second_step_at = now() WHERE identifier_hash = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "022303f548ef6beaf39dc8d039f8b470c74a6f3ea87218cd3333a33ee3ba0cfd"
+}

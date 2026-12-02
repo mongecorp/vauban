@@ -118,6 +118,9 @@ kubectl -n vauban create secret generic vauban-totp-keys \
   --from-literal=keys="$(date +%Y-%m)=$(openssl rand -base64 32)"
 ```
 
+A principal may enrol a passkey once the ingress names its host: `serve` is then told its public
+URL, `https://<ingress.host>`, which passkeys are bound to.
+
 Invitations need the audit writer's URL, in `registry.auditDatabaseSecret`. The registry at
 `/v2` is off until `registry.enabled`, and needs it too, with two more Secrets: the keys
 `/v2/token` signs with in `registry.signingKeysSecret` (key `keys`), and the S3 store's
@@ -147,6 +150,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_TRUSTED_PROXIES` | `serve` | The proxies in front of `serve` whose `X-Forwarded-For` names the client sign-in is throttled by, as addresses or CIDR blocks. Unset, every client behind a gateway counts as one, and fifty failed sign-ins from any of them make all of them wait |
 | `VAUBAN_BREACHED_PASSWORDS_URL` | `serve` | A Pwned Passwords range endpoint, such as `https://api.pwnedpasswords.com`. Set, a password a person chooses is also refused when the corpus holds it: only the first five characters of its SHA-1 are sent, padding is asked for, and a corpus down or slower than 2 s decides nothing. Unset, nothing leaves the install |
 | `VAUBAN_TOTP_KEYS` | `serve` · `maintain` | The keys TOTP secrets are encrypted under with AES-256-GCM, `id=base64` pairs of 32 bytes comma-separated: the first encrypts, every one decrypts, so a key is rotated by listing a new one first; `maintain` then reseals every secret under it, after which the old key can be dropped. Unset, no one-time code can be enrolled. From a Secret, never in values |
+| `VAUBAN_PUBLIC_URL` | `serve` | The URL people reach Vauban at, such as `https://vauban.example`: its host is the passkeys' relying party, and its origin the only one a passkey may answer from. The chart sets it from `ingress.host`. Unset, no passkey can be enrolled |
 | `VAUBAN_MIGRATION_DATABASE_URL` | `migrate` · `maintain` | PostgreSQL as `vauban_migration`, the only role holding DDL; `maintain` uses it for the audit record's partitions |
 | `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations and no registry |
 | `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped. Unset keeps everything: no period is decided yet |

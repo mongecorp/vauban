@@ -113,6 +113,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/second-factors/passkey-proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Proves the caller's second factor afresh with a passkey's answer to this session's challenge:
+         *     for five minutes, nothing more is asked.
+         */
+        post: operations["prove_with_passkey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/second-factors/passkey-proof-challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Challenges the caller to prove one of its passkeys again; the challenge is kept for this
+         *     session alone, for five minutes.
+         */
+        post: operations["challenge_passkey_proof"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/second-factors/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Begins enrolling a passkey: the options for the browser, kept for this session alone for five
+         *     minutes.
+         */
+        post: operations["begin_passkey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/second-factors/passkeys/registration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enrols the passkey that answers this session's registration in flight. */
+        post: operations["finish_passkey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/second-factors/passkeys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Removes one of the caller's passkeys. */
+        delete: operations["remove_passkey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/second-factors/recovery-codes": {
         parameters: {
             query?: never;
@@ -248,6 +342,43 @@ export interface paths {
         post: operations["sign_in"];
         /** Signs out: the session ends everywhere, at once. */
         delete: operations["sign_out"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/session/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Completes the pending session with a passkey's answer to its challenge. */
+        post: operations["answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/session/passkey-challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Challenges the pending principal's passkeys; the challenge is kept for this pending session
+         *     alone, for five minutes.
+         */
+        post: operations["challenge"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -430,6 +561,11 @@ export interface components {
             /** @example ci-releases */
             name: string;
         };
+        /** @description The passkey enrolled. */
+        EnrolledPasskeyView: {
+            /** Format: uuid */
+            id: string;
+        };
         Health: {
             /**
              * @description `ok` when the process is serving. Readiness is a separate route.
@@ -498,6 +634,37 @@ export interface components {
         };
         /** @description What a request without a live session is told: to sign in, or to finish signing in. */
         NoSessionView: components["schemas"]["SignedOutView"] | components["schemas"]["SecondFactorDueView"];
+        /** @description What `navigator.credentials.get` answered, as WebAuthn encodes it. */
+        PasskeyAssertion: Record<string, never>;
+        /**
+         * @description A challenge to the pending principal's passkeys: the options for `navigator.credentials.get`,
+         *     and where to post what it answers.
+         */
+        PasskeyChallengeView: {
+            options: Record<string, never>;
+            verify: components["schemas"]["Affordance"];
+        };
+        /** @description What `navigator.credentials.create` answered, as WebAuthn encodes it. */
+        PasskeyCredential: Record<string, never>;
+        /**
+         * @description A passkey registration in flight: the options for `navigator.credentials.create`, and where
+         *     to post what it answers.
+         */
+        PasskeyRegistrationView: {
+            finish: components["schemas"]["Affordance"];
+            options: Record<string, never>;
+        };
+        /** @description An enrolled passkey: never more than when it was enrolled. */
+        PasskeyView: {
+            /**
+             * Format: int64
+             * @description Seconds since the Unix epoch.
+             */
+            enrolledAt: number;
+            /** Format: uuid */
+            id: string;
+            remove: components["schemas"]["Affordance"];
+        };
         /** @description An RFC 9457 problem: a stable `type`, and a `detail` a person can read. */
         Problem: {
             detail: string;
@@ -507,8 +674,8 @@ export interface components {
             type: string;
         };
         ProofAffordances: {
-            /** @description The same request, with a current code in its body. */
-            proveWithTotp: components["schemas"]["Affordance"];
+            proveWithPasskey?: components["schemas"]["Affordance"] | null;
+            proveWithTotp?: components["schemas"]["Affordance"] | null;
         };
         /** @description A change refused until the second factor is proven again: what proves it. */
         ProofRequiredView: {
@@ -538,8 +705,9 @@ export interface components {
         };
         SecondFactorAffordances: {
             signOut: components["schemas"]["Affordance"];
+            usePasskey?: components["schemas"]["Affordance"] | null;
             useRecoveryCode: components["schemas"]["Affordance"];
-            verifyTotp: components["schemas"]["Affordance"];
+            verifyTotp?: components["schemas"]["Affordance"] | null;
         };
         /**
          * @description A session pending its second factor: it authorises nothing, and offers only what completes
@@ -555,8 +723,10 @@ export interface components {
         };
         /** @description The caller's second factors, and how to enrol another. */
         SecondFactorsView: {
+            enrolPasskey: components["schemas"]["Affordance"];
             enrolTotp: components["schemas"]["Affordance"];
             issueRecoveryCodes: components["schemas"]["Affordance"];
+            passkeys: components["schemas"]["PasskeyView"][];
             /** Format: int64 */
             recoveryCodesLeft: number;
             totp: components["schemas"]["TotpFactorView"][];
@@ -1010,6 +1180,318 @@ export interface operations {
             /** @description No session */
             401: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    prove_with_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyAssertion"];
+            };
+        };
+        responses: {
+            /** @description Proven for the next five minutes */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The passkey did not prove it, or the request came from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many proofs attempted on the principal */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No public URL is configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    challenge_passkey_proof: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The challenge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyChallengeView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller holds no passkey, or the request came from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No public URL is configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    begin_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A current code, when the caller holds a factor and its second step is not fresh */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TotpCode"] | null;
+            };
+        };
+        responses: {
+            /** @description The registration in flight */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyRegistrationView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A fresh proof of the second factor is required, or the request came from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
+                };
+            };
+            /** @description Too many proofs attempted on the principal */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No public URL is configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    finish_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyCredential"];
+            };
+        };
+        responses: {
+            /** @description Enrolled */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrolledPasskeyView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sent from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No registration of this session's is in flight */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The passkey is already enrolled */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The passkey was refused: no user verification, another origin, a bad signature */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No public URL is configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The passkey */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description A current code, when the session's second step is not fresh */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TotpCode"] | null;
+            };
+        };
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A fresh proof of the second factor is required, or the request came from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
+                };
+            };
+            /** @description The caller holds no passkey by that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many proofs attempted on the principal */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1625,6 +2107,117 @@ export interface operations {
             };
             /** @description Sent from another origin */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyAssertion"];
+            };
+        };
+        responses: {
+            /** @description Signed in */
+            201: {
+                headers: {
+                    /** @description The session cookie, under a new secret */
+                    "set-cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description No session pending, or the passkey did not prove it: no user verification, another origin, a counter gone backwards, a challenge already answered or past its time */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sent from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts on the principal; the pending session has ended */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "retry-after"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No public URL is configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    challenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The challenge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyChallengeView"];
+                };
+            };
+            /** @description No session pending, or none of its principal's passkeys to challenge */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sent from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No public URL is configured */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

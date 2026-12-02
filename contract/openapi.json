@@ -394,6 +394,403 @@
         }
       }
     },
+    "/api/second-factors/passkey-proof": {
+      "post": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Proves the caller's second factor afresh with a passkey's answer to this session's challenge:\nfor five minutes, nothing more is asked.",
+        "operationId": "prove_with_passkey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyAssertion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Proven for the next five minutes"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The passkey did not prove it, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many proofs attempted on the principal",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No public URL is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/second-factors/passkey-proof-challenge": {
+      "post": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Challenges the caller to prove one of its passkeys again; the challenge is kept for this\nsession alone, for five minutes.",
+        "operationId": "challenge_passkey_proof",
+        "responses": {
+          "200": {
+            "description": "The challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyChallengeView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller holds no passkey, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No public URL is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/second-factors/passkeys": {
+      "post": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Begins enrolling a passkey: the options for the browser, kept for this session alone for five\nminutes.",
+        "operationId": "begin_passkey",
+        "requestBody": {
+          "description": "A current code, when the caller holds a factor and its second step is not fresh",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TotpCode"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The registration in flight",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyRegistrationView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A fresh proof of the second factor is required, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many proofs attempted on the principal",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No public URL is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/second-factors/passkeys/registration": {
+      "post": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Enrols the passkey that answers this session's registration in flight.",
+        "operationId": "finish_passkey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyCredential"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Enrolled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrolledPasskeyView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No registration of this session's is in flight",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The passkey is already enrolled",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The passkey was refused: no user verification, another origin, a bad signature",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No public URL is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/second-factors/passkeys/{id}": {
+      "delete": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Removes one of the caller's passkeys.",
+        "operationId": "remove_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The passkey",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "A current code, when the session's second step is not fresh",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TotpCode"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A fresh proof of the second factor is required, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The caller holds no passkey by that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many proofs attempted on the principal",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/second-factors/recovery-codes": {
       "post": {
         "tags": [
@@ -1187,6 +1584,146 @@
         }
       }
     },
+    "/api/session/passkey": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Completes the pending session with a passkey's answer to its challenge.",
+        "operationId": "answer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyAssertion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Signed in",
+            "headers": {
+              "set-cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The session cookie, under a new secret"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session pending, or the passkey did not prove it: no user verification, another origin, a counter gone backwards, a challenge already answered or past its time",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts on the principal; the pending session has ended",
+            "headers": {
+              "retry-after": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No public URL is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/session/passkey-challenge": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Challenges the pending principal's passkeys; the challenge is kept for this pending session\nalone, for five minutes.",
+        "operationId": "challenge",
+        "responses": {
+          "200": {
+            "description": "The challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyChallengeView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session pending, or none of its principal's passkeys to challenge",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No public URL is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/session/recovery-code": {
       "post": {
         "tags": [
@@ -1829,6 +2366,19 @@
           }
         }
       },
+      "EnrolledPasskeyView": {
+        "type": "object",
+        "description": "The passkey enrolled.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "required": [
@@ -2005,6 +2555,70 @@
         ],
         "description": "What a request without a live session is told: to sign in, or to finish signing in."
       },
+      "PasskeyAssertion": {
+        "type": "object",
+        "description": "What `navigator.credentials.get` answered, as WebAuthn encodes it."
+      },
+      "PasskeyChallengeView": {
+        "type": "object",
+        "description": "A challenge to the pending principal's passkeys: the options for `navigator.credentials.get`,\nand where to post what it answers.",
+        "required": [
+          "options",
+          "verify"
+        ],
+        "properties": {
+          "options": {
+            "type": "object"
+          },
+          "verify": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "PasskeyCredential": {
+        "type": "object",
+        "description": "What `navigator.credentials.create` answered, as WebAuthn encodes it."
+      },
+      "PasskeyRegistrationView": {
+        "type": "object",
+        "description": "A passkey registration in flight: the options for `navigator.credentials.create`, and where\nto post what it answers.",
+        "required": [
+          "options",
+          "finish"
+        ],
+        "properties": {
+          "finish": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "options": {
+            "type": "object"
+          }
+        }
+      },
+      "PasskeyView": {
+        "type": "object",
+        "description": "An enrolled passkey: never more than when it was enrolled.",
+        "required": [
+          "id",
+          "enrolledAt",
+          "remove"
+        ],
+        "properties": {
+          "enrolledAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the Unix epoch.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "remove": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
       "Problem": {
         "type": "object",
         "description": "An RFC 9457 problem: a stable `type`, and a `detail` a person can read.",
@@ -2030,13 +2644,28 @@
       },
       "ProofAffordances": {
         "type": "object",
-        "required": [
-          "proveWithTotp"
-        ],
         "properties": {
+          "proveWithPasskey": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "A passkey challenge whose answer proves the session's second factor for five minutes;\noffered to a principal holding a passkey."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "proveWithTotp": {
-            "$ref": "#/components/schemas/Affordance",
-            "description": "The same request, with a current code in its body."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The same request, with a current code in its body; offered to a principal holding a TOTP\nfactor."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -2116,7 +2745,6 @@
       "SecondFactorAffordances": {
         "type": "object",
         "required": [
-          "verifyTotp",
           "useRecoveryCode",
           "signOut"
         ],
@@ -2124,11 +2752,30 @@
           "signOut": {
             "$ref": "#/components/schemas/Affordance"
           },
+          "usePasskey": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Offered to a principal holding a passkey: its challenge, which says where to answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "useRecoveryCode": {
             "$ref": "#/components/schemas/Affordance"
           },
           "verifyTotp": {
-            "$ref": "#/components/schemas/Affordance"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Offered to a principal holding a TOTP factor."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -2166,14 +2813,25 @@
           "totp",
           "enrolTotp",
           "recoveryCodesLeft",
-          "issueRecoveryCodes"
+          "issueRecoveryCodes",
+          "passkeys",
+          "enrolPasskey"
         ],
         "properties": {
+          "enrolPasskey": {
+            "$ref": "#/components/schemas/Affordance"
+          },
           "enrolTotp": {
             "$ref": "#/components/schemas/Affordance"
           },
           "issueRecoveryCodes": {
             "$ref": "#/components/schemas/Affordance"
+          },
+          "passkeys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PasskeyView"
+            }
           },
           "recoveryCodesLeft": {
             "type": "integer",

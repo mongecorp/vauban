@@ -10,6 +10,9 @@ pub struct SessionLifetime {
 /// How long a session pending its second factor waits for it.
 pub const PENDING_SESSION_LIFETIME: Duration = Duration::from_secs(5 * 60);
 
+/// How long a passkey ceremony may take, from its options to its answer.
+pub const PASSKEY_CEREMONY_LIFETIME: Duration = Duration::from_secs(5 * 60);
+
 /// How long after its second step a session counts as a fresh proof of the second factor.
 pub const SECOND_STEP_FRESHNESS: Duration = Duration::from_secs(5 * 60);
 

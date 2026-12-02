@@ -3,6 +3,7 @@
 mod client_address;
 mod cookie;
 mod invitations;
+mod passkey_sign_in;
 mod recovery_code;
 mod registry_token;
 mod same_origin;
@@ -26,10 +27,12 @@ pub use invitations::{
     AcceptInvitation, InvitationView, InvitationsView, Invite, IssuedInvitationView,
     WeakPasswordProblem,
 };
+pub use passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
 pub use recovery_code::TypedRecoveryCode;
 pub use second_factors::{
-    ChangeRefusedView, IssuedRecoveryCodesView, ProofAffordances, ProofRequiredView,
-    SecondFactorsView, TotpCode, TotpEnrolmentView, TotpFactorView,
+    ChangeRefusedView, EnrolledPasskeyView, IssuedRecoveryCodesView, PasskeyCredential,
+    PasskeyRegistrationView, PasskeyView, ProofAffordances, ProofRequiredView, SecondFactorsView,
+    TotpCode, TotpEnrolmentView, TotpFactorView,
 };
 pub use session::{
     Affordance, NoSessionView, Problem, SecondFactorAffordances, SecondFactorDueView,
@@ -42,18 +45,27 @@ pub use tokens::{
 };
 
 use crate::application::{
-    BreachedPasswords, IdentityStoreError, Invitations, NoSecondFactors, Passwords,
-    PendingSessions, Principals, RecoveryCodes, RepositoryDirectory, SecondFactorReset, Sessions,
-    SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
+    BreachedPasswords, IdentityStoreError, Invitations, NoSecondFactors, PasskeyCeremonies,
+    Passkeys, Passwords, PendingSessions, Principals, RecoveryCodes, RepositoryDirectory,
+    SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
-use crate::domain::{SessionLifetime, TotpKeyring};
+use crate::domain::{PasskeyRelyingParty, SessionLifetime, TotpKeyring};
 use crate::infrastructure::breached_passwords::NoBreachCheck;
 use crate::infrastructure::registry_token::SigningKeys;
 
 /// What the session routes need: where principals, sessions and attempts are kept, how long a
 /// session lives, which proxies name the client, whether a signed-out visitor is offered
 /// sign-up, and where second factors and the sessions pending them are kept.
-pub struct SessionApi<P, S, H, T, U = NoSignUp, Q = NoSecondFactors, F = NoSecondFactors> {
+pub struct SessionApi<
+    P,
+    S,
+    H,
+    T,
+    U = NoSignUp,
+    Q = NoSecondFactors,
+    F = NoSecondFactors,
+    K = NoSecondFactors,
+> {
     principals: P,
     sessions: S,
     passwords: H,
@@ -63,6 +75,7 @@ pub struct SessionApi<P, S, H, T, U = NoSignUp, Q = NoSecondFactors, F = NoSecon
     sign_up: U,
     pending: Q,
     totp: F,
+    passkeys: K,
     keyring: TotpKeyring,
 }
 
@@ -96,14 +109,15 @@ impl<P, S, H, T> SessionApi<P, S, H, T> {
             sign_up: NoSignUp,
             pending: NoSecondFactors,
             totp: NoSecondFactors,
+            passkeys: NoSecondFactors,
             keyring: TotpKeyring::empty(),
         }
     }
 }
 
-impl<P, S, H, T, Q, F> SessionApi<P, S, H, T, NoSignUp, Q, F> {
+impl<P, S, H, T, Q, F, K> SessionApi<P, S, H, T, NoSignUp, Q, F, K> {
     /// Offers sign-up to a signed-out visitor while `sign_up` says it is open.
-    pub fn offering_sign_up<U>(self, sign_up: U) -> SessionApi<P, S, H, T, U, Q, F> {
+    pub fn offering_sign_up<U>(self, sign_up: U) -> SessionApi<P, S, H, T, U, Q, F, K> {
         SessionApi {
             principals: self.principals,
             sessions: self.sessions,
@@ -114,6 +128,7 @@ impl<P, S, H, T, Q, F> SessionApi<P, S, H, T, NoSignUp, Q, F> {
             sign_up,
             pending: self.pending,
             totp: self.totp,
+            passkeys: self.passkeys,
             keyring: self.keyring,
         }
     }
@@ -121,13 +136,14 @@ impl<P, S, H, T, Q, F> SessionApi<P, S, H, T, NoSignUp, Q, F> {
 
 impl<P, S, H, T, U> SessionApi<P, S, H, T, U> {
     /// Leaves the session of a principal holding a second factor pending it, kept in `pending`
-    /// until a factor kept in `totp`, opened with `keyring`, completes it.
-    pub fn challenging_second_factors<Q, F>(
+    /// until a factor kept in `totp`, opened with `keyring`, or in `passkeys` completes it.
+    pub fn challenging_second_factors<Q, F, K>(
         self,
         pending: Q,
         totp: F,
+        passkeys: K,
         keyring: TotpKeyring,
-    ) -> SessionApi<P, S, H, T, U, Q, F> {
+    ) -> SessionApi<P, S, H, T, U, Q, F, K> {
         SessionApi {
             principals: self.principals,
             sessions: self.sessions,
@@ -138,6 +154,7 @@ impl<P, S, H, T, U> SessionApi<P, S, H, T, U> {
             sign_up: self.sign_up,
             pending,
             totp,
+            passkeys,
             keyring,
         }
     }
@@ -148,7 +165,7 @@ const SIGN_IN_BODY_LIMIT: usize = 8 * 1024;
 
 /// The session routes. The server must be run with `ConnectInfo<SocketAddr>`, which sign-in
 /// throttles by.
-pub fn router<P, S, H, T, U, Q, F>(api: SessionApi<P, S, H, T, U, Q, F>) -> Router
+pub fn router<P, S, H, T, U, Q, F, K>(api: SessionApi<P, S, H, T, U, Q, F, K>) -> Router
 where
     P: Principals + 'static,
     S: Sessions + 'static,
@@ -157,17 +174,18 @@ where
     U: SignUpSwitch + 'static,
     Q: PendingSessions + 'static,
     F: TotpFactors + 'static,
+    K: Passkeys + 'static,
 {
     Router::new()
         .route(
             session::PATH,
-            post(session::sign_in::<P, S, H, T, U, Q, F>)
-                .get(session::read::<P, S, H, T, U, Q, F>)
-                .delete(session::sign_out::<P, S, H, T, U, Q, F>),
+            post(session::sign_in::<P, S, H, T, U, Q, F, K>)
+                .get(session::read::<P, S, H, T, U, Q, F, K>)
+                .delete(session::sign_out::<P, S, H, T, U, Q, F, K>),
         )
         .route(
             session::TOTP,
-            post(session::verify_totp::<P, S, H, T, U, Q, F>),
+            post(session::verify_totp::<P, S, H, T, U, Q, F, K>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
@@ -266,6 +284,75 @@ where
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
 }
+
+/// What completing a pending session with a passkey needs: where pending sessions, sessions,
+/// attempts, passkeys and their ceremonies are kept, the relying party the install's public URL
+/// names, and where the use is decided and recorded.
+pub struct PasskeySignInApi<Q, S, T, P, C, Z, A> {
+    pending: Q,
+    sessions: S,
+    throttle: T,
+    passkeys: P,
+    ceremonies: C,
+    relying_party: Option<PasskeyRelyingParty>,
+    authorisation: Z,
+    audit: A,
+}
+
+impl<Q, S, T, P, C, Z, A> PasskeySignInApi<Q, S, T, P, C, Z, A> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        pending: Q,
+        sessions: S,
+        throttle: T,
+        passkeys: P,
+        ceremonies: C,
+        relying_party: Option<PasskeyRelyingParty>,
+        authorisation: Z,
+        audit: A,
+    ) -> Self {
+        Self {
+            pending,
+            sessions,
+            throttle,
+            passkeys,
+            ceremonies,
+            relying_party,
+            authorisation,
+            audit,
+        }
+    }
+}
+
+/// The passkey routes of a pending session.
+pub fn passkey_sign_in_router<Q, S, T, P, C, Z, A>(
+    api: PasskeySignInApi<Q, S, T, P, C, Z, A>,
+) -> Router
+where
+    Q: PendingSessions + 'static,
+    S: Sessions + 'static,
+    T: SignInThrottle + 'static,
+    P: Passkeys + 'static,
+    C: PasskeyCeremonies + 'static,
+    Z: Authorisation + 'static,
+    A: Audit + 'static,
+{
+    Router::new()
+        .route(
+            passkey_sign_in::CHALLENGE,
+            post(passkey_sign_in::challenge::<Q, S, T, P, C, Z, A>),
+        )
+        .route(
+            passkey_sign_in::ANSWER,
+            post(passkey_sign_in::answer::<Q, S, T, P, C, Z, A>),
+        )
+        .layer(DefaultBodyLimit::max(PASSKEY_BODY_LIMIT))
+        .layer(middleware::from_fn(same_origin::refuse_another_origin))
+        .with_state(Arc::new(api))
+}
+
+/// Bytes of request body a passkey route reads: an answer, its signature and its data.
+const PASSKEY_BODY_LIMIT: usize = 16 * 1024;
 
 /// What `/v2/token` needs: where tokens and attempts are kept, the signing keys, and which
 /// proxies name the client.
@@ -542,7 +629,7 @@ where
 
 /// What the second-factor routes need: whose session asks, where factors and their keys are
 /// kept, who decides a principal may write its own, and where that is recorded.
-pub struct SecondFactorsApi<S, F, Z, A, R, T> {
+pub struct SecondFactorsApi<S, F, Z, A, R, T, P = NoSecondFactors, C = NoSecondFactors> {
     sessions: S,
     lifetime: SessionLifetime,
     totp: F,
@@ -551,6 +638,9 @@ pub struct SecondFactorsApi<S, F, Z, A, R, T> {
     throttle: T,
     authorisation: Z,
     audit: A,
+    passkeys: P,
+    ceremonies: C,
+    relying_party: Option<PasskeyRelyingParty>,
 }
 
 impl<S, F, Z, A, R, T> SecondFactorsApi<S, F, Z, A, R, T> {
@@ -574,12 +664,40 @@ impl<S, F, Z, A, R, T> SecondFactorsApi<S, F, Z, A, R, T> {
             throttle,
             authorisation,
             audit,
+            passkeys: NoSecondFactors,
+            ceremonies: NoSecondFactors,
+            relying_party: None,
+        }
+    }
+
+    /// Enrols passkeys kept in `passkeys`, their ceremonies kept in `ceremonies`, for the relying
+    /// party the install's public URL names, if it has one.
+    pub fn enrolling_passkeys<P, C>(
+        self,
+        passkeys: P,
+        ceremonies: C,
+        relying_party: Option<PasskeyRelyingParty>,
+    ) -> SecondFactorsApi<S, F, Z, A, R, T, P, C> {
+        SecondFactorsApi {
+            sessions: self.sessions,
+            lifetime: self.lifetime,
+            totp: self.totp,
+            keyring: self.keyring,
+            recovery: self.recovery,
+            throttle: self.throttle,
+            authorisation: self.authorisation,
+            audit: self.audit,
+            passkeys,
+            ceremonies,
+            relying_party,
         }
     }
 }
 
 /// The signed-in principal's own second factors.
-pub fn second_factors_router<S, F, Z, A, R, T>(api: SecondFactorsApi<S, F, Z, A, R, T>) -> Router
+pub fn second_factors_router<S, F, Z, A, R, T, P, C>(
+    api: SecondFactorsApi<S, F, Z, A, R, T, P, C>,
+) -> Router
 where
     S: Sessions + 'static,
     F: TotpFactors + 'static,
@@ -587,27 +705,49 @@ where
     A: Audit + 'static,
     R: RecoveryCodes + 'static,
     T: SignInThrottle + 'static,
+    P: Passkeys + 'static,
+    C: PasskeyCeremonies + 'static,
 {
     Router::new()
         .route(
             second_factors::SECOND_FACTORS,
-            get(second_factors::list::<S, F, Z, A, R, T>),
+            get(second_factors::list::<S, F, Z, A, R, T, P, C>),
         )
         .route(
             second_factors::TOTP_FACTORS,
-            post(second_factors::begin_totp::<S, F, Z, A, R, T>),
+            post(second_factors::begin_totp::<S, F, Z, A, R, T, P, C>),
         )
         .route(
             second_factors::TOTP_FACTOR,
-            delete(second_factors::remove_totp::<S, F, Z, A, R, T>),
+            delete(second_factors::remove_totp::<S, F, Z, A, R, T, P, C>),
         )
         .route(
             second_factors::RECOVERY_CODES,
-            post(second_factors::issue_recovery_codes::<S, F, Z, A, R, T>),
+            post(second_factors::issue_recovery_codes::<S, F, Z, A, R, T, P, C>),
+        )
+        .route(
+            second_factors::PASSKEYS,
+            post(second_factors::begin_passkey::<S, F, Z, A, R, T, P, C>),
+        )
+        .route(
+            second_factors::PASSKEY,
+            delete(second_factors::remove_passkey::<S, F, Z, A, R, T, P, C>),
+        )
+        .route(
+            second_factors::PASSKEY_PROOF_CHALLENGE,
+            post(second_factors::challenge_passkey_proof::<S, F, Z, A, R, T, P, C>),
+        )
+        .route(
+            second_factors::PASSKEY_PROOF,
+            post(second_factors::prove_with_passkey::<S, F, Z, A, R, T, P, C>),
+        )
+        .route(
+            second_factors::PASSKEY_REGISTRATION,
+            post(second_factors::finish_passkey::<S, F, Z, A, R, T, P, C>),
         )
         .route(
             second_factors::TOTP_CONFIRMATION,
-            post(second_factors::confirm_totp::<S, F, Z, A, R, T>),
+            post(second_factors::confirm_totp::<S, F, Z, A, R, T, P, C>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
@@ -622,11 +762,18 @@ where
         session::sign_out,
         session::verify_totp,
         recovery_code::complete,
+        passkey_sign_in::challenge,
+        passkey_sign_in::answer,
         second_factors::list,
         second_factors::begin_totp,
         second_factors::confirm_totp,
         second_factors::remove_totp,
         second_factors::issue_recovery_codes,
+        second_factors::begin_passkey,
+        second_factors::finish_passkey,
+        second_factors::remove_passkey,
+        second_factors::challenge_passkey_proof,
+        second_factors::prove_with_passkey,
         second_factor_reset::reset,
         tokens::list,
         tokens::mint,

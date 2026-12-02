@@ -4,8 +4,8 @@ use std::time::Duration;
 use vauban_identity_contract::PrincipalId;
 
 use super::{
-    IdentityStoreError, Passwords, PasswordsBusy, PendingSessions, Principals, Sessions,
-    SignInThrottle, SignedInPrincipal, TotpFactors,
+    HeldFactorKinds, IdentityStoreError, Passkeys, Passwords, PasswordsBusy, PendingSessions,
+    Principals, Sessions, SignInThrottle, SignedInPrincipal, TotpFactors, held_factor_kinds,
 };
 use crate::domain::{
     ADDRESS_POLICY, LONGEST_PASSWORD, NAME_POLICY, Password, PrincipalName, SessionSecret,
@@ -25,17 +25,18 @@ pub struct SignedIn {
     pub principal: SignedInPrincipal,
 }
 
-/// Where a right password leads: a session, or one pending the principal's second factor.
+/// Where a right password leads: a session, or one pending one of the second factors held.
 #[derive(Debug)]
 pub enum SignInStep {
     SignedIn(SignedIn),
-    SecondFactorDue(SessionSecret),
+    SecondFactorDue(SessionSecret, HeldFactorKinds),
 }
 
 /// Where a sign-in finds whether a second factor is due, and keeps the session pending it.
-pub struct SecondFactors<'a, Q, F> {
+pub struct SecondFactors<'a, Q, F, K> {
     pub pending: &'a Q,
     pub totp: &'a F,
+    pub passkeys: &'a K,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -64,7 +65,7 @@ pub async fn sign_in(
     sessions: &impl Sessions,
     passwords: &impl Passwords,
     throttle: &impl SignInThrottle,
-    second_factors: SecondFactors<'_, impl PendingSessions, impl TotpFactors>,
+    second_factors: SecondFactors<'_, impl PendingSessions, impl TotpFactors, impl Passkeys>,
     attempt: SignInAttempt<'_>,
 ) -> Result<SignInStep, SignInError> {
     let name_key = ThrottleKey::for_name(attempt.name);
@@ -90,12 +91,13 @@ pub async fn sign_in(
     throttle.forgive(&name_key).await?;
     throttle.refund(&address_key).await?;
     let secret = SessionSecret::generate();
-    if !second_factors.totp.enrolled(principal).await?.is_empty() {
+    let held = held_factor_kinds(second_factors.totp, second_factors.passkeys, principal).await?;
+    if held.holds_any() {
         second_factors
             .pending
             .open(&secret.hash(), principal)
             .await?;
-        return Ok(SignInStep::SecondFactorDue(secret));
+        return Ok(SignInStep::SecondFactorDue(secret, held));
     }
     sessions.open(&secret.hash(), principal).await?;
     Ok(SignInStep::SignedIn(SignedIn {
@@ -209,6 +211,9 @@ mod tests {
         async fn find(&self, _: &SessionHash) -> Result<Option<HeldSession>, IdentityStoreError> {
             Ok(None)
         }
+        async fn mark_second_step(&self, _: &SessionHash) -> Result<(), IdentityStoreError> {
+            Ok(())
+        }
         async fn extend(&self, _: &SessionHash) -> Result<(), IdentityStoreError> {
             Ok(())
         }
@@ -314,6 +319,7 @@ mod tests {
                 SecondFactors {
                     pending: &NoSecondFactors,
                     totp: &NoSecondFactors,
+                    passkeys: &NoSecondFactors,
                 },
                 SignInAttempt {
                     name,

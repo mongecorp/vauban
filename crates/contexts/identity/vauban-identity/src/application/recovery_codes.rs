@@ -2,7 +2,7 @@ use vauban_identity_contract::{Audit, AuditCode, Authorisation, PrincipalId};
 
 use super::{
     FreshProof, FreshProofCheck, HeldSession, IdentityStoreError, OwnCredentials,
-    OwnCredentialsError, ProofError, RecoveryCodes, SignInThrottle, TotpFactors,
+    OwnCredentialsError, Passkeys, ProofError, RecoveryCodes, SignInThrottle, TotpFactors,
 };
 use crate::domain::RecoveryCode;
 
@@ -20,7 +20,7 @@ pub enum RecoveryCodesError {
 /// before, given a fresh proof of its second factor.
 pub async fn issue_recovery_codes(
     codes: &impl RecoveryCodes,
-    proofs: &FreshProofCheck<'_, impl TotpFactors, impl SignInThrottle>,
+    proofs: &FreshProofCheck<'_, impl TotpFactors, impl Passkeys, impl SignInThrottle>,
     own: OwnCredentials<'_, impl Authorisation, impl Audit>,
     session: &HeldSession,
     proof: FreshProof<'_>,

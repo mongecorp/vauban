@@ -90,6 +90,17 @@ impl Sessions for PostgresSessions {
         }))
     }
 
+    async fn mark_second_step(&self, session: &SessionHash) -> Result<(), IdentityStoreError> {
+        sqlx::query!(
+            "UPDATE session SET second_step_at = now() WHERE identifier_hash = $1",
+            &session.0[..]
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(store_error)?;
+        Ok(())
+    }
+
     async fn extend(&self, session: &SessionHash) -> Result<(), IdentityStoreError> {
         sqlx::query!(
             "UPDATE session SET last_seen_at = now() WHERE identifier_hash = $1",

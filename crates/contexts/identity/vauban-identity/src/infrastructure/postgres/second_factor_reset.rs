@@ -23,6 +23,17 @@ impl SecondFactorReset for PostgresSecondFactorReset {
             .execute(&mut *transaction)
             .await
             .map_err(store_error)?;
+        sqlx::query!("DELETE FROM passkey WHERE principal_id = $1", principal)
+            .execute(&mut *transaction)
+            .await
+            .map_err(store_error)?;
+        sqlx::query!(
+            "DELETE FROM passkey_ceremony WHERE principal_id = $1",
+            principal
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(store_error)?;
         sqlx::query!(
             "DELETE FROM recovery_code WHERE principal_id = $1",
             principal

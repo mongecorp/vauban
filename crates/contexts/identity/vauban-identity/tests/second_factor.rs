@@ -1,5 +1,7 @@
 //! A second factor: a session pending it, and TOTP factors enrolled under the keyring.
 
+mod support;
+
 use std::net::SocketAddr;
 use std::time::SystemTime;
 
@@ -9,20 +11,25 @@ use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use support::SoftPasskey;
 use tower::ServiceExt;
 use vauban_identity::application::{
     LocalAuthorisation, appoint_install_administrator, bootstrap_principal,
-    close_ended_pending_sessions, reseal_totp_secrets,
+    close_ended_passkey_ceremonies, close_ended_pending_sessions, reseal_totp_secrets,
 };
-use vauban_identity::domain::{Password, SessionLifetime, TimeStep, TotpKeyring, TotpSecret};
+use vauban_identity::domain::{
+    PasskeyRelyingParty, Password, SessionLifetime, TimeStep, TotpKeyring, TotpSecret,
+};
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::http::{
-    self, RecoveryApi, SecondFactorResetApi, SecondFactorsApi, SessionApi, TrustedProxies,
+    self, PasskeySignInApi, RecoveryApi, SecondFactorResetApi, SecondFactorsApi, SessionApi,
+    TrustedProxies,
 };
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
-    PostgresGrants, PostgresPendingSessions, PostgresPrincipals, PostgresRecoveryCodes,
-    PostgresSecondFactorReset, PostgresSessions, PostgresSignInThrottle, PostgresTotpFactors,
+    PostgresGrants, PostgresPasskeyCeremonies, PostgresPasskeys, PostgresPendingSessions,
+    PostgresPrincipals, PostgresRecoveryCodes, PostgresSecondFactorReset, PostgresSessions,
+    PostgresSignInThrottle, PostgresTotpFactors,
 };
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -70,7 +77,14 @@ struct Install {
 }
 
 async fn install_with(keys: &str) -> Install {
+    install_with_settings(keys, Some(ORIGIN)).await
+}
+
+async fn install_with_settings(keys: &str, public_url: Option<&str>) -> Install {
     let pool = pool().await;
+    let relying_party = || -> Option<PasskeyRelyingParty> {
+        public_url.map(|url| url.parse().expect("a valid public URL"))
+    };
     let audit = connect("VAUBAN_AUDIT_DATABASE_URL", AUDIT_WRITER).await;
     let keyring: TotpKeyring = keys.parse().unwrap();
     let sessions = SessionApi::new(
@@ -84,6 +98,7 @@ async fn install_with(keys: &str) -> Install {
     .challenging_second_factors(
         PostgresPendingSessions::new(pool.clone()),
         PostgresTotpFactors::new(pool.clone()),
+        PostgresPasskeys::new(pool.clone()),
         keyring.clone(),
     );
     let second_factors = SecondFactorsApi::new(
@@ -93,6 +108,21 @@ async fn install_with(keys: &str) -> Install {
         keyring,
         PostgresRecoveryCodes::new(pool.clone()),
         PostgresSignInThrottle::new(pool.clone()),
+        LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+        PostgresAudit::new(audit.clone()),
+    )
+    .enrolling_passkeys(
+        PostgresPasskeys::new(pool.clone()),
+        PostgresPasskeyCeremonies::new(pool.clone()),
+        relying_party(),
+    );
+    let passkey_sign_in = PasskeySignInApi::new(
+        PostgresPendingSessions::new(pool.clone()),
+        PostgresSessions::new(pool.clone()),
+        PostgresSignInThrottle::new(pool.clone()),
+        PostgresPasskeys::new(pool.clone()),
+        PostgresPasskeyCeremonies::new(pool.clone()),
+        relying_party(),
         LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
         PostgresAudit::new(audit.clone()),
     );
@@ -116,6 +146,7 @@ async fn install_with(keys: &str) -> Install {
         app: http::router(sessions)
             .merge(http::second_factors_router(second_factors))
             .merge(http::recovery_router(recovery))
+            .merge(http::passkey_sign_in_router(passkey_sign_in))
             .merge(http::second_factor_reset_router(reset)),
         pool,
         audit,
@@ -1354,4 +1385,747 @@ async fn within_five_minutes_of_a_recovery_code_sign_in_a_new_phone_is_enrolled(
     let session = recover(&install, &pending, &codes[0]).await.cookie.unwrap();
     let begun = begin_enrolment(&install, &session, None).await;
     assert_eq!(begun.status, StatusCode::CREATED, "{}", begun.body);
+}
+
+const ORIGIN: &str = "https://vauban.example";
+
+async fn begin_passkey(install: &Install, session: &str, code: Option<&str>) -> Answer {
+    let body = code.map(|code| json!({ "code": code }));
+    send(
+        install,
+        request("POST", "/api/second-factors/passkeys", Some(session), body),
+    )
+    .await
+}
+
+async fn finish_passkey(install: &Install, session: &str, credential: Value) -> Answer {
+    send(
+        install,
+        request(
+            "POST",
+            "/api/second-factors/passkeys/registration",
+            Some(session),
+            Some(credential),
+        ),
+    )
+    .await
+}
+
+/// Enrols the software passkey for the principal the session belongs to.
+async fn enrol_passkey(install: &Install, session: &str, passkey: &SoftPasskey) -> Answer {
+    let begun = begin_passkey(install, session, None).await;
+    assert_eq!(begun.status, StatusCode::OK, "{}", begun.body);
+    let credential = passkey.register(&begun.body["options"], ORIGIN);
+    finish_passkey(install, session, credential).await
+}
+
+/// A principal holding a passkey, still signed in by password alone: its name, session and key.
+async fn principal_with_passkey(install: &Install) -> (String, String, SoftPasskey) {
+    let name = principal(install).await;
+    let session = signed_in(install, &name).await;
+    let passkey = SoftPasskey::counting();
+    let enrolled = enrol_passkey(install, &session, &passkey).await;
+    assert_eq!(enrolled.status, StatusCode::CREATED, "{}", enrolled.body);
+    (name, session, passkey)
+}
+
+#[tokio::test]
+async fn beginning_a_passkey_enrolment_asks_for_user_verification_and_no_attestation() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    let begun = begin_passkey(&install, &session, None).await;
+    assert_eq!(begun.status, StatusCode::OK, "{}", begun.body);
+    let options = &begun.body["options"]["publicKey"];
+    assert_eq!(
+        (
+            &options["rp"]["id"],
+            &options["authenticatorSelection"]["userVerification"],
+            &options["attestation"],
+        ),
+        (&json!("vauban.example"), &json!("required"), &json!("none"))
+    );
+    assert_eq!(
+        begun.body["finish"],
+        json!({ "method": "POST", "href": "/api/second-factors/passkeys/registration" })
+    );
+}
+
+#[tokio::test]
+async fn a_passkey_is_enrolled_and_listed() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    let enrolled = enrol_passkey(&install, &session, &SoftPasskey::counting()).await;
+    assert_eq!(enrolled.status, StatusCode::CREATED, "{}", enrolled.body);
+    let listed = list_factors(&install, &session).await;
+    assert_eq!(listed.body["passkeys"][0]["id"], enrolled.body["id"]);
+    assert_eq!(
+        listed.body["enrolPasskey"],
+        json!({ "method": "POST", "href": "/api/second-factors/passkeys" })
+    );
+}
+
+#[tokio::test]
+async fn a_passkey_that_does_not_verify_its_user_is_refused() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    let passkey = SoftPasskey::not_verifying_its_user();
+    let refused = enrol_passkey(&install, &session, &passkey).await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused.body["type"], "urn:vauban:problem:passkey-refused");
+}
+
+#[tokio::test]
+async fn a_registration_made_for_another_origin_is_refused() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    let begun = begin_passkey(&install, &session, None).await;
+    let credential =
+        SoftPasskey::counting().register(&begun.body["options"], "https://elsewhere.example");
+    let refused = finish_passkey(&install, &session, credential).await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn a_registration_ceremony_is_used_once() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    let begun = begin_passkey(&install, &session, None).await;
+    let passkey = SoftPasskey::counting();
+    let credential = passkey.register(&begun.body["options"], ORIGIN);
+    finish_passkey(&install, &session, credential.clone()).await;
+    let again = finish_passkey(&install, &session, credential).await;
+    assert_eq!(again.status, StatusCode::NOT_FOUND);
+    assert_eq!(again.body["type"], "urn:vauban:problem:no-passkey-ceremony");
+}
+
+#[tokio::test]
+async fn a_registration_ceremony_belongs_to_the_session_that_began_it() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let first = signed_in(&install, &name).await;
+    let second = signed_in(&install, &name).await;
+    let begun = begin_passkey(&install, &first, None).await;
+    let credential = SoftPasskey::counting().register(&begun.body["options"], ORIGIN);
+    let refused = finish_passkey(&install, &second, credential).await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND);
+}
+
+/// Ages the principal's passkey ceremonies as the migration role: the application never updates
+/// one's age.
+async fn age_passkey_ceremonies(name: &str, age: &str) {
+    let url =
+        std::env::var("VAUBAN_MIGRATION_DATABASE_URL").unwrap_or_else(|_| MIGRATION.to_owned());
+    let pool = PgPool::connect(&url)
+        .await
+        .expect("the migration role connects");
+    sqlx::query(
+        "UPDATE vauban.passkey_ceremony SET created_at = now() - $2::interval
+         WHERE principal_id = (SELECT id FROM vauban.principal WHERE name = $1)",
+    )
+    .bind(name)
+    .bind(age)
+    .execute(&pool)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_registration_ceremony_ends_after_five_minutes() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    let begun = begin_passkey(&install, &session, None).await;
+    let credential = SoftPasskey::counting().register(&begun.body["options"], ORIGIN);
+    age_passkey_ceremonies(&name, "5 minutes").await;
+    let refused = finish_passkey(&install, &session, credential).await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn maintenance_closes_the_passkey_ceremonies_past_five_minutes() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    begin_passkey(&install, &session, None).await;
+    age_passkey_ceremonies(&name, "5 minutes").await;
+    close_ended_passkey_ceremonies(&PostgresPasskeyCeremonies::new(install.pool.clone()))
+        .await
+        .unwrap();
+    let (left,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM passkey_ceremony
+         WHERE principal_id = (SELECT id FROM principal WHERE name = $1)",
+    )
+    .bind(&name)
+    .fetch_one(&install.pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[tokio::test]
+async fn a_registration_excludes_the_passkeys_the_principal_holds() {
+    let install = install().await;
+    let (name, enrolled) = principal_with_totp(&install).await;
+    let session = signed_in_through_totp(&install, &name, &enrolled).await;
+    let passkey = SoftPasskey::counting();
+    enrol_passkey(&install, &session, &passkey).await;
+    let begun = begin_passkey(&install, &session, None).await;
+    let excluded = &begun.body["options"]["publicKey"]["excludeCredentials"];
+    assert_eq!(excluded[0]["id"], passkey.credential_id_text());
+}
+
+#[tokio::test]
+async fn enrolling_a_passkey_beside_a_factor_needs_a_fresh_proof() {
+    let install = install().await;
+    let (session, enrolled) = signed_in_with_totp(&install).await;
+    let refused = begin_passkey(&install, &session, None).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    let code = code_for_the_step_after(&enrolled.secret, SystemTime::now());
+    let begun = begin_passkey(&install, &session, Some(&code)).await;
+    assert_eq!(begun.status, StatusCode::OK, "{}", begun.body);
+}
+
+#[tokio::test]
+async fn a_principal_holding_only_a_passkey_proves_it_before_enrolling_a_totp_factor() {
+    let install = install().await;
+    let (_, session, _) = principal_with_passkey(&install).await;
+    let refused = begin_enrolment(&install, &session, None).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert!(refused.body["affordances"].get("proveWithTotp").is_none());
+}
+
+#[tokio::test]
+async fn a_principal_holding_only_a_passkey_proves_it_before_issuing_recovery_codes() {
+    let install = install().await;
+    let (_, session, _) = principal_with_passkey(&install).await;
+    let refused = issue_recovery_codes(&install, &session).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn without_a_public_url_passkeys_are_unavailable() {
+    let install = install_with_settings(NEW_KEY, None).await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    let begun = begin_passkey(&install, &session, None).await;
+    assert_eq!(begun.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(begun.body["type"], "urn:vauban:problem:passkey-unavailable");
+}
+
+#[tokio::test]
+async fn a_reset_removes_the_principal_s_passkeys() {
+    let install = install().await;
+    let (name, _, _) = principal_with_passkey(&install).await;
+    let (_, administrator) = administrator(&install).await;
+    reset(&install, Some(&administrator), &name).await;
+    let session = signed_in(&install, &name).await;
+    let listed = list_factors(&install, &session).await;
+    assert_eq!(listed.body["passkeys"], json!([]));
+}
+
+#[tokio::test]
+async fn enrolling_a_passkey_is_audited_as_the_principal_writing_its_own_credentials() {
+    let install = install().await;
+    let (name, _, _) = principal_with_passkey(&install).await;
+    assert_eq!(
+        audited(&install, &name).await,
+        [written_by_itself("passkey_enrolled")]
+    );
+}
+
+async fn remove_passkey(install: &Install, session: &str, id: &Value) -> Answer {
+    let uri = format!("/api/second-factors/passkeys/{}", id.as_str().unwrap());
+    send(install, request("DELETE", &uri, Some(session), None)).await
+}
+
+/// A principal holding a TOTP factor and a passkey, in a session fresh from its TOTP second
+/// step: the session, and the passkey's id.
+async fn fresh_with_totp_and_passkey(install: &Install) -> (String, String, Value) {
+    let (name, enrolled) = principal_with_totp(install).await;
+    let session = signed_in_through_totp(install, &name, &enrolled).await;
+    let passkey = enrol_passkey(install, &session, &SoftPasskey::counting()).await;
+    (name, session, passkey.body["id"].clone())
+}
+
+#[tokio::test]
+async fn each_passkey_is_listed_with_how_to_remove_it() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    let enrolled = enrol_passkey(&install, &session, &SoftPasskey::counting()).await;
+    let listed = list_factors(&install, &session).await;
+    let id = enrolled.body["id"].as_str().unwrap();
+    assert_eq!(
+        listed.body["passkeys"][0]["remove"],
+        json!({ "method": "DELETE", "href": format!("/api/second-factors/passkeys/{id}") })
+    );
+}
+
+#[tokio::test]
+async fn within_five_minutes_of_the_second_step_a_passkey_is_removed() {
+    let install = install().await;
+    let (_, session, id) = fresh_with_totp_and_passkey(&install).await;
+    let removed = remove_passkey(&install, &session, &id).await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.body);
+    let listed = list_factors(&install, &session).await;
+    assert_eq!(listed.body["passkeys"], json!([]));
+}
+
+#[tokio::test]
+async fn removing_a_passkey_without_a_fresh_proof_is_refused() {
+    let install = install().await;
+    let (_, session, _) = principal_with_passkey(&install).await;
+    let listed = list_factors(&install, &session).await;
+    let id = listed.body["passkeys"][0]["id"].clone();
+    let refused = remove_passkey(&install, &session, &id).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    let listed = list_factors(&install, &session).await;
+    assert_eq!(listed.body["passkeys"][0]["id"], id);
+}
+
+#[tokio::test]
+async fn a_principal_cannot_remove_another_s_passkey() {
+    let install = install().await;
+    let (_, _, id) = fresh_with_totp_and_passkey(&install).await;
+    let other = signed_in(&install, &principal(&install).await).await;
+    let refused = remove_passkey(&install, &other, &id).await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn removing_a_passkey_is_audited_as_the_principal_writing_its_own_credentials() {
+    let install = install().await;
+    let (name, session, id) = fresh_with_totp_and_passkey(&install).await;
+    remove_passkey(&install, &session, &id).await;
+    let recorded = audited(&install, &name).await;
+    assert_eq!(recorded.last(), Some(&written_by_itself("passkey_removed")));
+}
+
+/// Asks the pending session's passkey challenge, and answers its options.
+async fn passkey_challenge(install: &Install, pending: &str) -> Answer {
+    send(
+        install,
+        request(
+            "POST",
+            "/api/session/passkey-challenge",
+            Some(pending),
+            None,
+        ),
+    )
+    .await
+}
+
+async fn answer_passkey(install: &Install, pending: &str, assertion: Value) -> Answer {
+    send(
+        install,
+        request(
+            "POST",
+            "/api/session/passkey",
+            Some(pending),
+            Some(assertion),
+        ),
+    )
+    .await
+}
+
+/// Signs in through the passkey second step, answering the challenge from `origin`.
+async fn sign_in_with_passkey_from(
+    install: &Install,
+    name: &str,
+    passkey: &mut SoftPasskey,
+    origin: &str,
+) -> Answer {
+    let pending = sign_in(install, name).await.cookie.unwrap();
+    let challenge = passkey_challenge(install, &pending).await;
+    assert_eq!(challenge.status, StatusCode::OK, "{}", challenge.body);
+    let assertion = passkey.assert(&challenge.body["options"], origin);
+    answer_passkey(install, &pending, assertion).await
+}
+
+async fn sign_in_with_passkey(install: &Install, name: &str, passkey: &mut SoftPasskey) -> Answer {
+    sign_in_with_passkey_from(install, name, passkey, ORIGIN).await
+}
+
+/// A principal holding the passkey given, signed out: its name.
+async fn principal_holding(install: &Install, passkey: &SoftPasskey) -> String {
+    let name = principal(install).await;
+    let session = signed_in(install, &name).await;
+    let enrolled = enrol_passkey(install, &session, passkey).await;
+    assert_eq!(enrolled.status, StatusCode::CREATED, "{}", enrolled.body);
+    name
+}
+
+#[tokio::test]
+async fn a_principal_holding_only_a_passkey_is_left_pending_it() {
+    let install = install().await;
+    let (name, _, _) = principal_with_passkey(&install).await;
+    let pending = sign_in(&install, &name).await;
+    assert_eq!(pending.status, StatusCode::ACCEPTED);
+    assert_eq!(
+        pending.body["affordances"]["usePasskey"],
+        json!({ "method": "POST", "href": "/api/session/passkey-challenge" })
+    );
+    assert!(pending.body["affordances"].get("verifyTotp").is_none());
+}
+
+#[tokio::test]
+async fn the_challenge_offers_the_principal_s_passkeys_and_where_to_answer() {
+    let install = install().await;
+    let passkey = SoftPasskey::counting();
+    let name = principal_holding(&install, &passkey).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let challenge = passkey_challenge(&install, &pending).await;
+    let options = &challenge.body["options"]["publicKey"];
+    assert_eq!(
+        (
+            &options["allowCredentials"][0]["id"],
+            &options["userVerification"]
+        ),
+        (&json!(passkey.credential_id_text()), &json!("required"))
+    );
+    assert_eq!(
+        challenge.body["verify"],
+        json!({ "method": "POST", "href": "/api/session/passkey" })
+    );
+}
+
+#[tokio::test]
+async fn a_passkey_completes_the_session_under_a_new_secret() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let name = principal_holding(&install, &passkey).await;
+    let completed = sign_in_with_passkey(&install, &name, &mut passkey).await;
+    assert_eq!(completed.status, StatusCode::CREATED, "{}", completed.body);
+    let session = completed.cookie.unwrap();
+    assert_eq!(
+        read_session(&install, &session).await.status,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn a_counter_that_goes_backwards_refuses_the_sign_in() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let name = principal_holding(&install, &passkey).await;
+    sign_in_with_passkey(&install, &name, &mut passkey).await;
+    sign_in_with_passkey(&install, &name, &mut passkey).await;
+    passkey.rewind_to(0);
+    let refused = sign_in_with_passkey(&install, &name, &mut passkey).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        refused.body["type"],
+        "urn:vauban:problem:second-factor-refused"
+    );
+}
+
+#[tokio::test]
+async fn two_sign_ins_answered_with_the_same_counter_complete_once() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let name = principal_holding(&install, &passkey).await;
+    let first = sign_in(&install, &name).await.cookie.unwrap();
+    let second = sign_in(&install, &name).await.cookie.unwrap();
+    let first_challenge = passkey_challenge(&install, &first).await;
+    let second_challenge = passkey_challenge(&install, &second).await;
+    let first_answer = passkey.assert(&first_challenge.body["options"], ORIGIN);
+    passkey.rewind_to(0);
+    let second_answer = passkey.assert(&second_challenge.body["options"], ORIGIN);
+    let completed = answer_passkey(&install, &first, first_answer).await;
+    let refused = answer_passkey(&install, &second, second_answer).await;
+    assert_eq!(
+        (completed.status, refused.status),
+        (StatusCode::CREATED, StatusCode::UNAUTHORIZED)
+    );
+}
+
+#[tokio::test]
+async fn an_authenticator_that_never_counts_signs_in_again_and_again() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::never_counting();
+    let name = principal_holding(&install, &passkey).await;
+    let first = sign_in_with_passkey(&install, &name, &mut passkey).await;
+    let second = sign_in_with_passkey(&install, &name, &mut passkey).await;
+    assert_eq!(
+        (first.status, second.status),
+        (StatusCode::CREATED, StatusCode::CREATED)
+    );
+}
+
+#[tokio::test]
+async fn an_answer_that_does_not_verify_the_user_is_refused() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let name = principal_holding(&install, &passkey).await;
+    passkey.stop_verifying_its_user();
+    let refused = sign_in_with_passkey(&install, &name, &mut passkey).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn an_answer_made_for_another_origin_is_refused() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let name = principal_holding(&install, &passkey).await;
+    let refused =
+        sign_in_with_passkey_from(&install, &name, &mut passkey, "https://elsewhere.example").await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn another_principal_s_passkey_is_refused() {
+    let install = install().await;
+    let mut theirs = SoftPasskey::counting();
+    principal_holding(&install, &theirs).await;
+    let name = principal_holding(&install, &SoftPasskey::counting()).await;
+    let refused = sign_in_with_passkey(&install, &name, &mut theirs).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_passkey_challenge_is_answered_once() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let name = principal_holding(&install, &passkey).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let challenge = passkey_challenge(&install, &pending).await;
+    let wrong = SoftPasskey::counting().assert(&challenge.body["options"], ORIGIN);
+    answer_passkey(&install, &pending, wrong).await;
+    let right = passkey.assert(&challenge.body["options"], ORIGIN);
+    let refused = answer_passkey(&install, &pending, right).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_passkey_challenge_belongs_to_the_pending_session_that_asked_it() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let name = principal_holding(&install, &passkey).await;
+    let asked = sign_in(&install, &name).await.cookie.unwrap();
+    let other = sign_in(&install, &name).await.cookie.unwrap();
+    let challenge = passkey_challenge(&install, &asked).await;
+    let answer = passkey.assert(&challenge.body["options"], ORIGIN);
+    let refused = answer_passkey(&install, &other, answer).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_passkey_challenge_ends_after_five_minutes() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let name = principal_holding(&install, &passkey).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let challenge = passkey_challenge(&install, &pending).await;
+    age_passkey_ceremonies(&name, "5 minutes").await;
+    let answer = passkey.assert(&challenge.body["options"], ORIGIN);
+    let refused = answer_passkey(&install, &pending, answer).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn after_five_wrong_codes_a_passkey_waits_too() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let name = principal_holding(&install, &passkey).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let challenge = passkey_challenge(&install, &pending).await;
+    for _ in 0..5 {
+        complete(&install, &pending, "000000").await;
+    }
+    let answer = passkey.assert(&challenge.body["options"], ORIGIN);
+    let throttled = answer_passkey(&install, &pending, answer).await;
+    assert_eq!(throttled.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn signing_in_with_a_passkey_is_audited_as_the_principal_writing_its_own_credentials() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let name = principal_holding(&install, &passkey).await;
+    sign_in_with_passkey(&install, &name, &mut passkey).await;
+    assert_eq!(
+        audited(&install, &name).await,
+        [
+            written_by_itself("passkey_enrolled"),
+            written_by_itself("passkey_used")
+        ]
+    );
+}
+
+#[tokio::test]
+async fn within_five_minutes_of_a_passkey_second_step_no_further_proof_is_asked() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let name = principal_holding(&install, &passkey).await;
+    let session = sign_in_with_passkey(&install, &name, &mut passkey)
+        .await
+        .cookie
+        .unwrap();
+    let issued = issue_recovery_codes(&install, &session).await;
+    assert_eq!(issued.status, StatusCode::CREATED, "{}", issued.body);
+}
+
+async fn passkey_proof_challenge(install: &Install, session: &str) -> Answer {
+    send(
+        install,
+        request(
+            "POST",
+            "/api/second-factors/passkey-proof-challenge",
+            Some(session),
+            None,
+        ),
+    )
+    .await
+}
+
+async fn prove_with_passkey(install: &Install, session: &str, passkey: &mut SoftPasskey) -> Answer {
+    let challenge = passkey_proof_challenge(install, session).await;
+    assert_eq!(challenge.status, StatusCode::OK, "{}", challenge.body);
+    assert_eq!(
+        challenge.body["verify"],
+        json!({ "method": "POST", "href": "/api/second-factors/passkey-proof" })
+    );
+    let assertion = passkey.assert(&challenge.body["options"], ORIGIN);
+    send(
+        install,
+        request(
+            "POST",
+            "/api/second-factors/passkey-proof",
+            Some(session),
+            Some(assertion),
+        ),
+    )
+    .await
+}
+
+/// A session past its five-minute window, of a principal signed in through a passkey second
+/// step.
+async fn stale_session_through_passkey(install: &Install, passkey: &mut SoftPasskey) -> String {
+    let name = principal_holding(install, passkey).await;
+    let session = sign_in_with_passkey(install, &name, passkey)
+        .await
+        .cookie
+        .unwrap();
+    age_second_step(&name, "6 minutes").await;
+    session
+}
+
+#[tokio::test]
+async fn a_change_refused_for_want_of_proof_offers_the_passkey_to_prove_it() {
+    let install = install().await;
+    let session = stale_session_through_passkey(&install, &mut SoftPasskey::counting()).await;
+    let refused = issue_recovery_codes(&install, &session).await;
+    assert_eq!(
+        refused.body["affordances"]["proveWithPasskey"],
+        json!({ "method": "POST", "href": "/api/second-factors/passkey-proof-challenge" })
+    );
+}
+
+#[tokio::test]
+async fn a_change_refused_to_a_totp_holder_offers_no_passkey() {
+    let install = install().await;
+    let (session, _) = signed_in_with_totp(&install).await;
+    let refused = issue_recovery_codes(&install, &session).await;
+    assert!(
+        refused.body["affordances"]
+            .get("proveWithPasskey")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn a_passkey_proves_the_second_factor_for_the_next_five_minutes() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let session = stale_session_through_passkey(&install, &mut passkey).await;
+    let proven = prove_with_passkey(&install, &session, &mut passkey).await;
+    assert_eq!(proven.status, StatusCode::NO_CONTENT, "{}", proven.body);
+    let issued = issue_recovery_codes(&install, &session).await;
+    assert_eq!(issued.status, StatusCode::CREATED, "{}", issued.body);
+}
+
+#[tokio::test]
+async fn a_passkey_that_does_not_verify_the_user_proves_nothing() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let session = stale_session_through_passkey(&install, &mut passkey).await;
+    passkey.stop_verifying_its_user();
+    let refused = prove_with_passkey(&install, &session, &mut passkey).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        refused.body["type"],
+        "urn:vauban:problem:second-factor-refused"
+    );
+    let issued = issue_recovery_codes(&install, &session).await;
+    assert_eq!(issued.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_passkey_proof_challenge_belongs_to_the_session_that_asked_it() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let name = principal_holding(&install, &passkey).await;
+    let asked = sign_in_with_passkey(&install, &name, &mut passkey)
+        .await
+        .cookie
+        .unwrap();
+    let other = sign_in_with_passkey(&install, &name, &mut passkey)
+        .await
+        .cookie
+        .unwrap();
+    age_second_step(&name, "6 minutes").await;
+    let challenge = passkey_proof_challenge(&install, &asked).await;
+    let assertion = passkey.assert(&challenge.body["options"], ORIGIN);
+    let refused = send(
+        &install,
+        request(
+            "POST",
+            "/api/second-factors/passkey-proof",
+            Some(&other),
+            Some(assertion),
+        ),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn proving_with_a_passkey_shares_the_throttle_of_the_second_step() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let session = stale_session_through_passkey(&install, &mut passkey).await;
+    for _ in 0..5 {
+        send(
+            &install,
+            request(
+                "POST",
+                "/api/second-factors/recovery-codes",
+                Some(&session),
+                Some(json!({ "code": "000000" })),
+            ),
+        )
+        .await;
+    }
+    let throttled = prove_with_passkey(&install, &session, &mut passkey).await;
+    assert_eq!(throttled.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn proving_with_a_passkey_is_audited_as_the_principal_writing_its_own_credentials() {
+    let install = install().await;
+    let mut passkey = SoftPasskey::counting();
+    let name = principal_holding(&install, &passkey).await;
+    let session = sign_in_with_passkey(&install, &name, &mut passkey)
+        .await
+        .cookie
+        .unwrap();
+    age_second_step(&name, "6 minutes").await;
+    prove_with_passkey(&install, &session, &mut passkey).await;
+    let recorded = audited(&install, &name).await;
+    assert_eq!(
+        recorded,
+        [
+            written_by_itself("passkey_enrolled"),
+            written_by_itself("passkey_used"),
+            written_by_itself("passkey_used")
+        ]
+    );
 }
