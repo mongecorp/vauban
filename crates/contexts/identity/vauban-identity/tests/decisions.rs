@@ -41,13 +41,17 @@ impl Cast {
             (CaseActor::Anonymous, PrincipalId::ANONYMOUS),
             (CaseActor::System, PrincipalId::SYSTEM),
         ])
-        .collect();
+        .collect::<HashMap<_, _>>();
         let repository = || Resource::repository(uuid::Uuid::now_v7());
         let resources = HashMap::from([
             (CaseResource::Staging, repository()),
             (CaseResource::Releases, repository()),
             (CaseResource::Public, repository()),
             (CaseResource::Install, Resource::install()),
+            (
+                CaseResource::DeveloperPrincipal,
+                Resource::principal(actors[&CaseActor::Developer]),
+            ),
         ]);
         Self { actors, resources }
     }
