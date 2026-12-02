@@ -5,6 +5,7 @@ mod password;
 mod principal_name;
 mod session_lifetime;
 mod session_secret;
+mod sign_up;
 mod throttle;
 mod token;
 mod token_secret;
@@ -18,7 +19,8 @@ pub use password::{Password, PasswordHash};
 pub use principal_name::{InvalidPrincipalName, PrincipalName};
 pub use session_lifetime::SessionLifetime;
 pub use session_secret::{SessionHash, SessionSecret};
-pub use throttle::{ADDRESS_POLICY, NAME_POLICY, ThrottleKey, ThrottlePolicy};
+pub use sign_up::{PENDING_SIGN_UP_CEILING, SIGN_UP_REQUEST_LIFETIME};
+pub use throttle::{ADDRESS_POLICY, NAME_POLICY, SIGN_UP_POLICY, ThrottleKey, ThrottlePolicy};
 pub use token::{
     InvalidToken, InvalidTokenName, LONGEST_TOKEN_LIFETIME, TokenKind, TokenName, TokenScope,
     TokenTerms,

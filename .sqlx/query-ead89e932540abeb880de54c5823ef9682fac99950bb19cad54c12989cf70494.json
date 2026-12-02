@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM principal WHERE id IN (\n                 SELECT principal_id FROM sign_up_request\n                 WHERE requested_at <= now() - make_interval(secs => $1::bigint)\n             )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ead89e932540abeb880de54c5823ef9682fac99950bb19cad54c12989cf70494"
+}
