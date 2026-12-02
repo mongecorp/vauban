@@ -918,3 +918,60 @@ async fn accepting_an_invitation_leaves_the_session_pending_enrolment_when_one_i
         enrolment_due(StatusCode::UNAUTHORIZED)
     );
 }
+
+#[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
+struct OwnCredentialsWritten {
+    code: String,
+    action: String,
+    outcome: String,
+    actor_is_the_principal: bool,
+}
+
+/// What is recorded about the principal's own credentials.
+async fn own_credentials_of(install: &Install, name: &str) -> Vec<OwnCredentialsWritten> {
+    let (principal,): (uuid::Uuid,) = sqlx::query_as("SELECT id FROM principal WHERE name = $1")
+        .bind(name)
+        .fetch_one(&install.pool)
+        .await
+        .unwrap();
+    sqlx::query_as(
+        "SELECT code, action, outcome, actor = principal AS actor_is_the_principal
+         FROM audit_record WHERE principal = $1 AND repository IS NULL ORDER BY recorded_at",
+    )
+    .bind(principal)
+    .fetch_all(&install.audit)
+    .await
+    .unwrap()
+}
+
+fn written_by_itself(code: &str) -> OwnCredentialsWritten {
+    OwnCredentialsWritten {
+        code: code.to_owned(),
+        action: "write".to_owned(),
+        outcome: "permitted".to_owned(),
+        actor_is_the_principal: true,
+    }
+}
+
+#[tokio::test]
+async fn a_code_enrolled_from_a_pending_session_is_audited_as_the_principal_writing_its_own() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    enrolled_by_totp(&install, &name).await;
+    assert_eq!(
+        own_credentials_of(&install, &name).await,
+        [written_by_itself("totp_enrolled")]
+    );
+}
+
+#[tokio::test]
+async fn a_passkey_enrolled_from_a_pending_session_is_audited_as_the_principal_writing_its_own() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    register_from(&install, &pending, &SoftPasskey::counting(), ORIGIN).await;
+    assert_eq!(
+        own_credentials_of(&install, &name).await,
+        [written_by_itself("passkey_enrolled")]
+    );
+}
