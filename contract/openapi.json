@@ -1021,6 +1021,85 @@
         }
       }
     },
+    "/api/session/recovery-code": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Completes the pending session with one of the principal's recovery codes, used up by it.",
+        "operationId": "complete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TypedRecoveryCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Signed in; the recovery code is used up",
+            "headers": {
+              "set-cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The session cookie, under a new secret"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session pending, or the code is not right",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts on the principal; the pending session has ended",
+            "headers": {
+              "retry-after": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/session/totp": {
       "post": {
         "tags": [
@@ -1822,10 +1901,14 @@
         "type": "object",
         "required": [
           "verifyTotp",
+          "useRecoveryCode",
           "signOut"
         ],
         "properties": {
           "signOut": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "useRecoveryCode": {
             "$ref": "#/components/schemas/Affordance"
           },
           "verifyTotp": {
@@ -2268,6 +2351,18 @@
           },
           "remove": {
             "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "TypedRecoveryCode": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "abcd-efgh-ijkm-npqr"
           }
         }
       },

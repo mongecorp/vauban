@@ -102,4 +102,8 @@ impl RecoveryCodes for NoSecondFactors {
     async fn left(&self, _: PrincipalId) -> Result<u64, IdentityStoreError> {
         Ok(0)
     }
+
+    async fn take(&self, _: PrincipalId, _: &RecoveryCodeHash) -> Result<bool, IdentityStoreError> {
+        Ok(false)
+    }
 }

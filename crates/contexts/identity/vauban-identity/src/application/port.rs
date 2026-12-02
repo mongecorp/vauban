@@ -190,6 +190,13 @@ pub trait RecoveryCodes: Send + Sync {
         &self,
         principal: PrincipalId,
     ) -> impl Future<Output = Result<u64, IdentityStoreError>> + Send;
+
+    /// Uses up the principal's code of that hash; answers whether it held one.
+    fn take(
+        &self,
+        principal: PrincipalId,
+        code: &RecoveryCodeHash,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
 }
 
 /// Where TOTP factors are kept, each with its secret sealed; one enrolled once its first code is

@@ -16,7 +16,9 @@ use vauban_identity::application::{
 };
 use vauban_identity::domain::{Password, SessionLifetime, TimeStep, TotpKeyring, TotpSecret};
 use vauban_identity::infrastructure::audit::PostgresAudit;
-use vauban_identity::infrastructure::http::{self, SecondFactorsApi, SessionApi, TrustedProxies};
+use vauban_identity::infrastructure::http::{
+    self, RecoveryApi, SecondFactorsApi, SessionApi, TrustedProxies,
+};
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
     PostgresGrants, PostgresPendingSessions, PostgresPrincipals, PostgresRecoveryCodes,
@@ -93,8 +95,18 @@ async fn install_with(keys: &str) -> Install {
         LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
         PostgresAudit::new(audit.clone()),
     );
+    let recovery = RecoveryApi::new(
+        PostgresPendingSessions::new(pool.clone()),
+        PostgresSessions::new(pool.clone()),
+        PostgresSignInThrottle::new(pool.clone()),
+        PostgresRecoveryCodes::new(pool.clone()),
+        LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+        PostgresAudit::new(audit.clone()),
+    );
     Install {
-        app: http::router(sessions).merge(http::second_factors_router(second_factors)),
+        app: http::router(sessions)
+            .merge(http::second_factors_router(second_factors))
+            .merge(http::recovery_router(recovery)),
         pool,
         audit,
         client: a_client_of_its_own(),
@@ -280,6 +292,7 @@ async fn the_right_password_of_a_principal_with_a_factor_leaves_the_session_pend
         pending.body["affordances"],
         json!({
             "verifyTotp": { "method": "POST", "href": "/api/session/totp" },
+            "useRecoveryCode": { "method": "POST", "href": "/api/session/recovery-code" },
             "signOut": { "method": "DELETE", "href": "/api/session" }
         })
     );
@@ -807,5 +820,155 @@ async fn issuing_recovery_codes_is_audited_as_the_principal_writing_its_own_cred
     assert_eq!(
         audited(&install, &name).await,
         [written_by_itself("recovery_codes_issued")]
+    );
+}
+
+/// A principal holding a TOTP factor and a set of recovery codes, signed out again.
+async fn principal_with_recovery_codes(install: &Install) -> (String, Vec<String>) {
+    let name = principal(install).await;
+    let session = signed_in(install, &name).await;
+    enrol(install, &session).await;
+    let codes = codes_in(&issue_recovery_codes(install, &session).await);
+    (name, codes)
+}
+
+async fn recover(install: &Install, pending: &str, code: &str) -> Answer {
+    send(
+        install,
+        request(
+            "POST",
+            "/api/session/recovery-code",
+            Some(pending),
+            Some(json!({ "code": code })),
+        ),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_recovery_code_completes_the_session_under_a_new_secret() {
+    let install = install().await;
+    let (name, codes) = principal_with_recovery_codes(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let completed = recover(&install, &pending, &codes[0]).await;
+    assert_eq!(completed.status, StatusCode::CREATED, "{}", completed.body);
+    let session = completed.cookie.unwrap();
+    assert_ne!(session, pending);
+    assert_eq!(
+        read_session(&install, &session).await.status,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn a_recovery_code_signs_in_once() {
+    let install = install().await;
+    let (name, codes) = principal_with_recovery_codes(&install).await;
+    let first = sign_in(&install, &name).await.cookie.unwrap();
+    recover(&install, &first, &codes[0]).await;
+    let second = sign_in(&install, &name).await.cookie.unwrap();
+    let refused = recover(&install, &second, &codes[0]).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        refused.body["type"],
+        "urn:vauban:problem:second-factor-refused"
+    );
+}
+
+#[tokio::test]
+async fn a_used_recovery_code_is_no_longer_counted() {
+    let install = install().await;
+    let (name, codes) = principal_with_recovery_codes(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let session = recover(&install, &pending, &codes[0]).await.cookie.unwrap();
+    let listed = list_factors(&install, &session).await;
+    assert_eq!(listed.body["recoveryCodesLeft"], 9);
+}
+
+#[tokio::test]
+async fn a_code_from_the_set_before_is_refused() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    enrol(&install, &session).await;
+    let before = codes_in(&issue_recovery_codes(&install, &session).await);
+    issue_recovery_codes(&install, &session).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let refused = recover(&install, &pending, &before[0]).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn another_principal_s_recovery_code_is_refused() {
+    let install = install().await;
+    let (_, theirs) = principal_with_recovery_codes(&install).await;
+    let (name, _) = principal_with_recovery_codes(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let refused = recover(&install, &pending, &theirs[0]).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_wrong_recovery_code_is_refused_and_the_session_stays_pending() {
+    let install = install().await;
+    let (name, codes) = principal_with_recovery_codes(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let refused = recover(&install, &pending, "aaaa-aaaa-aaaa-aaaa").await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+    let completed = recover(&install, &pending, &codes[0]).await;
+    assert_eq!(completed.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn a_recovery_code_without_a_pending_session_is_refused() {
+    let install = install().await;
+    let (_, codes) = principal_with_recovery_codes(&install).await;
+    let refused = send(
+        &install,
+        request(
+            "POST",
+            "/api/session/recovery-code",
+            None,
+            Some(json!({ "code": codes[0] })),
+        ),
+    )
+    .await;
+    assert_eq!(refused.body["type"], "urn:vauban:problem:session-required");
+}
+
+#[tokio::test]
+async fn after_five_wrong_codes_a_recovery_code_waits_too() {
+    let install = install().await;
+    let (name, codes) = principal_with_recovery_codes(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    for _ in 0..5 {
+        complete(&install, &pending, "000000").await;
+    }
+    let throttled = recover(&install, &pending, &codes[0]).await;
+    assert_eq!(throttled.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn with_every_key_lost_a_recovery_code_still_signs_in() {
+    let (name, codes) = principal_with_recovery_codes(&install().await).await;
+    let keyless = install_with("").await;
+    let pending = sign_in(&keyless, &name).await.cookie.unwrap();
+    let completed = recover(&keyless, &pending, &codes[0]).await;
+    assert_eq!(completed.status, StatusCode::CREATED, "{}", completed.body);
+}
+
+#[tokio::test]
+async fn using_a_recovery_code_is_audited_as_the_principal_writing_its_own_credentials() {
+    let install = install().await;
+    let (name, codes) = principal_with_recovery_codes(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    recover(&install, &pending, &codes[0]).await;
+    assert_eq!(
+        audited(&install, &name).await,
+        [
+            written_by_itself("totp_enrolled"),
+            written_by_itself("recovery_codes_issued"),
+            written_by_itself("recovery_code_used")
+        ]
     );
 }

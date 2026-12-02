@@ -53,4 +53,20 @@ impl RecoveryCodes for PostgresRecoveryCodes {
         .map_err(store_error)?;
         Ok(left.unsigned_abs())
     }
+
+    async fn take(
+        &self,
+        principal: PrincipalId,
+        code: &RecoveryCodeHash,
+    ) -> Result<bool, IdentityStoreError> {
+        let taken = sqlx::query!(
+            "DELETE FROM recovery_code WHERE principal_id = $1 AND code_hash = $2",
+            principal.as_uuid(),
+            &code.0[..]
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(store_error)?;
+        Ok(taken.rows_affected() == 1)
+    }
 }

@@ -233,6 +233,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/session/recovery-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Completes the pending session with one of the principal's recovery codes, used up by it. */
+        post: operations["complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/session/totp": {
         parameters: {
             query?: never;
@@ -486,6 +503,7 @@ export interface components {
         };
         SecondFactorAffordances: {
             signOut: components["schemas"]["Affordance"];
+            useRecoveryCode: components["schemas"]["Affordance"];
             verifyTotp: components["schemas"]["Affordance"];
         };
         /**
@@ -624,6 +642,10 @@ export interface components {
             /** Format: uuid */
             id: string;
             remove: components["schemas"]["Affordance"];
+        };
+        TypedRecoveryCode: {
+            /** @example abcd-efgh-ijkm-npqr */
+            code: string;
         };
         /** @description A chosen password refused: the rule it failed, and what the estimator suggests. */
         WeakPasswordProblem: {
@@ -1473,6 +1495,61 @@ export interface operations {
             /** @description Sent from another origin */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    complete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TypedRecoveryCode"];
+            };
+        };
+        responses: {
+            /** @description Signed in; the recovery code is used up */
+            201: {
+                headers: {
+                    /** @description The session cookie, under a new secret */
+                    "set-cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description No session pending, or the code is not right */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sent from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts on the principal; the pending session has ended */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "retry-after"?: number;
                     [name: string]: unknown;
                 };
                 content: {
