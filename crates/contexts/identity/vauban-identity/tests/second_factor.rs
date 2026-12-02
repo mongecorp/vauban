@@ -92,6 +92,7 @@ async fn install_with(keys: &str) -> Install {
         PostgresTotpFactors::new(pool.clone()),
         keyring,
         PostgresRecoveryCodes::new(pool.clone()),
+        PostgresSignInThrottle::new(pool.clone()),
         LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
         PostgresAudit::new(audit.clone()),
     );
@@ -265,6 +266,25 @@ async fn principal_with_totp(install: &Install) -> (String, Enrolled) {
     let session = signed_in(install, &name).await;
     let enrolled = enrol(install, &session).await;
     (name, enrolled)
+}
+
+fn removal_of(enrolled: &Enrolled) -> String {
+    format!("/api/second-factors/totp/{}", enrolled.factor)
+}
+
+/// Removes the factor, proving the second factor with a current code of it.
+async fn remove_proven_by_code(install: &Install, session: &str, enrolled: &Enrolled) -> Answer {
+    let code = code_for_the_step_after(&enrolled.secret, SystemTime::now());
+    send(
+        install,
+        request(
+            "DELETE",
+            &removal_of(enrolled),
+            Some(session),
+            Some(json!({ "code": code })),
+        ),
+    )
+    .await
 }
 
 async fn complete(install: &Install, pending: &str, code: &str) -> Answer {
@@ -568,8 +588,7 @@ async fn removing_the_factor_leaves_sign_in_with_a_password_alone() {
     let name = principal(&install).await;
     let session = signed_in(&install, &name).await;
     let enrolled = enrol(&install, &session).await;
-    let uri = format!("/api/second-factors/totp/{}", enrolled.factor);
-    let removed = send(&install, request("DELETE", &uri, Some(&session), None)).await;
+    let removed = remove_proven_by_code(&install, &session, &enrolled).await;
     assert_eq!(removed.status, StatusCode::NO_CONTENT);
     assert_eq!(sign_in(&install, &name).await.status, StatusCode::CREATED);
 }
@@ -713,8 +732,7 @@ async fn removing_a_factor_is_audited_as_the_principal_writing_its_own_credentia
     let name = principal(&install).await;
     let session = signed_in(&install, &name).await;
     let enrolled = enrol(&install, &session).await;
-    let uri = format!("/api/second-factors/totp/{}", enrolled.factor);
-    send(&install, request("DELETE", &uri, Some(&session), None)).await;
+    remove_proven_by_code(&install, &session, &enrolled).await;
     assert_eq!(
         audited(&install, &name).await,
         [
@@ -836,8 +854,8 @@ async fn issuing_recovery_codes_is_audited_as_the_principal_writing_its_own_cred
 async fn principal_with_recovery_codes(install: &Install) -> (String, Vec<String>) {
     let name = principal(install).await;
     let session = signed_in(install, &name).await;
-    enrol(install, &session).await;
     let codes = codes_in(&issue_recovery_codes(install, &session).await);
+    enrol(install, &session).await;
     (name, codes)
 }
 
@@ -899,9 +917,9 @@ async fn a_code_from_the_set_before_is_refused() {
     let install = install().await;
     let name = principal(&install).await;
     let session = signed_in(&install, &name).await;
-    enrol(&install, &session).await;
     let before = codes_in(&issue_recovery_codes(&install, &session).await);
     issue_recovery_codes(&install, &session).await;
+    enrol(&install, &session).await;
     let pending = sign_in(&install, &name).await.cookie.unwrap();
     let refused = recover(&install, &pending, &before[0]).await;
     assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
@@ -975,8 +993,8 @@ async fn using_a_recovery_code_is_audited_as_the_principal_writing_its_own_crede
     assert_eq!(
         audited(&install, &name).await,
         [
-            written_by_itself("totp_enrolled"),
             written_by_itself("recovery_codes_issued"),
+            written_by_itself("totp_enrolled"),
             written_by_itself("recovery_code_used")
         ]
     );
@@ -1103,4 +1121,195 @@ async fn a_reset_is_audited_as_the_administrator_administering_the_install() {
             actor_is_the_principal: false,
         })
     );
+}
+
+/// Ages the principal's sessions' second step as the migration role: the application never
+/// updates one.
+async fn age_second_step(name: &str, age: &str) {
+    let url =
+        std::env::var("VAUBAN_MIGRATION_DATABASE_URL").unwrap_or_else(|_| MIGRATION.to_owned());
+    let pool = PgPool::connect(&url)
+        .await
+        .expect("the migration role connects");
+    sqlx::query(
+        "UPDATE vauban.session SET second_step_at = now() - $2::interval
+         WHERE principal_id = (SELECT id FROM vauban.principal WHERE name = $1)",
+    )
+    .bind(name)
+    .bind(age)
+    .execute(&pool)
+    .await
+    .unwrap();
+}
+
+/// A principal holding a TOTP factor, still signed in by password alone: its session and the
+/// factor.
+async fn signed_in_with_totp(install: &Install) -> (String, Enrolled) {
+    let name = principal(install).await;
+    let session = signed_in(install, &name).await;
+    let enrolled = enrol(install, &session).await;
+    (session, enrolled)
+}
+
+/// Signs the principal in through its TOTP second step, and answers the session cookie.
+async fn signed_in_through_totp(install: &Install, name: &str, enrolled: &Enrolled) -> String {
+    let pending = sign_in(install, name).await.cookie.unwrap();
+    let code = code_for_the_step_after(&enrolled.secret, SystemTime::now());
+    complete(install, &pending, &code).await.cookie.unwrap()
+}
+
+async fn remove_unproven(install: &Install, session: &str, enrolled: &Enrolled) -> Answer {
+    send(
+        install,
+        request("DELETE", &removal_of(enrolled), Some(session), None),
+    )
+    .await
+}
+
+async fn remove_with_code(
+    install: &Install,
+    session: &str,
+    enrolled: &Enrolled,
+    code: &str,
+) -> Answer {
+    send(
+        install,
+        request(
+            "DELETE",
+            &removal_of(enrolled),
+            Some(session),
+            Some(json!({ "code": code })),
+        ),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn removing_a_factor_without_a_fresh_proof_is_refused() {
+    let install = install().await;
+    let (session, enrolled) = signed_in_with_totp(&install).await;
+    let refused = remove_unproven(&install, &session, &enrolled).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        refused.body["type"],
+        "urn:vauban:problem:second-factor-proof-required"
+    );
+    assert_eq!(
+        refused.body["affordances"]["proveWithTotp"],
+        json!({ "method": "DELETE", "href": removal_of(&enrolled) })
+    );
+}
+
+#[tokio::test]
+async fn a_refused_removal_leaves_the_factor_enrolled() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    let enrolled = enrol(&install, &session).await;
+    remove_unproven(&install, &session, &enrolled).await;
+    assert_eq!(sign_in(&install, &name).await.status, StatusCode::ACCEPTED);
+}
+
+#[tokio::test]
+async fn a_current_code_proves_a_removal() {
+    let install = install().await;
+    let (session, enrolled) = signed_in_with_totp(&install).await;
+    let removed = remove_proven_by_code(&install, &session, &enrolled).await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.body);
+}
+
+#[tokio::test]
+async fn a_wrong_code_proves_nothing() {
+    let install = install().await;
+    let (session, enrolled) = signed_in_with_totp(&install).await;
+    let refused = remove_with_code(&install, &session, &enrolled, "000000").await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_code_already_used_proves_nothing() {
+    let install = install().await;
+    let (session, enrolled) = signed_in_with_totp(&install).await;
+    let code = code_for_the_step_after(&enrolled.secret, SystemTime::now());
+    let issued = send(
+        &install,
+        request(
+            "POST",
+            "/api/second-factors/recovery-codes",
+            Some(&session),
+            Some(json!({ "code": code })),
+        ),
+    )
+    .await;
+    assert_eq!(issued.status, StatusCode::CREATED, "{}", issued.body);
+    let replayed = remove_with_code(&install, &session, &enrolled, &code).await;
+    assert_eq!(replayed.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn within_five_minutes_of_a_totp_second_step_no_further_proof_is_asked() {
+    let install = install().await;
+    let (name, enrolled) = principal_with_totp(&install).await;
+    let session = signed_in_through_totp(&install, &name, &enrolled).await;
+    let removed = remove_unproven(&install, &session, &enrolled).await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.body);
+}
+
+#[tokio::test]
+async fn past_five_minutes_after_the_second_step_proof_is_asked_again() {
+    let install = install().await;
+    let (name, enrolled) = principal_with_totp(&install).await;
+    let session = signed_in_through_totp(&install, &name, &enrolled).await;
+    age_second_step(&name, "5 minutes 1 second").await;
+    let refused = remove_unproven(&install, &session, &enrolled).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn within_five_minutes_of_a_recovery_code_sign_in_the_lost_factor_is_removed_and_codes_reissued()
+ {
+    let install = install().await;
+    let name = principal(&install).await;
+    let first = signed_in(&install, &name).await;
+    let codes = codes_in(&issue_recovery_codes(&install, &first).await);
+    let lost = enrol(&install, &first).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let session = recover(&install, &pending, &codes[0]).await.cookie.unwrap();
+    let removed = remove_unproven(&install, &session, &lost).await;
+    let reissued = issue_recovery_codes(&install, &session).await;
+    assert_eq!(
+        (removed.status, reissued.status),
+        (StatusCode::NO_CONTENT, StatusCode::CREATED)
+    );
+}
+
+#[tokio::test]
+async fn issuing_recovery_codes_without_a_fresh_proof_is_refused_once_a_factor_is_enrolled() {
+    let install = install().await;
+    let (session, _) = signed_in_with_totp(&install).await;
+    let refused = issue_recovery_codes(&install, &session).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        refused.body["affordances"]["proveWithTotp"],
+        json!({ "method": "POST", "href": "/api/second-factors/recovery-codes" })
+    );
+}
+
+#[tokio::test]
+async fn a_principal_without_a_factor_issues_recovery_codes_without_proof() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    let issued = issue_recovery_codes(&install, &session).await;
+    assert_eq!(issued.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn proving_shares_the_throttle_of_the_second_step() {
+    let install = install().await;
+    let (session, enrolled) = signed_in_with_totp(&install).await;
+    for _ in 0..5 {
+        remove_with_code(&install, &session, &enrolled, "000000").await;
+    }
+    let throttled = remove_proven_by_code(&install, &session, &enrolled).await;
+    assert_eq!(throttled.status, StatusCode::TOO_MANY_REQUESTS);
 }

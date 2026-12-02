@@ -28,7 +28,8 @@ pub use invitations::{
 };
 pub use recovery_code::TypedRecoveryCode;
 pub use second_factors::{
-    IssuedRecoveryCodesView, SecondFactorsView, TotpCode, TotpEnrolmentView, TotpFactorView,
+    ChangeRefusedView, IssuedRecoveryCodesView, ProofAffordances, ProofRequiredView,
+    SecondFactorsView, TotpCode, TotpEnrolmentView, TotpFactorView,
 };
 pub use session::{
     Affordance, NoSessionView, Problem, SecondFactorAffordances, SecondFactorDueView,
@@ -541,23 +542,26 @@ where
 
 /// What the second-factor routes need: whose session asks, where factors and their keys are
 /// kept, who decides a principal may write its own, and where that is recorded.
-pub struct SecondFactorsApi<S, F, Z, A, R> {
+pub struct SecondFactorsApi<S, F, Z, A, R, T> {
     sessions: S,
     lifetime: SessionLifetime,
     totp: F,
     keyring: TotpKeyring,
     recovery: R,
+    throttle: T,
     authorisation: Z,
     audit: A,
 }
 
-impl<S, F, Z, A, R> SecondFactorsApi<S, F, Z, A, R> {
+impl<S, F, Z, A, R, T> SecondFactorsApi<S, F, Z, A, R, T> {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         sessions: S,
         lifetime: SessionLifetime,
         totp: F,
         keyring: TotpKeyring,
         recovery: R,
+        throttle: T,
         authorisation: Z,
         audit: A,
     ) -> Self {
@@ -567,6 +571,7 @@ impl<S, F, Z, A, R> SecondFactorsApi<S, F, Z, A, R> {
             totp,
             keyring,
             recovery,
+            throttle,
             authorisation,
             audit,
         }
@@ -574,34 +579,35 @@ impl<S, F, Z, A, R> SecondFactorsApi<S, F, Z, A, R> {
 }
 
 /// The signed-in principal's own second factors.
-pub fn second_factors_router<S, F, Z, A, R>(api: SecondFactorsApi<S, F, Z, A, R>) -> Router
+pub fn second_factors_router<S, F, Z, A, R, T>(api: SecondFactorsApi<S, F, Z, A, R, T>) -> Router
 where
     S: Sessions + 'static,
     F: TotpFactors + 'static,
     Z: Authorisation + 'static,
     A: Audit + 'static,
     R: RecoveryCodes + 'static,
+    T: SignInThrottle + 'static,
 {
     Router::new()
         .route(
             second_factors::SECOND_FACTORS,
-            get(second_factors::list::<S, F, Z, A, R>),
+            get(second_factors::list::<S, F, Z, A, R, T>),
         )
         .route(
             second_factors::TOTP_FACTORS,
-            post(second_factors::begin_totp::<S, F, Z, A, R>),
+            post(second_factors::begin_totp::<S, F, Z, A, R, T>),
         )
         .route(
             second_factors::TOTP_FACTOR,
-            delete(second_factors::remove_totp::<S, F, Z, A, R>),
+            delete(second_factors::remove_totp::<S, F, Z, A, R, T>),
         )
         .route(
             second_factors::RECOVERY_CODES,
-            post(second_factors::issue_recovery_codes::<S, F, Z, A, R>),
+            post(second_factors::issue_recovery_codes::<S, F, Z, A, R, T>),
         )
         .route(
             second_factors::TOTP_CONFIRMATION,
-            post(second_factors::confirm_totp::<S, F, Z, A, R>),
+            post(second_factors::confirm_totp::<S, F, Z, A, R, T>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))

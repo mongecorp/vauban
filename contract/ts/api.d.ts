@@ -424,6 +424,8 @@ export interface components {
             /** @example DELETE */
             method: string;
         };
+        /** @description Why a change to the caller's second factors was refused. */
+        ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
         CreateServiceAccount: {
             /** @example ci-releases */
             name: string;
@@ -502,6 +504,19 @@ export interface components {
             /** Format: int32 */
             status: number;
             /** @example urn:vauban:problem:session-required */
+            type: string;
+        };
+        ProofAffordances: {
+            /** @description The same request, with a current code in its body. */
+            proveWithTotp: components["schemas"]["Affordance"];
+        };
+        /** @description A change refused until the second factor is proven again: what proves it. */
+        ProofRequiredView: {
+            affordances: components["schemas"]["ProofAffordances"];
+            detail: string;
+            /** Format: int32 */
+            status: number;
+            /** @example urn:vauban:problem:second-factor-proof-required */
             type: string;
         };
         RequestSignUp: {
@@ -1010,7 +1025,12 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description A current code, when the caller holds a factor and its second step is not fresh */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TotpCode"] | null;
+            };
+        };
         responses: {
             /** @description Ten recovery codes, each signing in once */
             201: {
@@ -1030,9 +1050,20 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Sent from another origin */
+            /** @description A fresh proof of the second factor is required, or the request came from another origin */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
+                };
+            };
+            /** @description Too many proofs attempted on the principal */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1098,7 +1129,12 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description A current code, when the session's second step is not fresh */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TotpCode"] | null;
+            };
+        };
         responses: {
             /** @description Removed */
             204: {
@@ -1116,8 +1152,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Sent from another origin */
+            /** @description A fresh proof of the second factor is required, or the request came from another origin */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
+                };
+            };
+            /** @description The caller holds no factor by that id */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1125,9 +1170,11 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The caller holds no factor by that id */
-            404: {
+            /** @description Too many proofs attempted on the principal */
+            429: {
                 headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {

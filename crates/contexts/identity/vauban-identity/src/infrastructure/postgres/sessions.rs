@@ -43,11 +43,29 @@ impl Sessions for PostgresSessions {
         Ok(())
     }
 
+    async fn open_after_second_step(
+        &self,
+        session: &SessionHash,
+        principal: PrincipalId,
+    ) -> Result<(), IdentityStoreError> {
+        sqlx::query!(
+            "INSERT INTO session (identifier_hash, principal_id, second_step_at)
+             VALUES ($1, $2, now())",
+            &session.0[..],
+            principal.as_uuid()
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(store_error)?;
+        Ok(())
+    }
+
     async fn find(&self, session: &SessionHash) -> Result<Option<HeldSession>, IdentityStoreError> {
         let held = sqlx::query!(
             r#"SELECT principal.id, principal.name,
                       (EXTRACT(EPOCH FROM now() - session.created_at) * 1000000)::bigint AS "age_micros!",
-                      (EXTRACT(EPOCH FROM now() - session.last_seen_at) * 1000000)::bigint AS "idle_micros!"
+                      (EXTRACT(EPOCH FROM now() - session.last_seen_at) * 1000000)::bigint AS "idle_micros!",
+                      (EXTRACT(EPOCH FROM now() - session.second_step_at) * 1000000)::bigint AS second_step_micros
                FROM session JOIN principal ON principal.id = session.principal_id
                WHERE session.identifier_hash = $1"#,
             &session.0[..]
@@ -68,6 +86,7 @@ impl Sessions for PostgresSessions {
             },
             age: since(row.age_micros),
             idle: since(row.idle_micros),
+            second_step_age: row.second_step_micros.map(since),
         }))
     }
 

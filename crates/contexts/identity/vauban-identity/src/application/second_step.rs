@@ -1,6 +1,6 @@
 use std::time::{Duration, SystemTime};
 
-use vauban_identity_contract::{Audit, AuditCode, Authorisation};
+use vauban_identity_contract::{Audit, AuditCode, Authorisation, PrincipalId};
 
 use super::{
     IdentityStoreError, OwnCredentials, OwnCredentialsError, PendingSessions, RecoveryCodes,
@@ -67,7 +67,7 @@ pub async fn complete_with_totp(
     attempt: TotpAttempt<'_>,
 ) -> Result<SignedIn, SecondStepError> {
     let principal = waiting_principal(pending, throttle, attempt.pending).await?;
-    if !is_proven_by_totp(factors, keyring, &principal, &attempt).await? {
+    if !is_proven_by_totp(factors, keyring, principal.id, attempt.code, attempt.now).await? {
         return Err(SecondStepError::Refused);
     }
     complete(pending, sessions, throttle, attempt.pending, principal).await
@@ -124,23 +124,26 @@ async fn complete(
         .await?;
     pending.close(&secret.hash()).await?;
     let secret = SessionSecret::generate();
-    sessions.open(&secret.hash(), principal.id).await?;
+    sessions
+        .open_after_second_step(&secret.hash(), principal.id)
+        .await?;
     Ok(SignedIn { secret, principal })
 }
 
 /// Whether the code is one of the principal's factors' for a step not used yet; that step is
 /// then used.
-async fn is_proven_by_totp(
+pub(super) async fn is_proven_by_totp(
     factors: &impl TotpFactors,
     keyring: &TotpKeyring,
-    principal: &SignedInPrincipal,
-    attempt: &TotpAttempt<'_>,
+    principal: PrincipalId,
+    code: &str,
+    now: SystemTime,
 ) -> Result<bool, IdentityStoreError> {
-    for factor in factors.enrolled(principal.id).await? {
+    for factor in factors.enrolled(principal).await? {
         let Some(secret) = keyring.open(factor.id, &factor.secret) else {
             continue;
         };
-        let Some(step) = secret.matching_step(attempt.code, attempt.now, factor.last_used) else {
+        let Some(step) = secret.matching_step(code, now, factor.last_used) else {
             continue;
         };
         if factors.use_step(factor.id, step).await? {

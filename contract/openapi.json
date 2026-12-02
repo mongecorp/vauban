@@ -401,6 +401,23 @@
         ],
         "summary": "Issues the caller a new set of recovery codes, shown this once, in place of any before.",
         "operationId": "issue_recovery_codes",
+        "requestBody": {
+          "description": "A current code, when the caller holds a factor and its second step is not fresh",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TotpCode"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Ten recovery codes, each signing in once",
@@ -423,7 +440,27 @@
             }
           },
           "403": {
-            "description": "Sent from another origin",
+            "description": "A fresh proof of the second factor is required, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many proofs attempted on the principal",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -505,6 +542,23 @@
             }
           }
         ],
+        "requestBody": {
+          "description": "A current code, when the session's second step is not fresh",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TotpCode"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "Removed"
@@ -520,7 +574,17 @@
             }
           },
           "403": {
-            "description": "Sent from another origin",
+            "description": "A fresh proof of the second factor is required, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The caller holds no factor by that id",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -529,8 +593,18 @@
               }
             }
           },
-          "404": {
-            "description": "The caller holds no factor by that id",
+          "429": {
+            "description": "Too many proofs attempted on the principal",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1695,6 +1769,17 @@
           }
         }
       },
+      "ChangeRefusedView": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ProofRequiredView"
+          },
+          {
+            "$ref": "#/components/schemas/Problem"
+          }
+        ],
+        "description": "Why a change to the caller's second factors was refused."
+      },
       "CreateServiceAccount": {
         "type": "object",
         "required": [
@@ -1903,6 +1988,45 @@
           "type": {
             "type": "string",
             "example": "urn:vauban:problem:session-required"
+          }
+        }
+      },
+      "ProofAffordances": {
+        "type": "object",
+        "required": [
+          "proveWithTotp"
+        ],
+        "properties": {
+          "proveWithTotp": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "The same request, with a current code in its body."
+          }
+        }
+      },
+      "ProofRequiredView": {
+        "type": "object",
+        "description": "A change refused until the second factor is proven again: what proves it.",
+        "required": [
+          "type",
+          "detail",
+          "status",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/ProofAffordances"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "example": "urn:vauban:problem:second-factor-proof-required"
           }
         }
       },

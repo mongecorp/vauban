@@ -1,6 +1,6 @@
 use vauban_identity_contract::PrincipalId;
 
-use super::{IdentityStoreError, Passwords, PendingSessions, Principals, Sessions};
+use super::{HeldSession, IdentityStoreError, Passwords, PendingSessions, Principals, Sessions};
 use crate::domain::{Password, PrincipalName, SessionLifetime, SessionSecret};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +15,16 @@ pub async fn read_session(
     lifetime: SessionLifetime,
     secret: &SessionSecret,
 ) -> Result<Option<SignedInPrincipal>, IdentityStoreError> {
+    let held = read_live_session(sessions, lifetime, secret).await?;
+    Ok(held.map(|held| held.principal))
+}
+
+/// The live session the secret opens, as kept; one past its lifetime is closed and none.
+pub async fn read_live_session(
+    sessions: &impl Sessions,
+    lifetime: SessionLifetime,
+    secret: &SessionSecret,
+) -> Result<Option<HeldSession>, IdentityStoreError> {
     let hash = secret.hash();
     let Some(held) = sessions.find(&hash).await? else {
         return Ok(None);
@@ -26,7 +36,7 @@ pub async fn read_session(
     if lifetime.is_due_for_extension(held.idle) {
         sessions.extend(&hash).await?;
     }
-    Ok(Some(held.principal))
+    Ok(Some(held))
 }
 
 /// Ends the session the secret opens, live or pending its second factor.

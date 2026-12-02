@@ -21,7 +21,7 @@ pub use invitation::{INVITATION_LIFETIME, InvitationHash, InvitationSecret};
 pub use password::{Password, PasswordHash};
 pub use principal_name::{InvalidPrincipalName, PrincipalName};
 pub use recovery_code::{RECOVERY_CODES_ISSUED, RecoveryCode, RecoveryCodeHash};
-pub use session_lifetime::{PENDING_SESSION_LIFETIME, SessionLifetime};
+pub use session_lifetime::{PENDING_SESSION_LIFETIME, SECOND_STEP_FRESHNESS, SessionLifetime};
 pub use session_secret::{SessionHash, SessionSecret};
 pub use sign_up::{PENDING_SIGN_UP_CEILING, SIGN_UP_REQUEST_LIFETIME};
 pub use throttle::{ADDRESS_POLICY, NAME_POLICY, SIGN_UP_POLICY, ThrottleKey, ThrottlePolicy};

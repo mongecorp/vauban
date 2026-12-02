@@ -2,7 +2,10 @@ use std::time::SystemTime;
 
 use vauban_identity_contract::{Audit, AuditCode, Authorisation, PrincipalId};
 
-use super::{EnrolledTotp, IdentityStoreError, OwnCredentials, OwnCredentialsError, TotpFactors};
+use super::{
+    EnrolledTotp, FreshProof, FreshProofCheck, HeldSession, IdentityStoreError, OwnCredentials,
+    OwnCredentialsError, ProofError, SignInThrottle, TotpFactors,
+};
 use crate::domain::{NoTotpKey, TotpKeyring, TotpSecret};
 
 /// A TOTP factor awaiting its first code, with the secret shown this once.
@@ -27,6 +30,8 @@ pub enum TotpEnrolmentError {
     Store(#[from] IdentityStoreError),
     #[error(transparent)]
     OwnCredentials(#[from] OwnCredentialsError),
+    #[error(transparent)]
+    Proof(#[from] ProofError),
 }
 
 /// Starts enrolling a TOTP factor: a new secret, kept sealed until its first code confirms it.
@@ -80,14 +85,18 @@ pub async fn totp_factors(
     factors.enrolled(principal).await
 }
 
-pub async fn remove_totp_factor(
-    factors: &impl TotpFactors,
+/// Removes one of the session's principal's factors, given a fresh proof of its second factor.
+pub async fn remove_totp_factor<F: TotpFactors>(
+    proofs: &FreshProofCheck<'_, F, impl SignInThrottle>,
     own: OwnCredentials<'_, impl Authorisation, impl Audit>,
-    principal: PrincipalId,
+    session: &HeldSession,
+    proof: FreshProof<'_>,
     factor: uuid::Uuid,
 ) -> Result<(), TotpEnrolmentError> {
+    let principal = session.principal.id;
     let decision = own.decide(principal).await?;
-    if !factors.remove(principal, factor).await? {
+    proofs.require(session, proof).await?;
+    if !proofs.factors.remove(principal, factor).await? {
         return Err(TotpEnrolmentError::NoSuchFactor);
     }
     own.record(&decision, AuditCode::TotpRemoved).await;
