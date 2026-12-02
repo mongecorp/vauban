@@ -198,6 +198,13 @@ pub trait Passkeys: Send + Sync {
         id: uuid::Uuid,
         passkey: &Passkey,
     ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+
+    /// Removes the principal's passkey of that id; answers whether it held one.
+    fn remove(
+        &self,
+        principal: PrincipalId,
+        id: uuid::Uuid,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
 }
 
 #[derive(Debug, Clone)]

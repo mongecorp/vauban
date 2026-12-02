@@ -29,7 +29,7 @@ pub use no_second_factors::NoSecondFactors;
 pub use own_credentials::{OwnCredentials, OwnCredentialsError};
 pub use passkey_enrolment::{
     PasskeyCeremony, PasskeyEnrolmentError, begin_passkey_enrolment,
-    close_ended_passkey_ceremonies, finish_passkey_enrolment,
+    close_ended_passkey_ceremonies, finish_passkey_enrolment, remove_passkey,
 };
 pub use password_choice::{ChoiceError, PasswordChoice};
 pub use port::{

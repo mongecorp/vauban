@@ -30,6 +30,7 @@ pub const TOTP_CONFIRMATION: &str = "/api/second-factors/totp/{id}/confirmation"
 pub const RECOVERY_CODES: &str = "/api/second-factors/recovery-codes";
 pub const PASSKEYS: &str = "/api/second-factors/passkeys";
 pub const PASSKEY_REGISTRATION: &str = "/api/second-factors/passkeys/registration";
+pub const PASSKEY: &str = "/api/second-factors/passkeys/{id}";
 
 /// The second-factor routes' state, as every request shares it.
 type Shared<S, F, Z, A, R, T, P, C> = State<Arc<SecondFactorsApi<S, F, Z, A, R, T, P, C>>>;
@@ -53,6 +54,7 @@ pub struct PasskeyView {
     pub id: uuid::Uuid,
     /// Seconds since the Unix epoch.
     pub enrolled_at: u64,
+    pub remove: Affordance,
 }
 
 /// A passkey registration in flight: the options for `navigator.credentials.create`, and where
@@ -281,6 +283,7 @@ pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes, T, P: Pas
         .map(|held| PasskeyView {
             id: held.id,
             enrolled_at: epoch_seconds(held.enrolled_at),
+            remove: Affordance::delete(factor_href(PASSKEY, held.id)),
         })
         .collect();
     let Ok(recovery_codes_left) =
@@ -530,7 +533,8 @@ impl<S, F, Z, A, R, T, P, C> SecondFactorsApi<S, F, Z, A, R, T, P, C> {
     }
 }
 
-fn passkey_refused(error: PasskeyEnrolmentError) -> Response {
+/// The answer to a passkey request refused; a missing proof offers `retried`.
+fn passkey_refused(error: PasskeyEnrolmentError, retried: Affordance) -> Response {
     let (status, kind, detail) = match error {
         PasskeyEnrolmentError::Unavailable => (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -547,13 +551,18 @@ fn passkey_refused(error: PasskeyEnrolmentError) -> Response {
             "passkey-refused",
             "The passkey was refused. It must verify you, and answer for this site.",
         ),
+        PasskeyEnrolmentError::NoSuchPasskey => (
+            StatusCode::NOT_FOUND,
+            "no-such-passkey",
+            "You hold no passkey by that id.",
+        ),
         PasskeyEnrolmentError::AlreadyHeld => (
             StatusCode::CONFLICT,
             "passkey-already-enrolled",
             "That passkey is already enrolled.",
         ),
         PasskeyEnrolmentError::Proof(error) => {
-            return unproven(error, Affordance::post(PASSKEYS));
+            return unproven(error, retried);
         }
         PasskeyEnrolmentError::Store(_) | PasskeyEnrolmentError::OwnCredentials(_) => {
             return unavailable().into_response();
@@ -620,7 +629,7 @@ pub async fn begin_passkey<
             finish: Affordance::post(PASSKEY_REGISTRATION),
         })
         .into_response(),
-        Err(error) => passkey_refused(error),
+        Err(error) => passkey_refused(error, Affordance::post(PASSKEYS)),
     }
 }
 
@@ -677,6 +686,60 @@ pub async fn finish_passkey<
     .await;
     match enrolled {
         Ok(id) => (StatusCode::CREATED, Json(EnrolledPasskeyView { id })).into_response(),
-        Err(error) => passkey_refused(error),
+        Err(error) => passkey_refused(error, Affordance::post(PASSKEYS)),
+    }
+}
+
+/// Removes one of the caller's passkeys.
+#[utoipa::path(
+    delete,
+    path = PASSKEY,
+    tag = "second-factors",
+    params(("id" = uuid::Uuid, Path, description = "The passkey")),
+    request_body(content = Option<TotpCode>,
+        description = "A current code, when the session's second step is not fresh"),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "A fresh proof of the second factor is required, or the request came from another origin",
+         body = ChangeRefusedView, content_type = "application/problem+json"),
+        (status = 404, description = "The caller holds no passkey by that id", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 429, description = "Too many proofs attempted on the principal", body = Problem,
+         content_type = "application/problem+json",
+         headers(("Retry-After" = u64, description = "Seconds to wait")))
+    )
+)]
+pub async fn remove_passkey<
+    S: Sessions,
+    F: TotpFactors,
+    Z: Authorisation,
+    A: Audit,
+    R,
+    T: SignInThrottle,
+    P: Passkeys,
+    C,
+>(
+    State(api): Shared<S, F, Z, A, R, T, P, C>,
+    Path(id): Path<uuid::Uuid>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let Ok(code) = offered_code(&body) else {
+        return malformed().into_response();
+    };
+    let proof = FreshProof {
+        totp_code: code.as_deref(),
+        now: SystemTime::now(),
+    };
+    let removed =
+        application::remove_passkey(&api.proofs(), api.own_credentials(), &caller, proof, id).await;
+    match removed {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => passkey_refused(error, Affordance::delete(factor_href(PASSKEY, id))),
     }
 }
