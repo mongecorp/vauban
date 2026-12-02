@@ -2,19 +2,23 @@
 
 mod grants;
 mod invitations;
+mod pending_sessions;
 mod principals;
 mod sessions;
 mod sign_ups;
 mod throttle;
 mod tokens;
+mod totp_factors;
 
 pub use grants::PostgresGrants;
 pub use invitations::PostgresInvitations;
+pub use pending_sessions::PostgresPendingSessions;
 pub use principals::PostgresPrincipals;
 pub use sessions::PostgresSessions;
 pub use sign_ups::PostgresSignUps;
 pub use throttle::PostgresSignInThrottle;
 pub use tokens::PostgresTokens;
+pub use totp_factors::PostgresTotpFactors;
 
 use crate::application::IdentityStoreError;
 

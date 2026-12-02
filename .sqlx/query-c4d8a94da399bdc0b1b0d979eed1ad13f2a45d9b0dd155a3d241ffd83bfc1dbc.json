@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT principal.id, principal.name,\n                      (EXTRACT(EPOCH FROM now() - pending_session.created_at) * 1000000)::bigint AS \"age_micros!\"\n               FROM pending_session JOIN principal ON principal.id = pending_session.principal_id\n               WHERE pending_session.identifier_hash = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "principal",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "principal",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "age_micros!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "c4d8a94da399bdc0b1b0d979eed1ad13f2a45d9b0dd155a3d241ffd83bfc1dbc"
+}

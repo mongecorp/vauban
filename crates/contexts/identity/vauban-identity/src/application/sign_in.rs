@@ -4,8 +4,8 @@ use std::time::Duration;
 use vauban_identity_contract::PrincipalId;
 
 use super::{
-    IdentityStoreError, Passwords, PasswordsBusy, Principals, Sessions, SignInThrottle,
-    SignedInPrincipal,
+    IdentityStoreError, Passwords, PasswordsBusy, PendingSessions, Principals, Sessions,
+    SignInThrottle, SignedInPrincipal, TotpFactors,
 };
 use crate::domain::{
     ADDRESS_POLICY, LONGEST_PASSWORD, NAME_POLICY, Password, PrincipalName, SessionSecret,
@@ -23,6 +23,19 @@ pub struct SignInAttempt<'a> {
 pub struct SignedIn {
     pub secret: SessionSecret,
     pub principal: SignedInPrincipal,
+}
+
+/// Where a right password leads: a session, or one pending the principal's second factor.
+#[derive(Debug)]
+pub enum SignInStep {
+    SignedIn(SignedIn),
+    SecondFactorDue(SessionSecret),
+}
+
+/// Where a sign-in finds whether a second factor is due, and keeps the session pending it.
+pub struct SecondFactors<'a, Q, F> {
+    pub pending: &'a Q,
+    pub totp: &'a F,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -45,13 +58,15 @@ impl From<PasswordsBusy> for SignInError {
     }
 }
 
+/// Signs in with a password; a principal holding a second factor is left pending it.
 pub async fn sign_in(
     principals: &impl Principals,
     sessions: &impl Sessions,
     passwords: &impl Passwords,
     throttle: &impl SignInThrottle,
+    second_factors: SecondFactors<'_, impl PendingSessions, impl TotpFactors>,
     attempt: SignInAttempt<'_>,
-) -> Result<SignedIn, SignInError> {
+) -> Result<SignInStep, SignInError> {
     let name_key = ThrottleKey::for_name(attempt.name);
     let address_key = ThrottleKey::for_address(attempt.address);
     if let Some(wait) = throttle.attempt(&name_key, &NAME_POLICY).await? {
@@ -75,14 +90,21 @@ pub async fn sign_in(
     throttle.forgive(&name_key).await?;
     throttle.refund(&address_key).await?;
     let secret = SessionSecret::generate();
+    if !second_factors.totp.enrolled(principal).await?.is_empty() {
+        second_factors
+            .pending
+            .open(&secret.hash(), principal)
+            .await?;
+        return Ok(SignInStep::SecondFactorDue(secret));
+    }
     sessions.open(&secret.hash(), principal).await?;
-    Ok(SignedIn {
+    Ok(SignInStep::SignedIn(SignedIn {
         secret,
         principal: SignedInPrincipal {
             id: principal,
             name,
         },
-    })
+    }))
 }
 
 /// Forgets the attempts no policy counts any more.
@@ -120,7 +142,7 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
-    use crate::application::{HeldCredential, HeldSession};
+    use crate::application::{HeldCredential, HeldSession, NoSecondFactors};
     use crate::domain::{PasswordHash, SessionHash, SessionLifetime, ThrottlePolicy};
 
     const RIGHT: &str = "correct horse battery staple";
@@ -275,13 +297,17 @@ mod tests {
             address: &str,
             name: &str,
             password: &str,
-        ) -> Result<SignedIn, SignInError> {
+        ) -> Result<SignInStep, SignInError> {
             let password = Password::new(password.to_owned());
             sign_in(
                 &OnePrincipal,
                 &OpenedSessions,
                 &self.passwords,
                 &self.throttle,
+                SecondFactors {
+                    pending: &NoSecondFactors,
+                    totp: &NoSecondFactors,
+                },
                 SignInAttempt {
                     name,
                     password: &password,
@@ -291,7 +317,7 @@ mod tests {
             .await
         }
 
-        async fn sign_in(&self, name: &str, password: &str) -> Result<SignedIn, SignInError> {
+        async fn sign_in(&self, name: &str, password: &str) -> Result<SignInStep, SignInError> {
             self.sign_in_from(HOME, name, password).await
         }
 
@@ -310,7 +336,9 @@ mod tests {
     async fn signs_in_with_the_right_password() {
         let install = Install::default();
         let signed_in = install.sign_in("alex", RIGHT).await.unwrap();
-        assert_eq!(signed_in.principal.name.to_string(), "alex");
+        assert!(
+            matches!(signed_in, SignInStep::SignedIn(session) if session.principal.name.to_string() == "alex")
+        );
     }
 
     #[tokio::test]

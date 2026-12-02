@@ -5,8 +5,9 @@ use vauban_identity_contract::{PrincipalId, Resource};
 
 use super::SignedInPrincipal;
 use crate::domain::{
-    Grant, InvitationHash, Password, PasswordHash, PrincipalName, SessionHash, SessionLifetime,
-    ThrottleKey, ThrottlePolicy, TokenHash, TokenKind, TokenName, TokenScope, TokenTerms,
+    Grant, InvitationHash, Password, PasswordHash, PrincipalName, SealedTotpSecret, SessionHash,
+    SessionLifetime, ThrottleKey, ThrottlePolicy, TimeStep, TokenHash, TokenKind, TokenName,
+    TokenScope, TokenTerms,
 };
 
 /// Where principals and their password credentials are kept, found by name.
@@ -142,6 +143,105 @@ pub trait Sessions: Send + Sync {
         &self,
         lifetime: SessionLifetime,
     ) -> impl Future<Output = Result<u64, IdentityStoreError>> + Send;
+}
+
+/// Where sessions pending their second factor are kept, apart from sessions, found by the hash
+/// of their secret.
+pub trait PendingSessions: Send + Sync {
+    fn open(
+        &self,
+        session: &SessionHash,
+        principal: PrincipalId,
+    ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
+    fn find(
+        &self,
+        session: &SessionHash,
+    ) -> impl Future<Output = Result<Option<HeldPendingSession>, IdentityStoreError>> + Send;
+
+    fn close(
+        &self,
+        session: &SessionHash,
+    ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
+    /// Closes every pending session older than `age`; answers how many.
+    fn close_older_than(
+        &self,
+        age: Duration,
+    ) -> impl Future<Output = Result<u64, IdentityStoreError>> + Send;
+}
+
+#[derive(Debug, Clone)]
+pub struct HeldPendingSession {
+    pub principal: SignedInPrincipal,
+    pub age: Duration,
+}
+
+/// Where TOTP factors are kept, each with its secret sealed; one enrolled once its first code is
+/// confirmed.
+pub trait TotpFactors: Send + Sync {
+    /// Keeps a factor awaiting its first code, in place of any the principal had awaiting.
+    fn await_confirmation(
+        &self,
+        principal: PrincipalId,
+        factor: uuid::Uuid,
+        secret: &SealedTotpSecret,
+    ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
+    fn awaiting(
+        &self,
+        principal: PrincipalId,
+        factor: uuid::Uuid,
+    ) -> impl Future<Output = Result<Option<SealedTotpSecret>, IdentityStoreError>> + Send;
+
+    /// Enrols the awaiting factor, `step` counted as used; answers whether it was awaiting.
+    fn confirm(
+        &self,
+        principal: PrincipalId,
+        factor: uuid::Uuid,
+        step: TimeStep,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+
+    fn enrolled(
+        &self,
+        principal: PrincipalId,
+    ) -> impl Future<Output = Result<Vec<EnrolledTotp>, IdentityStoreError>> + Send;
+
+    /// Counts `step` as used, unless it or a later one already is; answers whether it did.
+    fn use_step(
+        &self,
+        factor: uuid::Uuid,
+        step: TimeStep,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+
+    /// Removes the principal's factor, enrolled or awaiting; answers whether there was one.
+    fn remove(
+        &self,
+        principal: PrincipalId,
+        factor: uuid::Uuid,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+
+    /// Every factor whose secret is sealed under another key than `key_id`.
+    fn sealed_under_another_key(
+        &self,
+        key_id: &str,
+    ) -> impl Future<Output = Result<Vec<(uuid::Uuid, SealedTotpSecret)>, IdentityStoreError>> + Send;
+
+    /// Replaces the factor's sealed secret, unless it is no longer `was`; answers whether it did.
+    fn reseal(
+        &self,
+        factor: uuid::Uuid,
+        was: &SealedTotpSecret,
+        sealed: &SealedTotpSecret,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnrolledTotp {
+    pub id: uuid::Uuid,
+    pub secret: SealedTotpSecret,
+    pub last_used: Option<TimeStep>,
+    pub enrolled_at: SystemTime,
 }
 
 /// The memory-hard hash passwords are stored and checked with, at a bounded concurrency.

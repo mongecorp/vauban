@@ -5,6 +5,7 @@ mod cookie;
 mod invitations;
 mod registry_token;
 mod same_origin;
+mod second_factors;
 mod session;
 mod sign_up;
 mod tokens;
@@ -23,9 +24,10 @@ pub use invitations::{
     AcceptInvitation, InvitationView, InvitationsView, Invite, IssuedInvitationView,
     WeakPasswordProblem,
 };
+pub use second_factors::{SecondFactorsView, TotpCode, TotpEnrolmentView, TotpFactorView};
 pub use session::{
-    Affordance, Problem, SessionAffordances, SessionPrincipal, SessionView, SignIn,
-    SignedOutAffordances, SignedOutView,
+    Affordance, NoSessionView, Problem, SecondFactorAffordances, SecondFactorDueView,
+    SessionAffordances, SessionPrincipal, SessionView, SignIn, SignedOutAffordances, SignedOutView,
 };
 pub use sign_up::{RequestSignUp, SignUpRequestView, SignUpRequestsView, SwitchSignUp};
 pub use tokens::{
@@ -34,17 +36,18 @@ pub use tokens::{
 };
 
 use crate::application::{
-    BreachedPasswords, IdentityStoreError, Invitations, Passwords, Principals, RepositoryDirectory,
-    Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens,
+    BreachedPasswords, IdentityStoreError, Invitations, NoSecondFactors, Passwords,
+    PendingSessions, Principals, RepositoryDirectory, Sessions, SignInThrottle, SignUpSwitch,
+    SignUps, Tokens, TotpFactors,
 };
-use crate::domain::SessionLifetime;
+use crate::domain::{SessionLifetime, TotpKeyring};
 use crate::infrastructure::breached_passwords::NoBreachCheck;
 use crate::infrastructure::registry_token::SigningKeys;
 
 /// What the session routes need: where principals, sessions and attempts are kept, how long a
-/// session lives, which proxies name the client, and whether a signed-out visitor is offered
-/// sign-up.
-pub struct SessionApi<P, S, H, T, U = NoSignUp> {
+/// session lives, which proxies name the client, whether a signed-out visitor is offered
+/// sign-up, and where second factors and the sessions pending them are kept.
+pub struct SessionApi<P, S, H, T, U = NoSignUp, Q = NoSecondFactors, F = NoSecondFactors> {
     principals: P,
     sessions: S,
     passwords: H,
@@ -52,6 +55,9 @@ pub struct SessionApi<P, S, H, T, U = NoSignUp> {
     lifetime: SessionLifetime,
     proxies: TrustedProxies,
     sign_up: U,
+    pending: Q,
+    totp: F,
+    keyring: TotpKeyring,
 }
 
 /// An install that offers no sign-up.
@@ -82,11 +88,16 @@ impl<P, S, H, T> SessionApi<P, S, H, T> {
             lifetime,
             proxies,
             sign_up: NoSignUp,
+            pending: NoSecondFactors,
+            totp: NoSecondFactors,
+            keyring: TotpKeyring::empty(),
         }
     }
+}
 
+impl<P, S, H, T, Q, F> SessionApi<P, S, H, T, NoSignUp, Q, F> {
     /// Offers sign-up to a signed-out visitor while `sign_up` says it is open.
-    pub fn offering_sign_up<U>(self, sign_up: U) -> SessionApi<P, S, H, T, U> {
+    pub fn offering_sign_up<U>(self, sign_up: U) -> SessionApi<P, S, H, T, U, Q, F> {
         SessionApi {
             principals: self.principals,
             sessions: self.sessions,
@@ -95,6 +106,33 @@ impl<P, S, H, T> SessionApi<P, S, H, T> {
             lifetime: self.lifetime,
             proxies: self.proxies,
             sign_up,
+            pending: self.pending,
+            totp: self.totp,
+            keyring: self.keyring,
+        }
+    }
+}
+
+impl<P, S, H, T, U> SessionApi<P, S, H, T, U> {
+    /// Leaves the session of a principal holding a second factor pending it, kept in `pending`
+    /// until a factor kept in `totp`, opened with `keyring`, completes it.
+    pub fn challenging_second_factors<Q, F>(
+        self,
+        pending: Q,
+        totp: F,
+        keyring: TotpKeyring,
+    ) -> SessionApi<P, S, H, T, U, Q, F> {
+        SessionApi {
+            principals: self.principals,
+            sessions: self.sessions,
+            passwords: self.passwords,
+            throttle: self.throttle,
+            lifetime: self.lifetime,
+            proxies: self.proxies,
+            sign_up: self.sign_up,
+            pending,
+            totp,
+            keyring,
         }
     }
 }
@@ -104,20 +142,26 @@ const SIGN_IN_BODY_LIMIT: usize = 8 * 1024;
 
 /// The session routes. The server must be run with `ConnectInfo<SocketAddr>`, which sign-in
 /// throttles by.
-pub fn router<P, S, H, T, U>(api: SessionApi<P, S, H, T, U>) -> Router
+pub fn router<P, S, H, T, U, Q, F>(api: SessionApi<P, S, H, T, U, Q, F>) -> Router
 where
     P: Principals + 'static,
     S: Sessions + 'static,
     H: Passwords + 'static,
     T: SignInThrottle + 'static,
     U: SignUpSwitch + 'static,
+    Q: PendingSessions + 'static,
+    F: TotpFactors + 'static,
 {
     Router::new()
         .route(
             session::PATH,
-            post(session::sign_in::<P, S, H, T, U>)
-                .get(session::read::<P, S, H, T, U>)
-                .delete(session::sign_out::<P, S, H, T, U>),
+            post(session::sign_in::<P, S, H, T, U, Q, F>)
+                .get(session::read::<P, S, H, T, U, Q, F>)
+                .delete(session::sign_out::<P, S, H, T, U, Q, F>),
+        )
+        .route(
+            session::TOTP,
+            post(session::verify_totp::<P, S, H, T, U, Q, F>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
@@ -397,12 +441,65 @@ where
         .with_state(Arc::new(api))
 }
 
+/// What the second-factor routes need: whose session asks, and where factors and their keys
+/// are kept.
+pub struct SecondFactorsApi<S, F> {
+    sessions: S,
+    lifetime: SessionLifetime,
+    totp: F,
+    keyring: TotpKeyring,
+}
+
+impl<S, F> SecondFactorsApi<S, F> {
+    pub fn new(sessions: S, lifetime: SessionLifetime, totp: F, keyring: TotpKeyring) -> Self {
+        Self {
+            sessions,
+            lifetime,
+            totp,
+            keyring,
+        }
+    }
+}
+
+/// The signed-in principal's own second factors.
+pub fn second_factors_router<S, F>(api: SecondFactorsApi<S, F>) -> Router
+where
+    S: Sessions + 'static,
+    F: TotpFactors + 'static,
+{
+    Router::new()
+        .route(
+            second_factors::SECOND_FACTORS,
+            get(second_factors::list::<S, F>),
+        )
+        .route(
+            second_factors::TOTP_FACTORS,
+            post(second_factors::begin_totp::<S, F>),
+        )
+        .route(
+            second_factors::TOTP_FACTOR,
+            delete(second_factors::remove_totp::<S, F>),
+        )
+        .route(
+            second_factors::TOTP_CONFIRMATION,
+            post(second_factors::confirm_totp::<S, F>),
+        )
+        .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
+        .layer(middleware::from_fn(same_origin::refuse_another_origin))
+        .with_state(Arc::new(api))
+}
+
 #[derive(OpenApi)]
 #[openapi(
     paths(
         session::sign_in,
         session::read,
         session::sign_out,
+        session::verify_totp,
+        second_factors::list,
+        second_factors::begin_totp,
+        second_factors::confirm_totp,
+        second_factors::remove_totp,
         tokens::list,
         tokens::mint,
         tokens::revoke,
@@ -423,6 +520,7 @@ where
     ),
     tags(
         (name = "session", description = "Signing in to the web interface, and out of it."),
+        (name = "second-factors", description = "The second factors a principal signs in with after its password."),
         (name = "tokens", description = "What registry clients sign in with, and the service accounts that hold them."),
         (name = "invitations", description = "Joining by an administrator's invitation."),
         (name = "sign-up", description = "Joining by a request an administrator approves.")

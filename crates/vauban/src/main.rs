@@ -9,22 +9,22 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
-    appoint_install_administrator, bootstrap_principal, close_ended_sessions,
-    declare_repository_grants, forget_expired_invitations, forget_expired_sign_up_requests,
-    forget_quiet_attempts,
+    appoint_install_administrator, bootstrap_principal, close_ended_pending_sessions,
+    close_ended_sessions, declare_repository_grants, forget_expired_invitations,
+    forget_expired_sign_up_requests, forget_quiet_attempts, reseal_totp_secrets,
 };
-use vauban_identity::domain::{Password, PrincipalName, SessionLifetime};
+use vauban_identity::domain::{Password, PrincipalName, SessionLifetime, TotpKeyring};
 use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
 use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::http::{
-    self as session, InvitationsApi, RegistryTokenApi, SessionApi, SignUpApi, TokensApi,
-    TrustedProxies,
+    self as session, InvitationsApi, RegistryTokenApi, SecondFactorsApi, SessionApi, SignUpApi,
+    TokensApi, TrustedProxies,
 };
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
-    PostgresGrants, PostgresInvitations, PostgresPrincipals, PostgresSessions,
-    PostgresSignInThrottle, PostgresSignUps, PostgresTokens,
+    PostgresGrants, PostgresInvitations, PostgresPendingSessions, PostgresPrincipals,
+    PostgresSessions, PostgresSignInThrottle, PostgresSignUps, PostgresTokens, PostgresTotpFactors,
 };
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
@@ -67,6 +67,8 @@ enum Cmd {
         audit: AuditSettings,
         #[command(flatten)]
         lifetime: LifetimeSettings,
+        #[command(flatten)]
+        totp: TotpSettings,
     },
     /// Helm hook Job: forward-only migrations.
     Migrate {
@@ -136,6 +138,8 @@ struct IdentitySettings {
     bootstrap_password: Option<String>,
     #[command(flatten)]
     lifetime: LifetimeSettings,
+    #[command(flatten)]
+    totp: TotpSettings,
     /// The proxies in front of serve whose `X-Forwarded-For` names the client, as addresses or
     /// CIDR blocks, comma-separated; unset, the peer is the client.
     #[arg(long, env = "VAUBAN_TRUSTED_PROXIES", default_value = "")]
@@ -145,6 +149,25 @@ struct IdentitySettings {
     /// unset, none leaves the install.
     #[arg(long, env = "VAUBAN_BREACHED_PASSWORDS_URL")]
     breached_passwords_url: Option<String>,
+}
+
+/// The keys TOTP secrets are kept encrypted under: read by serve to enrol and verify, by maintain
+/// to reseal under the newest.
+#[derive(clap::Args)]
+struct TotpSettings {
+    /// The keys, as `id=base64` of 32 bytes, comma-separated: the first encrypts, every one
+    /// decrypts, so a key is rotated by listing a new one first; unset, nothing can be enrolled.
+    #[arg(long, env = "VAUBAN_TOTP_KEYS", hide_env_values = true)]
+    totp_keys: Option<String>,
+}
+
+impl TotpSettings {
+    fn keyring(&self) -> Result<TotpKeyring, Box<dyn std::error::Error>> {
+        Ok(match &self.totp_keys {
+            Some(keys) => keys.parse()?,
+            None => TotpKeyring::empty(),
+        })
+    }
 }
 
 /// How long a web session lives: read by serve to end one, by maintain to purge it.
@@ -236,9 +259,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             gc_grace_seconds,
             audit,
             lifetime,
+            totp,
         } => {
             keep_audit_partitions(&audit).await?;
             tidy_sign_in(&durable, &lifetime).await?;
+            reseal_totp(&durable, &totp).await?;
             apply_repository_retention(&durable, &audit).await?;
             maintain(durable, Duration::from_secs(gc_grace_seconds)).await
         }
@@ -406,6 +431,13 @@ async fn web_session(
             .await?;
     }
     let lifetime = settings.lifetime.lifetime();
+    let keyring = settings.totp.keyring()?;
+    let second_factors = session::second_factors_router(SecondFactorsApi::new(
+        PostgresSessions::new(pool.clone()),
+        lifetime,
+        PostgresTotpFactors::new(pool.clone()),
+        keyring.clone(),
+    ));
     let tokens = TokensApi::new(
         PostgresSessions::new(pool.clone()),
         lifetime,
@@ -424,12 +456,19 @@ async fn web_session(
         PostgresSignInThrottle::new(pool.clone()),
         lifetime,
         settings.trusted_proxies.clone(),
+    )
+    .challenging_second_factors(
+        PostgresPendingSessions::new(pool.clone()),
+        PostgresTotpFactors::new(pool.clone()),
+        keyring,
     );
     let Some(url) = audit_url else {
         println!(
             "vauban serve: invitations and sign-up are off until VAUBAN_AUDIT_DATABASE_URL is set"
         );
-        return Ok(session::router(session_api).merge(session::tokens_router(tokens)));
+        return Ok(session::router(session_api)
+            .merge(session::tokens_router(tokens))
+            .merge(second_factors));
     };
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(url).await?);
     let authorisation = || {
@@ -469,7 +508,8 @@ async fn web_session(
     let routes = session::router(session_api.offering_sign_up(PostgresSignUps::new(pool.clone())))
         .merge(session::tokens_router(tokens))
         .merge(session::invitations_router(invitations))
-        .merge(session::sign_up_router(sign_up));
+        .merge(session::sign_up_router(sign_up))
+        .merge(second_factors);
     Ok(routes)
 }
 
@@ -556,7 +596,8 @@ async fn apply_repository_retention(
     Ok(())
 }
 
-/// Purges the sessions past their lifetime and the sign-in attempts no policy counts any more.
+/// Purges the sessions past their lifetime, the sign-ins left pending past theirs, and the
+/// sign-in attempts no policy counts any more.
 async fn tidy_sign_in(
     durable: &DurableSettings,
     lifetime: &LifetimeSettings,
@@ -564,13 +605,37 @@ async fn tidy_sign_in(
     let pool = durable.pool().await?;
     let closed =
         close_ended_sessions(&PostgresSessions::new(pool.clone()), lifetime.lifetime()).await?;
+    let unfinished =
+        close_ended_pending_sessions(&PostgresPendingSessions::new(pool.clone())).await?;
     let forgotten = forget_quiet_attempts(&PostgresSignInThrottle::new(pool.clone())).await?;
     let expired = forget_expired_invitations(&PostgresInvitations::new(pool.clone())).await?;
     let unreviewed = forget_expired_sign_up_requests(&PostgresSignUps::new(pool)).await?;
     println!(
-        "vauban maintain: closed {closed} ended sessions, forgot {forgotten} quiet sign-in keys, \
-         {expired} expired invitations and {unreviewed} unreviewed sign-up requests"
+        "vauban maintain: closed {closed} ended sessions and {unfinished} unfinished sign-ins, \
+         forgot {forgotten} quiet sign-in keys, {expired} expired invitations and {unreviewed} \
+         unreviewed sign-up requests"
     );
+    Ok(())
+}
+
+/// Reseals every TOTP secret under the newest key, so an older key can leave the ring.
+async fn reseal_totp(
+    durable: &DurableSettings,
+    totp: &TotpSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let keyring = totp.keyring()?;
+    let factors = PostgresTotpFactors::new(durable.pool().await?);
+    let resealing = reseal_totp_secrets(&factors, &keyring).await?;
+    println!(
+        "vauban maintain: resealed {} TOTP secrets under the newest key",
+        resealing.resealed
+    );
+    if resealing.unopened > 0 {
+        eprintln!(
+            "vauban maintain: {} TOTP secrets are sealed under a key no longer on the ring",
+            resealing.unopened
+        );
+    }
     Ok(())
 }
 

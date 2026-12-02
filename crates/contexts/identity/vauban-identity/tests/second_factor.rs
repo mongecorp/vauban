@@ -1,0 +1,630 @@
+//! A second factor: a session pending it, and TOTP factors enrolled under the keyring.
+
+use std::net::SocketAddr;
+use std::time::SystemTime;
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode, header};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+use vauban_identity::application::{
+    bootstrap_principal, close_ended_pending_sessions, reseal_totp_secrets,
+};
+use vauban_identity::domain::{Password, SessionLifetime, TimeStep, TotpKeyring, TotpSecret};
+use vauban_identity::infrastructure::http::{self, SecondFactorsApi, SessionApi, TrustedProxies};
+use vauban_identity::infrastructure::passwords::Argon2Passwords;
+use vauban_identity::infrastructure::postgres::{
+    PostgresPendingSessions, PostgresPrincipals, PostgresSessions, PostgresSignInThrottle,
+    PostgresTotpFactors,
+};
+
+const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
+const PASSWORD: &str = "correct horse battery staple";
+const OLD_KEY: &str = "old=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE";
+const NEW_KEY: &str = "new=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI";
+
+async fn pool() -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| APP.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+/// Ages the principal's pending sessions as the migration role: the application never updates
+/// one.
+async fn age_pending_sessions(name: &str, age: &str) {
+    let url =
+        std::env::var("VAUBAN_MIGRATION_DATABASE_URL").unwrap_or_else(|_| MIGRATION.to_owned());
+    let pool = PgPool::connect(&url)
+        .await
+        .expect("the migration role connects");
+    sqlx::query(
+        "UPDATE vauban.pending_session SET created_at = now() - $2::interval
+         WHERE principal_id = (SELECT id FROM vauban.principal WHERE name = $1)",
+    )
+    .bind(name)
+    .bind(age)
+    .execute(&pool)
+    .await
+    .unwrap();
+}
+
+struct Install {
+    app: Router,
+    pool: PgPool,
+    client: SocketAddr,
+}
+
+async fn install_with(keys: &str) -> Install {
+    let pool = pool().await;
+    let keyring: TotpKeyring = keys.parse().unwrap();
+    let sessions = SessionApi::new(
+        PostgresPrincipals::new(pool.clone()),
+        PostgresSessions::new(pool.clone()),
+        Argon2Passwords::new(4),
+        PostgresSignInThrottle::new(pool.clone()),
+        SessionLifetime::default(),
+        TrustedProxies::default(),
+    )
+    .challenging_second_factors(
+        PostgresPendingSessions::new(pool.clone()),
+        PostgresTotpFactors::new(pool.clone()),
+        keyring.clone(),
+    );
+    let second_factors = SecondFactorsApi::new(
+        PostgresSessions::new(pool.clone()),
+        SessionLifetime::default(),
+        PostgresTotpFactors::new(pool.clone()),
+        keyring,
+    );
+    Install {
+        app: http::router(sessions).merge(http::second_factors_router(second_factors)),
+        pool,
+        client: a_client_of_its_own(),
+    }
+}
+
+async fn install() -> Install {
+    install_with(NEW_KEY).await
+}
+
+fn a_client_of_its_own() -> SocketAddr {
+    let [.., a, b, c, d] = uuid::Uuid::now_v7().as_u128().to_be_bytes();
+    let network = std::net::Ipv6Addr::new(
+        0xfd01,
+        u16::from_be_bytes([a, b]),
+        u16::from_be_bytes([c, d]),
+        0,
+        0,
+        0,
+        0,
+        1,
+    );
+    SocketAddr::new(network.into(), 40000)
+}
+
+async fn principal(install: &Install) -> String {
+    let name = format!("sam-{}", uuid::Uuid::now_v7().simple());
+    bootstrap_principal(
+        &PostgresPrincipals::new(install.pool.clone()),
+        &Argon2Passwords::new(1),
+        &name.parse().unwrap(),
+        &Password::new(PASSWORD.to_owned()),
+    )
+    .await
+    .unwrap();
+    name
+}
+
+struct Answer {
+    status: StatusCode,
+    cookie: Option<String>,
+    retry_after: Option<String>,
+    body: Value,
+}
+
+async fn send(install: &Install, mut request: Request<Body>) -> Answer {
+    request.extensions_mut().insert(ConnectInfo(install.client));
+    let response = install.app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let header_text = |name| {
+        response
+            .headers()
+            .get(name)
+            .map(|value: &header::HeaderValue| value.to_str().unwrap().to_owned())
+    };
+    let cookie =
+        header_text(header::SET_COOKIE).map(|set| set.split(';').next().unwrap().to_owned());
+    let retry_after = header_text(header::RETRY_AFTER);
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    Answer {
+        status,
+        cookie,
+        retry_after,
+        body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    }
+}
+
+fn request(method: &str, uri: &str, cookie: Option<&str>, body: Option<Value>) -> Request<Body> {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("sec-fetch-site", "same-origin")
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(cookie) = cookie {
+        builder = builder.header(header::COOKIE, cookie);
+    }
+    let body = body.map_or_else(Body::empty, |body| Body::from(body.to_string()));
+    builder.body(body).unwrap()
+}
+
+async fn sign_in(install: &Install, name: &str) -> Answer {
+    let body = json!({ "name": name, "password": PASSWORD });
+    send(install, request("POST", "/api/session", None, Some(body))).await
+}
+
+/// Signs in without a second factor, and answers the session cookie.
+async fn signed_in(install: &Install, name: &str) -> String {
+    sign_in(install, name)
+        .await
+        .cookie
+        .expect("a session cookie")
+}
+
+fn code_of(secret: &str, now: SystemTime) -> String {
+    let bytes = totp_rs::Secret::try_from_base32(secret)
+        .unwrap()
+        .as_bytes()
+        .to_vec();
+    TotpSecret::from_bytes(bytes).code_at(TimeStep::at(now))
+}
+
+fn code_for_the_step_after(secret: &str, now: SystemTime) -> String {
+    code_of(secret, now + std::time::Duration::from_secs(30))
+}
+
+struct Enrolled {
+    factor: String,
+    secret: String,
+}
+
+/// Enrols a TOTP factor for the principal the session cookie belongs to.
+async fn enrol(install: &Install, session: &str) -> Enrolled {
+    let begun = send(
+        install,
+        request("POST", "/api/second-factors/totp", Some(session), None),
+    )
+    .await;
+    assert_eq!(begun.status, StatusCode::CREATED, "{}", begun.body);
+    let secret = begun.body["secret"].as_str().unwrap().to_owned();
+    let confirm = begun.body["confirm"]["href"].as_str().unwrap().to_owned();
+    let code = code_of(&secret, SystemTime::now());
+    let confirmed = send(
+        install,
+        request(
+            "POST",
+            &confirm,
+            Some(session),
+            Some(json!({ "code": code })),
+        ),
+    )
+    .await;
+    assert_eq!(
+        confirmed.status,
+        StatusCode::NO_CONTENT,
+        "{}",
+        confirmed.body
+    );
+    Enrolled {
+        factor: begun.body["id"].as_str().unwrap().to_owned(),
+        secret,
+    }
+}
+
+/// A principal holding a TOTP factor, signed out again: its name and the factor.
+async fn principal_with_totp(install: &Install) -> (String, Enrolled) {
+    let name = principal(install).await;
+    let session = signed_in(install, &name).await;
+    let enrolled = enrol(install, &session).await;
+    (name, enrolled)
+}
+
+async fn complete(install: &Install, pending: &str, code: &str) -> Answer {
+    send(
+        install,
+        request(
+            "POST",
+            "/api/session/totp",
+            Some(pending),
+            Some(json!({ "code": code })),
+        ),
+    )
+    .await
+}
+
+async fn read_session(install: &Install, cookie: &str) -> Answer {
+    send(install, request("GET", "/api/session", Some(cookie), None)).await
+}
+
+#[tokio::test]
+async fn a_principal_without_a_second_factor_signs_in_at_once() {
+    let install = install().await;
+    let name = principal(&install).await;
+    assert_eq!(sign_in(&install, &name).await.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn the_right_password_of_a_principal_with_a_factor_leaves_the_session_pending() {
+    let install = install().await;
+    let (name, _) = principal_with_totp(&install).await;
+    let pending = sign_in(&install, &name).await;
+    assert_eq!(pending.status, StatusCode::ACCEPTED);
+    assert_eq!(
+        pending.body["affordances"],
+        json!({
+            "verifyTotp": { "method": "POST", "href": "/api/session/totp" },
+            "signOut": { "method": "DELETE", "href": "/api/session" }
+        })
+    );
+    assert!(pending.cookie.is_some());
+}
+
+#[tokio::test]
+async fn a_pending_session_authorises_nothing() {
+    let install = install().await;
+    let (name, _) = principal_with_totp(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let factors = send(
+        &install,
+        request("GET", "/api/second-factors", Some(&pending), None),
+    )
+    .await;
+    assert_eq!(factors.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_pending_session_reads_back_as_waiting_for_its_second_factor() {
+    let install = install().await;
+    let (name, _) = principal_with_totp(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let read = read_session(&install, &pending).await;
+    assert_eq!(read.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        read.body["type"],
+        "urn:vauban:problem:second-factor-required"
+    );
+    assert_eq!(
+        read.body["affordances"]["verifyTotp"]["href"],
+        "/api/session/totp"
+    );
+    assert!(read.body["affordances"].get("signIn").is_none());
+}
+
+#[tokio::test]
+async fn the_right_code_completes_the_session_under_a_new_secret() {
+    let install = install().await;
+    let (name, enrolled) = principal_with_totp(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let code = code_for_the_step_after(&enrolled.secret, SystemTime::now());
+    let completed = complete(&install, &pending, &code).await;
+    assert_eq!(completed.status, StatusCode::CREATED, "{}", completed.body);
+    assert_eq!(completed.body["principal"]["name"], name.as_str());
+    let session = completed.cookie.unwrap();
+    assert_ne!(session, pending);
+    assert_eq!(
+        read_session(&install, &session).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        read_session(&install, &pending).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn a_wrong_code_is_refused_and_the_session_stays_pending() {
+    let install = install().await;
+    let (name, enrolled) = principal_with_totp(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let refused = complete(&install, &pending, "000000").await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        refused.body["type"],
+        "urn:vauban:problem:second-factor-refused"
+    );
+    let code = code_for_the_step_after(&enrolled.secret, SystemTime::now());
+    assert_eq!(
+        complete(&install, &pending, &code).await.status,
+        StatusCode::CREATED
+    );
+}
+
+#[tokio::test]
+async fn a_code_is_accepted_once_and_its_replay_is_refused() {
+    let install = install().await;
+    let (name, enrolled) = principal_with_totp(&install).await;
+    let code = code_for_the_step_after(&enrolled.secret, SystemTime::now());
+    let first = sign_in(&install, &name).await.cookie.unwrap();
+    assert_eq!(
+        complete(&install, &first, &code).await.status,
+        StatusCode::CREATED
+    );
+    let second = sign_in(&install, &name).await.cookie.unwrap();
+    let replayed = complete(&install, &second, &code).await;
+    assert_eq!(replayed.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn the_code_that_confirmed_the_enrolment_is_not_accepted_again() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    let now = SystemTime::now();
+    let enrolled = enrol(&install, &session).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let replayed = complete(&install, &pending, &code_of(&enrolled.secret, now)).await;
+    assert_eq!(replayed.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_pending_session_ends_after_five_minutes() {
+    let install = install().await;
+    let (name, enrolled) = principal_with_totp(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    age_pending_sessions(&name, "5 minutes").await;
+    let code = code_for_the_step_after(&enrolled.secret, SystemTime::now());
+    let ended = complete(&install, &pending, &code).await;
+    assert_eq!(ended.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(ended.body["type"], "urn:vauban:problem:session-required");
+}
+
+#[tokio::test]
+async fn after_five_wrong_codes_the_principal_waits_and_the_pending_session_ends() {
+    let install = install().await;
+    let (name, enrolled) = principal_with_totp(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    for _ in 0..5 {
+        complete(&install, &pending, "000000").await;
+    }
+    let code = code_for_the_step_after(&enrolled.secret, SystemTime::now());
+    let throttled = complete(&install, &pending, &code).await;
+    assert_eq!(throttled.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(throttled.retry_after.as_deref(), Some("30"));
+    assert_eq!(
+        throttled.body["type"],
+        "urn:vauban:problem:sign-in-throttled"
+    );
+    let ended = complete(&install, &pending, &code).await;
+    assert_eq!(ended.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn the_second_step_waits_for_the_principal_whatever_session_tries_it() {
+    let install = install().await;
+    let (name, enrolled) = principal_with_totp(&install).await;
+    let first = sign_in(&install, &name).await.cookie.unwrap();
+    for _ in 0..5 {
+        complete(&install, &first, "000000").await;
+    }
+    let second = sign_in(&install, &name).await.cookie.unwrap();
+    let code = code_for_the_step_after(&enrolled.secret, SystemTime::now());
+    let throttled = complete(&install, &second, &code).await;
+    assert_eq!(throttled.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn signing_out_ends_a_pending_session() {
+    let install = install().await;
+    let (name, enrolled) = principal_with_totp(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let signed_out = send(
+        &install,
+        request("DELETE", "/api/session", Some(&pending), None),
+    )
+    .await;
+    assert_eq!(signed_out.status, StatusCode::NO_CONTENT);
+    let code = code_for_the_step_after(&enrolled.secret, SystemTime::now());
+    assert_eq!(
+        complete(&install, &pending, &code).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn an_enrolment_not_yet_confirmed_asks_for_no_second_step() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    let begun = send(
+        &install,
+        request("POST", "/api/second-factors/totp", Some(&session), None),
+    )
+    .await;
+    assert_eq!(begun.status, StatusCode::CREATED);
+    assert_eq!(sign_in(&install, &name).await.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn beginning_an_enrolment_shows_the_secret_and_how_to_confirm_it() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    let begun = send(
+        &install,
+        request("POST", "/api/second-factors/totp", Some(&session), None),
+    )
+    .await;
+    let id = begun.body["id"].as_str().unwrap();
+    let uri = begun.body["uri"].as_str().unwrap();
+    assert!(uri.starts_with(&format!("otpauth://totp/Vauban:{name}?secret=")));
+    assert_eq!(
+        begun.body["confirm"],
+        json!({ "method": "POST", "href": format!("/api/second-factors/totp/{id}/confirmation") })
+    );
+}
+
+#[tokio::test]
+async fn a_wrong_code_confirms_no_enrolment() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    let begun = send(
+        &install,
+        request("POST", "/api/second-factors/totp", Some(&session), None),
+    )
+    .await;
+    let confirm = begun.body["confirm"]["href"].as_str().unwrap();
+    let refused = send(
+        &install,
+        request(
+            "POST",
+            confirm,
+            Some(&session),
+            Some(json!({ "code": "000000" })),
+        ),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(sign_in(&install, &name).await.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn enrolling_takes_a_session() {
+    let install = install().await;
+    let begun = send(
+        &install,
+        request("POST", "/api/second-factors/totp", None, None),
+    )
+    .await;
+    assert_eq!(begun.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn the_principal_s_factors_are_listed_with_how_to_remove_each() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    let enrolled = enrol(&install, &session).await;
+    let listed = send(
+        &install,
+        request("GET", "/api/second-factors", Some(&session), None),
+    )
+    .await;
+    assert_eq!(listed.status, StatusCode::OK);
+    let factor = &listed.body["totp"][0];
+    assert_eq!(factor["id"], enrolled.factor.as_str());
+    assert_eq!(
+        factor["remove"],
+        json!({ "method": "DELETE", "href": format!("/api/second-factors/totp/{}", enrolled.factor) })
+    );
+    assert_eq!(
+        listed.body["enrolTotp"],
+        json!({ "method": "POST", "href": "/api/second-factors/totp" })
+    );
+}
+
+#[tokio::test]
+async fn removing_the_factor_leaves_sign_in_with_a_password_alone() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    let enrolled = enrol(&install, &session).await;
+    let uri = format!("/api/second-factors/totp/{}", enrolled.factor);
+    let removed = send(&install, request("DELETE", &uri, Some(&session), None)).await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT);
+    assert_eq!(sign_in(&install, &name).await.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn a_principal_cannot_remove_another_s_factor() {
+    let install = install().await;
+    let (_, enrolled) = principal_with_totp(&install).await;
+    let other = signed_in(&install, &principal(&install).await).await;
+    let uri = format!("/api/second-factors/totp/{}", enrolled.factor);
+    let removed = send(&install, request("DELETE", &uri, Some(&other), None)).await;
+    assert_eq!(removed.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn the_secret_is_kept_sealed_never_in_the_clear() {
+    let install = install().await;
+    let (_, enrolled) = principal_with_totp(&install).await;
+    let (key_id, sealed): (String, Vec<u8>) =
+        sqlx::query_as("SELECT key_id, sealed_secret FROM totp_factor WHERE id = $1::uuid")
+            .bind(&enrolled.factor)
+            .fetch_one(&install.pool)
+            .await
+            .unwrap();
+    let secret = totp_rs::Secret::try_from_base32(&enrolled.secret).unwrap();
+    let bytes = secret.as_bytes();
+    assert_eq!(key_id, "new");
+    assert!(!sealed.windows(bytes.len()).any(|window| window == bytes));
+}
+
+#[tokio::test]
+async fn a_secret_sealed_under_an_older_key_still_verifies() {
+    let before = install_with(OLD_KEY).await;
+    let (name, enrolled) = principal_with_totp(&before).await;
+    let rotated = install_with(&format!("{NEW_KEY},{OLD_KEY}")).await;
+    let pending = sign_in(&rotated, &name).await.cookie.unwrap();
+    let code = code_for_the_step_after(&enrolled.secret, SystemTime::now());
+    assert_eq!(
+        complete(&rotated, &pending, &code).await.status,
+        StatusCode::CREATED
+    );
+}
+
+#[tokio::test]
+async fn maintenance_reseals_every_secret_under_the_newest_key() {
+    let before = install_with(OLD_KEY).await;
+    let (name, enrolled) = principal_with_totp(&before).await;
+    let rotated: TotpKeyring = format!("{NEW_KEY},{OLD_KEY}").parse().unwrap();
+    let factors = PostgresTotpFactors::new(before.pool.clone());
+    let resealing = reseal_totp_secrets(&factors, &rotated).await.unwrap();
+    assert!(resealing.resealed >= 1);
+    let after = install_with(NEW_KEY).await;
+    let pending = sign_in(&after, &name).await.cookie.unwrap();
+    let code = code_for_the_step_after(&enrolled.secret, SystemTime::now());
+    assert_eq!(
+        complete(&after, &pending, &code).await.status,
+        StatusCode::CREATED
+    );
+}
+
+#[tokio::test]
+async fn without_a_key_enrolment_is_unavailable() {
+    let install = install_with("").await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    let begun = send(
+        &install,
+        request("POST", "/api/second-factors/totp", Some(&session), None),
+    )
+    .await;
+    assert_eq!(begun.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(begun.body["type"], "urn:vauban:problem:totp-unavailable");
+}
+
+#[tokio::test]
+async fn maintenance_closes_the_pending_sessions_past_five_minutes() {
+    let install = install().await;
+    let (name, _) = principal_with_totp(&install).await;
+    sign_in(&install, &name).await;
+    age_pending_sessions(&name, "6 minutes").await;
+    close_ended_pending_sessions(&PostgresPendingSessions::new(install.pool.clone()))
+        .await
+        .unwrap();
+    let (left,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM pending_session
+         WHERE principal_id = (SELECT id FROM principal WHERE name = $1)",
+    )
+    .bind(&name)
+    .fetch_one(&install.pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+}

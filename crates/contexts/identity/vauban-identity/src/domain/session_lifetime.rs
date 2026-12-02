@@ -7,6 +7,9 @@ pub struct SessionLifetime {
     pub absolute: Duration,
 }
 
+/// How long a session pending its second factor waits for it.
+pub const PENDING_SESSION_LIFETIME: Duration = Duration::from_secs(5 * 60);
+
 const HOUR: Duration = Duration::from_secs(60 * 60);
 
 /// Use within this of the last extension leaves a session's idle limit where it is.
