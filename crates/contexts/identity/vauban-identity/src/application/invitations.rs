@@ -7,12 +7,12 @@ use vauban_identity_contract::{
 };
 
 use super::{
-    IdentityStoreError, Invitations, Passwords, PasswordsBusy, PendingInvitation, Sessions,
-    SignInThrottle, SignedIn, SignedInPrincipal,
+    BreachedPasswords, ChoiceError, IdentityStoreError, Invitations, PasswordChoice, Passwords,
+    PendingInvitation, Sessions, SignInThrottle, SignedIn, SignedInPrincipal,
 };
 use crate::domain::{
-    ADDRESS_POLICY, ChosenPassword, INVITATION_LIFETIME, InvitationSecret, Password, PrincipalName,
-    SessionSecret, ThrottleKey, WeakPassword,
+    ADDRESS_POLICY, INVITATION_LIFETIME, InvitationSecret, Password, PrincipalName, SessionSecret,
+    ThrottleKey, WeakPassword,
 };
 
 /// An invitation just issued, with the secret shown this once.
@@ -115,9 +115,12 @@ pub enum AcceptanceError {
     Authorisation(#[from] AuthorisationError),
 }
 
-impl From<PasswordsBusy> for AcceptanceError {
-    fn from(_: PasswordsBusy) -> Self {
-        Self::Busy
+impl From<ChoiceError> for AcceptanceError {
+    fn from(error: ChoiceError) -> Self {
+        match error {
+            ChoiceError::Weak(weak) => Self::Weak(weak),
+            ChoiceError::Busy(_) => Self::Busy,
+        }
     }
 }
 
@@ -126,7 +129,7 @@ impl From<PasswordsBusy> for AcceptanceError {
 pub async fn accept_invitation(
     invitations: &impl Invitations,
     sessions: &impl Sessions,
-    passwords: &impl Passwords,
+    choice: &PasswordChoice<'_, impl Passwords, impl BreachedPasswords>,
     throttle: &impl SignInThrottle,
     authorisation: &impl Authorisation,
     audit: &impl Audit,
@@ -161,8 +164,7 @@ pub async fn accept_invitation(
     throttle.refund(&address).await?;
     let name = invitation.name.to_string();
     let own_words = [name.as_str(), acceptance.host];
-    let chosen = ChosenPassword::new(acceptance.password, &own_words)?;
-    let hash = passwords.hash(&chosen.into_password()).await?;
+    let hash = choice.accept(acceptance.password, &own_words).await?;
     if !invitations.accept(&secret.hash(), &hash).await? {
         return Err(AcceptanceError::Invalid);
     }

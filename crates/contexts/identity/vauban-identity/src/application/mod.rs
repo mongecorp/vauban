@@ -1,6 +1,7 @@
 mod authorise;
 mod exchange;
 mod invitations;
+mod password_choice;
 mod port;
 mod session;
 mod sign_in;
@@ -15,10 +16,12 @@ pub use invitations::{
     Acceptance, AcceptanceError, InvitationError, IssuedInvitation, accept_invitation,
     forget_expired_invitations, invite, pending_invitations, withdraw_invitation,
 };
+pub use password_choice::{ChoiceError, PasswordChoice};
 pub use port::{
-    Filing, Grants, HeldCredential, HeldSession, HeldToken, IdentityStoreError, Invitations,
-    LiveToken, OpenInvitation, Passwords, PasswordsBusy, PendingInvitation, PendingRequest,
-    Principals, RepositoryDirectory, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens,
+    BreachedPasswords, Filing, Grants, HeldCredential, HeldSession, HeldToken, IdentityStoreError,
+    Invitations, LiveToken, OpenInvitation, Passwords, PasswordsBusy, PendingInvitation,
+    PendingRequest, Principals, RepositoryDirectory, Sessions, SignInThrottle, SignUpSwitch,
+    SignUps, Tokens,
 };
 pub use session::{
     SignedInPrincipal, bootstrap_principal, close_ended_sessions, read_session, sign_out,
