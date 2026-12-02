@@ -3,7 +3,9 @@ use vauban_identity_contract::{
     PrincipalId, Resource,
 };
 
-use super::{IdentityStoreError, SecondFactorPolicySwitch};
+use super::{
+    IdentityStoreError, Passkeys, SecondFactorPolicy, SecondFactorPolicySwitch, TotpFactors,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum SecondFactorPolicyError {
@@ -66,4 +68,29 @@ async fn administering(
         return Err(SecondFactorPolicyError::NotAdministrator);
     }
     Ok(decision)
+}
+
+/// Whether removing the factor would leave its principal none while the install requires one.
+pub(super) async fn is_last_required_factor(
+    policy: &impl SecondFactorPolicy,
+    factors: &impl TotpFactors,
+    passkeys: &impl Passkeys,
+    principal: PrincipalId,
+    factor: uuid::Uuid,
+) -> Result<bool, IdentityStoreError> {
+    if !policy.is_required().await? {
+        return Ok(false);
+    }
+    let totp = factors
+        .enrolled(principal)
+        .await?
+        .into_iter()
+        .map(|held| held.id);
+    let passkeys = passkeys
+        .enrolled(principal)
+        .await?
+        .into_iter()
+        .map(|held| held.id);
+    let held: Vec<uuid::Uuid> = totp.chain(passkeys).collect();
+    Ok(held == [factor])
 }

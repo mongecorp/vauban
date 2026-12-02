@@ -869,6 +869,16 @@
               }
             }
           },
+          "409": {
+            "description": "The install requires a second factor, and this is the caller's last",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many proofs attempted on the principal",
             "headers": {
@@ -1120,6 +1130,16 @@
           },
           "404": {
             "description": "The caller holds no factor by that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The install requires a second factor, and this is the caller's last",
             "content": {
               "application/problem+json": {
                 "schema": {

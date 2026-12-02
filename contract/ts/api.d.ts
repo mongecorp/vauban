@@ -1702,6 +1702,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description The install requires a second factor, and this is the caller's last */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Too many proofs attempted on the principal */
             429: {
                 headers: {
@@ -1876,6 +1885,15 @@ export interface operations {
             };
             /** @description The caller holds no factor by that id */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The install requires a second factor, and this is the caller's last */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
