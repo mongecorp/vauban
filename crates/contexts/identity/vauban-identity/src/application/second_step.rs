@@ -1,11 +1,13 @@
 use std::time::{Duration, SystemTime};
 
+use vauban_identity_contract::{Audit, AuditCode, Authorisation};
+
 use super::{
-    IdentityStoreError, PendingSessions, Sessions, SignInThrottle, SignedIn, SignedInPrincipal,
-    TotpFactors,
+    IdentityStoreError, OwnCredentials, OwnCredentialsError, PendingSessions, RecoveryCodes,
+    Sessions, SignInThrottle, SignedIn, SignedInPrincipal, TotpFactors,
 };
 use crate::domain::{
-    NAME_POLICY, PENDING_SESSION_LIFETIME, SessionSecret, ThrottleKey, TotpKeyring,
+    NAME_POLICY, PENDING_SESSION_LIFETIME, RecoveryCode, SessionSecret, ThrottleKey, TotpKeyring,
 };
 
 /// A second step as it arrived: the pending session's secret, and the code typed.
@@ -13,6 +15,12 @@ pub struct TotpAttempt<'a> {
     pub pending: &'a SessionSecret,
     pub code: &'a str,
     pub now: SystemTime,
+}
+
+/// A recovery code as it arrived, with the pending session's secret.
+pub struct RecoveryAttempt<'a> {
+    pub pending: &'a SessionSecret,
+    pub code: &'a str,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -28,6 +36,8 @@ pub enum SecondStepError {
     Throttled(Duration),
     #[error(transparent)]
     Store(#[from] IdentityStoreError),
+    #[error(transparent)]
+    OwnCredentials(#[from] OwnCredentialsError),
 }
 
 /// The principal a live pending session waits for; one past its five minutes is closed and none.
@@ -56,19 +66,63 @@ pub async fn complete_with_totp(
     throttle: &impl SignInThrottle,
     attempt: TotpAttempt<'_>,
 ) -> Result<SignedIn, SecondStepError> {
-    let principal = read_pending_session(pending, attempt.pending)
+    let principal = waiting_principal(pending, throttle, attempt.pending).await?;
+    if !is_proven_by_totp(factors, keyring, &principal, &attempt).await? {
+        return Err(SecondStepError::Refused);
+    }
+    complete(pending, sessions, throttle, attempt.pending, principal).await
+}
+
+/// Completes a pending session with one of the principal's recovery codes, which is then used
+/// up; throttled with the TOTP step.
+pub async fn complete_with_recovery_code(
+    pending: &impl PendingSessions,
+    sessions: &impl Sessions,
+    codes: &impl RecoveryCodes,
+    throttle: &impl SignInThrottle,
+    own: OwnCredentials<'_, impl Authorisation, impl Audit>,
+    attempt: RecoveryAttempt<'_>,
+) -> Result<SignedIn, SecondStepError> {
+    let principal = waiting_principal(pending, throttle, attempt.pending).await?;
+    let code = RecoveryCode::from_typed(attempt.code).ok_or(SecondStepError::Refused)?;
+    let decision = own.decide(principal.id).await?;
+    if !codes.take(principal.id, &code.hash()).await? {
+        return Err(SecondStepError::Refused);
+    }
+    own.record(&decision, AuditCode::RecoveryCodeUsed).await;
+    complete(pending, sessions, throttle, attempt.pending, principal).await
+}
+
+/// The principal the pending session waits for, once the throttle lets this attempt through;
+/// a throttled attempt ends the pending session.
+async fn waiting_principal(
+    pending: &impl PendingSessions,
+    throttle: &impl SignInThrottle,
+    secret: &SessionSecret,
+) -> Result<SignedInPrincipal, SecondStepError> {
+    let principal = read_pending_session(pending, secret)
         .await?
         .ok_or(SecondStepError::NotPending)?;
     let key = ThrottleKey::for_second_step_of(principal.id.as_uuid());
     if let Some(wait) = throttle.attempt(&key, &NAME_POLICY).await? {
-        pending.close(&attempt.pending.hash()).await?;
+        pending.close(&secret.hash()).await?;
         return Err(SecondStepError::Throttled(wait));
     }
-    if !is_proven_by_totp(factors, keyring, &principal, &attempt).await? {
-        return Err(SecondStepError::Refused);
-    }
-    throttle.forgive(&key).await?;
-    pending.close(&attempt.pending.hash()).await?;
+    Ok(principal)
+}
+
+/// Ends the pending session and opens one under a new secret.
+async fn complete(
+    pending: &impl PendingSessions,
+    sessions: &impl Sessions,
+    throttle: &impl SignInThrottle,
+    secret: &SessionSecret,
+    principal: SignedInPrincipal,
+) -> Result<SignedIn, SecondStepError> {
+    throttle
+        .forgive(&ThrottleKey::for_second_step_of(principal.id.as_uuid()))
+        .await?;
+    pending.close(&secret.hash()).await?;
     let secret = SessionSecret::generate();
     sessions.open(&secret.hash(), principal.id).await?;
     Ok(SignedIn { secret, principal })

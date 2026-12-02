@@ -3,6 +3,7 @@
 mod client_address;
 mod cookie;
 mod invitations;
+mod recovery_code;
 mod registry_token;
 mod same_origin;
 mod second_factors;
@@ -24,6 +25,7 @@ pub use invitations::{
     AcceptInvitation, InvitationView, InvitationsView, Invite, IssuedInvitationView,
     WeakPasswordProblem,
 };
+pub use recovery_code::TypedRecoveryCode;
 pub use second_factors::{
     IssuedRecoveryCodesView, SecondFactorsView, TotpCode, TotpEnrolmentView, TotpFactorView,
 };
@@ -164,6 +166,50 @@ where
         .route(
             session::TOTP,
             post(session::verify_totp::<P, S, H, T, U, Q, F>),
+        )
+        .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
+        .layer(middleware::from_fn(same_origin::refuse_another_origin))
+        .with_state(Arc::new(api))
+}
+
+/// What completing a pending session with a recovery code needs: where pending sessions,
+/// sessions, attempts and recovery codes are kept, and where the use is decided and recorded.
+pub struct RecoveryApi<Q, S, T, R, Z, A> {
+    pending: Q,
+    sessions: S,
+    throttle: T,
+    codes: R,
+    authorisation: Z,
+    audit: A,
+}
+
+impl<Q, S, T, R, Z, A> RecoveryApi<Q, S, T, R, Z, A> {
+    pub fn new(pending: Q, sessions: S, throttle: T, codes: R, authorisation: Z, audit: A) -> Self {
+        Self {
+            pending,
+            sessions,
+            throttle,
+            codes,
+            authorisation,
+            audit,
+        }
+    }
+}
+
+/// The recovery-code route of a pending session.
+pub fn recovery_router<Q, S, T, R, Z, A>(api: RecoveryApi<Q, S, T, R, Z, A>) -> Router
+where
+    Q: PendingSessions + 'static,
+    S: Sessions + 'static,
+    T: SignInThrottle + 'static,
+    R: RecoveryCodes + 'static,
+    Z: Authorisation + 'static,
+    A: Audit + 'static,
+{
+    Router::new()
+        .route(
+            recovery_code::PATH,
+            post(recovery_code::complete::<Q, S, T, R, Z, A>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
@@ -519,6 +565,7 @@ where
         session::read,
         session::sign_out,
         session::verify_totp,
+        recovery_code::complete,
         second_factors::list,
         second_factors::begin_totp,
         second_factors::confirm_totp,

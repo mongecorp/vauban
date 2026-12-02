@@ -9,6 +9,7 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use super::recovery_code::PATH as RECOVERY_CODE;
 use super::second_factors::TotpCode;
 use super::sign_up::REQUESTS as SIGN_UP_REQUESTS;
 use super::{SessionApi, cookie};
@@ -89,6 +90,7 @@ pub struct SecondFactorDueView {
 #[serde(rename_all = "camelCase")]
 pub struct SecondFactorAffordances {
     pub verify_totp: Affordance,
+    pub use_recovery_code: Affordance,
     pub sign_out: Affordance,
 }
 
@@ -159,7 +161,7 @@ impl Problem {
         )
     }
 
-    fn unavailable() -> Self {
+    pub(super) fn unavailable() -> Self {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "identity-unavailable",
@@ -195,16 +197,17 @@ pub(super) fn view(principal: SignedInPrincipal) -> SessionView {
 fn second_factor_due(status: StatusCode) -> SecondFactorDueView {
     SecondFactorDueView {
         kind: "urn:vauban:problem:second-factor-required".to_owned(),
-        detail: "Type the code your authenticator shows to finish signing in.",
+        detail: "Type the code your authenticator shows, or a recovery code, to finish signing in.",
         status: status.as_u16(),
         affordances: SecondFactorAffordances {
             verify_totp: Affordance::post(TOTP),
+            use_recovery_code: Affordance::post(RECOVERY_CODE),
             sign_out: Affordance::delete(PATH),
         },
     }
 }
 
-fn signed_in(signed_in: SignedIn) -> Response {
+pub(super) fn signed_in(signed_in: SignedIn) -> Response {
     (
         StatusCode::CREATED,
         [(header::SET_COOKIE, cookie::set(&signed_in.secret))],
@@ -213,7 +216,7 @@ fn signed_in(signed_in: SignedIn) -> Response {
         .into_response()
 }
 
-fn throttled(wait: Duration) -> Response {
+pub(super) fn throttled(wait: Duration) -> Response {
     come_back_after(
         wait,
         Problem::new(
@@ -369,7 +372,9 @@ pub async fn verify_totp<
         )
         .into_response(),
         Err(SecondStepError::Throttled(wait)) => throttled(wait),
-        Err(SecondStepError::Store(_)) => Problem::unavailable().into_response(),
+        Err(SecondStepError::Store(_) | SecondStepError::OwnCredentials(_)) => {
+            Problem::unavailable().into_response()
+        }
     }
 }
 

@@ -32,8 +32,8 @@ pub use port::{
 };
 pub use recovery_codes::{RecoveryCodesError, issue_recovery_codes, recovery_codes_left};
 pub use second_step::{
-    SecondStepError, TotpAttempt, close_ended_pending_sessions, complete_with_totp,
-    read_pending_session,
+    RecoveryAttempt, SecondStepError, TotpAttempt, close_ended_pending_sessions,
+    complete_with_recovery_code, complete_with_totp, read_pending_session,
 };
 pub use session::{
     SignedInPrincipal, bootstrap_principal, close_ended_sessions, read_session, sign_out,
