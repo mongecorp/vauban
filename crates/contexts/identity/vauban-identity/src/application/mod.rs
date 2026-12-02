@@ -52,7 +52,8 @@ pub use port::{
 };
 pub use recovery_codes::{RecoveryCodesError, issue_recovery_codes, recovery_codes_left};
 pub use second_factor_policy::{
-    SecondFactorPolicyError, change_second_factor_policy, second_factor_policy,
+    SecondFactorPolicyError, change_second_factor_policy, require_second_factors_from_install,
+    second_factor_policy,
 };
 pub use second_factor_reset::{ResetError, reset_second_factors};
 pub use second_step::{

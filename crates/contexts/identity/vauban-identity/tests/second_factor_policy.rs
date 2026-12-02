@@ -17,7 +17,7 @@ use tokio::sync::{Mutex, MutexGuard};
 use tower::ServiceExt;
 use vauban_identity::application::{
     IdentityStoreError, LocalAuthorisation, SecondFactorPolicy, appoint_install_administrator,
-    bootstrap_principal,
+    bootstrap_principal, require_second_factors_from_install,
 };
 use vauban_identity::domain::{Password, SessionLifetime, TimeStep, TotpKeyring, TotpSecret};
 use vauban_identity::infrastructure::audit::PostgresAudit;
@@ -55,18 +55,46 @@ struct Install {
     pool: PgPool,
     audit: PgPool,
     client: SocketAddr,
-    _turn: Option<MutexGuard<'static, ()>>,
+    _turn: Option<PolicyTurn>,
 }
 
-/// An install whose policy is left to each, held until the test ends.
-async fn install() -> Install {
-    let turn = INSTALL_POLICY.lock().await;
-    let pool = connect("DATABASE_URL", APP).await;
-    let audit = connect("VAUBAN_AUDIT_DATABASE_URL", AUDIT_WRITER).await;
-    sqlx::query("DELETE FROM second_factor_policy")
+/// A test's turn at the install's one policy, which it leaves undecided.
+struct PolicyTurn(#[allow(dead_code)] MutexGuard<'static, ()>);
+
+impl Drop for PolicyTurn {
+    fn drop(&mut self) {
+        std::thread::spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("a runtime to forget the policy in")
+                .block_on(forget_the_policy());
+        })
+        .join()
+        .expect("the policy is forgotten");
+    }
+}
+
+/// Leaves the policy undecided, as the migration role: the application never deletes it.
+async fn forget_the_policy() {
+    let pool = connect("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
+    sqlx::query("DELETE FROM vauban.second_factor_policy")
         .execute(&pool)
         .await
         .unwrap();
+    sqlx::query("DELETE FROM vauban.second_factor_policy_decision")
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+/// An install whose policy nobody has decided yet, held until the test ends.
+async fn install() -> Install {
+    let turn = PolicyTurn(INSTALL_POLICY.lock().await);
+    forget_the_policy().await;
+    let pool = connect("DATABASE_URL", APP).await;
+    let audit = connect("VAUBAN_AUDIT_DATABASE_URL", AUDIT_WRITER).await;
+    let keyring: TotpKeyring = KEY.parse().unwrap();
     let sessions = SessionApi::new(
         PostgresPrincipals::new(pool.clone()),
         PostgresSessions::new(pool.clone()),
@@ -74,6 +102,23 @@ async fn install() -> Install {
         PostgresSignInThrottle::new(pool.clone()),
         SessionLifetime::default(),
         TrustedProxies::default(),
+    )
+    .challenging_second_factors(
+        PostgresPendingSessions::new(pool.clone()),
+        PostgresTotpFactors::new(pool.clone()),
+        PostgresPasskeys::new(pool.clone()),
+        keyring.clone(),
+    )
+    .following_second_factor_policy(PostgresSecondFactorPolicy::new(pool.clone()));
+    let enrolment = EnrolmentApi::new(
+        PostgresPendingSessions::new(pool.clone()),
+        PostgresSessions::new(pool.clone()),
+        PostgresSignInThrottle::new(pool.clone()),
+        PostgresTotpFactors::new(pool.clone()),
+        keyring,
+        PostgresPasskeys::new(pool.clone()),
+        LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+        PostgresAudit::new(audit.clone()),
     );
     let policy = SecondFactorPolicyApi::new(
         PostgresSessions::new(pool.clone()),
@@ -83,7 +128,9 @@ async fn install() -> Install {
         PostgresAudit::new(audit.clone()),
     );
     Install {
-        app: http::router(sessions).merge(http::second_factor_policy_router(policy)),
+        app: http::router(sessions)
+            .merge(http::enrolment_router(enrolment))
+            .merge(http::second_factor_policy_router(policy)),
         pool,
         audit,
         client: a_client_of_its_own(),
@@ -1079,4 +1126,104 @@ async fn the_last_factor_is_removed_when_it_is_left_to_each() {
     let proof = json!({ "code": code_for_the_step_after(&secret, SystemTime::now()) });
     let removed = remove(&install, &session, &removal, Some(proof)).await;
     assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.body);
+}
+
+/// What `serve` does at startup when the chart requires a second factor from install time.
+async fn require_from_install_time(install: &Install) {
+    require_second_factors_from_install(
+        &PostgresSecondFactorPolicy::new(install.pool.clone()),
+        &LocalAuthorisation::new(PostgresGrants::new(install.pool.clone())),
+        &PostgresAudit::new(install.audit.clone()),
+    )
+    .await
+    .unwrap();
+}
+
+async fn now(install: &Install) -> sqlx::types::time::OffsetDateTime {
+    sqlx::query_scalar("SELECT now()")
+        .fetch_one(&install.audit)
+        .await
+        .unwrap()
+}
+
+/// What the system principal is recorded deciding about the second-factor policy since `since`.
+async fn decided_by_the_system_since(
+    install: &Install,
+    since: sqlx::types::time::OffsetDateTime,
+) -> Vec<Audited> {
+    sqlx::query_as(
+        "SELECT code, action, outcome FROM audit_record
+         WHERE actor = 'ffffffff-ffff-ffff-ffff-ffffffffffff' AND code LIKE 'second_factors_%'
+           AND recorded_at >= $1
+         ORDER BY recorded_at",
+    )
+    .bind(since)
+    .fetch_all(&install.audit)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn required_from_install_time_a_second_factor_is_required_while_nobody_has_decided() {
+    let install = install().await;
+    let (_, administrator) = administrator(&install).await;
+    require_from_install_time(&install).await;
+    assert_eq!(
+        read_policy(&install, &administrator).await.body["isRequired"],
+        true
+    );
+}
+
+#[tokio::test]
+async fn requiring_from_install_time_never_undoes_an_administrators_decision() {
+    let install = install().await;
+    let (_, administrator) = administrator(&install).await;
+    set_policy(&install, &administrator, false).await;
+    require_from_install_time(&install).await;
+    assert_eq!(
+        read_policy(&install, &administrator).await.body["isRequired"],
+        false
+    );
+}
+
+#[tokio::test]
+async fn requiring_from_install_time_is_audited_once_as_the_systems_decision() {
+    let install = install().await;
+    let since = now(&install).await;
+    require_from_install_time(&install).await;
+    require_from_install_time(&install).await;
+    assert_eq!(
+        decided_by_the_system_since(&install, since).await,
+        [Audited {
+            code: "second_factors_required".to_owned(),
+            action: "set_policy".to_owned(),
+            outcome: "permitted".to_owned(),
+        }]
+    );
+}
+
+#[tokio::test]
+async fn required_from_install_time_the_bootstrap_principal_enrols_at_its_first_sign_in() {
+    let install = install().await;
+    require_from_install_time(&install).await;
+    let operator = format!("operator-{}", uuid::Uuid::now_v7().simple());
+    bootstrap_principal(
+        &PostgresPrincipals::new(install.pool.clone()),
+        &Argon2Passwords::new(1),
+        &operator.parse().unwrap(),
+        &Password::new(PASSWORD.to_owned()),
+    )
+    .await
+    .unwrap();
+    appoint_install_administrator(
+        &PostgresPrincipals::new(install.pool.clone()),
+        &PostgresGrants::new(install.pool.clone()),
+        &operator.parse().unwrap(),
+    )
+    .await
+    .unwrap();
+    let first = sign_in(&install, &operator).await;
+    assert_eq!(first.body, enrolment_due(StatusCode::ACCEPTED));
+    let (completed, _) = enrolled_by_totp(&install, &operator).await;
+    assert_eq!(completed.status, StatusCode::CREATED, "{}", completed.body);
 }

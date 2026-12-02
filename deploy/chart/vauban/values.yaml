@@ -35,6 +35,11 @@ serve:
   totpKeysSecret:
     name: ""
     key: keys
+  secondFactors:
+    # Requires a second factor of every local principal from install time, the operator's
+    # principal included at its first sign-in: set once, while no administrator has decided the
+    # policy, which stands from then on. Requires the audit database.
+    required: false
 
 # The OCI registry at /v2, off unless enabled. Requires serve.databaseSecret: every request is
 # decided as the principal its bearer token names (README, Configuration).

@@ -12,7 +12,7 @@ use vauban_identity::application::{
     appoint_install_administrator, bootstrap_principal, close_ended_passkey_ceremonies,
     close_ended_pending_sessions, close_ended_sessions, declare_repository_grants,
     forget_expired_invitations, forget_expired_sign_up_requests, forget_quiet_attempts,
-    reseal_totp_secrets,
+    require_second_factors_from_install, reseal_totp_secrets,
 };
 use vauban_identity::domain::{
     PasskeyRelyingParty, Password, PrincipalName, SessionLifetime, TotpKeyring,
@@ -160,6 +160,10 @@ struct IdentitySettings {
     /// unset, none leaves the install.
     #[arg(long, env = "VAUBAN_BREACHED_PASSWORDS_URL")]
     breached_passwords_url: Option<String>,
+    /// Requires a second factor of every local principal from install time: set once, while no
+    /// administrator has decided the policy, which stands from then on.
+    #[arg(long, env = "VAUBAN_SECOND_FACTORS_REQUIRED")]
+    second_factors_required: bool,
 }
 
 /// The keys TOTP secrets are kept encrypted under: read by serve to enrol and verify, by maintain
@@ -477,8 +481,8 @@ async fn web_session(
     );
     let Some(url) = audit_url else {
         println!(
-            "vauban serve: invitations, sign-up, second factors and their reset are off until \
-             VAUBAN_AUDIT_DATABASE_URL is set"
+            "vauban serve: invitations, sign-up, second factors, their policy and their reset are \
+             off until VAUBAN_AUDIT_DATABASE_URL is set"
         );
         return Ok(session::router(session_api).merge(session::tokens_router(tokens)));
     };
@@ -489,6 +493,14 @@ async fn web_session(
             DEFAULT_LIFETIME,
         )
     };
+    if settings.second_factors_required {
+        require_second_factors_from_install(
+            &PostgresSecondFactorPolicy::new(pool.clone()),
+            &authorisation(),
+            &audit,
+        )
+        .await?;
+    }
     let session_api =
         session_api.following_second_factor_policy(PostgresSecondFactorPolicy::new(pool.clone()));
     let enrolment = EnrolmentApi::new(

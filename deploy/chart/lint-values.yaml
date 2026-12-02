@@ -14,6 +14,8 @@ serve:
   breachedPasswordsUrl: https://api.pwnedpasswords.com
   totpKeysSecret:
     name: vauban-totp-keys
+  secondFactors:
+    required: true
 
 registry:
   enabled: true
