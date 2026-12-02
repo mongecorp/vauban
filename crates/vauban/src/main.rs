@@ -15,6 +15,7 @@ use vauban_identity::application::{
 };
 use vauban_identity::domain::{Password, PrincipalName, SessionLifetime};
 use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
+use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::http::{
     self as session, InvitationsApi, RegistryTokenApi, SessionApi, SignUpApi, TokensApi,
@@ -139,6 +140,11 @@ struct IdentitySettings {
     /// CIDR blocks, comma-separated; unset, the peer is the client.
     #[arg(long, env = "VAUBAN_TRUSTED_PROXIES", default_value = "")]
     trusted_proxies: TrustedProxies,
+    /// A Pwned Passwords range endpoint, such as `https://api.pwnedpasswords.com`, every
+    /// password a person chooses is checked against by the first five characters of its SHA-1;
+    /// unset, none leaves the install.
+    #[arg(long, env = "VAUBAN_BREACHED_PASSWORDS_URL")]
+    breached_passwords_url: Option<String>,
 }
 
 /// How long a web session lives: read by serve to end one, by maintain to purge it.
@@ -432,6 +438,12 @@ async fn web_session(
             DEFAULT_LIFETIME,
         )
     };
+    let corpus = || {
+        settings
+            .breached_passwords_url
+            .as_deref()
+            .map(PwnedPasswordsRange::new)
+    };
     let invitations = InvitationsApi::new(
         PostgresSessions::new(pool.clone()),
         lifetime,
@@ -441,7 +453,8 @@ async fn web_session(
         authorisation(),
         audit.clone(),
         settings.trusted_proxies.clone(),
-    );
+    )
+    .checking_breaches(corpus());
     let sign_up = SignUpApi::new(
         PostgresSessions::new(pool.clone()),
         lifetime,
@@ -451,7 +464,8 @@ async fn web_session(
         authorisation(),
         audit,
         settings.trusted_proxies,
-    );
+    )
+    .checking_breaches(corpus());
     let routes = session::router(session_api.offering_sign_up(PostgresSignUps::new(pool.clone())))
         .merge(session::tokens_router(tokens))
         .merge(session::invitations_router(invitations))

@@ -18,6 +18,8 @@ pub enum WeakPassword {
     TooLong,
     #[error("this password would be among the first an attacker tries")]
     Guessable { suggestions: Vec<String> },
+    #[error("this password is known from a breach")]
+    Breached,
 }
 
 impl ChosenPassword {
@@ -38,6 +40,18 @@ impl ChosenPassword {
             });
         }
         Ok(Self(password))
+    }
+
+    /// Refuses the password after all, once a breach corpus says it holds it.
+    pub fn unless_breached(self, is_breached: Option<bool>) -> Result<Self, WeakPassword> {
+        match is_breached {
+            Some(true) => Err(WeakPassword::Breached),
+            Some(false) | None => Ok(self),
+        }
+    }
+
+    pub fn password(&self) -> &Password {
+        &self.0
     }
 
     pub fn into_password(self) -> Password {
@@ -99,6 +113,21 @@ mod tests {
             choose("Password12345678!", &[]),
             Err(WeakPassword::Guessable { .. })
         ));
+    }
+
+    #[test]
+    fn refuses_a_password_a_breach_corpus_holds() {
+        let chosen = choose("violet tractor mumbles quietly", &[]).unwrap();
+        assert_eq!(
+            chosen.unless_breached(Some(true)).unwrap_err(),
+            WeakPassword::Breached
+        );
+    }
+
+    #[test]
+    fn a_corpus_that_could_not_be_asked_decides_nothing() {
+        let chosen = choose("violet tractor mumbles quietly", &[]).unwrap();
+        assert!(chosen.unless_breached(None).is_ok());
     }
 
     #[test]

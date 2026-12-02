@@ -7,11 +7,12 @@ use vauban_identity_contract::{
 };
 
 use super::{
-    Filing, IdentityStoreError, Passwords, PasswordsBusy, PendingRequest, SignInThrottle, SignUps,
+    BreachedPasswords, ChoiceError, Filing, IdentityStoreError, PasswordChoice, Passwords,
+    PendingRequest, SignInThrottle, SignUps,
 };
 use crate::domain::{
-    ChosenPassword, PENDING_SIGN_UP_CEILING, Password, PrincipalName, SIGN_UP_POLICY,
-    SIGN_UP_REQUEST_LIFETIME, ThrottleKey, WeakPassword,
+    PENDING_SIGN_UP_CEILING, Password, PrincipalName, SIGN_UP_POLICY, SIGN_UP_REQUEST_LIFETIME,
+    ThrottleKey, WeakPassword,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -122,9 +123,12 @@ pub enum SignUpError {
     Authorisation(#[from] AuthorisationError),
 }
 
-impl From<PasswordsBusy> for SignUpError {
-    fn from(_: PasswordsBusy) -> Self {
-        Self::Busy
+impl From<ChoiceError> for SignUpError {
+    fn from(error: ChoiceError) -> Self {
+        match error {
+            ChoiceError::Weak(weak) => Self::Weak(weak),
+            ChoiceError::Busy(_) => Self::Busy,
+        }
     }
 }
 
@@ -132,7 +136,7 @@ impl From<PasswordsBusy> for SignUpError {
 /// files nothing, so a request never tells which names exist.
 pub async fn request_sign_up(
     sign_ups: &impl SignUps,
-    passwords: &impl Passwords,
+    choice: &PasswordChoice<'_, impl Passwords, impl BreachedPasswords>,
     throttle: &impl SignInThrottle,
     authorisation: &impl Authorisation,
     audit: &impl Audit,
@@ -145,14 +149,15 @@ pub async fn request_sign_up(
     if decision.outcome() != Outcome::Permitted {
         return Err(SignUpError::Closed);
     }
-    let name = request.name.to_string();
-    let chosen = ChosenPassword::new(request.password, &[name.as_str(), request.host])?;
     let client = ThrottleKey::for_sign_up_from(request.address);
     if let Some(wait) = throttle.attempt(&client, &SIGN_UP_POLICY).await? {
         return Err(SignUpError::Throttled(wait));
     }
-    let filed = file(sign_ups, passwords, request.name, &chosen.into_password()).await;
-    if matches!(filed, Err(SignUpError::Busy | SignUpError::Full)) {
+    let filed = file(sign_ups, choice, &request).await;
+    if matches!(
+        filed,
+        Err(SignUpError::Weak(_) | SignUpError::Busy | SignUpError::Full)
+    ) {
         throttle.refund(&client).await?;
     }
     if let Filing::Filed(principal) = filed? {
@@ -163,12 +168,17 @@ pub async fn request_sign_up(
 
 async fn file(
     sign_ups: &impl SignUps,
-    passwords: &impl Passwords,
-    name: &PrincipalName,
-    password: &Password,
+    choice: &PasswordChoice<'_, impl Passwords, impl BreachedPasswords>,
+    request: &SignUpRequest<'_>,
 ) -> Result<Filing, SignUpError> {
-    let hash = passwords.hash(password).await?;
-    match sign_ups.file(name, &hash, PENDING_SIGN_UP_CEILING).await? {
+    let name = request.name.to_string();
+    let hash = choice
+        .accept(request.password.clone(), &[name.as_str(), request.host])
+        .await?;
+    match sign_ups
+        .file(request.name, &hash, PENDING_SIGN_UP_CEILING)
+        .await?
+    {
         Filing::Full => Err(SignUpError::Full),
         filing => Ok(filing),
     }

@@ -13,9 +13,11 @@ argon2 = "0.5"
 axum.workspace = true
 base64 = "0.22"
 getrandom = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 hmac = "0.13"
 serde.workspace = true
 serde_json.workspace = true
+sha1 = "0.11"
 sha2 = "0.11"
 sqlx.workspace = true
 thiserror.workspace = true
@@ -29,6 +31,7 @@ vauban-identity-contract.workspace = true
 vauban-telemetry.workspace = true
 
 [dev-dependencies]
+sha1 = "0.11"
 base64 = "0.22"
 vauban-identity-contract = { workspace = true, features = ["decision-cases"] }
 futures-util = "0.3"

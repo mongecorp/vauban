@@ -34,10 +34,11 @@ pub use tokens::{
 };
 
 use crate::application::{
-    IdentityStoreError, Invitations, Passwords, Principals, RepositoryDirectory, Sessions,
-    SignInThrottle, SignUpSwitch, SignUps, Tokens,
+    BreachedPasswords, IdentityStoreError, Invitations, Passwords, Principals, RepositoryDirectory,
+    Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens,
 };
 use crate::domain::SessionLifetime;
+use crate::infrastructure::breached_passwords::NoBreachCheck;
 use crate::infrastructure::registry_token::SigningKeys;
 
 /// What the session routes need: where principals, sessions and attempts are kept, how long a
@@ -226,7 +227,7 @@ const TOKEN_BODY_LIMIT: usize = 64 * 1024;
 /// What the invitation routes need: whose session asks, where invitations, sessions and
 /// attempts are kept, who administers the install, where events are recorded, and which proxies
 /// name the client.
-pub struct InvitationsApi<S, I, H, T, Z, A> {
+pub struct InvitationsApi<S, I, H, T, Z, A, B = NoBreachCheck> {
     sessions: S,
     lifetime: SessionLifetime,
     invitations: I,
@@ -235,6 +236,7 @@ pub struct InvitationsApi<S, I, H, T, Z, A> {
     authorisation: Z,
     audit: A,
     proxies: TrustedProxies,
+    breaches: B,
 }
 
 impl<S, I, H, T, Z, A> InvitationsApi<S, I, H, T, Z, A> {
@@ -258,13 +260,29 @@ impl<S, I, H, T, Z, A> InvitationsApi<S, I, H, T, Z, A> {
             authorisation,
             audit,
             proxies,
+            breaches: NoBreachCheck,
+        }
+    }
+
+    /// Asks `breaches` about every password chosen on accepting (VADR-030).
+    pub fn checking_breaches<B>(self, breaches: B) -> InvitationsApi<S, I, H, T, Z, A, B> {
+        InvitationsApi {
+            sessions: self.sessions,
+            lifetime: self.lifetime,
+            invitations: self.invitations,
+            passwords: self.passwords,
+            throttle: self.throttle,
+            authorisation: self.authorisation,
+            audit: self.audit,
+            proxies: self.proxies,
+            breaches,
         }
     }
 }
 
 /// The invitation routes. The server must be run with `ConnectInfo<SocketAddr>`, which
 /// acceptance throttles by.
-pub fn invitations_router<S, I, H, T, Z, A>(api: InvitationsApi<S, I, H, T, Z, A>) -> Router
+pub fn invitations_router<S, I, H, T, Z, A, B>(api: InvitationsApi<S, I, H, T, Z, A, B>) -> Router
 where
     S: Sessions + 'static,
     I: Invitations + 'static,
@@ -272,20 +290,21 @@ where
     T: SignInThrottle + 'static,
     Z: Authorisation + 'static,
     A: Audit + 'static,
+    B: BreachedPasswords + 'static,
 {
     Router::new()
         .route(
             invitations::INVITATIONS,
-            get(invitations::list::<S, I, H, T, Z, A>)
-                .post(invitations::invite::<S, I, H, T, Z, A>),
+            get(invitations::list::<S, I, H, T, Z, A, B>)
+                .post(invitations::invite::<S, I, H, T, Z, A, B>),
         )
         .route(
             invitations::INVITATION,
-            delete(invitations::withdraw::<S, I, H, T, Z, A>),
+            delete(invitations::withdraw::<S, I, H, T, Z, A, B>),
         )
         .route(
             invitations::ACCEPTANCES,
-            post(invitations::accept::<S, I, H, T, Z, A>),
+            post(invitations::accept::<S, I, H, T, Z, A, B>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
@@ -294,7 +313,7 @@ where
 
 /// What the sign-up routes need: whose session asks, where sign-ups and attempts are kept, who
 /// administers the install, where events are recorded, and which proxies name the client.
-pub struct SignUpApi<S, U, H, T, Z, A> {
+pub struct SignUpApi<S, U, H, T, Z, A, B = NoBreachCheck> {
     sessions: S,
     lifetime: SessionLifetime,
     sign_ups: U,
@@ -303,6 +322,7 @@ pub struct SignUpApi<S, U, H, T, Z, A> {
     authorisation: Z,
     audit: A,
     proxies: TrustedProxies,
+    breaches: B,
 }
 
 impl<S, U, H, T, Z, A> SignUpApi<S, U, H, T, Z, A> {
@@ -326,13 +346,29 @@ impl<S, U, H, T, Z, A> SignUpApi<S, U, H, T, Z, A> {
             authorisation,
             audit,
             proxies,
+            breaches: NoBreachCheck,
+        }
+    }
+
+    /// Asks `breaches` about every password chosen on requesting (VADR-030).
+    pub fn checking_breaches<B>(self, breaches: B) -> SignUpApi<S, U, H, T, Z, A, B> {
+        SignUpApi {
+            sessions: self.sessions,
+            lifetime: self.lifetime,
+            sign_ups: self.sign_ups,
+            passwords: self.passwords,
+            throttle: self.throttle,
+            authorisation: self.authorisation,
+            audit: self.audit,
+            proxies: self.proxies,
+            breaches,
         }
     }
 }
 
 /// The sign-up routes. The server must be run with `ConnectInfo<SocketAddr>`, which a request
 /// is bounded by.
-pub fn sign_up_router<S, U, H, T, Z, A>(api: SignUpApi<S, U, H, T, Z, A>) -> Router
+pub fn sign_up_router<S, U, H, T, Z, A, B>(api: SignUpApi<S, U, H, T, Z, A, B>) -> Router
 where
     S: Sessions + 'static,
     U: SignUps + 'static,
@@ -340,20 +376,21 @@ where
     T: SignInThrottle + 'static,
     Z: Authorisation + 'static,
     A: Audit + 'static,
+    B: BreachedPasswords + 'static,
 {
     Router::new()
-        .route(sign_up::SWITCH, put(sign_up::switch::<S, U, H, T, Z, A>))
+        .route(sign_up::SWITCH, put(sign_up::switch::<S, U, H, T, Z, A, B>))
         .route(
             sign_up::REQUESTS,
-            get(sign_up::list::<S, U, H, T, Z, A>).post(sign_up::request::<S, U, H, T, Z, A>),
+            get(sign_up::list::<S, U, H, T, Z, A, B>).post(sign_up::request::<S, U, H, T, Z, A, B>),
         )
         .route(
             sign_up::REQUEST,
-            delete(sign_up::decline::<S, U, H, T, Z, A>),
+            delete(sign_up::decline::<S, U, H, T, Z, A, B>),
         )
         .route(
             sign_up::APPROVAL,
-            post(sign_up::approve::<S, U, H, T, Z, A>),
+            post(sign_up::approve::<S, U, H, T, Z, A, B>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
