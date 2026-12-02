@@ -9,7 +9,7 @@ use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
 
 use super::error::OciError;
 use super::{Oci, manifests};
-use crate::application::port::{AuditTrail, Manifests, ReadAccess, Repositories};
+use crate::application::port::{AuditTrail, Manifests, Repositories, RepositoryAccess};
 use crate::domain::{Repository, TagName, Upstream};
 use crate::infrastructure::upstream::UpstreamError;
 
@@ -26,7 +26,7 @@ where
     M: Manifests,
     S: BlobStore + BlobUploads,
     T: AuditTrail,
-    G: ReadAccess,
+    G: RepositoryAccess,
 {
     Box::pin(async move {
         let path = upstream.repository_for("");
@@ -133,7 +133,7 @@ where
     M: Manifests + 'static,
     S: BlobStore + BlobUploads + 'static,
     T: AuditTrail + 'static,
-    G: ReadAccess + 'static,
+    G: RepositoryAccess + 'static,
 {
     tokio::spawn(async move {
         if let Err(error) = compare_with_upstream(&oci, &name, &tag).await {

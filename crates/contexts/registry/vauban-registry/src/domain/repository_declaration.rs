@@ -1,11 +1,14 @@
 use std::str::FromStr;
 
+use vauban_identity_contract::Action;
+
 use super::{
     InvalidRepositoryName, InvalidUpstream, RepositoryName, RepositoryRules, UnknownRule, Upstream,
 };
 
 /// A repository as configuration declares it: `name` for a local one, `name=upstream` for a
-/// remote, `name=[member+member]` for a virtual one, each followed by `;rule`s.
+/// remote, `name=[member+member]` for a virtual one, each followed by `;rule`s and by grants,
+/// `;action=principal+principal`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepositoryDeclaration {
     pub name: RepositoryName,
@@ -13,6 +16,8 @@ pub struct RepositoryDeclaration {
     pub rules: RepositoryRules,
     /// Whether anyone may read it without a credential; a grant, not a rule the registry keeps.
     pub is_anonymous_readable: bool,
+    /// Who may do what, by principal name: grants the identity context keeps, not rules.
+    pub grants: Vec<(Action, Vec<String>)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,15 +50,51 @@ impl FromStr for RepositoryDeclaration {
             Some((name, declared)) => (name, declared.parse()?),
             None => (repository, DeclaredKind::Local),
         };
-        let (anonymous_read, kept): (Vec<_>, Vec<_>) =
-            rules.split(';').partition(|rule| *rule == ANONYMOUS_READ);
+        let mut is_anonymous_readable = false;
+        let mut grants = Vec::new();
+        let mut kept = Vec::new();
+        for rule in rules.split(';') {
+            if rule == ANONYMOUS_READ {
+                is_anonymous_readable = true;
+            } else if let Some(grant) = grant(rule)? {
+                grants.push(grant);
+            } else {
+                kept.push(rule);
+            }
+        }
         Ok(Self {
             name: name.parse()?,
             kind,
             rules: kept.join(";").parse()?,
-            is_anonymous_readable: !anonymous_read.is_empty(),
+            is_anonymous_readable,
+            grants,
         })
     }
+}
+
+/// The actions a declaration may grant, as it spells them.
+const GRANTABLE: [(&str, Action); 6] = [
+    ("read", Action::Read),
+    ("write", Action::Write),
+    ("promote", Action::Promote),
+    ("waive", Action::Waive),
+    ("set-policy", Action::SetPolicy),
+    ("administer", Action::Administer),
+];
+
+/// `action=name+name` as a grant; any other rule is none.
+fn grant(rule: &str) -> Result<Option<(Action, Vec<String>)>, InvalidDeclaration> {
+    let Some((key, names)) = rule.split_once('=') else {
+        return Ok(None);
+    };
+    let Some((_, action)) = GRANTABLE.iter().find(|(spelled, _)| *spelled == key) else {
+        return Ok(None);
+    };
+    let names: Vec<String> = names.split('+').map(str::to_owned).collect();
+    if names.iter().any(String::is_empty) {
+        return Err(InvalidDeclaration::Rule(UnknownRule(rule.to_owned())));
+    }
+    Ok(Some((*action, names)))
 }
 
 impl FromStr for DeclaredKind {
@@ -127,6 +168,42 @@ mod tests {
         assert!(public.is_anonymous_readable);
         assert!(public.rules.is_immutable);
         assert!(!declared("team/app;immutable").is_anonymous_readable);
+    }
+
+    #[test]
+    fn names_who_may_do_what_on_the_repository() {
+        let declared = declared("team/app;read=jordan+ci;write=ci;promote=lead;keep-last=5");
+        assert_eq!(
+            declared.grants,
+            [
+                (Action::Read, vec!["jordan".to_owned(), "ci".to_owned()]),
+                (Action::Write, vec!["ci".to_owned()]),
+                (Action::Promote, vec!["lead".to_owned()]),
+            ]
+        );
+        assert_eq!(declared.rules.keep_last, Some(5));
+    }
+
+    #[test]
+    fn every_action_can_be_declared() {
+        let declared =
+            declared("team/app;read=a;write=a;promote=a;waive=a;set-policy=a;administer=a");
+        assert_eq!(declared.grants.len(), 6);
+    }
+
+    #[test]
+    fn a_repository_declares_no_grant_unless_it_names_one() {
+        assert!(declared("team/app;immutable").grants.is_empty());
+    }
+
+    #[test]
+    fn refuses_a_grant_naming_nobody() {
+        assert!("team/app;write=".parse::<RepositoryDeclaration>().is_err());
+        assert!(
+            "team/app;write=ci+"
+                .parse::<RepositoryDeclaration>()
+                .is_err()
+        );
     }
 
     #[test]

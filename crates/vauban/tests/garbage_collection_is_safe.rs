@@ -13,9 +13,9 @@ use sqlx::PgPool;
 use tempfile::TempDir;
 use tokio::sync::Mutex;
 use tower::ServiceExt;
-use vauban_identity_contract::PrincipalId;
+use vauban_identity_contract::{Action, Caller, PrincipalId};
 use vauban_registry::application::declare_repositories;
-use vauban_registry::application::port::{Access, AuditTrail, ReadAccess};
+use vauban_registry::application::port::{Access, Asking, AuditTrail, RepositoryAccess};
 use vauban_registry::domain::Repository;
 use vauban_registry::infrastructure::http::{Oci, router};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
@@ -31,18 +31,22 @@ use vauban_storage::infrastructure::filesystem::FilesystemBlobStore;
 struct Unaccounted;
 
 impl AuditTrail for Unaccounted {
-    async fn tag_move_refused(&self, _: &Repository, _: &Digest) {}
+    async fn tag_move_refused(&self, _: PrincipalId, _: &Repository, _: &Digest) {}
 
-    async fn manifest_deleted(&self, _: &Repository, _: &Digest) {}
+    async fn manifest_deleted(&self, _: PrincipalId, _: &Repository, _: &Digest) {}
 
     async fn manifest_expired(&self, _: &Repository, _: &Digest) {}
 }
 
-/// Reads are not what this test is about: everyone may read.
-struct OpenReads;
+/// Access is not what this test is about: anyone may do anything.
+struct OpenAccess;
 
-impl ReadAccess for OpenReads {
-    async fn to(&self, _: PrincipalId, _: &Repository) -> Access {
+impl RepositoryAccess for OpenAccess {
+    async fn caller(&self, _: Option<&str>) -> Asking {
+        Asking::As(Caller::anonymous())
+    }
+
+    async fn decide(&self, _: &Caller, _: Action, _: &Repository) -> Access {
         Access::Granted
     }
 }
@@ -133,7 +137,7 @@ impl World {
             store.clone(),
             HttpUpstream::new(),
             Unaccounted,
-            OpenReads,
+            OpenAccess,
         );
         let layers = (0..LAYERS)
             .map(|layer| {

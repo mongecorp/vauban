@@ -11,18 +11,25 @@ use vauban_storage::contract::{
 };
 
 use super::error::OciError;
-use super::{Oci, content};
-use crate::application::port::{Manifests, ReadAccess, Repositories};
+use super::{Oci, Who, content};
+use crate::application::port::{Manifests, Repositories, RepositoryAccess};
 
 type Answer = Result<Response, OciError>;
 
-pub(super) async fn start<R: Repositories, M: Manifests, S: BlobStore + BlobUploads, T, G>(
+pub(super) async fn start<
+    R: Repositories,
+    M: Manifests,
+    S: BlobStore + BlobUploads,
+    T,
+    G: RepositoryAccess,
+>(
     oci: &Oci<R, M, S, T, G>,
+    who: &Who,
     name: &str,
     query: &HashMap<String, String>,
     body: Body,
 ) -> Answer {
-    let repository = oci.declared_local(name).await?;
+    let repository = oci.writable(name, who).await?;
     if let Some(quota) = repository.rules().quota {
         let usage = oci
             .manifests
@@ -38,7 +45,11 @@ pub(super) async fn start<R: Repositories, M: Manifests, S: BlobStore + BlobUplo
     }
     if let Some(mounted) = query.get("mount") {
         let digest = parse_digest(mounted)?;
-        if oci.store.exists(&digest).await.map_err(unavailable)? {
+        let is_readable_where_it_lies = match query.get("from") {
+            Some(from) => oci.readable(from, who).await.is_ok(),
+            None => false,
+        };
+        if is_readable_where_it_lies && oci.store.exists(&digest).await.map_err(unavailable)? {
             return Ok(created(name, &digest));
         }
     }
@@ -54,14 +65,21 @@ pub(super) async fn start<R: Repositories, M: Manifests, S: BlobStore + BlobUplo
     finish(oci, name, upload, &digest).await
 }
 
-pub(super) async fn append<R: Repositories, M, S: BlobStore + BlobUploads, T, G>(
+pub(super) async fn append<
+    R: Repositories,
+    M,
+    S: BlobStore + BlobUploads,
+    T,
+    G: RepositoryAccess,
+>(
     oci: &Oci<R, M, S, T, G>,
+    who: &Who,
     name: &str,
     upload: &str,
     headers: &HeaderMap,
     body: Body,
 ) -> Answer {
-    oci.declared_local(name).await?;
+    oci.writable(name, who).await?;
     let upload = parse_upload(upload)?;
     let received = oci.store.received(upload).await.map_err(upload_error)?;
     let offset = match headers.get(header::CONTENT_RANGE) {
@@ -75,14 +93,21 @@ pub(super) async fn append<R: Repositories, M, S: BlobStore + BlobUploads, T, G>
     }
 }
 
-pub(super) async fn close<R: Repositories, M, S: BlobStore + BlobUploads, T, G>(
+pub(super) async fn close<
+    R: Repositories,
+    M,
+    S: BlobStore + BlobUploads,
+    T,
+    G: RepositoryAccess,
+>(
     oci: &Oci<R, M, S, T, G>,
+    who: &Who,
     name: &str,
     upload: &str,
     query: &HashMap<String, String>,
     body: Body,
 ) -> Answer {
-    oci.declared_local(name).await?;
+    oci.writable(name, who).await?;
     let upload = parse_upload(upload)?;
     let digest = parse_digest(query.get("digest").ok_or(OciError::DigestInvalid)?)?;
     let received = oci.store.received(upload).await.map_err(upload_error)?;
@@ -93,12 +118,19 @@ pub(super) async fn close<R: Repositories, M, S: BlobStore + BlobUploads, T, G>(
     finish(oci, name, upload, &digest).await
 }
 
-pub(super) async fn progress<R: Repositories, M, S: BlobStore + BlobUploads, T, G>(
+pub(super) async fn progress<
+    R: Repositories,
+    M,
+    S: BlobStore + BlobUploads,
+    T,
+    G: RepositoryAccess,
+>(
     oci: &Oci<R, M, S, T, G>,
+    who: &Who,
     name: &str,
     upload: &str,
 ) -> Answer {
-    oci.declared(name).await?;
+    oci.writable(name, who).await?;
     let upload = parse_upload(upload)?;
     let received = oci.store.received(upload).await.map_err(upload_error)?;
     let mut response = accepted(name, upload, received);
@@ -106,23 +138,37 @@ pub(super) async fn progress<R: Repositories, M, S: BlobStore + BlobUploads, T, 
     Ok(response)
 }
 
-pub(super) async fn cancel<R: Repositories, M, S: BlobStore + BlobUploads, T, G>(
+pub(super) async fn cancel<
+    R: Repositories,
+    M,
+    S: BlobStore + BlobUploads,
+    T,
+    G: RepositoryAccess,
+>(
     oci: &Oci<R, M, S, T, G>,
+    who: &Who,
     name: &str,
     upload: &str,
 ) -> Answer {
-    oci.declared_local(name).await?;
+    oci.writable(name, who).await?;
     let upload = parse_upload(upload)?;
     oci.store.cancel(upload).await.map_err(upload_error)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-pub(super) async fn exists<R: Repositories, M, S: BlobStore + BlobUploads, T, G: ReadAccess>(
+pub(super) async fn exists<
+    R: Repositories,
+    M,
+    S: BlobStore + BlobUploads,
+    T,
+    G: RepositoryAccess,
+>(
     oci: &Oci<R, M, S, T, G>,
+    who: &Who,
     name: &str,
     digest: &str,
 ) -> Answer {
-    oci.readable(name).await?;
+    oci.readable(name, who).await?;
     let digest = parse_digest(digest)?;
     let blob = oci.store.get(&digest).await.map_err(unavailable)?;
     let blob = blob.ok_or(OciError::BlobUnknown)?;
@@ -139,12 +185,19 @@ pub(super) async fn exists<R: Repositories, M, S: BlobStore + BlobUploads, T, G:
         .into_response())
 }
 
-pub(super) async fn fetch<R: Repositories, M, S: BlobStore + BlobUploads, T, G: ReadAccess>(
+pub(super) async fn fetch<
+    R: Repositories,
+    M,
+    S: BlobStore + BlobUploads,
+    T,
+    G: RepositoryAccess,
+>(
     oci: &Oci<R, M, S, T, G>,
+    who: &Who,
     name: &str,
     digest: &str,
 ) -> Answer {
-    oci.readable(name).await?;
+    oci.readable(name, who).await?;
     let digest = parse_digest(digest)?;
     let blob = oci.store.get(&digest).await.map_err(unavailable)?;
     let blob = blob.ok_or(OciError::BlobUnknown)?;

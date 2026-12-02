@@ -160,6 +160,13 @@ mod tests {
             Ok(None)
         }
 
+        async fn named(
+            &self,
+            _: &PrincipalName,
+        ) -> Result<Option<PrincipalId>, IdentityStoreError> {
+            Ok(None)
+        }
+
         async fn services(&self) -> Result<Vec<PrincipalName>, IdentityStoreError> {
             Ok(Vec::new())
         }

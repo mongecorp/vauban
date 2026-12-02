@@ -2,13 +2,17 @@
 
 use sqlx::PgPool;
 use vauban_ecosystem::contract::Ecosystem;
+use vauban_identity::application::{Grants, LocalAuthorisation};
+use vauban_identity::domain::Grant;
 use vauban_identity::infrastructure::audit::PostgresAudit;
-use vauban_identity::infrastructure::open_authorisation::OpenAuthorisation;
+use vauban_identity::infrastructure::postgres::PostgresGrants;
+use vauban_identity_contract::{Action, PrincipalId, Resource};
 use vauban_registry::application::port::AuditTrail;
 use vauban_registry::domain::Repository;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_storage::contract::Digest;
 
+const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const AUDIT_WRITER: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
 
 async fn audit_writer() -> PgPool {
@@ -17,6 +21,26 @@ async fn audit_writer() -> PgPool {
     PgPool::connect(&url)
         .await
         .expect("the migrated database `just up` starts")
+}
+
+async fn grants() -> PostgresGrants {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| APP.to_owned());
+    PostgresGrants::new(
+        PgPool::connect(&url)
+            .await
+            .expect("the migrated database `just up` starts"),
+    )
+}
+
+/// A principal of its own, granted write on `repository`.
+async fn writer(grants: &PostgresGrants, repository: &Repository) -> PrincipalId {
+    let actor = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+    let resource = Resource::repository(repository.authority().as_uuid());
+    grants
+        .give(&Grant::new(actor, Action::Write, resource).expect("write can be granted"))
+        .await
+        .expect("the grant is kept");
+    actor
 }
 
 fn released() -> Repository {
@@ -43,15 +67,20 @@ async fn recorded_for(
 }
 
 #[tokio::test]
-async fn a_refused_tag_move_is_audited_with_its_digest() {
+async fn a_refused_tag_move_is_audited_against_the_pusher_with_its_digest() {
     let pool = audit_writer().await;
-    let trail = AuditedTrail::new(OpenAuthorisation, PostgresAudit::new(pool.clone()));
+    let grants = grants().await;
     let repository = released();
-    trail.tag_move_refused(&repository, &digest()).await;
+    let pusher = writer(&grants, &repository).await;
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(grants),
+        PostgresAudit::new(pool.clone()),
+    );
+    trail.tag_move_refused(pusher, &repository, &digest()).await;
     assert_eq!(
         recorded_for(&pool, &repository).await,
         [(
-            uuid::Uuid::nil(),
+            pusher.as_uuid(),
             "write".to_owned(),
             "tag_move_refused".to_owned(),
             Some(digest().to_string()),
@@ -63,22 +92,49 @@ async fn a_refused_tag_move_is_audited_with_its_digest() {
 #[tokio::test]
 async fn a_deleted_manifest_is_audited_with_its_digest() {
     let pool = audit_writer().await;
-    let trail = AuditedTrail::new(OpenAuthorisation, PostgresAudit::new(pool.clone()));
+    let grants = grants().await;
     let repository = released();
-    trail.manifest_deleted(&repository, &digest()).await;
+    let deleter = writer(&grants, &repository).await;
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(grants),
+        PostgresAudit::new(pool.clone()),
+    );
+    trail
+        .manifest_deleted(deleter, &repository, &digest())
+        .await;
     let recorded = recorded_for(&pool, &repository).await;
     assert_eq!(recorded[0].2, "manifest_deleted");
     assert_eq!(recorded[0].3, Some(digest().to_string()));
 }
 
 #[tokio::test]
-async fn an_expired_manifest_is_audited_as_vauban_itself() {
+async fn an_expired_manifest_is_audited_as_vauban_itself_permitted_by_rule() {
     let pool = audit_writer().await;
-    let trail = AuditedTrail::new(OpenAuthorisation, PostgresAudit::new(pool.clone()));
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(grants().await),
+        PostgresAudit::new(pool.clone()),
+    );
     let repository = released();
     trail.manifest_expired(&repository, &digest()).await;
     let recorded = recorded_for(&pool, &repository).await;
     assert_eq!(recorded[0].0, uuid::Uuid::max());
+    assert_eq!(recorded[0].4, "permitted");
     assert_eq!(recorded[0].2, "manifest_expired");
     assert_eq!(recorded[0].3, Some(digest().to_string()));
+}
+
+#[tokio::test]
+async fn an_event_by_someone_who_may_not_write_is_audited_as_denied() {
+    let pool = audit_writer().await;
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(grants().await),
+        PostgresAudit::new(pool.clone()),
+    );
+    let repository = released();
+    let stranger = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+    trail
+        .manifest_deleted(stranger, &repository, &digest())
+        .await;
+    let recorded = recorded_for(&pool, &repository).await;
+    assert_eq!(recorded[0].4, "denied");
 }
