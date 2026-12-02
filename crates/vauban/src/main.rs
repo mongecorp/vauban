@@ -432,12 +432,6 @@ async fn web_session(
     }
     let lifetime = settings.lifetime.lifetime();
     let keyring = settings.totp.keyring()?;
-    let second_factors = session::second_factors_router(SecondFactorsApi::new(
-        PostgresSessions::new(pool.clone()),
-        lifetime,
-        PostgresTotpFactors::new(pool.clone()),
-        keyring.clone(),
-    ));
     let tokens = TokensApi::new(
         PostgresSessions::new(pool.clone()),
         lifetime,
@@ -460,15 +454,14 @@ async fn web_session(
     .challenging_second_factors(
         PostgresPendingSessions::new(pool.clone()),
         PostgresTotpFactors::new(pool.clone()),
-        keyring,
+        keyring.clone(),
     );
     let Some(url) = audit_url else {
         println!(
-            "vauban serve: invitations and sign-up are off until VAUBAN_AUDIT_DATABASE_URL is set"
+            "vauban serve: invitations, sign-up and second-factor enrolment are off until \
+             VAUBAN_AUDIT_DATABASE_URL is set"
         );
-        return Ok(session::router(session_api)
-            .merge(session::tokens_router(tokens))
-            .merge(second_factors));
+        return Ok(session::router(session_api).merge(session::tokens_router(tokens)));
     };
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(url).await?);
     let authorisation = || {
@@ -477,6 +470,14 @@ async fn web_session(
             DEFAULT_LIFETIME,
         )
     };
+    let second_factors = SecondFactorsApi::new(
+        PostgresSessions::new(pool.clone()),
+        lifetime,
+        PostgresTotpFactors::new(pool.clone()),
+        keyring,
+        authorisation(),
+        audit.clone(),
+    );
     let corpus = || {
         settings
             .breached_passwords_url
@@ -509,7 +510,7 @@ async fn web_session(
         .merge(session::tokens_router(tokens))
         .merge(session::invitations_router(invitations))
         .merge(session::sign_up_router(sign_up))
-        .merge(second_factors);
+        .merge(session::second_factors_router(second_factors));
     Ok(routes)
 }
 

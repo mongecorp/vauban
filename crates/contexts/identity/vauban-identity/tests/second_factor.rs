@@ -12,27 +12,33 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_identity::application::{
-    bootstrap_principal, close_ended_pending_sessions, reseal_totp_secrets,
+    LocalAuthorisation, bootstrap_principal, close_ended_pending_sessions, reseal_totp_secrets,
 };
 use vauban_identity::domain::{Password, SessionLifetime, TimeStep, TotpKeyring, TotpSecret};
+use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::http::{self, SecondFactorsApi, SessionApi, TrustedProxies};
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
-    PostgresPendingSessions, PostgresPrincipals, PostgresSessions, PostgresSignInThrottle,
-    PostgresTotpFactors,
+    PostgresGrants, PostgresPendingSessions, PostgresPrincipals, PostgresSessions,
+    PostgresSignInThrottle, PostgresTotpFactors,
 };
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+const AUDIT_WRITER: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 const PASSWORD: &str = "correct horse battery staple";
 const OLD_KEY: &str = "old=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE";
 const NEW_KEY: &str = "new=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI";
 
-async fn pool() -> PgPool {
-    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| APP.to_owned());
+async fn connect(variable: &str, local: &str) -> PgPool {
+    let url = std::env::var(variable).unwrap_or_else(|_| local.to_owned());
     PgPool::connect(&url)
         .await
         .expect("the migrated database `just up` starts")
+}
+
+async fn pool() -> PgPool {
+    connect("DATABASE_URL", APP).await
 }
 
 /// Ages the principal's pending sessions as the migration role: the application never updates
@@ -57,11 +63,13 @@ async fn age_pending_sessions(name: &str, age: &str) {
 struct Install {
     app: Router,
     pool: PgPool,
+    audit: PgPool,
     client: SocketAddr,
 }
 
 async fn install_with(keys: &str) -> Install {
     let pool = pool().await;
+    let audit = connect("VAUBAN_AUDIT_DATABASE_URL", AUDIT_WRITER).await;
     let keyring: TotpKeyring = keys.parse().unwrap();
     let sessions = SessionApi::new(
         PostgresPrincipals::new(pool.clone()),
@@ -81,10 +89,13 @@ async fn install_with(keys: &str) -> Install {
         SessionLifetime::default(),
         PostgresTotpFactors::new(pool.clone()),
         keyring,
+        LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+        PostgresAudit::new(audit.clone()),
     );
     Install {
         app: http::router(sessions).merge(http::second_factors_router(second_factors)),
         pool,
+        audit,
         client: a_client_of_its_own(),
     }
 }
@@ -628,4 +639,64 @@ async fn maintenance_closes_the_pending_sessions_past_five_minutes() {
     .await
     .unwrap();
     assert_eq!(left, 0);
+}
+
+#[derive(Debug, PartialEq, sqlx::FromRow)]
+struct Audited {
+    code: String,
+    action: String,
+    outcome: String,
+    actor_is_the_principal: bool,
+}
+
+async fn audited(install: &Install, name: &str) -> Vec<Audited> {
+    let (principal,): (uuid::Uuid,) = sqlx::query_as("SELECT id FROM principal WHERE name = $1")
+        .bind(name)
+        .fetch_one(&install.pool)
+        .await
+        .unwrap();
+    sqlx::query_as(
+        "SELECT code, action, outcome, actor = principal AS actor_is_the_principal
+         FROM audit_record WHERE principal = $1 AND repository IS NULL ORDER BY recorded_at",
+    )
+    .bind(principal)
+    .fetch_all(&install.audit)
+    .await
+    .unwrap()
+}
+
+fn written_by_itself(code: &str) -> Audited {
+    Audited {
+        code: code.to_owned(),
+        action: "write".to_owned(),
+        outcome: "permitted".to_owned(),
+        actor_is_the_principal: true,
+    }
+}
+
+#[tokio::test]
+async fn enrolling_a_factor_is_audited_as_the_principal_writing_its_own_credentials() {
+    let install = install().await;
+    let (name, _) = principal_with_totp(&install).await;
+    assert_eq!(
+        audited(&install, &name).await,
+        [written_by_itself("totp_enrolled")]
+    );
+}
+
+#[tokio::test]
+async fn removing_a_factor_is_audited_as_the_principal_writing_its_own_credentials() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    let enrolled = enrol(&install, &session).await;
+    let uri = format!("/api/second-factors/totp/{}", enrolled.factor);
+    send(&install, request("DELETE", &uri, Some(&session), None)).await;
+    assert_eq!(
+        audited(&install, &name).await,
+        [
+            written_by_itself("totp_enrolled"),
+            written_by_itself("totp_removed")
+        ]
+    );
 }

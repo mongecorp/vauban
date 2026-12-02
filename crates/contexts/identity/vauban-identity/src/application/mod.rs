@@ -47,6 +47,6 @@ pub use tokens::{
     tokens_of,
 };
 pub use totp_enrolment::{
-    Resealing, TotpEnrolment, TotpEnrolmentError, begin_totp_enrolment, confirm_totp_enrolment,
-    remove_totp_factor, reseal_totp_secrets, totp_factors,
+    OwnCredentials, Resealing, TotpEnrolment, TotpEnrolmentError, begin_totp_enrolment,
+    confirm_totp_enrolment, remove_totp_factor, reseal_totp_secrets, totp_factors,
 };
