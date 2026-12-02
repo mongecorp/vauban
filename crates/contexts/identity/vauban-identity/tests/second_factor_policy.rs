@@ -833,3 +833,26 @@ async fn a_factor_enrolled_elsewhere_meanwhile_stops_the_pending_passkey_enrolme
     let refused = finish_passkey_enrolment(&install, &pending, answer).await;
     assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
 }
+
+#[tokio::test]
+async fn the_bootstrap_principal_is_held_to_the_policy_at_its_first_sign_in() {
+    let install = install_where_a_second_factor_is(true).await;
+    let operator = format!("operator-{}", uuid::Uuid::now_v7().simple());
+    bootstrap_principal(
+        &PostgresPrincipals::new(install.pool.clone()),
+        &Argon2Passwords::new(1),
+        &operator.parse().unwrap(),
+        &Password::new(PASSWORD.to_owned()),
+    )
+    .await
+    .unwrap();
+    appoint_install_administrator(
+        &PostgresPrincipals::new(install.pool.clone()),
+        &PostgresGrants::new(install.pool.clone()),
+        &operator.parse().unwrap(),
+    )
+    .await
+    .unwrap();
+    let first = sign_in(&install, &operator).await;
+    assert_eq!(first.body, enrolment_due(StatusCode::ACCEPTED));
+}
