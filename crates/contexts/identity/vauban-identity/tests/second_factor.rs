@@ -1617,3 +1617,70 @@ async fn enrolling_a_passkey_is_audited_as_the_principal_writing_its_own_credent
         [written_by_itself("passkey_enrolled")]
     );
 }
+
+async fn remove_passkey(install: &Install, session: &str, id: &Value) -> Answer {
+    let uri = format!("/api/second-factors/passkeys/{}", id.as_str().unwrap());
+    send(install, request("DELETE", &uri, Some(session), None)).await
+}
+
+/// A principal holding a TOTP factor and a passkey, in a session fresh from its TOTP second
+/// step: the session, and the passkey's id.
+async fn fresh_with_totp_and_passkey(install: &Install) -> (String, String, Value) {
+    let (name, enrolled) = principal_with_totp(install).await;
+    let session = signed_in_through_totp(install, &name, &enrolled).await;
+    let passkey = enrol_passkey(install, &session, &SoftPasskey::counting()).await;
+    (name, session, passkey.body["id"].clone())
+}
+
+#[tokio::test]
+async fn each_passkey_is_listed_with_how_to_remove_it() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    let enrolled = enrol_passkey(&install, &session, &SoftPasskey::counting()).await;
+    let listed = list_factors(&install, &session).await;
+    let id = enrolled.body["id"].as_str().unwrap();
+    assert_eq!(
+        listed.body["passkeys"][0]["remove"],
+        json!({ "method": "DELETE", "href": format!("/api/second-factors/passkeys/{id}") })
+    );
+}
+
+#[tokio::test]
+async fn within_five_minutes_of_the_second_step_a_passkey_is_removed() {
+    let install = install().await;
+    let (_, session, id) = fresh_with_totp_and_passkey(&install).await;
+    let removed = remove_passkey(&install, &session, &id).await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.body);
+    let listed = list_factors(&install, &session).await;
+    assert_eq!(listed.body["passkeys"], json!([]));
+}
+
+#[tokio::test]
+async fn removing_a_passkey_without_a_fresh_proof_is_refused() {
+    let install = install().await;
+    let (_, session, _) = principal_with_passkey(&install).await;
+    let listed = list_factors(&install, &session).await;
+    let id = listed.body["passkeys"][0]["id"].clone();
+    let refused = remove_passkey(&install, &session, &id).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    let listed = list_factors(&install, &session).await;
+    assert_eq!(listed.body["passkeys"][0]["id"], id);
+}
+
+#[tokio::test]
+async fn a_principal_cannot_remove_another_s_passkey() {
+    let install = install().await;
+    let (_, _, id) = fresh_with_totp_and_passkey(&install).await;
+    let other = signed_in(&install, &principal(&install).await).await;
+    let refused = remove_passkey(&install, &other, &id).await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn removing_a_passkey_is_audited_as_the_principal_writing_its_own_credentials() {
+    let install = install().await;
+    let (name, session, id) = fresh_with_totp_and_passkey(&install).await;
+    remove_passkey(&install, &session, &id).await;
+    let recorded = audited(&install, &name).await;
+    assert_eq!(recorded.last(), Some(&written_by_itself("passkey_removed")));
+}

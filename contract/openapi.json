@@ -573,6 +573,99 @@
         }
       }
     },
+    "/api/second-factors/passkeys/{id}": {
+      "delete": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Removes one of the caller's passkeys.",
+        "operationId": "remove_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The passkey",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "A current code, when the session's second step is not fresh",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TotpCode"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A fresh proof of the second factor is required, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The caller holds no passkey by that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many proofs attempted on the principal",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/second-factors/recovery-codes": {
       "post": {
         "tags": [
@@ -2222,7 +2315,8 @@
         "description": "An enrolled passkey: never more than when it was enrolled.",
         "required": [
           "id",
-          "enrolledAt"
+          "enrolledAt",
+          "remove"
         ],
         "properties": {
           "enrolledAt": {
@@ -2234,6 +2328,9 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "remove": {
+            "$ref": "#/components/schemas/Affordance"
           }
         }
       },

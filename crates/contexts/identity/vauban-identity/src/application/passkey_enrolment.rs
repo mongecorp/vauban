@@ -31,6 +31,8 @@ pub enum PasskeyEnrolmentError {
     /// Another principal, or this one, already holds the credential.
     #[error("the passkey is already enrolled")]
     AlreadyHeld,
+    #[error("the principal holds no passkey by that id")]
+    NoSuchPasskey,
     #[error(transparent)]
     Store(#[from] IdentityStoreError),
     #[error(transparent)]
@@ -112,6 +114,24 @@ pub async fn finish_passkey_enrolment(
     }
     own.record(&decision, AuditCode::PasskeyEnrolled).await;
     Ok(id)
+}
+
+/// Removes one of the session's principal's passkeys, given a fresh proof of its second factor.
+pub async fn remove_passkey<P: Passkeys>(
+    proofs: &FreshProofCheck<'_, impl TotpFactors, P, impl SignInThrottle>,
+    own: OwnCredentials<'_, impl Authorisation, impl Audit>,
+    session: &HeldSession,
+    proof: FreshProof<'_>,
+    passkey: uuid::Uuid,
+) -> Result<(), PasskeyEnrolmentError> {
+    let principal = session.principal.id;
+    let decision = own.decide(principal).await?;
+    proofs.require(session, proof).await?;
+    if !proofs.passkeys.remove(principal, passkey).await? {
+        return Err(PasskeyEnrolmentError::NoSuchPasskey);
+    }
+    own.record(&decision, AuditCode::PasskeyRemoved).await;
+    Ok(())
 }
 
 /// Closes the passkey ceremonies past their five minutes.

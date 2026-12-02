@@ -121,6 +121,10 @@ impl Passkeys for NoSecondFactors {
     ) -> Result<bool, IdentityStoreError> {
         Err(IdentityStoreError("no second factor is kept".to_owned()))
     }
+
+    async fn remove(&self, _: PrincipalId, _: uuid::Uuid) -> Result<bool, IdentityStoreError> {
+        Ok(false)
+    }
 }
 
 impl PasskeyCeremonies for NoSecondFactors {

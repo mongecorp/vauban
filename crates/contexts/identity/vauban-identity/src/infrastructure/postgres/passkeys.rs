@@ -71,4 +71,20 @@ impl Passkeys for PostgresPasskeys {
         .map_err(store_error)?;
         Ok(added.rows_affected() == 1)
     }
+
+    async fn remove(
+        &self,
+        principal: PrincipalId,
+        id: uuid::Uuid,
+    ) -> Result<bool, IdentityStoreError> {
+        let removed = sqlx::query!(
+            "DELETE FROM passkey WHERE id = $1 AND principal_id = $2",
+            id,
+            principal.as_uuid()
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(store_error)?;
+        Ok(removed.rows_affected() == 1)
+    }
 }

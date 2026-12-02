@@ -644,6 +644,10 @@ where
             post(second_factors::begin_passkey::<S, F, Z, A, R, T, P, C>),
         )
         .route(
+            second_factors::PASSKEY,
+            delete(second_factors::remove_passkey::<S, F, Z, A, R, T, P, C>),
+        )
+        .route(
             second_factors::PASSKEY_REGISTRATION,
             post(second_factors::finish_passkey::<S, F, Z, A, R, T, P, C>),
         )
@@ -671,6 +675,7 @@ where
         second_factors::issue_recovery_codes,
         second_factors::begin_passkey,
         second_factors::finish_passkey,
+        second_factors::remove_passkey,
         second_factor_reset::reset,
         tokens::list,
         tokens::mint,
