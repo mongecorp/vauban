@@ -59,11 +59,12 @@ impl SecondFactorPolicySwitch for PostgresSecondFactorPolicy {
         if decided.rows_affected() == 0 {
             return Ok(false);
         }
-        sqlx::query!("INSERT INTO second_factor_policy (id) VALUES (1) ON CONFLICT DO NOTHING")
-            .execute(&mut *transaction)
-            .await
-            .map_err(store_error)?;
+        let required =
+            sqlx::query!("INSERT INTO second_factor_policy (id) VALUES (1) ON CONFLICT DO NOTHING")
+                .execute(&mut *transaction)
+                .await
+                .map_err(store_error)?;
         transaction.commit().await.map_err(store_error)?;
-        Ok(true)
+        Ok(required.rows_affected() > 0)
     }
 }

@@ -315,7 +315,7 @@ pub trait SecondFactorPolicySwitch: SecondFactorPolicy {
     ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
 
     /// Requires a second factor of every local principal unless the policy was ever decided;
-    /// answers whether it was decided now.
+    /// answers whether that changed it.
     fn require_unless_decided(
         &self,
     ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;

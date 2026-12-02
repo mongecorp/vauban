@@ -5,4 +5,7 @@ CREATE TABLE second_factor_policy_decision (
     id smallint PRIMARY KEY CHECK (id = 1)
 );
 
+-- A policy an administrator required through the previous release was decided then.
+INSERT INTO second_factor_policy_decision (id) SELECT 1 WHERE EXISTS (SELECT 1 FROM second_factor_policy);
+
 GRANT SELECT, INSERT ON second_factor_policy_decision TO vauban_app;
