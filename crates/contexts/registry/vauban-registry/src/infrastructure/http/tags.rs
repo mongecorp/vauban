@@ -6,17 +6,18 @@ use axum::Json;
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 
-use super::Oci;
 use super::error::OciError;
-use crate::application::port::{Manifests, ReadAccess, Repositories};
+use super::{Oci, Who};
+use crate::application::port::{Manifests, Repositories, RepositoryAccess};
 use crate::domain::TagName;
 
-pub(super) async fn list<R: Repositories, M: Manifests, S, T, G: ReadAccess>(
+pub(super) async fn list<R: Repositories, M: Manifests, S, T, G: RepositoryAccess>(
     oci: &Oci<R, M, S, T, G>,
+    who: &Who,
     name: &str,
     query: &HashMap<String, String>,
 ) -> Result<Response, OciError> {
-    let repository = oci.readable(name).await?;
+    let repository = oci.readable(name, who).await?;
     let repository = repository.name();
     let limit: Option<u32> = query
         .get("n")

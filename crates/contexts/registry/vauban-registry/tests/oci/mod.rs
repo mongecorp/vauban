@@ -10,9 +10,13 @@ use axum::http::{Method, Request, StatusCode};
 use axum::response::IntoResponse;
 use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
+use std::collections::{HashMap, HashSet};
 use tower::ServiceExt;
-use vauban_identity_contract::PrincipalId;
-use vauban_registry::application::port::{Access, AuditTrail, ReadAccess, Repositories};
+
+use vauban_identity_contract::{Action, Caller, PrincipalId};
+use vauban_registry::application::port::{
+    Access, Asking, AuditTrail, Repositories, RepositoryAccess,
+};
 use vauban_registry::application::{apply_retention, declare_repositories};
 use vauban_registry::domain::{Repository, RepositoryDeclaration, RepositoryId, RepositoryName};
 use vauban_registry::infrastructure::http::{Oci, router};
@@ -111,6 +115,8 @@ async fn bearer_gate(
         );
         return (StatusCode::UNAUTHORIZED, [("www-authenticate", challenge)]).into_response();
     }
+    let mut request = request;
+    request.headers_mut().remove("authorization");
     next.run(request).await
 }
 
@@ -149,9 +155,19 @@ pub enum Accounted {
     ManifestExpired { repository: String, digest: String },
 }
 
+impl RecordingTrail {
+    /// Who each event was accounted to, in order.
+    pub fn actors(&self) -> Vec<PrincipalId> {
+        self.1.lock().expect("an unpoisoned trail").clone()
+    }
+}
+
 /// An audit trail that remembers what it was told.
 #[derive(Clone, Default)]
-pub struct RecordingTrail(std::sync::Arc<std::sync::Mutex<Vec<Accounted>>>);
+pub struct RecordingTrail(
+    std::sync::Arc<std::sync::Mutex<Vec<Accounted>>>,
+    std::sync::Arc<std::sync::Mutex<Vec<PrincipalId>>>,
+);
 
 impl RecordingTrail {
     fn keep(&self, accounted: Accounted) {
@@ -160,14 +176,16 @@ impl RecordingTrail {
 }
 
 impl AuditTrail for RecordingTrail {
-    async fn tag_move_refused(&self, repository: &Repository, digest: &Digest) {
+    async fn tag_move_refused(&self, actor: PrincipalId, repository: &Repository, digest: &Digest) {
+        self.1.lock().expect("an unpoisoned trail").push(actor);
         self.keep(Accounted::TagMoveRefused {
             repository: repository.name().to_string(),
             digest: digest.to_string(),
         });
     }
 
-    async fn manifest_deleted(&self, repository: &Repository, digest: &Digest) {
+    async fn manifest_deleted(&self, actor: PrincipalId, repository: &Repository, digest: &Digest) {
+        self.1.lock().expect("an unpoisoned trail").push(actor);
         self.keep(Accounted::ManifestDeleted {
             repository: repository.name().to_string(),
             digest: digest.to_string(),
@@ -182,47 +200,75 @@ impl AuditTrail for RecordingTrail {
     }
 }
 
-/// Read access as a test decides it, counting how often it is asked.
+/// Bearer tokens a test handed out: who each names, and what that principal holds.
+type Holders = HashMap<String, (Caller, HashSet<(RepositoryId, Action)>)>;
+
+/// Who may do what, as a test decides it, counting how often it is asked.
 #[derive(Clone)]
-pub struct DecidedReads {
+pub struct DecidedAccess {
     readable: Readable,
+    holders: std::sync::Arc<std::sync::Mutex<Holders>>,
     asked: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
 
 #[derive(Clone)]
 pub enum Readable {
+    /// Anyone may do anything: what every test not about access runs under.
     Everything,
-    /// The repositories whose grants are these, by the declared repository's id.
-    Only(std::collections::HashSet<RepositoryId>),
+    /// Anyone may read the repositories whose grants are these, by the declared repository's id.
+    Only(HashSet<RepositoryId>),
     Undecidable,
 }
 
-impl DecidedReads {
+impl DecidedAccess {
     fn new(readable: Readable) -> Self {
         Self {
             readable,
+            holders: Default::default(),
             asked: Default::default(),
         }
     }
 }
 
-impl ReadAccess for DecidedReads {
-    async fn to(&self, _: PrincipalId, repository: &Repository) -> Access {
+impl RepositoryAccess for DecidedAccess {
+    async fn caller(&self, bearer: Option<&str>) -> Asking {
+        let Some(bearer) = bearer else {
+            return Asking::As(Caller::anonymous());
+        };
+        let holders = self.holders.lock().expect("an unpoisoned set of holders");
+        holders
+            .get(bearer)
+            .map_or(Asking::Nobody, |(caller, _)| Asking::As(caller.clone()))
+    }
+
+    async fn decide(&self, caller: &Caller, action: Action, repository: &Repository) -> Access {
         self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        match &self.readable {
-            Readable::Everything => Access::Granted,
-            Readable::Only(authorities) if authorities.contains(&repository.authority()) => {
-                Access::Granted
-            }
-            Readable::Only(_) => Access::Refused,
-            Readable::Undecidable => Access::Undecidable,
+        let anyone: HashSet<(RepositoryId, Action)> = match &self.readable {
+            Readable::Everything => return Access::Granted,
+            Readable::Undecidable => return Access::Undecidable,
+            Readable::Only(authorities) => authorities
+                .iter()
+                .map(|authority| (*authority, Action::Read))
+                .collect(),
+        };
+        let asked = (repository.authority(), action);
+        let holds = self
+            .holders
+            .lock()
+            .expect("an unpoisoned set of holders")
+            .values()
+            .any(|(holder, grants)| holder == caller && grants.contains(&asked));
+        if holds || anyone.contains(&asked) {
+            Access::Granted
+        } else {
+            Access::Refused
         }
     }
 }
 
 pub struct Registry {
     pub name: String,
-    reads: DecidedReads,
+    access: DecidedAccess,
     trail: RecordingTrail,
     router: Router,
     store: std::sync::Arc<MemoryStore>,
@@ -377,20 +423,44 @@ impl Registry {
 
     /// The same registry, where read access is decided as `readable` says.
     pub fn deciding(self, readable: Readable) -> Self {
-        let reads = DecidedReads::new(readable);
+        let access = DecidedAccess::new(readable);
         let router = router(Oci::new(
             PostgresRepositories::new(self.pool.clone()),
             PostgresManifests::new(self.pool.clone()),
             self.store.clone(),
             HttpUpstream::new(),
             self.trail.clone(),
-            reads.clone(),
+            access.clone(),
         ));
         Self {
-            reads,
+            access,
             router,
             ..self
         }
+    }
+
+    /// A bearer token for a principal of its own, who may do `actions` on each repository named.
+    pub async fn holder(&self, actions: &[Action], repositories: &[&str]) -> String {
+        let principal = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+        let kept = PostgresRepositories::new(self.pool.clone());
+        let mut grants = HashSet::new();
+        for name in repositories {
+            let repository = kept
+                .find(&name.parse().expect("a valid name"))
+                .await
+                .expect("the repositories answer")
+                .expect("a declared repository");
+            for action in actions {
+                grants.insert((repository.authority(), *action));
+            }
+        }
+        let bearer = format!("bearer-{}", uuid::Uuid::now_v7().simple());
+        self.access
+            .holders
+            .lock()
+            .expect("an unpoisoned set of holders")
+            .insert(bearer.clone(), (Caller::unscoped(principal), grants));
+        bearer
     }
 
     /// The repository kept under `name`, if any.
@@ -401,9 +471,9 @@ impl Registry {
             .expect("the repositories answer")
     }
 
-    /// How often read access was asked.
+    /// How often access was asked.
     pub fn read_checks(&self) -> usize {
-        self.reads.asked.load(std::sync::atomic::Ordering::SeqCst)
+        self.access.asked.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     async fn declaring_each(name: String, declarations: &[String], upstream: HttpUpstream) -> Self {
@@ -422,18 +492,18 @@ impl Registry {
         let store = std::sync::Arc::new(MemoryStore::recording_into(pool.clone()));
         let manifests = PostgresManifests::new(pool.clone());
         let trail = RecordingTrail::default();
-        let reads = DecidedReads::new(Readable::Everything);
+        let access = DecidedAccess::new(Readable::Everything);
         let router = router(Oci::new(
             repositories,
             manifests,
             store.clone(),
             upstream,
             trail.clone(),
-            reads.clone(),
+            access.clone(),
         ));
         Self {
             name,
-            reads,
+            access,
             trail,
             router,
             store,
@@ -520,6 +590,29 @@ impl Registry {
     }
 
     /// The same, into another repository this registry declares.
+    /// Pushes an image manifest into `repository` as whoever `bearer` names.
+    pub async fn pushed_manifest_as(
+        &self,
+        bearer: &str,
+        repository: &str,
+        tag: &str,
+    ) -> (Response, String) {
+        let (manifest, digest) = self.image_manifest().await;
+        let authorization = format!("Bearer {bearer}");
+        let response = self
+            .send(
+                Method::PUT,
+                &format!("/v2/{repository}/manifests/{tag}"),
+                &[
+                    ("content-type", OCI_MANIFEST),
+                    ("authorization", &authorization),
+                ],
+                manifest,
+            )
+            .await;
+        (response, digest)
+    }
+
     pub async fn pushed_manifest_into(&self, repository: &str, tag: &str) -> (Vec<u8>, String) {
         let (manifest, digest) = self.image_manifest().await;
         let uri = format!("/v2/{repository}/manifests/{tag}");
@@ -713,6 +806,11 @@ impl Registry {
     /// What this registry accounted for so far, oldest first.
     pub fn accounted(&self) -> Vec<Accounted> {
         self.trail.0.lock().expect("an unpoisoned trail").clone()
+    }
+
+    /// Who each accounted request acted as, in order.
+    pub fn accounted_actors(&self) -> Vec<PrincipalId> {
+        self.trail.actors()
     }
 
     /// The members a virtual repository resolved `requested` to when it served `digest`.

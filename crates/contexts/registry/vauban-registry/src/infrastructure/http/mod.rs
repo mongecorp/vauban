@@ -24,13 +24,78 @@ use vauban_storage::contract::{BlobStore, BlobUploads};
 
 use self::error::OciError;
 use self::route::Endpoint;
-use vauban_identity_contract::PrincipalId;
+use vauban_identity_contract::{Action, PrincipalId};
 
 use crate::application::port::{
-    Access, AuditTrail, Manifests, ReadAccess, Repositories, RepositoriesError,
+    Access, Asking, AuditTrail, Manifests, Repositories, RepositoriesError, RepositoryAccess,
 };
 use crate::domain::{Repository, RepositoryKind, RepositoryName, ResolutionOrder};
 use crate::infrastructure::upstream::HttpUpstream;
+
+/// What a request does with a repository.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Use {
+    Read,
+    Write,
+}
+
+impl Use {
+    fn action(self) -> Action {
+        match self {
+            Self::Read => Action::Read,
+            Self::Write => Action::Write,
+        }
+    }
+}
+
+/// Who a request is, and where its client is sent to sign in.
+pub(super) struct Who {
+    asking: Asking,
+    realm: String,
+}
+
+impl Who {
+    /// The principal acting; only a request that was decided as someone has one.
+    fn principal(&self) -> PrincipalId {
+        match &self.asking {
+            Asking::As(caller) => caller.principal(),
+            Asking::Nobody | Asking::Undecidable => PrincipalId::ANONYMOUS,
+        }
+    }
+
+    fn challenge(&self, repository: &Repository, is_read: bool) -> OciError {
+        let actions = if is_read { "pull" } else { "pull,push" };
+        OciError::Unauthorized(format!(
+            "Bearer realm=\"{}\",service=\"{SERVICE}\",scope=\"repository:{}:{actions}\"",
+            self.realm,
+            repository.name()
+        ))
+    }
+}
+
+/// The name the token endpoint and its challenges give this registry.
+const SERVICE: &str = "vauban";
+
+/// Where a client is sent for a bearer token: this host, as the client reached it.
+fn realm(headers: &HeaderMap) -> String {
+    let scheme = headers
+        .get("x-forwarded-proto")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("http");
+    let host = headers
+        .get(axum::http::header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("localhost");
+    format!("{scheme}://{host}/v2/token")
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(axum::http::header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+}
 
 /// The protocol's state, as every request shares it.
 type Shared<R, M, S, T, G> = Arc<Oci<R, M, S, T, G>>;
@@ -43,7 +108,7 @@ pub struct Oci<R, M, S, T, G> {
     store: Arc<S>,
     upstream: HttpUpstream,
     trail: T,
-    reads: G,
+    access: G,
 }
 
 impl<R, M, S, T, G> Oci<R, M, S, T, G> {
@@ -53,7 +118,7 @@ impl<R, M, S, T, G> Oci<R, M, S, T, G> {
         store: Arc<S>,
         upstream: HttpUpstream,
         trail: T,
-        reads: G,
+        access: G,
     ) -> Self {
         Self {
             repositories,
@@ -61,7 +126,7 @@ impl<R, M, S, T, G> Oci<R, M, S, T, G> {
             store,
             upstream,
             trail,
-            reads,
+            access,
         }
     }
 }
@@ -148,31 +213,58 @@ impl<R: Repositories, M, S, T, G> Oci<R, M, S, T, G> {
         }
     }
 
-    /// The repository a request reads from: declared, and readable by whoever asks. Until registry
-    /// tokens (4.3), every request asks as the anonymous principal.
-    async fn readable(&self, name: &str) -> Result<Repository, OciError>
+    /// The repository a request reads from: declared, and readable by whoever asks.
+    async fn readable(&self, name: &str, who: &Who) -> Result<Repository, OciError>
     where
-        G: ReadAccess,
+        G: RepositoryAccess,
     {
         let repository = self.declared(name).await?;
-        self.may_read(&repository).await?;
+        self.may(&repository, Use::Read, who).await?;
         Ok(repository)
     }
 
-    async fn may_read(&self, repository: &Repository) -> Result<(), OciError>
+    /// The repository a request pushes to: declared, local, and writable by whoever asks.
+    async fn writable(&self, name: &str, who: &Who) -> Result<Repository, OciError>
     where
-        G: ReadAccess,
+        G: RepositoryAccess,
     {
-        match self.reads.to(PrincipalId::ANONYMOUS, repository).await {
+        let repository = self.declared_local(name).await?;
+        self.may(&repository, Use::Write, who).await?;
+        Ok(repository)
+    }
+
+    /// Whether whoever asks may put `repository` to `intended` use. Without a credential, a
+    /// refusal asks for one; with one, it is a denial. A read is served when nobody can answer; a
+    /// write is not.
+    async fn may(&self, repository: &Repository, intended: Use, who: &Who) -> Result<(), OciError>
+    where
+        G: RepositoryAccess,
+    {
+        let is_read = matches!(intended, Use::Read);
+        let caller = match &who.asking {
+            Asking::As(caller) => caller,
+            Asking::Nobody => return Err(who.challenge(repository, is_read)),
+            Asking::Undecidable if is_read => return Ok(()),
+            Asking::Undecidable => return Err(OciError::Unavailable),
+        };
+        match self
+            .access
+            .decide(caller, intended.action(), repository)
+            .await
+        {
             Access::Granted => Ok(()),
-            Access::Refused => Err(OciError::Unauthorized),
-            Access::Undecidable => {
+            Access::Undecidable if is_read => {
                 tracing::error!(
                     repository = %repository.name(),
                     "authorisation could not answer; the pull is served"
                 );
                 Ok(())
             }
+            Access::Undecidable => Err(OciError::Unavailable),
+            Access::Refused if caller.principal() == PrincipalId::ANONYMOUS => {
+                Err(who.challenge(repository, is_read))
+            }
+            Access::Refused => Err(OciError::Denied),
         }
     }
 
@@ -192,19 +284,33 @@ where
     M: Manifests + 'static,
     S: BlobStore + BlobUploads + 'static,
     T: AuditTrail + 'static,
-    G: ReadAccess + 'static,
+    G: RepositoryAccess + 'static,
 {
     Router::new()
-        .route("/v2/", get(version_check))
+        .route("/v2/", get(version_check::<R, M, S, T, G>))
         .route("/v2/{*path}", any(dispatch::<R, M, S, T, G>))
         .with_state(Arc::new(oci))
 }
 
-async fn version_check() -> impl IntoResponse {
+/// The distribution base: answered once the client holds a bearer token, anonymous or not, so a
+/// client that holds none is sent for one.
+async fn version_check<R, M, S, T, G: RepositoryAccess>(
+    State(oci): State<Shared<R, M, S, T, G>>,
+    headers: HeaderMap,
+) -> Response {
+    let asking = match bearer(&headers) {
+        None => Asking::Nobody,
+        Some(token) => oci.access.caller(Some(token)).await,
+    };
+    if asking == Asking::Nobody {
+        let challenge = format!("Bearer realm=\"{}\",service=\"{SERVICE}\"", realm(&headers));
+        return OciError::Unauthorized(challenge).into_response();
+    }
     (
         [("docker-distribution-api-version", "registry/2.0")],
         Json(serde_json::json!({})),
     )
+        .into_response()
 }
 
 async fn dispatch<R, M, S, T, G>(
@@ -220,46 +326,57 @@ where
     M: Manifests + 'static,
     S: BlobStore + BlobUploads + 'static,
     T: AuditTrail + 'static,
-    G: ReadAccess + 'static,
+    G: RepositoryAccess + 'static,
 {
     let Some(endpoint) = route::endpoint(&path) else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    let who = Who {
+        asking: oci.access.caller(bearer(&headers)).await,
+        realm: realm(&headers),
+    };
+    let who = &who;
     let answer = match (endpoint, method) {
-        (Endpoint::Uploads { name }, Method::POST) => blobs::start(&oci, name, &query, body).await,
+        (Endpoint::Uploads { name }, Method::POST) => {
+            blobs::start(&oci, who, name, &query, body).await
+        }
         (Endpoint::Upload { name, upload }, Method::PATCH) => {
-            blobs::append(&oci, name, upload, &headers, body).await
+            blobs::append(&oci, who, name, upload, &headers, body).await
         }
         (Endpoint::Upload { name, upload }, Method::PUT) => {
-            blobs::close(&oci, name, upload, &query, body).await
+            blobs::close(&oci, who, name, upload, &query, body).await
         }
         (Endpoint::Upload { name, upload }, Method::GET) => {
-            blobs::progress(&oci, name, upload).await
+            blobs::progress(&oci, who, name, upload).await
         }
         (Endpoint::Upload { name, upload }, Method::DELETE) => {
-            blobs::cancel(&oci, name, upload).await
+            blobs::cancel(&oci, who, name, upload).await
         }
-        (Endpoint::Blob { name, digest }, Method::HEAD) => blobs::exists(&oci, name, digest).await,
-        (Endpoint::Blob { name, digest }, Method::GET) => blobs::fetch(&oci, name, digest).await,
+        (Endpoint::Blob { name, digest }, Method::HEAD) => {
+            blobs::exists(&oci, who, name, digest).await
+        }
+        (Endpoint::Blob { name, digest }, Method::GET) => {
+            blobs::fetch(&oci, who, name, digest).await
+        }
         (Endpoint::Manifest { name, reference }, Method::GET) => {
-            let answer = manifests::get(&oci, name, reference).await;
+            let answer = manifests::get(&oci, who, name, reference).await;
             if answer.is_ok() {
                 remote::watch_tag(oci.clone(), name.to_owned(), reference.to_owned());
             }
             answer
         }
         (Endpoint::Manifest { name, reference }, Method::HEAD) => {
-            manifests::head(&oci, name, reference).await
+            manifests::head(&oci, who, name, reference).await
         }
         (Endpoint::Manifest { name, reference }, Method::DELETE) => {
-            manifests::delete(&oci, name, reference).await
+            manifests::delete(&oci, who, name, reference).await
         }
-        (Endpoint::Tags { name }, Method::GET) => tags::list(&oci, name, &query).await,
+        (Endpoint::Tags { name }, Method::GET) => tags::list(&oci, who, name, &query).await,
         (Endpoint::Referrers { name, subject }, Method::GET) => {
-            referrers::list(&oci, name, subject, &query).await
+            referrers::list(&oci, who, name, subject, &query).await
         }
         (Endpoint::Manifest { name, reference }, Method::PUT) => {
-            manifests::put(&oci, name, reference, &headers, body).await
+            manifests::put(&oci, who, name, reference, &headers, body).await
         }
         _ => Err(OciError::Unsupported),
     };

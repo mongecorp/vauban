@@ -8,7 +8,9 @@ use axum::response::{IntoResponse, Response};
 pub(super) enum OciError {
     NameInvalid,
     NameUnknown,
-    Unauthorized,
+    /// Who is asking must sign in: carries the challenge that says where.
+    Unauthorized(String),
+    Denied,
     DigestInvalid,
     BlobUnknown,
     BlobUploadUnknown,
@@ -31,10 +33,15 @@ impl OciError {
                 "NAME_INVALID",
                 "invalid repository name",
             ),
-            Self::Unauthorized => (
+            Self::Unauthorized(_) => (
                 StatusCode::UNAUTHORIZED,
                 "UNAUTHORIZED",
                 "authentication required",
+            ),
+            Self::Denied => (
+                StatusCode::FORBIDDEN,
+                "DENIED",
+                "requested access to the resource is denied",
             ),
             Self::NameUnknown => (
                 StatusCode::NOT_FOUND,
@@ -110,6 +117,13 @@ impl IntoResponse for OciError {
         let (status, code, message) = self.code();
         let body = serde_json::json!({ "errors": [{ "code": code, "message": message }] });
         let mut response = (status, Json(body)).into_response();
+        if let Self::Unauthorized(challenge) = &self
+            && let Ok(value) = axum::http::HeaderValue::from_str(challenge)
+        {
+            response
+                .headers_mut()
+                .insert(axum::http::header::WWW_AUTHENTICATE, value);
+        }
         if let Self::TooManyRequests(Some(retry_after)) = &self
             && let Ok(value) = axum::http::HeaderValue::from_str(retry_after)
         {

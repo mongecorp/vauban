@@ -6,9 +6,17 @@ use axum::http::{Method, StatusCode, header};
 use oci::{OCI_MANIFEST, Registry, blob};
 
 #[tokio::test]
-async fn answers_the_version_check() {
+async fn answers_the_version_check_to_a_client_holding_a_token() {
     let registry = Registry::start().await;
-    let response = registry.send(Method::GET, "/v2/", &[], Vec::new()).await;
+    let authorization = format!("Bearer {}", registry.holder(&[], &[]).await);
+    let response = registry
+        .send(
+            Method::GET,
+            "/v2/",
+            &[("authorization", &authorization)],
+            Vec::new(),
+        )
+        .await;
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(
         response.header("docker-distribution-api-version"),
@@ -150,8 +158,8 @@ async fn mounts_a_blob_already_stored_without_its_bytes() {
     let registry = Registry::start().await;
     let (digest, _) = registry.stored_blob(1024).await;
     let uri = format!(
-        "/v2/{}/blobs/uploads/?mount={digest}&from=elsewhere",
-        registry.name
+        "/v2/{}/blobs/uploads/?mount={digest}&from={}",
+        registry.name, registry.name
     );
     let response = registry.send(Method::POST, &uri, &[], Vec::new()).await;
     assert_eq!(response.status, StatusCode::CREATED);

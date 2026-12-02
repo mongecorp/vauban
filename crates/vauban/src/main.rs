@@ -8,28 +8,29 @@ use clap::Parser;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use vauban_identity::application::{
-    IdentityStoreError, LocalAuthorisation, RepositoryDirectory, appoint_install_administrator,
-    bootstrap_principal, close_ended_sessions, forget_quiet_attempts, open_to_anonymous_reads,
+    Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
+    appoint_install_administrator, bootstrap_principal, close_ended_sessions,
+    declare_repository_grants, forget_quiet_attempts,
 };
 use vauban_identity::domain::{Password, PrincipalName, SessionLifetime};
 use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::http::{
-    self as session, SessionApi, TokensApi, TrustedProxies,
+    self as session, RegistryTokenApi, SessionApi, TokensApi, TrustedProxies,
 };
-use vauban_identity::infrastructure::open_authorisation::OpenAuthorisation;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
     PostgresGrants, PostgresPrincipals, PostgresSessions, PostgresSignInThrottle, PostgresTokens,
 };
-use vauban_identity_contract::Resource;
+use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
+use vauban_identity_contract::{Action, Resource};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
 use vauban_registry::application::{apply_retention, declare_repositories};
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::http::{self as oci, Oci};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
-use vauban_registry::infrastructure::read_access::AuthorisedReads;
+use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::domain::collect_garbage;
 use vauban_storage::infrastructure::blob_ledger::PostgresBlobLedger;
@@ -73,7 +74,8 @@ enum Cmd {
     DumpOpenapi,
 }
 
-/// The OCI registry at `/v2`: off until identity guards push (epic 4).
+/// The OCI registry at `/v2`, off unless enabled: every request is decided as the principal its
+/// bearer token names, and `/v2/token` issues those tokens.
 #[derive(clap::Args)]
 struct RegistrySettings {
     #[arg(long, env = "VAUBAN_OCI_ENABLED")]
@@ -86,9 +88,14 @@ struct RegistrySettings {
     /// The OCI repositories to declare, comma-separated: `name` for a local one,
     /// `name=registry[/path]` for a remote one, `name=[member+member]` for a virtual one; each
     /// may end in `;rule`s: `anonymous-read`, `immutable`, `keep-days=N`, `keep-last=N`,
-    /// `quota=SIZE` (bytes, or KiB, MiB, GiB, TiB).
+    /// `quota=SIZE` (bytes, or KiB, MiB, GiB, TiB), and in grants: `read=`, `write=`,
+    /// `promote=`, `waive=`, `set-policy=` or `administer=`, each naming principals joined by `+`.
     #[arg(long, env = "VAUBAN_REPOSITORIES", value_delimiter = ',')]
     repositories: Vec<String>,
+    /// The keys bearer tokens are signed with, as `id=base64`, comma-separated: the first signs,
+    /// every one verifies, so a key is rotated by listing a new one first.
+    #[arg(long, env = "VAUBAN_TOKEN_SIGNING_KEYS", hide_env_values = true)]
+    token_signing_keys: Option<String>,
     /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
     #[arg(long, env = "VAUBAN_UPSTREAM_CREDENTIALS")]
     upstream_credentials: Option<PathBuf>,
@@ -237,11 +244,15 @@ async fn serve(
     identity: IdentitySettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut app: Router = vauban_api::router(session::openapi());
-    if registry.durable.database_url.is_some() {
-        app = app.merge(web_session(registry.durable.pool().await?, identity).await?);
+    if registry.oci_enabled && registry.durable.database_url.is_none() {
+        return Err(required(None, "DATABASE_URL").unwrap_err().into());
     }
-    if registry.oci_enabled {
-        app = app.merge(oci_registry(registry).await?);
+    if registry.durable.database_url.is_some() {
+        let proxies = identity.trusted_proxies.clone();
+        app = app.merge(web_session(registry.durable.pool().await?, identity).await?);
+        if registry.oci_enabled {
+            app = app.merge(oci_registry(registry, proxies).await?);
+        }
     }
 
     let listener = tokio::net::TcpListener::bind(listen).await?;
@@ -259,7 +270,10 @@ async fn serve(
     Ok(())
 }
 
-async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std::error::Error>> {
+async fn oci_registry(
+    settings: RegistrySettings,
+    proxies: TrustedProxies,
+) -> Result<Router, Box<dyn std::error::Error>> {
     let pool = settings.durable.pool().await?;
     let repositories = PostgresRepositories::new(pool.clone());
     let names = settings
@@ -269,17 +283,22 @@ async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std:
         .collect::<Result<Vec<RepositoryDeclaration>, _>>()?;
     declare_repositories(&repositories, &names).await?;
     let grants = PostgresGrants::new(pool.clone());
+    let principals = PostgresPrincipals::new(pool.clone());
     for declared in &names {
-        let repository = repositories
-            .find(&declared.name)
-            .await?
-            .ok_or("a repository just declared is kept")?;
-        let resource = Resource::repository(repository.id().as_uuid());
-        open_to_anonymous_reads(&grants, resource, declared.is_anonymous_readable).await?;
+        declare_grants(&repositories, &principals, &grants, declared).await?;
     }
-    let reads = AuthorisedReads::new(CachedAuthorisation::new(
-        LocalAuthorisation::new(grants),
-        DEFAULT_LIFETIME,
+    let keys: SigningKeys =
+        required(settings.token_signing_keys, "VAUBAN_TOKEN_SIGNING_KEYS")?.parse()?;
+    let tokens = PostgresTokens::new(pool.clone());
+    let access = AuthorisedAccess::new(
+        TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
+        CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+    );
+    let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
+        tokens,
+        PostgresSignInThrottle::new(pool.clone()),
+        keys,
+        proxies,
     ));
     let store = settings.durable.store()?;
     let cache = Arc::new(
@@ -300,7 +319,10 @@ async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std:
     let manifests = PostgresManifests::new(pool);
     let audit_url = required(settings.audit_database_url, "VAUBAN_AUDIT_DATABASE_URL")?;
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
-    let trail = AuditedTrail::new(OpenAuthorisation, audit);
+    let trail = AuditedTrail::new(
+        CachedAuthorisation::new(LocalAuthorisation::new(grants), DEFAULT_LIFETIME),
+        audit,
+    );
     let observed = cache.clone();
     Ok(oci::router(Oci::new(
         repositories,
@@ -308,9 +330,44 @@ async fn oci_registry(settings: RegistrySettings) -> Result<Router, Box<dyn std:
         cache,
         upstream,
         trail,
-        reads,
+        access,
     ))
+    .merge(token_endpoint)
     .merge(vauban_api::metrics(move || observed.statistics().samples())))
+}
+
+/// Makes a declared repository's grants what its declaration says, naming whom it skipped.
+async fn declare_grants(
+    repositories: &PostgresRepositories,
+    principals: &PostgresPrincipals,
+    grants: &PostgresGrants,
+    declared: &RepositoryDeclaration,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let repository = repositories
+        .find(&declared.name)
+        .await?
+        .ok_or("a repository just declared is kept")?;
+    let mut holders: Vec<(Action, Holder)> = declared
+        .grants
+        .iter()
+        .flat_map(|(action, names)| {
+            names
+                .iter()
+                .map(|name| (*action, Holder::Named(name.clone())))
+        })
+        .collect();
+    if declared.is_anonymous_readable {
+        holders.push((Action::Read, Holder::Anyone));
+    }
+    let resource = Resource::repository(repository.id().as_uuid());
+    let skipped = declare_repository_grants(principals, grants, resource, &holders).await?;
+    for name in skipped {
+        eprintln!(
+            "vauban serve: `{}` grants to `{name}`, whom no principal is named; skipped",
+            declared.name
+        );
+    }
+    Ok(())
 }
 
 async fn web_session(
@@ -428,7 +485,10 @@ async fn apply_repository_retention(
     let audit_pool = PgPoolOptions::new()
         .connect(&audit.audit_database_url)
         .await?;
-    let trail = AuditedTrail::new(OpenAuthorisation, PostgresAudit::new(audit_pool));
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+        PostgresAudit::new(audit_pool),
+    );
     let expired = apply_retention(
         &PostgresRepositories::new(pool.clone()),
         &PostgresManifests::new(pool),

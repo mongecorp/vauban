@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use vauban_identity_contract::PrincipalId;
+use vauban_identity_contract::{Action, Caller, PrincipalId};
 use vauban_storage::contract::Digest;
 
 use crate::domain::{
@@ -35,15 +35,17 @@ pub trait Repositories: Send + Sync {
 /// Where what the registry refused or removed is accounted for (VFR-6, VFR-23). Accounting
 /// never fails the action it accounts for.
 pub trait AuditTrail: Send + Sync {
-    /// A push tried to move a tag of an immutable repository onto `digest`.
+    /// `actor`'s push tried to move a tag of an immutable repository onto `digest`.
     fn tag_move_refused(
         &self,
+        actor: PrincipalId,
         repository: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
 
     fn manifest_deleted(
         &self,
+        actor: PrincipalId,
         repository: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
@@ -56,22 +58,38 @@ pub trait AuditTrail: Send + Sync {
     ) -> impl Future<Output = ()> + Send;
 }
 
-/// Whether whoever asks may read a repository: what the registry needs of authorisation, in its
-/// own words, bound to `Authorisation` at the composition root.
-pub trait ReadAccess: Send + Sync {
-    fn to(
+/// Who is asking and what they may do: what the registry needs of identity and authorisation, in
+/// its own words, bound to `Identity` and `Authorisation` at the composition root.
+pub trait RepositoryAccess: Send + Sync {
+    /// Who a request is: anonymous without a bearer token, nobody when its token names nobody
+    /// any more.
+    fn caller(&self, bearer: Option<&str>) -> impl Future<Output = Asking> + Send;
+
+    /// Whether `caller` may do `action` on `repository`, as its grants and its token's scope say.
+    fn decide(
         &self,
-        reader: PrincipalId,
+        caller: &Caller,
+        action: Action,
         repository: &Repository,
     ) -> impl Future<Output = Access> + Send;
 }
 
-/// The answer to *may they read it?*
+/// Who a request turned out to be.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asking {
+    As(Caller),
+    /// A bearer token that names nobody: expired, revoked, or not this install's.
+    Nobody,
+    /// Identity could not answer.
+    Undecidable,
+}
+
+/// The answer to *may they?*
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
     Granted,
     Refused,
-    /// Authorisation could not answer; a pull is served all the same (SAD §4.7).
+    /// Authorisation could not answer: a pull is served all the same, a write is not (SAD §4.7).
     Undecidable,
 }
 

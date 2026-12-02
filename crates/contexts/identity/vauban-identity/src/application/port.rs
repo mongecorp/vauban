@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::time::{Duration, SystemTime};
 
-use vauban_identity_contract::PrincipalId;
+use vauban_identity_contract::{PrincipalId, Resource};
 
 use super::SignedInPrincipal;
 use crate::domain::{
@@ -35,6 +35,12 @@ pub trait Principals: Send + Sync {
         name: &PrincipalName,
     ) -> impl Future<Output = Result<Option<PrincipalId>, IdentityStoreError>> + Send;
 
+    /// The principal of that name, person or service account.
+    fn named(
+        &self,
+        name: &PrincipalName,
+    ) -> impl Future<Output = Result<Option<PrincipalId>, IdentityStoreError>> + Send;
+
     fn services(
         &self,
     ) -> impl Future<Output = Result<Vec<PrincipalName>, IdentityStoreError>> + Send;
@@ -60,6 +66,27 @@ pub trait Tokens: Send + Sync {
         owner: PrincipalId,
         token: uuid::Uuid,
     ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+
+    /// The live token whose secret hashes to `secret`: neither revoked nor expired.
+    fn live_by_secret(
+        &self,
+        secret: &TokenHash,
+    ) -> impl Future<Output = Result<Option<LiveToken>, IdentityStoreError>> + Send;
+
+    /// The token `id` names, if it is still live.
+    fn live(
+        &self,
+        token: uuid::Uuid,
+    ) -> impl Future<Output = Result<Option<LiveToken>, IdentityStoreError>> + Send;
+}
+
+/// A token that may still be used: whose it is, and how far it reaches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveToken {
+    pub id: uuid::Uuid,
+    pub owner: PrincipalId,
+    pub owner_name: PrincipalName,
+    pub scope: TokenScope,
 }
 
 /// The repositories the registry declared, by name: what a token's scope names.
@@ -174,6 +201,12 @@ pub trait Grants: Send + Sync {
         &self,
         grant: &Grant,
     ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
+    /// Every grant held on `resource`.
+    fn on(
+        &self,
+        resource: Resource,
+    ) -> impl Future<Output = Result<Vec<Grant>, IdentityStoreError>> + Send;
 }
 
 /// Every password check is in use; the caller may try again shortly.

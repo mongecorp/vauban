@@ -2922,6 +2922,7 @@ dependencies = [
  "base64",
  "futures-util",
  "getrandom 0.4.3",
+ "hmac",
  "serde",
  "serde_json",
  "sha2",
