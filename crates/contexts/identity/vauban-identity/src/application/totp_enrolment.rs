@@ -4,7 +4,7 @@ use vauban_identity_contract::{Audit, AuditCode, Authorisation, PrincipalId};
 
 use super::{
     EnrolledTotp, FreshProof, FreshProofCheck, HeldSession, IdentityStoreError, OwnCredentials,
-    OwnCredentialsError, ProofError, SignInThrottle, TotpFactors,
+    OwnCredentialsError, Passkeys, ProofError, SignInThrottle, TotpFactors,
 };
 use crate::domain::{NoTotpKey, TotpKeyring, TotpSecret};
 
@@ -37,7 +37,7 @@ pub enum TotpEnrolmentError {
 /// Starts enrolling a TOTP factor for the session's principal, given a fresh proof of any factor
 /// it holds: a new secret, kept sealed until its first code confirms it.
 pub async fn begin_totp_enrolment<F: TotpFactors>(
-    proofs: &FreshProofCheck<'_, F, impl SignInThrottle>,
+    proofs: &FreshProofCheck<'_, F, impl Passkeys, impl SignInThrottle>,
     session: &HeldSession,
     proof: FreshProof<'_>,
 ) -> Result<TotpEnrolment, TotpEnrolmentError> {
@@ -90,7 +90,7 @@ pub async fn totp_factors(
 
 /// Removes one of the session's principal's factors, given a fresh proof of its second factor.
 pub async fn remove_totp_factor<F: TotpFactors>(
-    proofs: &FreshProofCheck<'_, F, impl SignInThrottle>,
+    proofs: &FreshProofCheck<'_, F, impl Passkeys, impl SignInThrottle>,
     own: OwnCredentials<'_, impl Authorisation, impl Audit>,
     session: &HeldSession,
     proof: FreshProof<'_>,

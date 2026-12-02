@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO passkey (id, principal_id, credential_id, credential, counter)\n             VALUES ($1, $2, $3, $4, 0)\n             ON CONFLICT (credential_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bytea",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4e954fc6ccd7273f49e60a1b3b07882e1bdecd83806193a3f84c53b8006106d4"
+}

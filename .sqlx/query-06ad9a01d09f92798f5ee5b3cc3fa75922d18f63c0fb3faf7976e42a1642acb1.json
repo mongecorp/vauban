@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE passkey SET credential = $2, counter = $3\n             WHERE id = $1 AND (counter < $3 OR ($3 = 0 AND counter = 0))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "06ad9a01d09f92798f5ee5b3cc3fa75922d18f63c0fb3faf7976e42a1642acb1"
+}
