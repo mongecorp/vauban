@@ -394,6 +394,131 @@
         }
       }
     },
+    "/api/second-factors/passkey-proof": {
+      "post": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Proves the caller's second factor afresh with a passkey's answer to this session's challenge:\nfor five minutes, nothing more is asked.",
+        "operationId": "prove_with_passkey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyAssertion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Proven for the next five minutes"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The passkey did not prove it, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many proofs attempted on the principal",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No public URL is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/second-factors/passkey-proof-challenge": {
+      "post": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Challenges the caller to prove one of its passkeys again; the challenge is kept for this\nsession alone, for five minutes.",
+        "operationId": "challenge_passkey_proof",
+        "responses": {
+          "200": {
+            "description": "The challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyChallengeView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller holds no passkey, or the request came from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No public URL is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/second-factors/passkeys": {
       "post": {
         "tags": [
@@ -2520,6 +2645,17 @@
       "ProofAffordances": {
         "type": "object",
         "properties": {
+          "proveWithPasskey": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "A passkey challenge whose answer proves the session's second factor for five minutes;\noffered to a principal holding a passkey."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "proveWithTotp": {
             "oneOf": [
               {

@@ -134,6 +134,12 @@ pub trait Sessions: Send + Sync {
         session: &SessionHash,
     ) -> impl Future<Output = Result<Option<HeldSession>, IdentityStoreError>> + Send;
 
+    /// Records that the session has just proven its second factor again.
+    fn mark_second_step(
+        &self,
+        session: &SessionHash,
+    ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
     /// Restarts the session's idle limit from now.
     fn extend(
         &self,

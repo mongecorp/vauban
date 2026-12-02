@@ -21,7 +21,8 @@ pub use authorise::{
 };
 pub use exchange::{ExchangeAttempt, ExchangeError, exchange_token};
 pub use fresh_proof::{
-    FreshProof, FreshProofCheck, HeldFactorKinds, ProofError, held_factor_kinds,
+    FreshProof, FreshProofCheck, HeldFactorKinds, ProofError, challenge_passkey_proof,
+    held_factor_kinds, prove_with_passkey,
 };
 pub use invitations::{
     Acceptance, AcceptanceError, InvitationError, IssuedInvitation, accept_invitation,

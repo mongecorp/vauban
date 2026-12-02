@@ -2,9 +2,17 @@ use std::time::{Duration, SystemTime};
 
 use vauban_identity_contract::PrincipalId;
 
-use super::second_step::is_proven_by_totp;
-use super::{HeldSession, IdentityStoreError, Passkeys, SignInThrottle, TotpFactors};
-use crate::domain::{NAME_POLICY, SECOND_STEP_FRESHNESS, ThrottleKey, TotpKeyring};
+use vauban_identity_contract::{Audit, Authorisation};
+
+use super::second_step::{challenge, is_proven_by_passkey, is_proven_by_totp};
+use super::{
+    HeldSession, IdentityStoreError, OwnCredentials, PasskeyCeremonies, PasskeyCeremony, Passkeys,
+    SecondStepError, Sessions, SignInThrottle, TotpFactors,
+};
+use crate::domain::{
+    NAME_POLICY, PublicKeyCredential, RequestChallengeResponse, SECOND_STEP_FRESHNESS, ThrottleKey,
+    TotpKeyring,
+};
 
 /// What a request offers as a fresh proof of the principal's second factor.
 pub struct FreshProof<'a> {
@@ -93,4 +101,39 @@ pub async fn held_factor_kinds(
         totp: !factors.enrolled(principal).await?.is_empty(),
         passkey: !passkeys.enrolled(principal).await?.is_empty(),
     })
+}
+
+/// Challenges the session's principal to prove one of its passkeys again; the challenge is kept
+/// for that session alone.
+pub async fn challenge_passkey_proof(
+    passkeys: &impl Passkeys,
+    ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
+    session: &HeldSession,
+) -> Result<RequestChallengeResponse, SecondStepError> {
+    challenge(passkeys, ceremony, session.principal.id.as_uuid()).await
+}
+
+/// Proves the session's second factor afresh with a passkey's answer to its challenge, so the
+/// next five minutes need no further proof; throttled with the second step.
+pub async fn prove_with_passkey(
+    sessions: &impl Sessions,
+    passkeys: &impl Passkeys,
+    ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
+    throttle: &impl SignInThrottle,
+    own: OwnCredentials<'_, impl Authorisation, impl Audit>,
+    session: &HeldSession,
+    credential: &PublicKeyCredential,
+) -> Result<(), SecondStepError> {
+    let principal = session.principal.id;
+    let key = ThrottleKey::for_second_step_of(principal.as_uuid());
+    if let Some(wait) = throttle.attempt(&key, &NAME_POLICY).await? {
+        return Err(SecondStepError::Throttled(wait));
+    }
+    let proven_session = ceremony.session;
+    if !is_proven_by_passkey(passkeys, ceremony, own, principal, credential).await? {
+        return Err(SecondStepError::Refused);
+    }
+    throttle.forgive(&key).await?;
+    sessions.mark_second_step(proven_session).await?;
+    Ok(())
 }

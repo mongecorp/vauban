@@ -734,6 +734,14 @@ where
             delete(second_factors::remove_passkey::<S, F, Z, A, R, T, P, C>),
         )
         .route(
+            second_factors::PASSKEY_PROOF_CHALLENGE,
+            post(second_factors::challenge_passkey_proof::<S, F, Z, A, R, T, P, C>),
+        )
+        .route(
+            second_factors::PASSKEY_PROOF,
+            post(second_factors::prove_with_passkey::<S, F, Z, A, R, T, P, C>),
+        )
+        .route(
             second_factors::PASSKEY_REGISTRATION,
             post(second_factors::finish_passkey::<S, F, Z, A, R, T, P, C>),
         )
@@ -764,6 +772,8 @@ where
         second_factors::begin_passkey,
         second_factors::finish_passkey,
         second_factors::remove_passkey,
+        second_factors::challenge_passkey_proof,
+        second_factors::prove_with_passkey,
         second_factor_reset::reset,
         tokens::list,
         tokens::mint,
