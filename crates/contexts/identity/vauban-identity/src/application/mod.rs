@@ -1,5 +1,6 @@
 mod authorise;
 mod exchange;
+mod fresh_proof;
 mod invitations;
 mod no_second_factors;
 mod own_credentials;
@@ -18,6 +19,7 @@ pub use authorise::{
     Holder, LocalAuthorisation, appoint_install_administrator, declare_repository_grants,
 };
 pub use exchange::{ExchangeAttempt, ExchangeError, exchange_token};
+pub use fresh_proof::{FreshProof, FreshProofCheck, ProofError};
 pub use invitations::{
     Acceptance, AcceptanceError, InvitationError, IssuedInvitation, accept_invitation,
     forget_expired_invitations, invite, pending_invitations, withdraw_invitation,
@@ -39,7 +41,8 @@ pub use second_step::{
     complete_with_recovery_code, complete_with_totp, read_pending_session,
 };
 pub use session::{
-    SignedInPrincipal, bootstrap_principal, close_ended_sessions, read_session, sign_out,
+    SignedInPrincipal, bootstrap_principal, close_ended_sessions, read_live_session, read_session,
+    sign_out,
 };
 pub use sign_in::{
     SecondFactors, SignInAttempt, SignInError, SignInStep, SignedIn, forget_quiet_attempts, sign_in,

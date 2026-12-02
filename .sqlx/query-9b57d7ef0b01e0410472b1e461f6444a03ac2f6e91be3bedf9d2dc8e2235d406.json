@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT principal.id, principal.name,\n                      (EXTRACT(EPOCH FROM now() - session.created_at) * 1000000)::bigint AS \"age_micros!\",\n                      (EXTRACT(EPOCH FROM now() - session.last_seen_at) * 1000000)::bigint AS \"idle_micros!\"\n               FROM session JOIN principal ON principal.id = session.principal_id\n               WHERE session.identifier_hash = $1",
+  "query": "SELECT principal.id, principal.name,\n                      (EXTRACT(EPOCH FROM now() - session.created_at) * 1000000)::bigint AS \"age_micros!\",\n                      (EXTRACT(EPOCH FROM now() - session.last_seen_at) * 1000000)::bigint AS \"idle_micros!\",\n                      (EXTRACT(EPOCH FROM now() - session.second_step_at) * 1000000)::bigint AS second_step_micros\n               FROM session JOIN principal ON principal.id = session.principal_id\n               WHERE session.identifier_hash = $1",
   "describe": {
     "columns": [
       {
@@ -36,6 +36,12 @@
         "name": "idle_micros!",
         "type_info": "Int8",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "second_step_micros",
+        "type_info": "Int8",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -47,8 +53,9 @@
       false,
       false,
       null,
+      null,
       null
     ]
   },
-  "hash": "8ef46efa7671a49927f81f31501d98d9237155cb00255678ec49f384beb3711a"
+  "hash": "9b57d7ef0b01e0410472b1e461f6444a03ac2f6e91be3bedf9d2dc8e2235d406"
 }

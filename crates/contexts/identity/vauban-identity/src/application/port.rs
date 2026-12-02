@@ -122,6 +122,13 @@ pub trait Sessions: Send + Sync {
         principal: PrincipalId,
     ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
 
+    /// Opens a session that has just completed its second step.
+    fn open_after_second_step(
+        &self,
+        session: &SessionHash,
+        principal: PrincipalId,
+    ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
     fn find(
         &self,
         session: &SessionHash,
@@ -357,6 +364,8 @@ pub struct HeldSession {
     pub principal: SignedInPrincipal,
     pub age: Duration,
     pub idle: Duration,
+    /// How long ago the session completed a second step; none if it took none.
+    pub second_step_age: Option<Duration>,
 }
 
 #[derive(Debug, thiserror::Error)]
