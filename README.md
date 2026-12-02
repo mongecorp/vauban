@@ -126,7 +126,8 @@ lists them. The ones an operator sets:
 | `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped. Unset keeps everything: no period is decided yet |
 | `VAUBAN_S3_ENDPOINT` · `_REGION` · `_BUCKET` · `_ACCESS_KEY_ID` · `_SECRET_ACCESS_KEY` | `serve` · `maintain` | The durable store |
 | `VAUBAN_LISTEN` | `serve` | The address to serve on, `0.0.0.0:8080` by default |
-| `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry at `/v2` on. Off by default until identity guards push |
+| `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry at `/v2` on, off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
+| `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` | The repositories to declare, comma-separated — see below |
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with |
 | `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
@@ -146,6 +147,18 @@ off unless declared), `immutable` (a tag never moves once set), `keep-days=N` an
 `keep-last=N` (`vauban maintain` deletes manifests neither rule keeps), and `quota=SIZE` (bytes,
 or `KiB`, `MiB`, `GiB`, `TiB`; a write past it is refused). For example,
 `releases;immutable,dev;keep-last=20;quota=50GiB`.
+
+The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
+`administer=`, each naming principals or service accounts joined by `+`, as in
+`releases;read=jordan+ci;write=ci;promote=lead`. These are a repository's grants, made exactly
+what is declared at each start: a grant no longer declared is taken back, and a name no principal
+holds is skipped and logged. A grant on a remote or virtual repository covers everything reached
+below it.
+
+A registry client signs in with a token minted at `/api/tokens` (a person's own) or
+`/api/service-accounts/{name}/tokens` (a service account's, by an install administrator), sent as
+the password: `docker login vauban.example -u <name> --password-stdin`. The token reaches at most
+what its owner holds, and only the repositories and actions its scope names, if it names any.
 
 ## Layout
 

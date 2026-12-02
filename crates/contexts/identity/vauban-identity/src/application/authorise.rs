@@ -51,21 +51,6 @@ fn is_housekeeping(actor: PrincipalId, action: Action, resource: Resource) -> bo
     actor == PrincipalId::SYSTEM && action == Action::Write && resource.repository_id().is_some()
 }
 
-/// Opens `repository` to reads without a credential, or closes it again.
-pub async fn open_to_anonymous_reads(
-    grants: &impl Grants,
-    repository: Resource,
-    is_open: bool,
-) -> Result<(), IdentityStoreError> {
-    let anyone = Grant::new(PrincipalId::ANONYMOUS, Action::Read, repository)
-        .expect("reading a repository can be granted to anyone");
-    if is_open {
-        grants.give(&anyone).await
-    } else {
-        grants.take_back(&anyone).await
-    }
-}
-
 /// Makes the principal named the install's administrator: it administers the install, and by
 /// that alone reads no repository.
 pub async fn appoint_install_administrator(
@@ -85,4 +70,49 @@ pub async fn appoint_install_administrator(
     )
     .expect("a principal can be granted administering the install");
     grants.give(&administrator).await
+}
+
+/// Who a declaration names: anyone, without a credential, or a principal by name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Holder {
+    Anyone,
+    Named(String),
+}
+
+/// Makes the grants held on `repository` exactly those declared: gives what is new, takes back
+/// what is no longer declared. Answers the names no principal holds, which are skipped.
+pub async fn declare_repository_grants(
+    principals: &impl Principals,
+    grants: &impl Grants,
+    repository: Resource,
+    declared: &[(Action, Holder)],
+) -> Result<Vec<String>, IdentityStoreError> {
+    let mut wanted = Vec::new();
+    let mut unknown = Vec::new();
+    for (action, holder) in declared {
+        let principal = match holder {
+            Holder::Anyone => Some(PrincipalId::ANONYMOUS),
+            Holder::Named(name) => match name.parse::<PrincipalName>() {
+                Ok(name) => principals.named(&name).await?,
+                Err(_) => None,
+            },
+        };
+        let Some(principal) = principal else {
+            if let Holder::Named(name) = holder {
+                unknown.push(name.clone());
+            }
+            continue;
+        };
+        let grant = Grant::new(principal, *action, repository)
+            .map_err(|error| IdentityStoreError(error.to_string()))?;
+        wanted.push(grant);
+    }
+    let held = grants.on(repository).await?;
+    for grant in held.iter().filter(|grant| !wanted.contains(grant)) {
+        grants.take_back(grant).await?;
+    }
+    for grant in wanted.iter().filter(|grant| !held.contains(grant)) {
+        grants.give(grant).await?;
+    }
+    Ok(unknown)
 }

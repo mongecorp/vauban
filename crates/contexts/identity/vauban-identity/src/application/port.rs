@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::time::{Duration, SystemTime};
 
-use vauban_identity_contract::PrincipalId;
+use vauban_identity_contract::{PrincipalId, Resource};
 
 use super::SignedInPrincipal;
 use crate::domain::{
@@ -31,6 +31,12 @@ pub trait Principals: Send + Sync {
     ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
 
     fn service_named(
+        &self,
+        name: &PrincipalName,
+    ) -> impl Future<Output = Result<Option<PrincipalId>, IdentityStoreError>> + Send;
+
+    /// The principal of that name, person or service account.
+    fn named(
         &self,
         name: &PrincipalName,
     ) -> impl Future<Output = Result<Option<PrincipalId>, IdentityStoreError>> + Send;
@@ -195,6 +201,12 @@ pub trait Grants: Send + Sync {
         &self,
         grant: &Grant,
     ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
+    /// Every grant held on `resource`.
+    fn on(
+        &self,
+        resource: Resource,
+    ) -> impl Future<Output = Result<Vec<Grant>, IdentityStoreError>> + Send;
 }
 
 /// Every password check is in use; the caller may try again shortly.
