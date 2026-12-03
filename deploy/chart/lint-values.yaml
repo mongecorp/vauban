@@ -16,6 +16,12 @@ serve:
     name: vauban-totp-keys
   secondFactors:
     required: true
+  oidc:
+    issuer: https://id.example/realms/acme
+    clientId: vauban
+    clientSecret:
+      name: vauban-oidc
+    requiredAcr: gold
 
 registry:
   enabled: true

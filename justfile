@@ -83,6 +83,12 @@ crate-rules:
       | select($ok[$fb] | index($tb) | not)
       | "FORBIDDEN: \($fb)/\($from) -> \($tb)/\($to)"')
     if [[ -n "$found" ]]; then echo "$found"; exit 1; fi
+    # No Vauban code holds an RSA private key: rsa is a test dependency only (RUSTSEC-2023-0071).
+    found=$(cargo metadata --format-version 1 --no-deps | jq -r '
+      .packages[] | .name as $from
+      | .dependencies[] | select(.name == "rsa" and .kind != "dev")
+      | "FORBIDDEN: \($from) -> rsa outside its tests"')
+    if [[ -n "$found" ]]; then echo "$found"; exit 1; fi
 
 conformance:
     ./tests/conformance/run.sh

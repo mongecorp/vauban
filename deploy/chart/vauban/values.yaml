@@ -40,6 +40,21 @@ serve:
     # principal included at its first sign-in: set once, while no administrator has decided the
     # policy, which stands from then on. Requires the audit database.
     required: false
+  # An external OpenID provider people may also sign in through, by authorisation code with PKCE
+  #. Requires databaseSecret, the audit database, and ingress.host: the provider
+  # returns the browser to https://<host>/api/session/provider/callback. Empty, none is offered.
+  oidc:
+    issuer: ""
+    # The client the provider knows Vauban as.
+    clientId: ""
+    # The Secret holding the client secret the provider issued for that client.
+    clientSecret:
+      name: ""
+      key: client-secret
+    # The ID-token claim a principal's name comes from, lowercased.
+    nameClaim: preferred_username
+    # An `acr` that asserts a second factor as `amr` does, while second factors are required.
+    requiredAcr: ""
 
 # The OCI registry at /v2, off unless enabled. Requires serve.databaseSecret: every request is
 # decided as the principal its bearer token names (README, Configuration).

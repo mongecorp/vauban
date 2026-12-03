@@ -10,9 +10,9 @@ use sqlx::postgres::PgPoolOptions;
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
     appoint_install_administrator, bootstrap_principal, close_ended_passkey_ceremonies,
-    close_ended_pending_sessions, close_ended_sessions, declare_repository_grants,
-    forget_expired_invitations, forget_expired_sign_up_requests, forget_quiet_attempts,
-    require_second_factors_from_install, reseal_totp_secrets,
+    close_ended_pending_sessions, close_ended_provider_sign_ins, close_ended_sessions,
+    declare_repository_grants, forget_expired_invitations, forget_expired_sign_up_requests,
+    forget_quiet_attempts, require_second_factors_from_install, reseal_totp_secrets,
 };
 use vauban_identity::domain::{
     PasskeyRelyingParty, Password, PrincipalName, SessionLifetime, TotpKeyring,
@@ -21,14 +21,16 @@ use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
 use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::http::{
-    self as session, EnrolmentApi, InvitationsApi, PasskeySignInApi, RecoveryApi, RegistryTokenApi,
-    SecondFactorPolicyApi, SecondFactorResetApi, SecondFactorsApi, SessionApi, SignUpApi,
-    TokensApi, TrustedProxies,
+    self as session, EnrolmentApi, InvitationsApi, PROVIDER_SIGN_IN_CALLBACK, PasskeySignInApi,
+    ProviderSignInApi, RecoveryApi, RegistryTokenApi, SecondFactorPolicyApi, SecondFactorResetApi,
+    SecondFactorsApi, SessionApi, SignUpApi, TokensApi, TrustedProxies,
 };
+use vauban_identity::infrastructure::openid_provider::OpenIdProvider;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
     PostgresGrants, PostgresInvitations, PostgresPasskeyCeremonies, PostgresPasskeys,
-    PostgresPendingSessions, PostgresPrincipals, PostgresRecoveryCodes, PostgresSecondFactorPolicy,
+    PostgresPendingSessions, PostgresPrincipals, PostgresProviderPrincipals,
+    PostgresProviderSignIns, PostgresRecoveryCodes, PostgresSecondFactorPolicy,
     PostgresSecondFactorReset, PostgresSessions, PostgresSignInThrottle, PostgresSignUps,
     PostgresTokens, PostgresTotpFactors,
 };
@@ -164,6 +166,67 @@ struct IdentitySettings {
     /// administrator has decided the policy, which stands from then on.
     #[arg(long, env = "VAUBAN_SECOND_FACTORS_REQUIRED")]
     second_factors_required: bool,
+    #[command(flatten)]
+    provider: ProviderSettings,
+}
+
+/// The external identity provider people may also sign in through; the browser
+/// returns to `VAUBAN_PUBLIC_URL`, which it requires.
+#[derive(clap::Args)]
+struct ProviderSettings {
+    /// The provider's issuer URL, such as `https://id.example/realms/acme`; unset, none is offered.
+    #[arg(
+        long,
+        env = "VAUBAN_OIDC_ISSUER",
+        requires_all = ["oidc_client_id", "oidc_client_secret", "public_url"]
+    )]
+    oidc_issuer: Option<String>,
+    /// The client the provider knows Vauban as.
+    #[arg(long, env = "VAUBAN_OIDC_CLIENT_ID")]
+    oidc_client_id: Option<String>,
+    #[arg(long, env = "VAUBAN_OIDC_CLIENT_SECRET", hide_env_values = true)]
+    oidc_client_secret: Option<String>,
+    /// The ID-token claim a principal's name comes from, lowercased.
+    #[arg(
+        long,
+        env = "VAUBAN_OIDC_NAME_CLAIM",
+        default_value = "preferred_username"
+    )]
+    oidc_name_claim: String,
+    /// An `acr` that asserts a second factor as `amr` does, while the install requires one.
+    #[arg(long, env = "VAUBAN_OIDC_REQUIRED_ACR")]
+    oidc_required_acr: Option<String>,
+}
+
+impl ProviderSettings {
+    /// The configured provider, returning the browser under `public_url`; none if unconfigured.
+    fn provider(
+        &self,
+        public_url: Option<&str>,
+    ) -> Result<Option<OpenIdProvider>, Box<dyn std::error::Error>> {
+        let Some(issuer) = &self.oidc_issuer else {
+            return Ok(None);
+        };
+        let incomplete = "VAUBAN_OIDC_ISSUER needs VAUBAN_PUBLIC_URL, VAUBAN_OIDC_CLIENT_ID and \
+                          VAUBAN_OIDC_CLIENT_SECRET";
+        let (Some(public_url), Some(client_id), Some(client_secret)) =
+            (public_url, &self.oidc_client_id, &self.oidc_client_secret)
+        else {
+            return Err(incomplete.into());
+        };
+        let redirect_uri = format!(
+            "{}{PROVIDER_SIGN_IN_CALLBACK}",
+            public_url.trim_end_matches('/')
+        );
+        let provider = OpenIdProvider::new(
+            issuer,
+            client_id,
+            client_secret,
+            &redirect_uri,
+            &self.oidc_name_claim,
+        )?;
+        Ok(Some(provider))
+    }
 }
 
 /// The keys TOTP secrets are kept encrypted under: read by serve to enrol and verify, by maintain
@@ -481,8 +544,8 @@ async fn web_session(
     );
     let Some(url) = audit_url else {
         println!(
-            "vauban serve: invitations, sign-up, second factors, their policy and their reset are \
-             off until VAUBAN_AUDIT_DATABASE_URL is set"
+            "vauban serve: invitations, sign-up, second factors, their policy and their reset, and \
+             the identity provider are off until VAUBAN_AUDIT_DATABASE_URL is set"
         );
         return Ok(session::router(session_api).merge(session::tokens_router(tokens)));
     };
@@ -503,6 +566,25 @@ async fn web_session(
     }
     let session_api =
         session_api.following_second_factor_policy(PostgresSecondFactorPolicy::new(pool.clone()));
+    let provider_sign_in = settings
+        .provider
+        .provider(settings.public_url.as_deref())?
+        .map(|provider| {
+            ProviderSignInApi::new(
+                provider,
+                PostgresProviderPrincipals::new(pool.clone()),
+                PostgresProviderSignIns::new(pool.clone()),
+                PostgresSessions::new(pool.clone()),
+                PostgresSecondFactorPolicy::new(pool.clone()),
+                authorisation(),
+                audit.clone(),
+            )
+            .requiring_context(settings.provider.oidc_required_acr.clone())
+        });
+    let session_api = match provider_sign_in {
+        Some(_) => session_api.offering_provider_sign_in(),
+        None => session_api,
+    };
     let enrolment = EnrolmentApi::new(
         PostgresPendingSessions::new(pool.clone()),
         PostgresSessions::new(pool.clone()),
@@ -608,7 +690,10 @@ async fn web_session(
         .merge(session::passkey_sign_in_router(passkey_sign_in))
         .merge(session::second_factor_reset_router(reset))
         .merge(session::second_factor_policy_router(policy));
-    Ok(routes)
+    Ok(match provider_sign_in {
+        Some(api) => routes.merge(session::provider_sign_in_router(api)),
+        None => routes,
+    })
 }
 
 /// The registry's declared repositories, as the names a token's scope may give.
@@ -707,12 +792,15 @@ async fn tidy_sign_in(
         close_ended_pending_sessions(&PostgresPendingSessions::new(pool.clone())).await?;
     let unanswered =
         close_ended_passkey_ceremonies(&PostgresPasskeyCeremonies::new(pool.clone())).await?;
+    let unreturned =
+        close_ended_provider_sign_ins(&PostgresProviderSignIns::new(pool.clone())).await?;
     let forgotten = forget_quiet_attempts(&PostgresSignInThrottle::new(pool.clone())).await?;
     let expired = forget_expired_invitations(&PostgresInvitations::new(pool.clone())).await?;
     let unreviewed = forget_expired_sign_up_requests(&PostgresSignUps::new(pool)).await?;
     println!(
         "vauban maintain: closed {closed} ended sessions, {unfinished} unfinished sign-ins and \
-         {unanswered} unanswered passkey ceremonies, forgot {forgotten} quiet sign-in keys, {expired} expired invitations and {unreviewed} \
+         {unanswered} unanswered passkey ceremonies and {unreturned} provider sign-ins never \
+         returned from, forgot {forgotten} quiet sign-in keys, {expired} expired invitations and {unreviewed} \
          unreviewed sign-up requests"
     );
     Ok(())

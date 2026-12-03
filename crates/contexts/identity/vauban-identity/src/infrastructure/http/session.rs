@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::passkey_sign_in::CHALLENGE as PASSKEY_CHALLENGE;
+use super::provider_sign_in::PATH as PROVIDER_SIGN_IN;
 use super::recovery_code::PATH as RECOVERY_CODE;
 use super::second_factors::TotpCode;
 use super::sign_up::REQUESTS as SIGN_UP_REQUESTS;
@@ -75,6 +76,9 @@ pub struct SignedOutAffordances {
     /// Offered only while sign-up is open.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sign_up: Option<Affordance>,
+    /// Offered only when the install signs people in through an identity provider.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign_in_with_provider: Option<Affordance>,
 }
 
 /// A session pending its second factor: it authorises nothing, and offers only what completes
@@ -149,6 +153,13 @@ pub struct Affordance {
 }
 
 impl Affordance {
+    pub fn get(href: impl Into<String>) -> Self {
+        Self {
+            method: "GET",
+            href: href.into(),
+        }
+    }
+
     pub fn post(href: impl Into<String>) -> Self {
         Self {
             method: "POST",
@@ -483,7 +494,7 @@ pub async fn read<
     headers: HeaderMap,
 ) -> Response {
     let Some(secret) = cookie::secret_of(&headers) else {
-        return signed_out(&api.sign_up).await;
+        return signed_out(&api.sign_up, api.offers_provider_sign_in).await;
     };
     match application::read_session(&api.sessions, api.lifetime, &secret).await {
         Ok(Some(principal)) => return Json(view(principal)).into_response(),
@@ -492,7 +503,7 @@ pub async fn read<
     }
     let principal = match application::read_pending_session(&api.pending, &secret).await {
         Ok(Some(principal)) => principal,
-        Ok(None) => return signed_out(&api.sign_up).await,
+        Ok(None) => return signed_out(&api.sign_up, api.offers_provider_sign_in).await,
         Err(_) => return Problem::unavailable().into_response(),
     };
     let Ok(held) = application::held_factor_kinds(&api.totp, &api.passkeys, principal.id).await
@@ -503,7 +514,7 @@ pub async fn read<
 }
 
 /// No session: `401`, with what a signed-out visitor may do instead.
-async fn signed_out(sign_up: &impl SignUpSwitch) -> Response {
+async fn signed_out(sign_up: &impl SignUpSwitch, offers_provider_sign_in: bool) -> Response {
     let is_offered = match sign_up.opened_by().await {
         Ok(opener) => opener.is_some(),
         Err(_) => return Problem::unavailable().into_response(),
@@ -519,6 +530,8 @@ async fn signed_out(sign_up: &impl SignUpSwitch) -> Response {
             affordances: SignedOutAffordances {
                 sign_in: Affordance::post(PATH),
                 sign_up: is_offered.then(|| Affordance::post(SIGN_UP_REQUESTS)),
+                sign_in_with_provider: offers_provider_sign_in
+                    .then(|| Affordance::get(PROVIDER_SIGN_IN)),
             },
         }),
     )
