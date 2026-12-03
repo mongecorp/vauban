@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { Session } from '@core/session/session';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideChevronDown, lucideShield } from '@ng-icons/lucide';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
@@ -55,9 +56,39 @@ import { Trail } from '../trail/trail';
           }
         </hlm-dropdown-menu>
       </ng-template>
+      @if (principal(); as principal) {
+        <button
+          hlmBtn
+          variant="ghost"
+          size="sm"
+          [attr.aria-label]="'Signed in as ' + principal.name"
+          [hlmDropdownMenuTrigger]="principalMenu"
+        >
+          {{ principal.name }}
+          <ng-icon name="lucideChevronDown" aria-hidden="true" />
+        </button>
+        <ng-template #principalMenu>
+          <hlm-dropdown-menu class="min-w-40">
+            <button hlmDropdownMenuItem type="button" (click)="signOut()">Sign out</button>
+          </hlm-dropdown-menu>
+        </ng-template>
+      }
     </header>
   `,
 })
 export class Topbar {
+  private readonly session = inject(Session);
+  private readonly router = inject(Router);
+
   protected readonly screens = [...QUESTIONS, ...WORKING_SURFACES];
+
+  protected readonly principal = computed(() => {
+    const state = this.session.state();
+    return state.status === 'authenticated' ? state.view.principal : undefined;
+  });
+
+  protected async signOut(): Promise<void> {
+    await this.session.signOut();
+    await this.router.navigateByUrl('/login');
+  }
 }
