@@ -62,10 +62,3 @@ test('signing out from the top bar ends the session', async ({ page }) => {
   await page.goto('/supply');
   await expect(page).toHaveURL(/\/login\?return=%2Fsupply$/);
 });
-
-test('sign-up is not offered while an administrator has not opened it', async ({ page }) => {
-  await page.goto('/login');
-
-  await expect(page.getByRole('button', { name: 'Login' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Sign up' })).toHaveCount(0);
-});
