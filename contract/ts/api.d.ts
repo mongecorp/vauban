@@ -2768,34 +2768,16 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description To the provider's authorisation endpoint, with PKCE, a state and a nonce */
+            /** @description To the provider's authorisation endpoint, with PKCE, a state and a nonce; or, refused, to the login screen with the problem type */
             303: {
                 headers: {
-                    /** @description The provider's authorisation URL */
+                    /** @description The provider's authorisation URL, or `/login?problem=<problem type>` */
                     Location?: string;
                     /** @description The state, for five minutes: HttpOnly, Secure, SameSite=Lax */
                     "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description The provider could not be reached */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Signing in is unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
             };
         };
     };
@@ -2811,61 +2793,16 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Signed in, to the application; the state cookie is cleared */
+            /** @description Signed in, to the application; or, refused, to the login screen with the problem type. The state cookie is cleared either way */
             303: {
                 headers: {
-                    /** @description The application */
+                    /** @description The application, or `/login?problem=<problem type>` */
                     Location?: string;
-                    /** @description The session cookie: HttpOnly, Secure, SameSite=Lax */
+                    /** @description The session cookie when signed in: HttpOnly, Secure, SameSite=Lax */
                     "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description No sign-in awaits this return, or the provider's ID token was refused */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The provider asserted no second factor the install requires, offered no valid name, or names a principal not active */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Another principal holds the name the provider offered */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The provider could not be reached */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Signing in is unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
             };
         };
     };
