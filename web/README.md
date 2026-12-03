@@ -62,6 +62,7 @@ e2e/
 ├─ routes.ts                the route list the a11y sweep reads
 ├─ a11y/                    AXE over every route in routes.ts
 ├─ journeys/                the user journeys, end to end
+├─ provider/                sign-in through a real OIDC provider: `just provider-journey`
 ├─ fixtures/                the non-happy states, seeded through the API rather than mocked
 └─ checklists/              the dated manual keyboard and screen-reader passes
 public/                     copied verbatim into the bundle — and nothing fetched from a CDN

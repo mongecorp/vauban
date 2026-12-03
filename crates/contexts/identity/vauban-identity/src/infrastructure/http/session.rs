@@ -192,10 +192,14 @@ pub struct Problem {
     pub status: u16,
 }
 
+pub(super) fn problem_type(kind: &str) -> String {
+    format!("urn:vauban:problem:{kind}")
+}
+
 impl Problem {
     pub fn new(status: StatusCode, kind: &str, detail: &'static str) -> Self {
         Self {
-            kind: format!("urn:vauban:problem:{kind}"),
+            kind: problem_type(kind),
             detail,
             status: status.as_u16(),
         }
