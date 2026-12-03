@@ -38,7 +38,7 @@ test:
     cd web && pnpm test --no-watch
 
 e2e:
-    cd web && pnpm e2e
+    ./tests/e2e/run.sh
 
 check-sql:
     cargo sqlx prepare --workspace --check -- --all-targets
