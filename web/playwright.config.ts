@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { SIGNED_IN } from './e2e/principal';
 
 const PORT = 4200;
 const BASE_URL = process.env.VAUBAN_URL ?? `http://localhost:${PORT}`;
@@ -16,8 +17,25 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } } },
-    { name: 'narrow', use: { ...devices['Desktop Chrome'], viewport: { width: 1024, height: 800 } } },
+    { name: 'signed-in', testMatch: 'signed-in.setup.ts' },
+    {
+      name: 'desktop',
+      dependencies: ['signed-in'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1280, height: 900 },
+        storageState: SIGNED_IN,
+      },
+    },
+    {
+      name: 'narrow',
+      dependencies: ['signed-in'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1024, height: 800 },
+        storageState: SIGNED_IN,
+      },
+    },
   ],
   webServer: process.env.VAUBAN_URL
     ? undefined

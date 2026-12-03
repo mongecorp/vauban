@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { admitsTheAuthenticated } from '@core/session/authenticated.guard';
 
 const unbuilt = () =>
   import('./shell/components/unbuilt-screen/unbuilt-screen').then((m) => m.UnbuiltScreen);
@@ -11,6 +12,7 @@ export const routes: Routes = [
   },
   {
     path: 'supply',
+    canActivate: [admitsTheAuthenticated],
     data: { trail: 'Supply' },
     loadComponent: () => import('./shell/frame').then((m) => m.Frame),
     children: [

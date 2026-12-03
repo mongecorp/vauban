@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# The SPA's journeys against a real serve: the dev server sends /api to it, and the journeys sign
+# in as the bootstrap principal it creates.
+
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+
+# Where the dev server sends /api (web/proxy.conf.json), and where people reach Vauban.
+LISTEN="127.0.0.1:8080"
+export VAUBAN_PUBLIC_URL="http://localhost:4200"
+export VAUBAN_BOOTSTRAP_PRINCIPAL="operator"
+export VAUBAN_BOOTSTRAP_PASSWORD="journeys-walk-the-supply-frame"
+
+pid=""
+trap '[[ -n ${pid} ]] && kill ${pid} 2>/dev/null || true' EXIT
+
+echo "→ serving on ${LISTEN}"
+cargo build --quiet --bin vauban
+./target/debug/vauban serve --listen "${LISTEN}" &
+pid=$!
+
+for _ in $(seq 50); do
+  curl -sf -m 2 "http://${LISTEN}/health" >/dev/null && break
+  sleep 0.2
+done
+
+(cd web && pnpm e2e "$@")

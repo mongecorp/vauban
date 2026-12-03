@@ -1,12 +1,11 @@
-import { HttpErrorResponse } from '@angular/common/http';
-import { DOCUMENT, inject, Injectable, InjectionToken } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { computed, DOCUMENT, inject, Injectable, InjectionToken } from '@angular/core';
+import { Router } from '@angular/router';
 import { components } from '@contract';
-import { catchError, map, of } from 'rxjs';
-import { IdentityService } from './identity.service';
+import { applicationPath } from '@core/session/return-url';
+import { Session } from '@core/session/session';
 
 type Affordance = components['schemas']['Affordance'];
-type NoSessionView = components['schemas']['NoSessionView'];
+type SignInCredentials = components['schemas']['SignIn'];
 
 /** The page itself, which a sign-in through the provider leaves rather than calls. */
 export const PAGE = new InjectionToken<Pick<Location, 'assign'>>('page', {
@@ -34,26 +33,48 @@ const REFUSALS: Readonly<Record<string, string>> = {
 
 const UNKNOWN_REFUSAL = 'Signing in did not complete. Sign in again.';
 
-function offeredProvider(view: NoSessionView): Affordance | undefined {
-  return 'signInWithProvider' in view.affordances
-    ? (view.affordances.signInWithProvider ?? undefined)
-    : undefined;
-}
+const UNAVAILABLE = REFUSALS[`${PROBLEM}identity-unavailable`];
+
+const OVERVIEW = '/supply';
 
 @Injectable()
 export class SignIn {
-  private readonly identity = inject(IdentityService);
+  private readonly session = inject(Session);
+  private readonly router = inject(Router);
   private readonly page = inject(PAGE);
 
+  private readonly offered = computed(() => {
+    const state = this.session.state();
+    return state.status === 'anonymous' ? state.view?.affordances : undefined;
+  });
+
   /** The sign-in through the identity provider, when the signed-out view offers one. */
-  readonly withProvider = toSignal(
-    this.identity.session().pipe(
-      map(() => undefined),
-      catchError((answer: HttpErrorResponse) =>
-        of(answer.status === 401 ? offeredProvider(answer.error as NoSessionView) : undefined),
-      ),
-    ),
-  );
+  readonly withProvider = computed(() => this.offered()?.signInWithProvider ?? undefined);
+
+  readonly isSignUpOffered = computed(() => !!this.offered()?.signUp);
+
+  /** A session pending its second factor, as the server describes it. */
+  readonly pending = computed(() => {
+    const state = this.session.state();
+    return state.status === 'pending' ? state.view : undefined;
+  });
+
+  /** Signs in and returns where the person was; a refusal answers why, in words. */
+  async submit(
+    credentials: SignInCredentials,
+    returnTo: string | undefined,
+  ): Promise<string | undefined> {
+    const problem = await this.session.signIn(credentials);
+    if (this.session.isAuthenticated()) {
+      await this.router.navigateByUrl(applicationPath(returnTo) ?? OVERVIEW);
+      return undefined;
+    }
+    return this.pending() ? undefined : (problem?.detail ?? UNAVAILABLE);
+  }
+
+  signOut(): Promise<void> {
+    return this.session.signOut();
+  }
 
   /** Leaves for the provider: the browser itself goes, not a call. */
   follow(affordance: Affordance): void {

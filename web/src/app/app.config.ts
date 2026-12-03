@@ -1,4 +1,4 @@
-import { provideHttpClient, withFetch } from '@angular/common/http';
+import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
 import {
   ApplicationConfig,
   inject,
@@ -8,14 +8,17 @@ import {
 import { provideRouter, TitleStrategy, withComponentInputBinding } from '@angular/router';
 import { routes } from './app.routes';
 import { AppTitleStrategy } from '@core/configuration/title-strategy';
+import { endsSessionOnUnauthorized } from '@core/session/session-ended.interceptor';
+import { Session } from '@core/session/session';
 import { Theme } from '@core/theme/theme';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
-    provideHttpClient(withFetch()),
+    provideHttpClient(withFetch(), withInterceptors([endsSessionOnUnauthorized])),
     provideRouter(routes, withComponentInputBinding()),
     { provide: TitleStrategy, useClass: AppTitleStrategy },
     provideAppInitializer(() => void inject(Theme)),
+    provideAppInitializer(() => inject(Session).load()),
   ],
 };
