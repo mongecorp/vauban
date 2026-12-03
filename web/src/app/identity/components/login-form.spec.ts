@@ -1,15 +1,27 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { components } from '@contract';
+import { Session } from '@core/session/session';
 import { PAGE } from '../sign-in.service';
 import { LoginForm } from './login-form';
 
 type SignedOutAffordances = components['schemas']['SignedOutAffordances'];
 
-const SIGN_IN = { method: 'GET', href: '/api/session' };
+@Component({ template: '' })
+class Screen {}
+
+const SIGN_IN = { method: 'POST', href: '/api/session' };
 const WITH_PROVIDER = { method: 'GET', href: '/api/session/provider' };
+const SIGN_UP = { method: 'POST', href: '/api/sign-up-requests' };
+const UNAUTHORIZED = { status: 401, statusText: 'Unauthorized' };
+
+const SIGNED_IN = {
+  principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' },
+  affordances: { signOut: { method: 'DELETE', href: '/api/session' } },
+};
 
 describe('LoginForm', () => {
   let page: { assign: ReturnType<typeof vi.fn> };
@@ -18,7 +30,7 @@ describe('LoginForm', () => {
     page = { assign: vi.fn() };
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([]),
+        provideRouter([{ path: '**', component: Screen }]),
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: PAGE, useValue: page },
@@ -26,22 +38,71 @@ describe('LoginForm', () => {
     });
   });
 
-  function openedWith(affordances: SignedOutAffordances, problem?: string) {
-    const fixture = TestBed.createComponent(LoginForm);
-    if (problem !== undefined) {
-      fixture.componentRef.setInput('problem', problem);
-    }
-    TestBed.inject(HttpTestingController).expectOne('/api/session').flush(
+  async function sessionAnswered(body: object, options?: { status: number; statusText: string }) {
+    const loading = TestBed.inject(Session).load();
+    TestBed.inject(HttpTestingController).expectOne('/api/session').flush(body, options);
+    await loading;
+  }
+
+  async function signedOutWith(affordances: SignedOutAffordances) {
+    await sessionAnswered(
       {
         type: 'urn:vauban:problem:session-required',
         detail: 'Sign in to continue.',
         status: 401,
         affordances,
       },
-      { status: 401, statusText: 'Unauthorized' },
+      UNAUTHORIZED,
     );
+  }
+
+  async function openedWith(affordances: SignedOutAffordances, problem?: string) {
+    await signedOutWith(affordances);
+    const fixture = TestBed.createComponent(LoginForm);
+    if (problem !== undefined) {
+      fixture.componentRef.setInput('problem', problem);
+    }
     fixture.detectChanges();
     return fixture;
+  }
+
+  async function openedAt(inputs: Record<string, string>) {
+    await signedOutWith({ signIn: SIGN_IN });
+    const fixture = TestBed.createComponent(LoginForm);
+    for (const [name, value] of Object.entries(inputs)) {
+      fixture.componentRef.setInput(name, value);
+    }
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  function element(fixture: ComponentFixture<LoginForm>) {
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  async function signInAs(fixture: ComponentFixture<LoginForm>, name: string, password: string) {
+    for (const [id, value] of [
+      ['name', name],
+      ['password', password],
+    ]) {
+      const field = element(fixture).querySelector<HTMLInputElement>(`#${id}`);
+      field!.value = value;
+      field!.dispatchEvent(new Event('input'));
+    }
+    element(fixture).querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    await fixture.whenStable();
+  }
+
+  function answerSignIn(body: object, options: { status: number; statusText: string }) {
+    TestBed.inject(HttpTestingController)
+      .expectOne({ method: 'POST', url: '/api/session' })
+      .flush(body, options);
+  }
+
+  async function settled(fixture: ComponentFixture<LoginForm>) {
+    await new Promise((answered) => setTimeout(answered));
+    await fixture.whenStable();
+    fixture.detectChanges();
   }
 
   function providerButton(fixture: ComponentFixture<LoginForm>) {
@@ -56,20 +117,20 @@ describe('LoginForm', () => {
       ?.textContent?.trim();
   }
 
-  it('offers the identity provider when the signed-out view does', () => {
-    const fixture = openedWith({ signIn: SIGN_IN, signInWithProvider: WITH_PROVIDER });
+  it('offers the identity provider when the signed-out view does', async () => {
+    const fixture = await openedWith({ signIn: SIGN_IN, signInWithProvider: WITH_PROVIDER });
 
     expect(providerButton(fixture)).toBeDefined();
   });
 
-  it('offers no identity provider when the signed-out view offers none', () => {
-    const fixture = openedWith({ signIn: SIGN_IN });
+  it('offers no identity provider when the signed-out view offers none', async () => {
+    const fixture = await openedWith({ signIn: SIGN_IN });
 
     expect(providerButton(fixture)).toBeUndefined();
   });
 
-  it('sends the whole page to the provider sign-in it was offered', () => {
-    const fixture = openedWith({
+  it('sends the whole page to the provider sign-in it was offered', async () => {
+    const fixture = await openedWith({
       signIn: SIGN_IN,
       signInWithProvider: { method: 'GET', href: '/api/session/provider?offered' },
     });
@@ -79,8 +140,8 @@ describe('LoginForm', () => {
     expect(page.assign).toHaveBeenCalledWith('/api/session/provider?offered');
   });
 
-  it('says nothing went wrong when it was opened without a problem', () => {
-    const fixture = openedWith({ signIn: SIGN_IN });
+  it('says nothing went wrong when it was opened without a problem', async () => {
+    const fixture = await openedWith({ signIn: SIGN_IN });
 
     expect(refusal(fixture)).toBeUndefined();
   });
@@ -109,25 +170,158 @@ describe('LoginForm', () => {
       'Another account holds the name the identity provider gave. Ask an administrator.',
     ],
     ['identity-unavailable', 'Signing in is unavailable for now. Try again in a moment.'],
-  ])('says in words why a provider sign-in was refused: %s', (kind, sentence) => {
-    const fixture = openedWith({ signIn: SIGN_IN }, `urn:vauban:problem:${kind}`);
+  ])('says in words why a provider sign-in was refused: %s', async (kind, sentence) => {
+    const fixture = await openedWith({ signIn: SIGN_IN }, `urn:vauban:problem:${kind}`);
 
     expect(refusal(fixture)).toBe(sentence);
   });
 
-  it('says only that signing in did not complete for a problem it does not know', () => {
-    const fixture = openedWith({ signIn: SIGN_IN }, 'urn:vauban:problem:something-new');
+  it('says only that signing in did not complete for a problem it does not know', async () => {
+    const fixture = await openedWith({ signIn: SIGN_IN }, 'urn:vauban:problem:something-new');
 
     expect(refusal(fixture)).toBe('Signing in did not complete. Sign in again.');
   });
 
-  it('never shows the problem it was given, whatever it carries', () => {
-    const fixture = openedWith(
+  it('never shows the problem it was given, whatever it carries', async () => {
+    const fixture = await openedWith(
       { signIn: SIGN_IN },
       `<img src=x onerror=alert(1)>${'urn:vauban:problem:provider-name-taken'.repeat(100)}`,
     );
 
     expect(refusal(fixture)).toBe('Signing in did not complete. Sign in again.');
     expect((fixture.nativeElement as HTMLElement).querySelector('img')).toBeNull();
+  });
+
+  it('signs in with a name and a password, and returns to the URL it was on', async () => {
+    const fixture = await openedAt({ return: '/supply/findings?severity=critical' });
+
+    await signInAs(fixture, 'alex', 'a long enough passphrase');
+    answerSignIn(SIGNED_IN, { status: 201, statusText: 'Created' });
+    await settled(fixture);
+
+    expect(TestBed.inject(Router).url).toBe('/supply/findings?severity=critical');
+  });
+
+  it('goes to the overview after a sign-in that names no URL to return to', async () => {
+    const fixture = await openedAt({});
+
+    await signInAs(fixture, 'alex', 'a long enough passphrase');
+    answerSignIn(SIGNED_IN, { status: 201, statusText: 'Created' });
+    await settled(fixture);
+
+    expect(TestBed.inject(Router).url).toBe('/supply');
+  });
+
+  it('ignores a URL to return to that names another origin', async () => {
+    const fixture = await openedAt({ return: '//evil.example/supply' });
+
+    await signInAs(fixture, 'alex', 'a long enough passphrase');
+    answerSignIn(SIGNED_IN, { status: 201, statusText: 'Created' });
+    await settled(fixture);
+
+    expect(TestBed.inject(Router).url).toBe('/supply');
+  });
+
+  it('says why a sign-in was refused, beside the form, and stays', async () => {
+    const fixture = await openedAt({});
+
+    await signInAs(fixture, 'alex', 'not the password');
+    answerSignIn(
+      {
+        type: 'urn:vauban:problem:sign-in-refused',
+        detail: 'The name or the password is not right.',
+        status: 401,
+      },
+      UNAUTHORIZED,
+    );
+    await settled(fixture);
+
+    expect(refusal(fixture)).toBe('The name or the password is not right.');
+    expect(TestBed.inject(Session).isAuthenticated()).toBe(false);
+  });
+
+  it('says the session ended when it did', async () => {
+    const fixture = await openedAt({ session: 'ended' });
+
+    expect(element(fixture).textContent).toContain('Your session ended.');
+  });
+
+  it('says nothing of an ended session when none ended', async () => {
+    const fixture = await openedAt({});
+
+    expect(element(fixture).textContent).not.toContain('Your session ended.');
+  });
+
+  it('offers sign-up when the server does', async () => {
+    const fixture = await openedWith({ signIn: SIGN_IN, signUp: SIGN_UP });
+
+    expect(element(fixture).querySelector('a[href="/signup"]')).not.toBeNull();
+  });
+
+  it('offers no sign-up when the server offers none', async () => {
+    const fixture = await openedWith({ signIn: SIGN_IN });
+
+    expect(element(fixture).querySelector('a[href="/signup"]')).toBeNull();
+  });
+
+  it('while a second factor is due, says what the server says and offers to sign out', async () => {
+    await sessionAnswered(
+      {
+        type: 'urn:vauban:problem:second-factor-required',
+        detail: 'Enter a code from your authenticator.',
+        status: 401,
+        affordances: {
+          signOut: { method: 'DELETE', href: '/api/session/offered-sign-out' },
+          useRecoveryCode: { method: 'POST', href: '/api/session/recovery-code' },
+        },
+      },
+      UNAUTHORIZED,
+    );
+    const fixture = TestBed.createComponent(LoginForm);
+    fixture.detectChanges();
+
+    expect(element(fixture).textContent).toContain('Enter a code from your authenticator.');
+    expect(element(fixture).querySelector('form')).toBeNull();
+    Array.from(element(fixture).querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Sign out'))!
+      .click();
+    TestBed.inject(HttpTestingController)
+      .expectOne({ method: 'DELETE', url: '/api/session/offered-sign-out' })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    TestBed.inject(HttpTestingController)
+      .expectOne({ method: 'GET', url: '/api/session' })
+      .flush(
+        {
+          type: 'urn:vauban:problem:session-required',
+          detail: 'Sign in to continue.',
+          status: 401,
+          affordances: { signIn: SIGN_IN },
+        },
+        UNAUTHORIZED,
+      );
+    await settled(fixture);
+
+    expect(element(fixture).querySelector('form')).not.toBeNull();
+  });
+
+  it('says signing in is unavailable when the server answers no problem', async () => {
+    const fixture = await openedAt({});
+
+    await signInAs(fixture, 'alex', 'a long enough passphrase');
+    answerSignIn({}, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+
+    expect(refusal(fixture)).toBe('Signing in is unavailable for now. Try again in a moment.');
+  });
+
+  it('says signing in is unavailable when the server could not say how to sign in', async () => {
+    await sessionAnswered({}, { status: 503, statusText: 'Service Unavailable' });
+    const fixture = TestBed.createComponent(LoginForm);
+    fixture.detectChanges();
+
+    await signInAs(fixture, 'alex', 'a long enough passphrase');
+    await settled(fixture);
+
+    expect(refusal(fixture)).toBe('Signing in is unavailable for now. Try again in a moment.');
   });
 });
