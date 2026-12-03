@@ -2177,6 +2177,156 @@
         }
       }
     },
+    "/api/session/provider": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Sends the browser to the identity provider to sign in.",
+        "operationId": "depart",
+        "responses": {
+          "303": {
+            "description": "To the provider's authorisation endpoint, with PKCE, a state and a nonce",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The provider's authorisation URL"
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The state, for five minutes: HttpOnly, Secure, SameSite=Lax"
+              }
+            }
+          },
+          "502": {
+            "description": "The provider could not be reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Signing in is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/session/provider/callback": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Completes a sign-in the provider sent the browser back from, with a session as a password\nopens one; no provider token is answered or kept.",
+        "operationId": "callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Signed in, to the application; the state cookie is cleared",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The application"
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The session cookie: HttpOnly, Secure, SameSite=Lax"
+              }
+            }
+          },
+          "401": {
+            "description": "No sign-in awaits this return, or the provider's ID token was refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The provider asserted no second factor the install requires, offered no valid name, or names a principal not active",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another principal holds the name the provider offered",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The provider could not be reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Signing in is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/session/recovery-code": {
       "post": {
         "tags": [
@@ -3563,6 +3713,17 @@
         "properties": {
           "signIn": {
             "$ref": "#/components/schemas/Affordance"
+          },
+          "signInWithProvider": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Offered only when the install signs people in through an identity provider."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "signUp": {
             "oneOf": [

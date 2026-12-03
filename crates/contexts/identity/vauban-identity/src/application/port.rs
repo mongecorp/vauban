@@ -5,9 +5,10 @@ use vauban_identity_contract::{PrincipalId, Resource};
 
 use super::SignedInPrincipal;
 use crate::domain::{
-    Grant, InvitationHash, Passkey, Password, PasswordHash, PrincipalName, RecoveryCodeHash,
-    SealedTotpSecret, SessionHash, SessionLifetime, ThrottleKey, ThrottlePolicy, TimeStep,
-    TokenHash, TokenKind, TokenName, TokenScope, TokenTerms,
+    ExternalIdentity, Grant, InvitationHash, Passkey, Password, PasswordHash, PrincipalName,
+    ProviderClaims, ProviderSignIn, ProviderStateHash, RecoveryCodeHash, SealedTotpSecret,
+    SessionHash, SessionLifetime, ThrottleKey, ThrottlePolicy, TimeStep, TokenHash, TokenKind,
+    TokenName, TokenScope, TokenTerms,
 };
 
 /// Where principals and their password credentials are kept, found by name.
@@ -595,4 +596,94 @@ pub struct PendingRequest {
 pub trait BreachedPasswords: Send + Sync {
     /// Whether the corpus holds `password`; none when it could not be asked in time.
     fn is_breached(&self, password: &Password) -> impl Future<Output = Option<bool>> + Send;
+}
+
+/// Where principals first seen through the identity provider are kept, found by who it says
+/// they are.
+pub trait ProviderPrincipals: Send + Sync {
+    fn find(
+        &self,
+        identity: &ExternalIdentity,
+    ) -> impl Future<Output = Result<Option<ProviderPrincipal>, IdentityStoreError>> + Send;
+
+    /// Creates an active principal keyed by the identity, unless another principal holds the name.
+    fn create(
+        &self,
+        identity: &ExternalIdentity,
+        name: &PrincipalName,
+    ) -> impl Future<Output = Result<ProviderCreation, IdentityStoreError>> + Send;
+}
+
+/// A principal first seen through the identity provider, and whether it may sign in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderPrincipal {
+    pub principal: SignedInPrincipal,
+    pub is_active: bool,
+}
+
+/// How creating a principal through the identity provider ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderCreation {
+    Created(PrincipalId),
+    NameHeldBy(PrincipalId),
+}
+
+/// Where sign-ins through the identity provider wait for the browser to return, by their state.
+pub trait ProviderSignIns: Send + Sync {
+    fn begin(
+        &self,
+        sign_in: &ProviderSignIn,
+    ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+
+    /// Takes the sign-in the state names, so a state is used once.
+    fn take(
+        &self,
+        state: &ProviderStateHash,
+    ) -> impl Future<Output = Result<Option<HeldProviderSignIn>, IdentityStoreError>> + Send;
+
+    /// Closes every sign-in older than `age`; answers how many.
+    fn close_older_than(
+        &self,
+        age: Duration,
+    ) -> impl Future<Output = Result<u64, IdentityStoreError>> + Send;
+}
+
+#[derive(Clone)]
+pub struct HeldProviderSignIn {
+    pub nonce: String,
+    pub pkce_verifier: String,
+    pub age: Duration,
+}
+
+impl std::fmt::Debug for HeldProviderSignIn {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("HeldProviderSignIn")
+            .field("age", &self.age)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The external identity provider the install signs people in through.
+pub trait IdentityProvider: Send + Sync {
+    /// Where the browser signs in at the provider, bound to `sign_in`.
+    fn authorisation_url(
+        &self,
+        sign_in: &ProviderSignIn,
+    ) -> impl Future<Output = Result<String, ProviderError>> + Send;
+
+    /// Exchanges the code, and answers the ID token's claims once the token is checked in full.
+    fn verified_claims(
+        &self,
+        code: &str,
+        sign_in: &ProviderSignIn,
+    ) -> impl Future<Output = Result<ProviderClaims, ProviderError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProviderError {
+    #[error("the identity provider could not be reached: {0}")]
+    Unreachable(String),
+    #[error("the identity provider's ID token was refused: {0}")]
+    TokenRefused(String),
 }

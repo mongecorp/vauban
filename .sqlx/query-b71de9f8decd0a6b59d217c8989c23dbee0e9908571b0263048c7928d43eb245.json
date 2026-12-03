@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM provider_sign_in\n             WHERE created_at < now() - make_interval(secs => $1::bigint / 1000000.0)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b71de9f8decd0a6b59d217c8989c23dbee0e9908571b0263048c7928d43eb245"
+}
