@@ -1,18 +1,47 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
+import { Session } from '@core/session/session';
 import { Topbar } from './topbar';
 
+@Component({ template: '' })
+class Screen {}
+
+const UNAUTHORIZED = { status: 401, statusText: 'Unauthorized' };
+
 describe('Topbar', () => {
+  let server: HttpTestingController;
+
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [Topbar],
-      providers: [provideRouter([])],
+      providers: [
+        provideRouter([{ path: '**', component: Screen }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
     }).compileComponents();
+    server = TestBed.inject(HttpTestingController);
+    const loading = TestBed.inject(Session).load();
+    server.expectOne('/api/session').flush({
+      principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' },
+      affordances: { signOut: { method: 'DELETE', href: '/api/session/offered-sign-out' } },
+    });
+    await loading;
   });
 
-  it('names the product with a link home to the overview', async () => {
+  afterEach(() => server.verify());
+
+  async function opened() {
     const fixture = TestBed.createComponent(Topbar);
     await fixture.whenStable();
+    return fixture;
+  }
+
+  it('names the product with a link home to the overview', async () => {
+    const fixture = await opened();
     const home = (fixture.nativeElement as HTMLElement).querySelector('a');
 
     expect(home?.textContent?.trim()).toBe('Vauban');
@@ -20,9 +49,44 @@ describe('Topbar', () => {
   });
 
   it('leaves the page heading to the screen', async () => {
-    const fixture = TestBed.createComponent(Topbar);
-    await fixture.whenStable();
+    const fixture = await opened();
 
     expect((fixture.nativeElement as HTMLElement).querySelector('h1')).toBeNull();
+  });
+
+  it('names the signed-in principal', async () => {
+    const fixture = await opened();
+
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Signed in as alex"]'),
+    ).not.toBeNull();
+  });
+
+  it('signs out through the sign-out the server offered, then goes to sign in', async () => {
+    const fixture = await opened();
+
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>('[aria-label="Signed in as alex"]')!
+      .click();
+    await fixture.whenStable();
+    Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find((item) => item.textContent?.trim() === 'Sign out')!
+      .click();
+    server
+      .expectOne({ method: 'DELETE', url: '/api/session/offered-sign-out' })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    server.expectOne('/api/session').flush(
+      {
+        type: 'urn:vauban:problem:session-required',
+        detail: 'Sign in to continue.',
+        status: 401,
+        affordances: { signIn: { method: 'POST', href: '/api/session' } },
+      },
+      UNAUTHORIZED,
+    );
+    await new Promise((answered) => setTimeout(answered));
+    await fixture.whenStable();
+
+    expect(TestBed.inject(Router).url).toBe('/login');
   });
 });
