@@ -1,0 +1,22 @@
+# A local identity provider for the provider sign-in journey (`just provider-journey`): one
+# client and one person, neither of which exists anywhere but here.
+issuer: http://127.0.0.1:5556/dex
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+oauth2:
+  skipApprovalScreen: true
+enablePasswordDB: true
+staticClients:
+  - id: vauban
+    name: Vauban
+    secret: local-dex-client-secret
+    redirectURIs:
+      - http://localhost:4200/api/session/provider/callback
+staticPasswords:
+  - email: journey@vauban.localhost
+    # journey-password
+    hash: "$2a$10$5k7b8jRXhkHa4I0ncHw/senwdFfQg1BaaUvS3.5joLWDjfsvGeMo2"
+    username: journey
+    userID: 6c1b2c0e-7d0a-4c55-9a59-6d1b8f1f8c3e

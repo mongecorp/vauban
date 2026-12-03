@@ -266,9 +266,18 @@ async fn signed_in_principal(install: &Install) -> Value {
     session_of(install, &answer).await.body["principal"].clone()
 }
 
-fn assert_refused(answer: &Answer, status: StatusCode, kind: &str) {
-    assert_eq!(answer.status, status, "{}", answer.text);
-    assert_eq!(answer.body["type"], format!("urn:vauban:problem:{kind}"));
+/// Refused: back to the login screen, carrying the problem type that names why.
+fn assert_refused(answer: &Answer, kind: &str) {
+    assert_eq!(answer.status, StatusCode::SEE_OTHER, "{}", answer.text);
+    let location = answer.location.as_deref().expect("a redirect");
+    assert_eq!(
+        location.split_once('?').map(|(path, _)| path),
+        Some("/login")
+    );
+    assert_eq!(
+        query_of(location)["problem"],
+        format!("urn:vauban:problem:{kind}")
+    );
     assert_eq!(answer.session_cookie(), None);
 }
 
@@ -355,7 +364,7 @@ async fn an_offered_name_outside_the_rule_is_refused_and_creates_nothing() {
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::FORBIDDEN, "provider-name-invalid");
+    assert_refused(&answer, "provider-name-invalid");
     assert!(!is_named(&install, "alex@example.com").await);
 }
 
@@ -366,7 +375,7 @@ async fn a_token_offering_no_name_is_refused() {
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::FORBIDDEN, "provider-name-invalid");
+    assert_refused(&answer, "provider-name-invalid");
 }
 
 #[tokio::test]
@@ -376,7 +385,7 @@ async fn a_name_a_local_principal_holds_is_refused_never_linked() {
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::CONFLICT, "provider-name-taken");
+    assert_refused(&answer, "provider-name-taken");
     let linked: i64 =
         sqlx::query_scalar("SELECT count(*) FROM provider_identity WHERE principal_id = $1")
             .bind(local)
@@ -404,7 +413,7 @@ async fn another_subject_offering_a_name_already_held_is_refused_never_linked() 
     install.provider.claim("sub", json!("another-subject"));
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::CONFLICT, "provider-name-taken");
+    assert_refused(&answer, "provider-name-taken");
     assert_eq!(first["name"], install.name.as_str());
 }
 
@@ -442,7 +451,7 @@ async fn a_name_a_local_principal_holds_is_refused_even_with_a_matching_verified
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::CONFLICT, "provider-name-taken");
+    assert_refused(&answer, "provider-name-taken");
 }
 
 #[tokio::test]
@@ -458,11 +467,7 @@ async fn a_provider_principal_no_longer_active_is_refused() {
 
     let answer = sign_in(&install).await;
 
-    assert_refused(
-        &answer,
-        StatusCode::FORBIDDEN,
-        "provider-principal-inactive",
-    );
+    assert_refused(&answer, "provider-principal-inactive");
 }
 
 #[tokio::test]
@@ -563,11 +568,7 @@ async fn a_return_without_the_sign_in_cookie_is_refused() {
 
     let answer = return_with(&install, None, &code, &departure.state).await;
 
-    assert_refused(
-        &answer,
-        StatusCode::UNAUTHORIZED,
-        "provider-sign-in-unknown",
-    );
+    assert_refused(&answer, "provider-sign-in-unknown");
     assert!(install.provider.exchanges().is_empty());
 }
 
@@ -580,11 +581,7 @@ async fn a_return_whose_state_is_not_the_cookies_is_refused() {
 
     let answer = return_with(&install, Some(&mine.cookie), &code, &theirs.state).await;
 
-    assert_refused(
-        &answer,
-        StatusCode::UNAUTHORIZED,
-        "provider-sign-in-unknown",
-    );
+    assert_refused(&answer, "provider-sign-in-unknown");
     assert!(install.provider.exchanges().is_empty());
 }
 
@@ -598,11 +595,7 @@ async fn a_state_is_used_once() {
 
     let answer = return_with(&install, Some(&departure.cookie), &again, &departure.state).await;
 
-    assert_refused(
-        &answer,
-        StatusCode::UNAUTHORIZED,
-        "provider-sign-in-unknown",
-    );
+    assert_refused(&answer, "provider-sign-in-unknown");
 }
 
 async fn age_sign_in(install: &Install, departure: &Departure) {
@@ -639,11 +632,7 @@ async fn a_state_older_than_five_minutes_is_refused() {
 
     let answer = return_with(&install, Some(&departure.cookie), &code, &departure.state).await;
 
-    assert_refused(
-        &answer,
-        StatusCode::UNAUTHORIZED,
-        "provider-sign-in-unknown",
-    );
+    assert_refused(&answer, "provider-sign-in-unknown");
 }
 
 #[tokio::test]
@@ -664,7 +653,7 @@ async fn a_refused_return_clears_the_sign_in_cookie_too() {
 
     let answer = sign_in(&install).await;
 
-    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    assert_refused(&answer, "provider-second-factor-missing");
     let cleared = answer
         .cookie_named("__Host-vauban_provider_sign_in")
         .expect("the sign-in cookie, cleared");
@@ -703,7 +692,7 @@ async fn an_unreachable_provider_is_answered_as_unavailable() {
         .unwrap();
     let answer = send(&install, request).await;
 
-    assert_refused(&answer, StatusCode::BAD_GATEWAY, "provider-unavailable");
+    assert_refused(&answer, "provider-unavailable");
 }
 
 // The ID token, checked in full.
@@ -726,7 +715,7 @@ async fn an_unsigned_token_is_refused() {
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::UNAUTHORIZED, "provider-token-refused");
+    assert_refused(&answer, "provider-token-refused");
 }
 
 #[tokio::test]
@@ -739,7 +728,7 @@ async fn a_token_signed_with_the_client_secret_is_refused_though_the_provider_ad
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::UNAUTHORIZED, "provider-token-refused");
+    assert_refused(&answer, "provider-token-refused");
 }
 
 #[tokio::test]
@@ -749,7 +738,7 @@ async fn a_token_signed_with_a_key_the_provider_never_published_is_refused() {
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::UNAUTHORIZED, "provider-token-refused");
+    assert_refused(&answer, "provider-token-refused");
 }
 
 #[tokio::test]
@@ -761,7 +750,7 @@ async fn a_token_from_another_issuer_is_refused() {
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::UNAUTHORIZED, "provider-token-refused");
+    assert_refused(&answer, "provider-token-refused");
 }
 
 #[tokio::test]
@@ -771,7 +760,7 @@ async fn a_token_for_another_client_is_refused() {
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::UNAUTHORIZED, "provider-token-refused");
+    assert_refused(&answer, "provider-token-refused");
 }
 
 #[tokio::test]
@@ -796,7 +785,7 @@ async fn a_token_for_several_audiences_naming_no_authorised_party_is_refused() {
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::UNAUTHORIZED, "provider-token-refused");
+    assert_refused(&answer, "provider-token-refused");
 }
 
 #[tokio::test]
@@ -809,7 +798,7 @@ async fn a_token_authorised_for_another_party_is_refused() {
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::UNAUTHORIZED, "provider-token-refused");
+    assert_refused(&answer, "provider-token-refused");
 }
 
 fn seconds_from_now(offset: i64) -> Value {
@@ -827,7 +816,7 @@ async fn a_token_expired_more_than_a_minute_ago_is_refused() {
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::UNAUTHORIZED, "provider-token-refused");
+    assert_refused(&answer, "provider-token-refused");
 }
 
 #[tokio::test]
@@ -847,7 +836,7 @@ async fn a_token_issued_more_than_a_minute_ahead_is_refused() {
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::UNAUTHORIZED, "provider-token-refused");
+    assert_refused(&answer, "provider-token-refused");
 }
 
 #[tokio::test]
@@ -857,7 +846,7 @@ async fn a_token_issued_more_than_a_minute_ago_is_refused() {
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::UNAUTHORIZED, "provider-token-refused");
+    assert_refused(&answer, "provider-token-refused");
 }
 
 #[tokio::test]
@@ -867,7 +856,7 @@ async fn a_token_carrying_another_nonce_is_refused() {
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::UNAUTHORIZED, "provider-token-refused");
+    assert_refused(&answer, "provider-token-refused");
 }
 
 #[tokio::test]
@@ -877,7 +866,7 @@ async fn a_token_carrying_no_nonce_is_refused() {
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::UNAUTHORIZED, "provider-token-refused");
+    assert_refused(&answer, "provider-token-refused");
 }
 
 // The provider's keys: kept, fetched again once for a key not yet known, and only from its
@@ -912,7 +901,7 @@ async fn a_token_naming_its_key_by_url_is_refused_after_one_fetch_of_the_publish
 
     let answer = sign_in(&install).await;
 
-    assert_refused(&answer, StatusCode::UNAUTHORIZED, "provider-token-refused");
+    assert_refused(&answer, "provider-token-refused");
     assert_eq!(install.provider.key_fetches(), 2);
 }
 
@@ -980,17 +969,7 @@ async fn with_the_policy_required_a_token_asserting_no_second_factor_is_refused_
 
     let answer = sign_in(&install).await;
 
-    assert_refused(
-        &answer,
-        StatusCode::FORBIDDEN,
-        "provider-second-factor-missing",
-    );
-    assert!(
-        answer.body["detail"]
-            .as_str()
-            .unwrap()
-            .contains("second factor")
-    );
+    assert_refused(&answer, "provider-second-factor-missing");
     assert!(!is_named(&install, &install.name).await);
 }
 
@@ -1005,11 +984,7 @@ async fn with_the_policy_required_an_existing_principal_asserting_no_second_fact
 
     let answer = sign_in(&required).await;
 
-    assert_refused(
-        &answer,
-        StatusCode::FORBIDDEN,
-        "provider-second-factor-missing",
-    );
+    assert_refused(&answer, "provider-second-factor-missing");
     let id = principal["id"].as_str().unwrap().parse().unwrap();
     assert_eq!(
         audited(&install, id).await,
@@ -1059,11 +1034,7 @@ async fn with_the_policy_required_another_context_is_refused() {
 
     let answer = sign_in(&install).await;
 
-    assert_refused(
-        &answer,
-        StatusCode::FORBIDDEN,
-        "provider-second-factor-missing",
-    );
+    assert_refused(&answer, "provider-second-factor-missing");
 }
 
 #[tokio::test]

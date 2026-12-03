@@ -1,24 +1,15 @@
-import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { email, form, FormField, FormRoot, minLength, required } from '@angular/forms/signals';
 import { RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { remixGithubFill } from '@ng-icons/remixicon';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
+import { SignIn } from '../sign-in.service';
 
 @Component({
   selector: 'vb-login-form',
-  imports: [
-    FormRoot,
-    FormField,
-    RouterLink,
-    HlmFieldImports,
-    HlmInputImports,
-    HlmButtonImports,
-    NgIcon,
-  ],
-  providers: [provideIcons({ remixGithubFill })],
+  imports: [FormRoot, FormField, RouterLink, HlmFieldImports, HlmInputImports, HlmButtonImports],
+  providers: [SignIn],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <form [formRoot]="form">
@@ -29,6 +20,11 @@ import { HlmInputImports } from '@spartan-ng/helm/input';
             Enter your email below to login to your account
           </p>
         </div>
+        @if (refusal(); as refusal) {
+          <p role="alert" class="bg-destructive/10 text-destructive rounded-md p-3 text-sm">
+            {{ refusal }}
+          </p>
+        }
         <hlm-field>
           <label hlmFieldLabel for="email">Email</label>
           <input
@@ -61,12 +57,15 @@ import { HlmInputImports } from '@spartan-ng/helm/input';
         <hlm-field>
           <button hlmBtn type="submit" [disabled]="form().submitting()">Login</button>
         </hlm-field>
-        <hlm-field-separator>Or continue with</hlm-field-separator>
+        @if (signIn.withProvider(); as withProvider) {
+          <hlm-field-separator>Or continue with</hlm-field-separator>
+          <hlm-field>
+            <button hlmBtn variant="outline" type="button" (click)="signIn.follow(withProvider)">
+              Sign in with your identity provider
+            </button>
+          </hlm-field>
+        }
         <hlm-field>
-          <button hlmBtn variant="outline" type="button">
-            <ng-icon name="remixGithubFill" class="text-xl" />
-            Login with GitHub
-          </button>
           <p hlmFieldDescription class="text-center">
             Don't have an account?
             <a routerLink="/signup">Sign up</a>
@@ -77,6 +76,13 @@ import { HlmInputImports } from '@spartan-ng/helm/input';
   `,
 })
 export class LoginForm {
+  protected readonly signIn = inject(SignIn);
+
+  /** The problem type a refused sign-in came back with. */
+  public readonly problem = input<string>();
+
+  protected readonly refusal = computed(() => this.signIn.refusal(this.problem()));
+
   protected readonly _model = signal({
     email: '',
     password: '',
