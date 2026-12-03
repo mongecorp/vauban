@@ -93,6 +93,9 @@ crate-rules:
 conformance:
     ./tests/conformance/run.sh
 
+provider-journey:
+    ./tests/provider/run.sh
+
 airgap-test:
     ./tests/airgap/run.sh
 
@@ -186,7 +189,7 @@ publish build_number:
     helm package deploy/chart/vauban --version "$chart_version" --app-version "$tag" --destination dist
     helm push "dist/vauban-$chart_version.tgz" "oci://{{ REGISTRY }}/charts"
 
-ci: lint licence-check crate-rules chart-check check-sql api-check test e2e web-check conformance airgap-test
+ci: lint licence-check crate-rules chart-check check-sql api-check test e2e provider-journey web-check conformance airgap-test
 
 # ── development ──────────────────────────────────────────────────────────────
 hooks:
