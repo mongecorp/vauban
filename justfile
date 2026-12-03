@@ -100,7 +100,7 @@ airgap-test:
 web-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    docker buildx build --load --tag vauban-web:check \
+    docker buildx build --load --tag vauban-web:check --build-context contract=contract/ts \
       --cache-from "type=registry,ref={{ REGISTRY }}/vauban-web:buildcache" web
     container=$(docker run -d --rm -p 127.0.0.1::8080 vauban-web:check)
     trap 'docker stop "$container" >/dev/null' EXIT
@@ -113,7 +113,8 @@ build:
     cargo build --release --workspace
     cd web && pnpm build
     docker build -t vauban:{{ `git describe --tags --always` }} -t vauban:latest .
-    docker build -t vauban-web:{{ `git describe --tags --always` }} -t vauban-web:latest web
+    docker build -t vauban-web:{{ `git describe --tags --always` }} -t vauban-web:latest \
+      --build-context contract=contract/ts web
 
 sbom:
     syft scan dir:. -o cyclonedx-json=dist/sbom-source.json
@@ -133,7 +134,7 @@ candidates:
     tree="tree-$(git rev-parse --short=12 'HEAD^{tree}')"
     for image in vauban:. vauban-web:web; do
       name="${image%%:*}"
-      docker buildx build --push --tag "{{ REGISTRY }}/$name-ci:$tree" \
+      docker buildx build --push --tag "{{ REGISTRY }}/$name-ci:$tree" --build-context contract=contract/ts \
         --cache-from "type=registry,ref={{ REGISTRY }}/$name:buildcache" "${image#*:}"
     done
 
@@ -178,7 +179,7 @@ publish build_number:
         continue
       fi
       echo "→ $name: no candidate for $tree, building"
-      docker buildx build --push --tag "{{ REGISTRY }}/$name:$tag" \
+      docker buildx build --push --tag "{{ REGISTRY }}/$name:$tag" --build-context contract=contract/ts \
         --cache-from "type=registry,ref={{ REGISTRY }}/$name:buildcache" \
         --cache-to "type=registry,ref={{ REGISTRY }}/$name:buildcache,mode=max" "${image#*:}"
     done
