@@ -46,6 +46,10 @@ registry:
   cacheMemorySize: 67108864
   cacheDiskSize: 1073741824
 
+work:
+  autoscaling:
+    enabled: true
+
 migrate:
   databaseSecret:
     name: vauban-db-migration

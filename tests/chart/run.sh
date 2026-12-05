@@ -71,7 +71,7 @@ expect "serve claims no cache volume without a disk cache" \
 expect "serve outlasts a large layer over a slow client" "$serve | .terminationGracePeriodSeconds" 1800
 
 expect "serve scales out on network I/O" \
-  'select(.kind == "HorizontalPodAutoscaler") | .spec.metrics[0].pods.metric.name' \
+  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-serve") | .spec.metrics[0].pods.metric.name' \
   container_network_transmit_bytes_per_second
 expect "serve never scales on CPU" \
   'select(.kind == "HorizontalPodAutoscaler") | .spec.metrics[] | select(.type == "Resource") | .type' ""
@@ -84,5 +84,21 @@ expect "a node drain leaves serve answering" \
   'select(.kind == "PodDisruptionBudget" and .metadata.name == "vauban-serve") | .spec.maxUnavailable' 1
 expect "a node drain leaves the SPA answering" \
   'select(.kind == "PodDisruptionBudget" and .metadata.name == "vauban-web") | .spec.maxUnavailable' 1
+
+work='select(.kind == "Deployment" and .metadata.name == "vauban-work") | .spec.template.spec'
+expect "work delivers the outbox in its own Deployment" "$work | .containers[0].args[0]" work
+expect "work reads the outbox as the application role" \
+  "$(env "$work" DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-app
+expect "work exports its backlog for the autoscaler" "$work | .containers[0].readinessProbe.httpGet.path" /metrics
+expect "work has no outbox to read without a database" \
+  'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .kind' "" --set serve.databaseSecret.name= --set registry.enabled=false
+expect "work scales out on the outbox's depth" \
+  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-work") | .spec.metrics[0].external.metric.name' \
+  vauban_outbox_depth
+expect "work scales out on the age of the oldest undelivered event" \
+  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-work") | .spec.metrics[1].external.metric.name' \
+  vauban_outbox_oldest_age_seconds
+expect "the autoscaler alone sets work's replicas" \
+  'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .spec.replicas' null
 
 exit $((failures > 0))

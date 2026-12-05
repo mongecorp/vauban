@@ -115,6 +115,25 @@ web:
     requests: { cpu: 10m, memory: 16Mi }
     limits: { memory: 64Mi }
 
+# Delivers the outbox to the contexts that react to it; runs once serve.databaseSecret is named.
+work:
+  # Ignored while autoscaling is enabled: the autoscaler sets them.
+  replicas: 1
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  # Scales work on its backlog, never on CPU. Both metrics are exported by work at
+  # /metrics and must be served by the cluster's external metrics API, e.g. by a
+  # prometheus-adapter rule over them.
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 4
+    # Undelivered events per replica above which another is added.
+    depthPerReplica: 100
+    # Seconds the oldest undelivered event may wait before another replica is added.
+    oldestAgeSeconds: 300
+
 maintain:
   # Garbage collection, retention, session purge and audit partitions, once per run; runs while
   # the registry is enabled. A failed run is not retried: it pages.
