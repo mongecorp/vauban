@@ -1,0 +1,133 @@
+import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import { form, FormField, FormRoot, pattern, required } from '@angular/forms/signals';
+import { components } from '@contract';
+import { HlmButtonImports } from '@spartan-ng/helm/button';
+import { HlmFieldImports } from '@spartan-ng/helm/field';
+import { HlmInputImports } from '@spartan-ng/helm/input';
+import { OwnFactors } from '../own-factors.service';
+import { Refusal } from './refusal';
+
+type Affordance = components['schemas']['Affordance'];
+type Problem = components['schemas']['Problem'];
+type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
+
+/** Adds an authenticator app as offered: its setup key, then its name and first code. */
+@Component({
+  selector: 'vb-totp-enrolment',
+  imports: [FormRoot, FormField, HlmButtonImports, HlmFieldImports, HlmInputImports, Refusal],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @if (awaiting(); as awaiting) {
+      <div class="flex flex-col gap-3 rounded-md border p-4 text-sm">
+        <p>
+          Add this setup key to your authenticator app, then name it and type the code it shows.
+        </p>
+        <p>
+          Setup key:
+          <code class="font-mono break-all">{{ awaiting.secret }}</code>
+        </p>
+        <p>
+          Or the address the app reads:
+          <code class="font-mono break-all">{{ awaiting.uri }}</code>
+        </p>
+        <form [formRoot]="totpForm" class="flex flex-col gap-3">
+          <hlm-field>
+            <label hlmFieldLabel for="totp-name">Name of the authenticator app (required)</label>
+            <input hlmInput type="text" id="totp-name" [formField]="totpForm.name" />
+            @if (totpForm.name().touched()) {
+              @for (error of totpForm.name().errors(); track error) {
+                <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+              }
+            }
+          </hlm-field>
+          <hlm-field>
+            <label hlmFieldLabel for="totp-code">Code from your authenticator app (required)</label>
+            <input
+              hlmInput
+              type="text"
+              id="totp-code"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              [formField]="totpForm.code"
+            />
+            @if (totpForm.code().touched()) {
+              @for (error of totpForm.code().errors(); track error) {
+                <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+              }
+            }
+          </hlm-field>
+          <div class="flex gap-2">
+            <button hlmBtn size="sm" type="submit" [disabled]="totpForm().submitting()">
+              {{ totpForm().submitting() ? 'Confirming…' : 'Confirm' }}
+            </button>
+            <button hlmBtn variant="ghost" size="sm" type="button" (click)="cancel()">
+              Cancel
+            </button>
+          </div>
+        </form>
+      </div>
+    } @else {
+      <button
+        hlmBtn
+        variant="outline"
+        size="sm"
+        type="button"
+        [disabled]="isWaiting()"
+        (click)="begin()"
+      >
+        Add an authenticator app
+      </button>
+    }
+    @if (refusal(); as refusal) {
+      <vb-refusal class="mt-2 block" [problem]="refusal" />
+    }
+  `,
+})
+export class TotpEnrolment {
+  private readonly own = inject(OwnFactors);
+
+  public readonly offered = input.required<Affordance>();
+
+  protected readonly awaiting = signal<TotpEnrolmentView | undefined>(undefined);
+  protected readonly refusal = signal<Problem | undefined>(undefined);
+  protected readonly isWaiting = signal(false);
+
+  public readonly totpForm = form(
+    signal({ name: '', code: '' }),
+    (schemaPath) => {
+      required(schemaPath.name, { message: 'A name is required.' });
+      required(schemaPath.code, { message: 'A code is required.' });
+      pattern(schemaPath.code, /^\d{6}$/, { message: 'The code is six digits.' });
+    },
+    {
+      submission: {
+        action: async (field) => {
+          const awaiting = this.awaiting();
+          if (!awaiting) {
+            return;
+          }
+          const { name, code } = field().value();
+          const refusal = await this.own.confirmTotp(awaiting, code, name);
+          this.refusal.set(refusal);
+          if (refusal === undefined) {
+            this.awaiting.set(undefined);
+          }
+        },
+      },
+    },
+  );
+
+  protected cancel() {
+    this.awaiting.set(undefined);
+  }
+
+  protected async begin() {
+    this.isWaiting.set(true);
+    const begun = await this.own.beginTotp(this.offered());
+    this.isWaiting.set(false);
+    this.refusal.set('problem' in begun ? begun.problem : undefined);
+    if ('answer' in begun) {
+      this.awaiting.set(begun.answer);
+    }
+  }
+}
