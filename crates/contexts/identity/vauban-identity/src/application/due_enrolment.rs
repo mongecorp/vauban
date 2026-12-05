@@ -8,9 +8,9 @@ use super::second_step::{complete, waiting_principal};
 use super::totp_enrolment::await_first_code;
 use super::{
     IdentityStoreError, OwnCredentials, PasskeyCeremonies, PasskeyCeremony, PasskeyEnrolmentError,
-    Passkeys, PendingSessions, RecoveryCodes, RecoveryCodesError, SecondStepError, Sessions,
-    SignInThrottle, SignedIn, SignedInPrincipal, TotpEnrolment, TotpEnrolmentError, TotpFactors,
-    confirm_totp_enrolment, held_factor_kinds, read_pending_session,
+    Passkeys, PendingSessions, RecoveryCodes, RecoveryCodesError, SecondStepError, SecondStepProof,
+    Sessions, SignInThrottle, SignedIn, SignedInPrincipal, TotpEnrolment, TotpEnrolmentError,
+    TotpFactors, confirm_totp_enrolment, held_factor_kinds, read_pending_session,
 };
 use crate::domain::{
     CreationChallengeResponse, RecoveryCode, RegisterPublicKeyCredential, SessionSecret,
@@ -93,7 +93,15 @@ pub async fn complete_with_totp_enrolment(
     )
     .await?;
     let recovery_codes = issue_first_recovery_codes(codes, own, principal.id).await?;
-    let signed_in = complete(pending, sessions, throttle, confirmation.pending, principal).await?;
+    let signed_in = complete(
+        pending,
+        sessions,
+        throttle,
+        confirmation.pending,
+        principal,
+        SecondStepProof::Factor,
+    )
+    .await?;
     Ok(EnrolledSession {
         signed_in,
         recovery_codes,
@@ -139,7 +147,15 @@ pub async fn complete_with_passkey_enrolment(
     holding_none(factors, passkeys, principal.id).await?;
     enrol_answered_passkey(ceremony, passkeys, own, principal.id, credential).await?;
     let recovery_codes = issue_first_recovery_codes(codes, own, principal.id).await?;
-    let signed_in = complete(pending, sessions, throttle, secret, principal).await?;
+    let signed_in = complete(
+        pending,
+        sessions,
+        throttle,
+        secret,
+        principal,
+        SecondStepProof::Factor,
+    )
+    .await?;
     Ok(EnrolledSession {
         signed_in,
         recovery_codes,

@@ -12,13 +12,14 @@ use utoipa::ToSchema;
 use super::passkey_sign_in::CHALLENGE as PASSKEY_CHALLENGE;
 use super::provider_sign_in::PATH as PROVIDER_SIGN_IN;
 use super::recovery_code::PATH as RECOVERY_CODE;
-use super::second_factors::TotpCode;
+use super::second_factors::{SECOND_FACTORS, TotpCode};
 use super::sign_up::REQUESTS as SIGN_UP_REQUESTS;
 use super::{SessionApi, cookie};
 use crate::application::{
-    self, HeldFactorKinds, Passkeys, Passwords, PendingSessions, Principals, SecondFactorPolicy,
-    SecondFactors, SecondStepError, Sessions, SignInAttempt, SignInError, SignInStep,
-    SignInThrottle, SignUpSwitch, SignedIn, SignedInPrincipal, TotpAttempt, TotpFactors,
+    self, HeldFactorKinds, Passkeys, Passwords, PendingSessions, Principals, ReEnrolment,
+    RecoveredSession, SecondFactorPolicy, SecondFactors, SecondStepError, Sessions, SignInAttempt,
+    SignInError, SignInStep, SignInThrottle, SignUpSwitch, SignedIn, SignedInPrincipal,
+    TotpAttempt, TotpFactors,
 };
 use crate::domain::Password;
 
@@ -40,9 +41,31 @@ pub struct SignIn {
 
 /// The signed-in principal, and what it may do next.
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionView {
     pub principal: SessionPrincipal,
+    pub re_enrolment: Option<ReEnrolmentView>,
     pub affordances: SessionAffordances,
+}
+
+impl SessionView {
+    fn inviting(self, re_enrolment: Option<ReEnrolment>) -> Self {
+        Self {
+            re_enrolment: re_enrolment.map(|invited| ReEnrolmentView {
+                recovery_codes_left: invited.recovery_codes_left,
+                second_factors: Affordance::get(SECOND_FACTORS),
+            }),
+            ..self
+        }
+    }
+}
+
+/// The session began with a recovery code: how many are left, and where to enrol a factor again.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReEnrolmentView {
+    pub recovery_codes_left: u64,
+    pub second_factors: Affordance,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -240,6 +263,7 @@ pub(super) fn view(principal: SignedInPrincipal) -> SessionView {
             id: principal.id.as_uuid(),
             name: principal.name.to_string(),
         },
+        re_enrolment: None,
         affordances: SessionAffordances {
             sign_out: Affordance::delete(PATH),
         },
@@ -280,6 +304,12 @@ fn pending_view(status: StatusCode, held: HeldFactorKinds) -> Response {
         return (status, headers, Json(second_factor_due(status, held))).into_response();
     }
     (status, headers, Json(second_factor_enrolment_due(status))).into_response()
+}
+
+/// Signed in with a recovery code, the view inviting the principal to enrol again.
+pub(super) fn recovered(recovered: RecoveredSession) -> Response {
+    let re_enrolment = Some(recovered.re_enrolment);
+    signed_in_with(recovered.signed_in, |view| view.inviting(re_enrolment))
 }
 
 pub(super) fn signed_in(signed_in: SignedIn) -> Response {
@@ -508,8 +538,10 @@ pub async fn read<
     let Some(secret) = cookie::secret_of(&headers) else {
         return signed_out(&api.sign_up, api.offers_provider_sign_in).await;
     };
-    match application::read_session(&api.sessions, api.lifetime, &secret).await {
-        Ok(Some(principal)) => return Json(view(principal)).into_response(),
+    match application::read_live_session(&api.sessions, api.lifetime, &secret).await {
+        Ok(Some(held)) => {
+            return Json(view(held.principal).inviting(held.re_enrolment)).into_response();
+        }
         Ok(None) => {}
         Err(_) => return Problem::unavailable().into_response(),
     }

@@ -40,9 +40,10 @@ pub use second_factors::{
     SecondFactorsView, TotpCode, TotpEnrolmentView, TotpFactorView,
 };
 pub use session::{
-    Affordance, NoSessionView, PendingSessionView, Problem, SecondFactorAffordances,
-    SecondFactorDueView, SecondFactorEnrolmentAffordances, SecondFactorEnrolmentDueView,
-    SessionAffordances, SessionPrincipal, SessionView, SignIn, SignedOutAffordances, SignedOutView,
+    Affordance, NoSessionView, PendingSessionView, Problem, ReEnrolmentView,
+    SecondFactorAffordances, SecondFactorDueView, SecondFactorEnrolmentAffordances,
+    SecondFactorEnrolmentDueView, SessionAffordances, SessionPrincipal, SessionView, SignIn,
+    SignedOutAffordances, SignedOutView,
 };
 pub use sign_up::{RequestSignUp, SignUpRequestView, SignUpRequestsView, SwitchSignUp};
 pub use tokens::{
