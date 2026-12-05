@@ -1,5 +1,5 @@
 {{- with .Values.work.autoscaling }}
-{{- if and .enabled $.Values.serve.databaseSecret.name }}
+{{- if and .enabled $.Values.serve.databaseSecret.name $.Values.registry.enabled }}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
