@@ -74,8 +74,10 @@ The devcontainer at `../.devcontainer/` serves both repositories.
 ## Installing
 
 The chart ships no database. Before its first install, the PostgreSQL that `vauban` is pointed at
-needs three login roles and one schema, set up once by whoever administers the database — the
-migrate hook fails at its first migration otherwise, naming the role it cannot find:
+needs three login roles and one schema, set up once by whoever administers the database. The
+migrate hook's preflight refuses to migrate until they are there, naming every gap at once — the
+PostgreSQL floor, the schema, the right to create in it, each missing role and, with the registry
+on, the store's settings and bucket:
 
 | Role | Holds | Its URL goes in |
 | --- | --- | --- |
