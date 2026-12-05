@@ -6,13 +6,14 @@ import {
   provideHlmSidebarConfig,
 } from '@spartan-ng/helm/sidebar';
 import { Rail } from './components/rail/rail';
+import { ReEnrolmentBanner } from './components/re-enrolment-banner/re-enrolment-banner';
 import { Topbar } from './components/topbar/topbar';
 
 /** The authenticated frame under /supply, mounted once: top bar, rail, and the screen. UX §8.6:
  * the rail collapses to icons below 1024 px and becomes a sheet below 640 px. */
 @Component({
   selector: 'vb-frame',
-  imports: [HlmSidebarImports, RouterOutlet, Rail, Topbar],
+  imports: [HlmSidebarImports, RouterOutlet, Rail, ReEnrolmentBanner, Topbar],
   providers: [provideHlmSidebarConfig({ mobileBreakpoint: '639.98px' }), HlmSidebarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -30,6 +31,7 @@ import { Topbar } from './components/topbar/topbar';
           </div>
         </hlm-sidebar>
         <main hlmSidebarInset class="min-h-0 overflow-y-auto">
+          <vb-re-enrolment-banner />
           <router-outlet />
         </main>
       </div>
