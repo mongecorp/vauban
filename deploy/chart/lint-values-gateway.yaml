@@ -1,0 +1,9 @@
+# Over lint-values.yaml: the Gateway API variant in place of the Ingress, for `just chart-check`.
+ingress:
+  enabled: false
+
+gateway:
+  enabled: true
+  host: vauban.example
+  className: envoy
+  tlsSecret: vauban-tls

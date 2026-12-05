@@ -57,6 +57,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `licence-check` · `crate-rules` | the EUPL boundary, and the dependency table below |
 | `conformance` · `airgap-test` | the OCI suite, and serve with egress blocked |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
+| `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, or one near its `ephemeral-storage` limit. Outside `ci` |
 | `web-check` | the SPA's image: its cache rules, and no shell for an unknown asset (VADR-022) |
 | `build` · `sbom` · `sign` | release: binary, bundle, image — then CycloneDX and cosign |
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>` |
@@ -167,6 +168,23 @@ Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 | `VaubanReadCacheBypassing` | ticket | Over a tenth of reads bypass `serve`'s read cache for 30 minutes | Read `serve`'s log for the disk tier's errors; check `registry.cacheDiskSize` and the node's disk |
 
 Nothing alerts on a full read cache or on its evictions: a full cache is a healthy one (VFR-30).
+
+### Routing
+
+One edge sends `serve.pathPrefixes` (`/api`, `/v2`) to `serve` and every other path to the SPA:
+the Ingress (`ingress.*`) or, in its place, the Gateway API (`gateway.*`). With `gateway.className`
+the chart brings its own Gateway, terminating TLS with `gateway.tlsSecret`; with
+`gateway.parentRef` it attaches an HTTPRoute to an existing Gateway instead — the Monge core's when
+federated, or a shared one — whose listener then owns TLS. Either edge meets
+[the edge's prerequisites](#the-edge-in-front-of-vauban); with `gateway.parentRef`, that Gateway's.
+
+**Optional: routing blobs by digest.** Each `serve` replica keeps its own read cache, so a hot
+blob is cached on every replica (VADR-016). An edge that hashes on the request path can send each
+blob to one replica, and the fleet's cache becomes the sum of theirs: hash
+`/v2/<name>/blobs/sha256:<digest>` consistently across the `serve` endpoints, with whatever
+consistent-hash load balancing the edge offers on the request path — on ingress-nginx, a second
+Ingress for `/v2` with `nginx.ingress.kubernetes.io/upstream-hash-by: "$request_uri"`. Vauban
+neither needs nor detects it: without it, every replica caches what it serves.
 
 ### The edge in front of Vauban
 
@@ -292,7 +310,7 @@ tests/
 ├─ airgap/run.sh         serve with egress blocked, in a namespace with loopback only
 └─ conformance/run.sh    the OCI suite. Turns itself on when /v2/ reaches the contract
 deploy/
-├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress
+├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress or gateway
 └─ local/                compose: PostgreSQL + Garage (S3), and the three database roles
 justfile                 every gate. CI invokes these recipes and adds no logic of its own
 deny.toml                the licence boundary, as cargo-deny reads it
