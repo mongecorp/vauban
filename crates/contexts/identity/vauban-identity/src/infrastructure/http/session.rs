@@ -78,6 +78,7 @@ pub struct SessionPrincipal {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionAffordances {
+    pub second_factors: Affordance,
     pub sign_out: Affordance,
 }
 
@@ -265,6 +266,7 @@ pub(super) fn view(principal: SignedInPrincipal) -> SessionView {
         },
         re_enrolment: None,
         affordances: SessionAffordances {
+            second_factors: Affordance::get(SECOND_FACTORS),
             sign_out: Affordance::delete(PATH),
         },
     }

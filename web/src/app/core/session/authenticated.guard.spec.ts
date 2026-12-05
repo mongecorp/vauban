@@ -45,7 +45,10 @@ describe('admitsTheAuthenticated', () => {
   it('admits an authenticated session', async () => {
     await sessionAnswered({
       principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' },
-      affordances: { signOut: { method: 'DELETE', href: '/api/session' } },
+      affordances: {
+        secondFactors: { method: 'GET', href: '/api/second-factors' },
+        signOut: { method: 'DELETE', href: '/api/session' },
+      },
     });
 
     await router.navigateByUrl('/supply/artefacts');

@@ -192,6 +192,20 @@ async fn signing_in_answers_the_principal_and_how_to_sign_out() {
 }
 
 #[tokio::test]
+async fn the_session_leads_to_the_principal_s_second_factors() {
+    let install = install().await;
+    let name = principal(&install).await;
+
+    let (cookie, _) = sign_in(&install, &name).await;
+    let answer = send(&install, read_request(&cookie)).await;
+
+    assert_eq!(
+        answer.body["affordances"]["secondFactors"],
+        json!({ "method": "GET", "href": "/api/second-factors" })
+    );
+}
+
+#[tokio::test]
 async fn the_session_cookie_is_host_only_secure_http_only_and_lax() {
     let install = install().await;
     let name = principal(&install).await;

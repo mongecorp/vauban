@@ -24,7 +24,7 @@ const USE_PASSKEY = { method: 'POST', href: '/api/session/offered-passkey-challe
 
 const SIGNED_IN = {
   principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' },
-  affordances: { signOut: SIGN_OUT },
+  affordances: { secondFactors: { method: 'GET', href: '/api/second-factors' }, signOut: SIGN_OUT },
 };
 
 const SIGNED_OUT = {
