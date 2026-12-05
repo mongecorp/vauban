@@ -4,7 +4,9 @@ use sqlx::PgPool;
 use vauban_identity_contract::PrincipalId;
 
 use super::store_error;
-use crate::application::{HeldSession, IdentityStoreError, Sessions, SignedInPrincipal};
+use crate::application::{
+    HeldSession, IdentityStoreError, ReEnrolment, SecondStepProof, Sessions, SignedInPrincipal,
+};
 use crate::domain::{SessionHash, SessionLifetime};
 
 #[derive(Clone)]
@@ -47,12 +49,14 @@ impl Sessions for PostgresSessions {
         &self,
         session: &SessionHash,
         principal: PrincipalId,
+        proof: SecondStepProof,
     ) -> Result<(), IdentityStoreError> {
         sqlx::query!(
-            "INSERT INTO session (identifier_hash, principal_id, second_step_at)
-             VALUES ($1, $2, now())",
+            "INSERT INTO session (identifier_hash, principal_id, second_step_at, began_with_recovery_code)
+             VALUES ($1, $2, now(), $3)",
             &session.0[..],
-            principal.as_uuid()
+            principal.as_uuid(),
+            proof == SecondStepProof::RecoveryCode
         )
         .execute(&self.pool)
         .await
@@ -67,7 +71,17 @@ impl Sessions for PostgresSessions {
                       (EXTRACT(EPOCH FROM now() - session.last_seen_at) * 1000000)::bigint AS "idle_micros!",
                       (EXTRACT(EPOCH FROM now() - session.second_step_at) * 1000000)::bigint AS second_step_micros,
                       EXISTS (SELECT 1 FROM provider_identity
-                              WHERE provider_identity.principal_id = principal.id) AS "is_provider_principal!"
+                              WHERE provider_identity.principal_id = principal.id) AS "is_provider_principal!",
+                      CASE WHEN session.began_with_recovery_code
+                                AND NOT EXISTS (SELECT 1 FROM totp_factor
+                                                WHERE totp_factor.principal_id = principal.id
+                                                  AND totp_factor.enrolled_at > session.created_at)
+                                AND NOT EXISTS (SELECT 1 FROM passkey
+                                                WHERE passkey.principal_id = principal.id
+                                                  AND passkey.enrolled_at > session.created_at)
+                           THEN (SELECT count(*) FROM recovery_code
+                                 WHERE recovery_code.principal_id = principal.id)
+                      END AS re_enrolment_codes_left
                FROM session JOIN principal ON principal.id = session.principal_id
                WHERE session.identifier_hash = $1"#,
             &session.0[..]
@@ -90,6 +104,9 @@ impl Sessions for PostgresSessions {
             idle: since(row.idle_micros),
             second_step_age: row.second_step_micros.map(since),
             is_provider_principal: row.is_provider_principal,
+            re_enrolment: row.re_enrolment_codes_left.map(|left| ReEnrolment {
+                recovery_codes_left: left.unsigned_abs(),
+            }),
         }))
     }
 

@@ -3484,6 +3484,24 @@
           }
         }
       },
+      "ReEnrolmentView": {
+        "type": "object",
+        "description": "The session began with a recovery code: how many are left, and where to enrol a factor again.",
+        "required": [
+          "recoveryCodesLeft",
+          "secondFactors"
+        ],
+        "properties": {
+          "recoveryCodesLeft": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "secondFactors": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
       "RequestSignUp": {
         "type": "object",
         "required": [
@@ -3793,6 +3811,16 @@
           },
           "principal": {
             "$ref": "#/components/schemas/SessionPrincipal"
+          },
+          "reEnrolment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReEnrolmentView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

@@ -876,6 +876,12 @@ export interface components {
             /** @example urn:vauban:problem:second-factor-proof-required */
             type: string;
         };
+        /** @description The session began with a recovery code: how many are left, and where to enrol a factor again. */
+        ReEnrolmentView: {
+            /** Format: int64 */
+            recoveryCodesLeft: number;
+            secondFactors: components["schemas"]["Affordance"];
+        };
         RequestSignUp: {
             /** @example sam */
             name: string;
@@ -971,6 +977,7 @@ export interface components {
         SessionView: {
             affordances: components["schemas"]["SessionAffordances"];
             principal: components["schemas"]["SessionPrincipal"];
+            reEnrolment?: components["schemas"]["ReEnrolmentView"] | null;
         };
         SignIn: {
             /** @example alex */
