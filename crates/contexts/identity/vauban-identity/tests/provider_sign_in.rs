@@ -20,20 +20,24 @@ use vauban_identity::application::{
     IdentityStoreError, LocalAuthorisation, SecondFactorPolicy, bootstrap_principal,
     close_ended_provider_sign_ins,
 };
-use vauban_identity::domain::{Password, SessionLifetime};
+use vauban_identity::domain::{Password, SessionLifetime, TotpKeyring};
 use vauban_identity::infrastructure::audit::PostgresAudit;
-use vauban_identity::infrastructure::http::{self, ProviderSignInApi, SessionApi, TrustedProxies};
+use vauban_identity::infrastructure::http::{
+    self, ProviderSignInApi, SecondFactorsApi, SessionApi, TrustedProxies,
+};
 use vauban_identity::infrastructure::openid_provider::OpenIdProvider;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
-    PostgresGrants, PostgresPrincipals, PostgresProviderPrincipals, PostgresProviderSignIns,
-    PostgresSessions, PostgresSignInThrottle,
+    PostgresGrants, PostgresPasskeyCeremonies, PostgresPasskeys, PostgresPrincipals,
+    PostgresProviderPrincipals, PostgresProviderSignIns, PostgresRecoveryCodes, PostgresSessions,
+    PostgresSignInThrottle, PostgresTotpFactors,
 };
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const AUDIT_WRITER: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
 const REDIRECT_URI: &str = "https://vauban.example/api/session/provider/callback";
 const PASSWORD: &str = "correct horse battery staple";
+const TOTP_KEY: &str = "new=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI";
 
 async fn connect(variable: &str, default: &str) -> PgPool {
     let url = std::env::var(variable).unwrap_or_else(|_| default.to_owned());
@@ -124,8 +128,30 @@ async fn install_against(provider: FakeProvider, configured: Configured) -> Inst
         TrustedProxies::default(),
     )
     .offering_provider_sign_in();
+    let keyring: TotpKeyring = TOTP_KEY.parse().expect("a valid keyring");
+    let second_factors = SecondFactorsApi::new(
+        PostgresSessions::new(pool.clone()),
+        SessionLifetime::default(),
+        PostgresTotpFactors::new(pool.clone()),
+        keyring,
+        PostgresRecoveryCodes::new(pool.clone()),
+        PostgresSignInThrottle::new(pool.clone()),
+        LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+        PostgresAudit::new(audit.clone()),
+    )
+    .enrolling_passkeys(
+        PostgresPasskeys::new(pool.clone()),
+        PostgresPasskeyCeremonies::new(pool.clone()),
+        Some(
+            "https://vauban.example"
+                .parse()
+                .expect("a valid public URL"),
+        ),
+    );
     Install {
-        app: http::router(session).merge(http::provider_sign_in_router(sign_in)),
+        app: http::router(session)
+            .merge(http::provider_sign_in_router(sign_in))
+            .merge(http::second_factors_router(second_factors)),
         pool,
         audit,
         provider,
@@ -1092,4 +1118,93 @@ async fn without_a_provider_a_signed_out_visitor_is_offered_none() {
         serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
 
     assert_eq!(body["affordances"].get("signInWithProvider"), None);
+}
+
+/// A request to the caller's own second factors, from the same origin, under the given session.
+async fn own_second_factors(install: &Install, method: &str, uri: &str, cookie: &str) -> Answer {
+    let request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("sec-fetch-site", "same-origin")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::COOKIE, cookie)
+        .body(Body::from(json!({ "code": "123456" }).to_string()))
+        .unwrap();
+    send(install, request).await
+}
+
+async fn provider_session(install: &Install) -> String {
+    sign_in(install)
+        .await
+        .session_cookie()
+        .expect("a session cookie")
+}
+
+fn assert_second_factors_at_provider(answer: &Answer) {
+    assert_eq!(answer.status, StatusCode::FORBIDDEN, "{}", answer.text);
+    assert_eq!(
+        answer.body["type"],
+        "urn:vauban:problem:second-factors-at-provider"
+    );
+}
+
+#[tokio::test]
+async fn a_provider_principal_is_offered_no_second_factor_of_its_own() {
+    let install = install().await;
+    let cookie = provider_session(&install).await;
+
+    let answer = own_second_factors(&install, "GET", "/api/second-factors", &cookie).await;
+
+    assert_second_factors_at_provider(&answer);
+}
+
+#[tokio::test]
+async fn a_provider_principal_cannot_enrol_a_one_time_code() {
+    let install = install().await;
+    let cookie = provider_session(&install).await;
+
+    let answer = own_second_factors(&install, "POST", "/api/second-factors/totp", &cookie).await;
+
+    assert_second_factors_at_provider(&answer);
+}
+
+#[tokio::test]
+async fn a_provider_principal_cannot_confirm_a_one_time_code() {
+    let install = install().await;
+    let cookie = provider_session(&install).await;
+    let uri = format!(
+        "/api/second-factors/totp/{}/confirmation",
+        uuid::Uuid::now_v7()
+    );
+
+    let answer = own_second_factors(&install, "POST", &uri, &cookie).await;
+
+    assert_second_factors_at_provider(&answer);
+}
+
+#[tokio::test]
+async fn a_provider_principal_cannot_enrol_a_passkey() {
+    let install = install().await;
+    let cookie = provider_session(&install).await;
+
+    let answer =
+        own_second_factors(&install, "POST", "/api/second-factors/passkeys", &cookie).await;
+
+    assert_second_factors_at_provider(&answer);
+}
+
+#[tokio::test]
+async fn a_provider_principal_cannot_issue_recovery_codes() {
+    let install = install().await;
+    let cookie = provider_session(&install).await;
+
+    let answer = own_second_factors(
+        &install,
+        "POST",
+        "/api/second-factors/recovery-codes",
+        &cookie,
+    )
+    .await;
+
+    assert_second_factors_at_provider(&answer);
 }
