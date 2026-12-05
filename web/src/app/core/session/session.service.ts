@@ -30,4 +30,9 @@ export class SessionService {
   signOut(offered: Affordance): Observable<unknown> {
     return this.http.request(offered.method, offered.href);
   }
+
+  /** A step a pending session offered: what completes it, or what leads there. */
+  follow<T>(offered: Affordance, body?: object): Observable<T> {
+    return this.http.request<T>(offered.method, offered.href, { body });
+  }
 }
