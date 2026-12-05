@@ -463,15 +463,13 @@ async fn work(
     extraction: ExtractionSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
-    let mut worker = Worker::new(pool.clone(), DELIVERY_LEASE);
-    if durable.s3_endpoint.is_some() {
-        let composer = composer(
-            Arc::new(durable.store()?),
-            pool.clone(),
-            extraction.limits(),
-        );
-        worker = worker.handle(ARTEFACT_INGESTED, ArtefactIngestedHandler::new(composer));
-    }
+    let composer = composer(
+        Arc::new(durable.store()?),
+        pool.clone(),
+        extraction.limits(),
+    );
+    let worker = Worker::new(pool.clone(), DELIVERY_LEASE)
+        .handle(ARTEFACT_INGESTED, ArtefactIngestedHandler::new(composer));
     let backlog = Arc::new(Mutex::new(vauban_outbox::backlog(&pool).await?.samples()));
     let listener = tokio::net::TcpListener::bind(listen).await?;
     let stopping = termination();

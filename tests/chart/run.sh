@@ -91,8 +91,10 @@ expect "work reads the outbox as the application role" \
   "$(env "$work" DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-app
 expect "work reads image layers from the durable store" \
   "$(env "$work" VAUBAN_S3_BUCKET) | .value" vauban
-expect "work reads no store while the registry is off" \
-  "$(env "$work" VAUBAN_S3_BUCKET) | .value" "" --set registry.enabled=false
+expect "work is not deployed while the registry is off" \
+  'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .kind' "" --set registry.enabled=false
+expect "work is not autoscaled while the registry is off" \
+  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-work") | .kind' "" --set registry.enabled=false
 expect "work exports its backlog for the autoscaler" "$work | .containers[0].readinessProbe.httpGet.path" /metrics
 expect "work has no outbox to read without a database" \
   'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .kind' "" --set serve.databaseSecret.name= --set registry.enabled=false
