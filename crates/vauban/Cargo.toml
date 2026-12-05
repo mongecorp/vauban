@@ -29,8 +29,11 @@ vauban-telemetry.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
+rustls = "0.23"
 serde_json.workspace = true
 sha2 = "0.11"
 tempfile = "3"
+tokio-rustls = "0.26"
 tower = { version = "0.5.2", features = ["util"] }
 uuid.workspace = true
