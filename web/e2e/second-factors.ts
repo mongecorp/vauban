@@ -1,10 +1,13 @@
 import { APIRequestContext, APIResponse, expect, Playwright } from '@playwright/test';
 import { createHmac, randomBytes } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import type { components } from '../../contract/ts/api';
 
 type Affordance = components['schemas']['Affordance'];
 type IssuedInvitationView = components['schemas']['IssuedInvitationView'];
 type IssuedRecoveryCodesView = components['schemas']['IssuedRecoveryCodesView'];
+type SecondFactorPolicyView = components['schemas']['SecondFactorPolicyView'];
 type SecondFactorsView = components['schemas']['SecondFactorsView'];
 type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
 
@@ -32,16 +35,34 @@ export function totpCode(secret: string, stepsFromNow = 0): string {
 
 /** A caller of the API holding one session cookie, as a browser would. */
 export class Caller {
-  private cookie = '';
-
   private constructor(
     private readonly request: APIRequestContext,
     private readonly origin: string,
+    private cookie: string,
   ) {}
 
   static async at(playwright: Playwright, baseURL: string): Promise<Caller> {
-    const origin = new URL(baseURL).origin;
-    return new Caller(await playwright.request.newContext({ baseURL }), origin);
+    return new Caller(
+      await playwright.request.newContext({ baseURL }),
+      new URL(baseURL).origin,
+      '',
+    );
+  }
+
+  /** A caller holding again the session `keepAt` kept at `path`. */
+  static async resumed(playwright: Playwright, baseURL: string, path: string): Promise<Caller> {
+    const cookie = await readFile(path, 'utf8');
+    return new Caller(
+      await playwright.request.newContext({ baseURL }),
+      new URL(baseURL).origin,
+      cookie,
+    );
+  }
+
+  /** Keeps the session's cookie at `path`, for another test file to resume. */
+  async keepAt(path: string): Promise<void> {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, this.cookie, { mode: 0o600 });
   }
 
   async follow(offered: Affordance, body?: object): Promise<APIResponse> {
@@ -96,20 +117,27 @@ export async function operator(playwright: Playwright, baseURL: string): Promise
 export async function invited(
   playwright: Playwright,
   baseURL: string,
+  inviter: Caller,
 ): Promise<{ principal: Principal; joined: APIResponse; caller: Caller }> {
   const principal = {
     name: `journey-${randomBytes(4).toString('hex')}`,
     password: `walks-the-second-step-${randomBytes(8).toString('hex')}`,
   };
-  const inviter = await operator(playwright, baseURL);
   const invitation = await inviter.send('POST', '/api/invitations', { name: principal.name });
   expect(invitation.status()).toBe(201);
   const { secret, accept } = (await invitation.json()) as IssuedInvitationView;
-  await inviter.dispose();
 
   const caller = await Caller.at(playwright, baseURL);
   const joined = await caller.follow(accept, { secret, password: principal.password });
   return { principal, joined, caller };
+}
+
+/** Follows the install's second-factor policy as the operator, to require a factor or not. */
+export async function requireSecondFactors(caller: Caller, isRequired: boolean): Promise<void> {
+  const policy = (await (
+    await caller.send('GET', '/api/second-factor-policy')
+  ).json()) as SecondFactorPolicyView;
+  expect((await caller.follow(policy.change, { isRequired })).status()).toBe(204);
 }
 
 /** A principal of the journey's own with a TOTP factor confirmed and ten recovery codes. */
@@ -117,7 +145,9 @@ export async function principalWithTotp(
   playwright: Playwright,
   baseURL: string,
 ): Promise<PrincipalWithTotp> {
-  const { principal, joined, caller } = await invited(playwright, baseURL);
+  const inviter = await operator(playwright, baseURL);
+  const { principal, joined, caller } = await invited(playwright, baseURL, inviter);
+  await inviter.dispose();
   expect(joined.status()).toBe(201);
   const factors = (await (
     await caller.send('GET', '/api/second-factors')
