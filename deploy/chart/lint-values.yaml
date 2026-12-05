@@ -22,6 +22,11 @@ serve:
     clientSecret:
       name: vauban-oidc
     requiredAcr: gold
+  session:
+    idleSeconds: 3600
+    absoluteSeconds: 86400
+  autoscaling:
+    enabled: true
 
 registry:
   enabled: true
@@ -39,10 +44,15 @@ registry:
     credentialsSecret:
       name: vauban-s3
   cacheMemorySize: 67108864
+  cacheDiskSize: 1073741824
+
+work:
+  autoscaling:
+    enabled: true
 
 migrate:
   databaseSecret:
-    name: vauban-db-app
+    name: vauban-db-migration
 
 ingress:
   enabled: true

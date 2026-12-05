@@ -1,0 +1,13 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-serve
+  labels:
+    {{- include "vauban.labels" . | nindent 4 }}
+    app.kubernetes.io/component: serve
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "vauban.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: serve
