@@ -4461,6 +4461,7 @@ dependencies = [
  "sha2 0.11.0",
  "sqlx",
  "tempfile",
+ "time",
  "tokio",
  "tokio-rustls",
  "tower",
@@ -4477,6 +4478,7 @@ dependencies = [
  "vauban-registry",
  "vauban-storage",
  "vauban-telemetry",
+ "zip",
 ]
 
 [[package]]

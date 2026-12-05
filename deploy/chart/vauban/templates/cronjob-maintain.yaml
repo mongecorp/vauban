@@ -40,8 +40,27 @@ spec:
                 {{- include "vauban.durableStoreEnv" . | nindent 16 }}
                 {{- include "vauban.totpKeysEnv" . | nindent 16 }}
                 {{- include "vauban.sessionEnv" . | nindent 16 }}
+                {{- with .Values.maintain.advisories.feeds }}
+                - name: VAUBAN_ADVISORY_FEEDS
+                  value: {{ join "," . | quote }}
+                - name: VAUBAN_ADVISORY_MIRROR
+                  value: /var/lib/vauban/advisories
+                {{- end }}
+              {{- if .Values.maintain.advisories.feeds }}
+              volumeMounts:
+                - name: advisory-mirror
+                  mountPath: /var/lib/vauban/advisories
+                  readOnly: true
+              {{- end }}
               securityContext:
                 {{- include "vauban.containerSecurityContext" . | nindent 16 }}
               resources:
                 {{- toYaml .Values.maintain.resources | nindent 16 }}
+          {{- if .Values.maintain.advisories.feeds }}
+          volumes:
+            - name: advisory-mirror
+              persistentVolumeClaim:
+                claimName: {{ required "maintain.advisories.mirrorClaim is required when feeds is set" .Values.maintain.advisories.mirrorClaim }}
+                readOnly: true
+          {{- end }}
 {{- end }}
