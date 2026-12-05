@@ -42,6 +42,7 @@ registry:
     credentialsSecret:
       name: vauban-s3
   cacheMemorySize: 67108864
+  cacheDiskSize: 1073741824
 
 migrate:
   databaseSecret:

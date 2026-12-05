@@ -89,6 +89,8 @@ spec:
             {{- include "vauban.durableStoreEnv" $ | nindent 12 }}
             - name: VAUBAN_CACHE_MEMORY_SIZE
               value: {{ .cacheMemorySize | int64 | quote }}
+            - name: VAUBAN_CACHE_DISK_SIZE
+              value: {{ .cacheDiskSize | int64 | quote }}
             {{- end }}
             {{- end }}
             {{- include "vauban.sessionEnv" $ | nindent 12 }}
@@ -110,5 +112,20 @@ spec:
             httpGet: { path: /health, port: http }
           securityContext:
             {{- include "vauban.containerSecurityContext" . | nindent 12 }}
+          {{- $diskCache := include "vauban.diskCacheSize" . | int64 }}
+          {{- $resources := deepCopy .Values.serve.resources }}
+          {{- if $diskCache }}
+          {{- $claim := include "vauban.cacheEphemeralStorage" . }}
+          {{- $_ := mergeOverwrite $resources (dict "requests" (dict "ephemeral-storage" $claim) "limits" (dict "ephemeral-storage" $claim)) }}
+          {{- end }}
           resources:
-            {{- toYaml .Values.serve.resources | nindent 12 }}
+            {{- toYaml $resources | nindent 12 }}
+          {{- if $diskCache }}
+          volumeMounts:
+            - name: cache
+              mountPath: /var/cache/vauban
+      volumes:
+        - name: cache
+          emptyDir:
+            sizeLimit: {{ include "vauban.cacheVolumeSize" . }}
+          {{- end }}

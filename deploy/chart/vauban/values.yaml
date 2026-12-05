@@ -88,6 +88,10 @@ registry:
       secretAccessKeyKey: secret-access-key
   # Bytes of memory the read cache keeps small blobs in; zero runs without it.
   cacheMemorySize: 0
+  # Bytes of node disk the read cache claims at startup; zero runs without it. The cache
+  # volume and serve's ephemeral-storage request and limit are sized from it, so the kubelet
+  # never evicts a pod for a full cache.
+  cacheDiskSize: 0
 
 web:
   repository: vauban-web

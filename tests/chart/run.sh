@@ -55,4 +55,17 @@ expect "serve ends sessions by the same lifetime" \
 expect "maintain has nothing to collect while the registry is off" \
   'select(.kind == "CronJob") | .kind' "" --set registry.enabled=false
 
+expect "serve claims the disk cache it is given" \
+  "$(env "$serve" VAUBAN_CACHE_DISK_SIZE) | .value" 1073741824
+expect "the cache volume is sized from the disk cache, never smaller" \
+  "$serve | .volumes[] | select(.name == \"cache\") | .emptyDir.sizeLimit" 1140850688
+expect "the cache volume is mounted where serve keeps the disk cache" \
+  "$serve | .containers[0].volumeMounts[] | select(.name == \"cache\") | .mountPath" /var/cache/vauban
+expect "the node reserves the cache's disk before scheduling serve" \
+  "$serve | .containers[0].resources.requests[\"ephemeral-storage\"]" 1207959552
+expect "the kubelet never evicts serve for a full cache" \
+  "$serve | .containers[0].resources.limits[\"ephemeral-storage\"]" 1207959552
+expect "serve claims no cache volume without a disk cache" \
+  "$serve | .volumes" null --set registry.cacheDiskSize=0
+
 exit $((failures > 0))
