@@ -6,7 +6,8 @@ use std::time::Instant;
 use crate::application::port::TraversalError;
 use crate::contract::Limit;
 use crate::domain::{
-    EscapesRoot, LayerEntry, PackageDatabases, Reading, TraversalLimits, is_elf, read_embedded_list,
+    EscapesRoot, LanguageManifest, LayerEntry, PackageDatabases, Reading, TraversalLimits, is_elf,
+    read_embedded_list,
 };
 
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
@@ -92,6 +93,9 @@ impl Traversal {
         if !kind.is_file() {
             return Ok(());
         }
+        if let Some(manifest) = LanguageManifest::at(&path) {
+            return self.apply_manifest(layer, path, manifest, entry);
+        }
         if !PackageDatabases::is_kept(&path) {
             let is_executable = entry.header().mode().is_ok_and(|mode| mode & 0o111 != 0);
             if is_executable {
@@ -112,6 +116,32 @@ impl Traversal {
 }
 
 impl Traversal {
+    /// A language manifest is read whole, within the size limit, for the components it names.
+    fn apply_manifest(
+        &mut self,
+        layer: usize,
+        path: String,
+        manifest: LanguageManifest,
+        mut entry: tar::Entry<impl Read>,
+    ) -> Result<(), TraversalError> {
+        let limit = self.limits.package_database_bytes;
+        if entry.size() > limit {
+            let reading = Reading::unreadable(
+                &path,
+                "a file larger than the package database size limit is not read",
+            );
+            self.databases.record_reading(layer, path, reading);
+            return Ok(());
+        }
+        let mut contents = Vec::with_capacity(entry.size() as usize);
+        entry
+            .read_to_end(&mut contents)
+            .map_err(|source| unreadable(layer, source))?;
+        let reading = manifest.read(&path, &contents, limit);
+        self.databases.record_reading(layer, path, reading);
+        Ok(())
+    }
+
     /// An ELF executable is read whole, within the size limit, for the list it may embed.
     fn apply_executable(
         &mut self,
@@ -131,7 +161,7 @@ impl Traversal {
                 &path,
                 "an executable larger than the package database size limit is not read",
             );
-            self.databases.record_executable(layer, path, reading);
+            self.databases.record_reading(layer, path, reading);
             return Ok(());
         }
         let mut executable = Vec::with_capacity(entry.size() as usize);
@@ -140,7 +170,7 @@ impl Traversal {
             .read_to_end(&mut executable)
             .map_err(|source| unreadable(layer, source))?;
         if let Some(reading) = read_embedded_list(&path, &executable, limit) {
-            self.databases.record_executable(layer, path, reading);
+            self.databases.record_reading(layer, path, reading);
         }
         Ok(())
     }
