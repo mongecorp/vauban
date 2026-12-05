@@ -45,13 +45,7 @@ spec:
             - name: VAUBAN_SECOND_FACTORS_REQUIRED
               value: "true"
             {{- end }}
-            {{- with $.Values.serve.totpKeysSecret.name }}
-            - name: VAUBAN_TOTP_KEYS
-              valueFrom:
-                secretKeyRef:
-                  name: {{ . }}
-                  key: {{ $.Values.serve.totpKeysSecret.key }}
-            {{- end }}
+            {{- include "vauban.totpKeysEnv" $ | nindent 12 }}
             {{- with $.Values.serve.oidc }}
             {{- if .issuer }}
             {{- if not (and $.Values.ingress.enabled $.Values.ingress.host) }}
@@ -80,11 +74,7 @@ spec:
             {{- end }}
             {{- with $.Values.registry }}
             {{- if or .enabled .auditDatabaseSecret.name }}
-            - name: VAUBAN_AUDIT_DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ required "registry.auditDatabaseSecret.name must name the Secret holding the audit writer's URL" .auditDatabaseSecret.name }}
-                  key: {{ .auditDatabaseSecret.key }}
+            {{- include "vauban.auditDatabaseEnv" $ | nindent 12 }}
             {{- end }}
             {{- if .enabled }}
             - name: VAUBAN_OCI_ENABLED
@@ -96,26 +86,12 @@ spec:
                 secretKeyRef:
                   name: {{ required "registry.signingKeysSecret.name must name the Secret holding the token signing keys" .signingKeysSecret.name }}
                   key: {{ .signingKeysSecret.key }}
-            - name: VAUBAN_S3_ENDPOINT
-              value: {{ required "registry.store.endpoint is the durable store's URL" .store.endpoint | quote }}
-            - name: VAUBAN_S3_REGION
-              value: {{ required "registry.store.region is the durable store's region" .store.region | quote }}
-            - name: VAUBAN_S3_BUCKET
-              value: {{ required "registry.store.bucket is the durable store's bucket" .store.bucket | quote }}
-            - name: VAUBAN_S3_ACCESS_KEY_ID
-              valueFrom:
-                secretKeyRef:
-                  name: {{ required "registry.store.credentialsSecret.name must name the Secret holding the store's credentials" .store.credentialsSecret.name }}
-                  key: {{ .store.credentialsSecret.accessKeyIdKey }}
-            - name: VAUBAN_S3_SECRET_ACCESS_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .store.credentialsSecret.name }}
-                  key: {{ .store.credentialsSecret.secretAccessKeyKey }}
+            {{- include "vauban.durableStoreEnv" $ | nindent 12 }}
             - name: VAUBAN_CACHE_MEMORY_SIZE
               value: {{ .cacheMemorySize | int64 | quote }}
             {{- end }}
             {{- end }}
+            {{- include "vauban.sessionEnv" $ | nindent 12 }}
             {{- with $.Values.serve.bootstrapSecret.name }}
             - name: VAUBAN_BOOTSTRAP_PRINCIPAL
               valueFrom:

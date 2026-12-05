@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# What the chart renders, read back from `helm template` (SAD §7.2, §7.6).
+# Every case starts from lint-values.yaml, every optional branch on, and overrides with --set.
+set -euo pipefail
+
+chart="$(dirname "$0")/../../deploy/chart"
+failures=0
+
+render() {
+  helm template vauban "$chart/vauban" --values "$chart/lint-values.yaml" "$@"
+}
+
+expect() {
+  local description=$1 query=$2 expected=$3 actual
+  shift 3
+  actual=$(render "$@" | yq -r "$query")
+  if [[ $actual != "$expected" ]]; then
+    echo "FAIL $description: got '$actual', expected '$expected'"; failures=$((failures + 1)); return
+  fi
+  echo "ok   $description"
+}
+
+refuses() {
+  local description=$1 message=$2 output
+  shift 2
+  if output=$(render "$@" 2>&1); then
+    echo "FAIL $description: the chart rendered"; failures=$((failures + 1)); return
+  fi
+  if ! grep -qF "$message" <<<"$output"; then
+    echo "FAIL $description: '$message' not in: $output"; failures=$((failures + 1)); return
+  fi
+  echo "ok   $description"
+}
+
+serve='select(.kind == "Deployment" and .metadata.name == "vauban-serve") | .spec.template.spec'
+maintain='select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec'
+env() { echo "$1 | .containers[0].env[] | select(.name == \"$2\")"; }
+
+expect "maintain runs as a CronJob" "$maintain | .containers[0].args[0]" maintain
+expect "maintain never overlaps itself" 'select(.kind == "CronJob") | .spec.concurrencyPolicy' Forbid
+expect "maintain connects as the application role" \
+  "$(env "$maintain" DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-app
+expect "maintain keeps the audit partitions as the migration role" \
+  "$(env "$maintain" VAUBAN_MIGRATION_DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-migration
+expect "maintain audits retention as the audit writer" \
+  "$(env "$maintain" VAUBAN_AUDIT_DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-audit
+expect "maintain collects garbage in the durable store" \
+  "$(env "$maintain" VAUBAN_S3_BUCKET) | .value" vauban
+expect "maintain reseals TOTP secrets under the newest key" \
+  "$(env "$maintain" VAUBAN_TOTP_KEYS) | .valueFrom.secretKeyRef.name" vauban-totp-keys
+expect "maintain purges sessions by the lifetime serve ends them by" \
+  "$(env "$maintain" VAUBAN_SESSION_IDLE_SECONDS) | .value" 3600
+expect "serve ends sessions by the same lifetime" \
+  "$(env "$serve" VAUBAN_SESSION_IDLE_SECONDS) | .value" 3600
+expect "maintain has nothing to collect while the registry is off" \
+  'select(.kind == "CronJob") | .kind' "" --set registry.enabled=false
+
+exit $((failures > 0))
