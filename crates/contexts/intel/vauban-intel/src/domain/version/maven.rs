@@ -3,9 +3,10 @@
 
 use std::cmp::Ordering;
 
-use super::{VersionOrdering, compare_digits};
+use super::VersionOrdering;
 
 const QUALIFIERS: [&str; 7] = ["alpha", "beta", "milestone", "rc", "snapshot", "", "sp"];
+const RELEASE: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Separator {
@@ -33,12 +34,7 @@ impl VersionOrdering for Maven {
         let right = tokenize(right);
         let length = left.len().max(right.len());
         (0..length)
-            .map(|index| match (left.get(index), right.get(index)) {
-                (Some(left), Some(right)) => compare_tokens(left, right),
-                (Some(left), None) => compare_tokens(left, &null_like(left)),
-                (None, Some(right)) => compare_tokens(&null_like(right), right),
-                (None, None) => Ordering::Equal,
-            })
+            .map(|index| rank(left.get(index)).cmp(&rank(right.get(index))))
             .find(|ordering| ordering.is_ne())
             .unwrap_or(Ordering::Equal)
     }
@@ -125,38 +121,40 @@ fn is_null(token: &Token) -> bool {
     }
 }
 
-fn null_like(token: &Token) -> Token {
-    let value = match token.value {
-        Value::Number(_) => Value::Number("0".to_owned()),
-        Value::Qualifier(_) => Value::Qualifier(String::new()),
+/// Every token on one scale, padding included, so that the order is total.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Rank<'a> {
+    PreRelease(usize),
+    Release,
+    PostRelease(usize, &'a str),
+    HyphenNumber(usize, &'a [u8]),
+    DotNumber(usize, &'a [u8]),
+}
+
+/// `.qualifier = -qualifier < -number < .number`; padding and `""` are the release.
+fn rank(token: Option<&Token>) -> Rank<'_> {
+    let Some(token) = token else {
+        return Rank::Release;
     };
-    Token {
-        separator: token.separator,
-        value,
-    }
-}
-
-/// `.qualifier = -qualifier < -number < .number` when kinds or separators differ.
-fn compare_tokens(left: &Token, right: &Token) -> Ordering {
-    match (&left.value, &right.value) {
-        (Value::Number(left_digits), Value::Number(right_digits))
-            if left.separator == right.separator =>
-        {
-            compare_digits(left_digits.as_bytes(), right_digits.as_bytes())
-        }
-        (Value::Qualifier(left_text), Value::Qualifier(right_text)) => {
-            qualifier_rank(left_text).cmp(&qualifier_rank(right_text))
-        }
-        _ => kind_rank(left).cmp(&kind_rank(right)),
-    }
-}
-
-fn kind_rank(token: &Token) -> u8 {
     match (&token.value, token.separator) {
-        (Value::Qualifier(_), _) => 0,
-        (Value::Number(_), Separator::Hyphen) => 1,
-        (Value::Number(_), Separator::Dot) => 2,
+        (Value::Qualifier(text), _) => match qualifier_rank(text) {
+            (index, _) if index < RELEASE => Rank::PreRelease(index),
+            (RELEASE, _) => Rank::Release,
+            (index, text) => Rank::PostRelease(index, text),
+        },
+        (Value::Number(digits), Separator::Hyphen) => {
+            let digits = significant_digits(digits);
+            Rank::HyphenNumber(digits.len(), digits)
+        }
+        (Value::Number(digits), Separator::Dot) => {
+            let digits = significant_digits(digits);
+            Rank::DotNumber(digits.len(), digits)
+        }
     }
+}
+
+fn significant_digits(digits: &str) -> &[u8] {
+    digits.trim_start_matches('0').as_bytes()
 }
 
 fn qualifier_rank(text: &str) -> (usize, &str) {
