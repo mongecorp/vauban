@@ -194,6 +194,22 @@ openssl s_client -connect vauban.example.com:443 -servername vauban.example.com 
 curl -sI https://vauban.example.com/ | grep -iE '^(strict-transport-security|content-security-policy):'
 ```
 
+### Outbound connections
+
+Vauban reaches nothing its settings do not name. Every destination, and what names it:
+
+| Destination | Named by | Reached by |
+| --- | --- | --- |
+| PostgreSQL | `DATABASE_URL`, `VAUBAN_MIGRATION_DATABASE_URL`, `VAUBAN_AUDIT_DATABASE_URL` | `serve`, `work`, `maintain`, `migrate` |
+| The S3 durable store | `VAUBAN_S3_ENDPOINT` | `serve`, `maintain` |
+| Upstream registries | a remote repository's registry in `VAUBAN_REPOSITORIES` | `serve`, when a remote repository is read |
+| The OpenID provider | `VAUBAN_OIDC_ISSUER` | `serve`, when someone signs in through it |
+| A Pwned Passwords range endpoint | `VAUBAN_BREACHED_PASSWORDS_URL` | `serve`, when someone chooses a password |
+| The nameservers in `/etc/resolv.conf` | any of the above given as a host name | every process |
+
+`just airgap-test` runs `migrate`, `serve`, `work` and `maintain` with only the database and the
+store named, records every `connect()` each one makes, and fails on any destination outside them.
+
 ### S3 compatibility
 
 The durable store is any S3-compatible endpoint, as far as the store's suite has shown
