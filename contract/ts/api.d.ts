@@ -965,6 +965,7 @@ export interface components {
             serviceAccounts: components["schemas"]["ServiceAccountView"][];
         };
         SessionAffordances: {
+            secondFactors: components["schemas"]["Affordance"];
             signOut: components["schemas"]["Affordance"];
         };
         SessionPrincipal: {
