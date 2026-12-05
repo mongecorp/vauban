@@ -36,6 +36,7 @@ fn read_record(record: &str) -> Result<Package, &'static str> {
     };
     Ok(Package {
         package_type: PackageType::Apk,
+        namespace: None,
         name: field("P:").ok_or("no P: line")?,
         version: field("V:").ok_or("no V: line")?,
         architecture: field("A:"),
