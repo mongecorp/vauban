@@ -25,7 +25,14 @@ struct Cursor<'a> {
     token: Token,
 }
 
-impl Cursor<'_> {
+impl<'a> Cursor<'a> {
+    fn new(version: &'a str) -> Self {
+        Cursor {
+            rest: version.as_bytes(),
+            token: Token::Digit,
+        }
+    }
+
     fn advance_token(&mut self) {
         let previous = self.token;
         let mut next = Token::Invalid;
@@ -140,14 +147,8 @@ pub struct Apk;
 
 impl VersionOrdering for Apk {
     fn compare(&self, left: &str, right: &str) -> Ordering {
-        let mut left = Cursor {
-            rest: left.as_bytes(),
-            token: Token::Digit,
-        };
-        let mut right = Cursor {
-            rest: right.as_bytes(),
-            token: Token::Digit,
-        };
+        let mut left = Cursor::new(left);
+        let mut right = Cursor::new(right);
         let (mut left_value, mut right_value) = (0, 0);
         while left.token == right.token
             && left.token != Token::End
@@ -160,15 +161,16 @@ impl VersionOrdering for Apk {
         if left_value != right_value {
             return left_value.cmp(&right_value);
         }
-        if left.token == right.token {
+        let (left_token, right_token) = (left.token, right.token);
+        if left_token == right_token {
             return Ordering::Equal;
         }
-        if left.token == Token::Suffix && left.take_value() < 0 {
+        if left_token == Token::Suffix && left.take_value() < 0 {
             return Ordering::Less;
         }
-        if right.token == Token::Suffix && right.take_value() < 0 {
+        if right_token == Token::Suffix && right.take_value() < 0 {
             return Ordering::Greater;
         }
-        right.token.cmp(&left.token)
+        right_token.cmp(&left_token)
     }
 }
