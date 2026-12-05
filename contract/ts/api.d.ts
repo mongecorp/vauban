@@ -225,6 +225,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/second-factors/passkeys/{id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Names one of the caller's passkeys. */
+        put: operations["rename_passkey"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/second-factors/recovery-codes": {
         parameters: {
             query?: never;
@@ -287,6 +304,23 @@ export interface paths {
         put?: never;
         /** Enrols the awaiting TOTP factor with a code its authenticator shows. */
         post: operations["confirm_totp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/second-factors/totp/{id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Names one of the caller's TOTP factors. */
+        put: operations["rename_totp"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -713,6 +747,11 @@ export interface components {
              */
             recoveryCodes: string[];
         };
+        /** @description The name a principal gives one of its second factors. */
+        FactorNameBody: {
+            /** @example Work laptop */
+            name: string;
+        };
         Health: {
             /**
              * @description `ok` when the process is serving. Readiness is a separate route.
@@ -801,7 +840,7 @@ export interface components {
             finish: components["schemas"]["Affordance"];
             options: Record<string, never>;
         };
-        /** @description An enrolled passkey: never more than when it was enrolled. */
+        /** @description An enrolled passkey: never more than its name and when it was enrolled. */
         PasskeyView: {
             /**
              * Format: int64
@@ -810,7 +849,9 @@ export interface components {
             enrolledAt: number;
             /** Format: uuid */
             id: string;
+            name?: string | null;
             remove: components["schemas"]["Affordance"];
+            rename: components["schemas"]["Affordance"];
         };
         /** @description What a right password leads to when the session is not yet complete. */
         PendingSessionView: components["schemas"]["SecondFactorDueView"] | components["schemas"]["SecondFactorEnrolmentDueView"];
@@ -1019,7 +1060,9 @@ export interface components {
             enrolledAt: number;
             /** Format: uuid */
             id: string;
+            name?: string | null;
             remove: components["schemas"]["Affordance"];
+            rename: components["schemas"]["Affordance"];
         };
         TypedRecoveryCode: {
             /** @example abcd-efgh-ijkm-npqr */
@@ -1780,6 +1823,76 @@ export interface operations {
             };
         };
     };
+    rename_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The passkey */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FactorNameBody"];
+            };
+        };
+        responses: {
+            /** @description Named */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request came from another origin, or the principal's second factors are its identity provider's */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller holds no passkey by that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The name is empty, too long or holds a control character */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     issue_recovery_codes: {
         parameters: {
             query?: never;
@@ -2021,6 +2134,76 @@ export interface operations {
                 };
             };
             /** @description The code is not right */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rename_totp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The factor */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FactorNameBody"];
+            };
+        };
+        responses: {
+            /** @description Named */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request came from another origin, or the principal's second factors are its identity provider's */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller holds no factor by that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The name is empty, too long or holds a control character */
             422: {
                 headers: {
                     [name: string]: unknown;

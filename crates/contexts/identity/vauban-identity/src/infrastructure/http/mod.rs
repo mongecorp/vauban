@@ -35,9 +35,9 @@ pub use provider_sign_in::CALLBACK as PROVIDER_SIGN_IN_CALLBACK;
 pub use recovery_code::TypedRecoveryCode;
 pub use second_factor_policy::{ChangeSecondFactorPolicy, SecondFactorPolicyView};
 pub use second_factors::{
-    ChangeRefusedView, EnrolledPasskeyView, IssuedRecoveryCodesView, PasskeyCredential,
-    PasskeyRegistrationView, PasskeyView, ProofAffordances, ProofRequiredView, SecondFactorsView,
-    TotpCode, TotpEnrolmentView, TotpFactorView,
+    ChangeRefusedView, EnrolledPasskeyView, FactorNameBody, IssuedRecoveryCodesView,
+    PasskeyCredential, PasskeyRegistrationView, PasskeyView, ProofAffordances, ProofRequiredView,
+    SecondFactorsView, TotpCode, TotpEnrolmentView, TotpFactorView,
 };
 pub use session::{
     Affordance, NoSessionView, PendingSessionView, Problem, SecondFactorAffordances,
@@ -1078,6 +1078,10 @@ where
             delete(second_factors::remove_totp::<S, F, Z, A, R, T, P, C, X>),
         )
         .route(
+            second_factors::TOTP_FACTOR_NAME,
+            put(second_factors::rename_totp::<S, F, Z, A, R, T, P, C, X>),
+        )
+        .route(
             second_factors::RECOVERY_CODES,
             post(second_factors::issue_recovery_codes::<S, F, Z, A, R, T, P, C, X>),
         )
@@ -1088,6 +1092,10 @@ where
         .route(
             second_factors::PASSKEY,
             delete(second_factors::remove_passkey::<S, F, Z, A, R, T, P, C, X>),
+        )
+        .route(
+            second_factors::PASSKEY_NAME,
+            put(second_factors::rename_passkey::<S, F, Z, A, R, T, P, C, X>),
         )
         .route(
             second_factors::PASSKEY_PROOF_CHALLENGE,
@@ -1130,10 +1138,12 @@ where
         second_factors::begin_totp,
         second_factors::confirm_totp,
         second_factors::remove_totp,
+        second_factors::rename_totp,
         second_factors::issue_recovery_codes,
         second_factors::begin_passkey,
         second_factors::finish_passkey,
         second_factors::remove_passkey,
+        second_factors::rename_passkey,
         second_factors::challenge_passkey_proof,
         second_factors::prove_with_passkey,
         second_factor_reset::reset,
