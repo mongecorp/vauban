@@ -7,7 +7,7 @@ use super::{
     EnrolledTotp, FreshProof, FreshProofCheck, HeldSession, IdentityStoreError, OwnCredentials,
     OwnCredentialsError, Passkeys, ProofError, SecondFactorPolicy, SignInThrottle, TotpFactors,
 };
-use crate::domain::{NoTotpKey, TotpKeyring, TotpSecret};
+use crate::domain::{FactorName, NoTotpKey, TotpKeyring, TotpSecret};
 
 /// A TOTP factor awaiting its first code, with the secret shown this once.
 #[derive(Debug)]
@@ -120,6 +120,22 @@ pub async fn remove_totp_factor<F: TotpFactors>(
         return Err(TotpEnrolmentError::NoSuchFactor);
     }
     own.record(&decision, AuditCode::TotpRemoved).await;
+    Ok(())
+}
+
+/// Names one of the principal's TOTP factors.
+pub async fn rename_totp_factor(
+    factors: &impl TotpFactors,
+    own: OwnCredentials<'_, impl Authorisation, impl Audit>,
+    principal: PrincipalId,
+    factor: uuid::Uuid,
+    name: &FactorName,
+) -> Result<(), TotpEnrolmentError> {
+    let decision = own.decide(principal).await?;
+    if !factors.rename(principal, factor, name).await? {
+        return Err(TotpEnrolmentError::NoSuchFactor);
+    }
+    own.record(&decision, AuditCode::TotpRenamed).await;
     Ok(())
 }
 

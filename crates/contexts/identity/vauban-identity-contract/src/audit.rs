@@ -14,6 +14,7 @@ pub enum AuditCode {
     ManifestExpired,
     PasskeyEnrolled,
     PasskeyRemoved,
+    PasskeyRenamed,
     PasskeyUsed,
     ProviderPrincipalCreated,
     ProviderSignInRefused,
@@ -28,6 +29,7 @@ pub enum AuditCode {
     TagMoveRefused,
     TotpEnrolled,
     TotpRemoved,
+    TotpRenamed,
 }
 
 impl AuditCode {
@@ -40,6 +42,7 @@ impl AuditCode {
             Self::ManifestExpired => "manifest_expired",
             Self::PasskeyEnrolled => "passkey_enrolled",
             Self::PasskeyRemoved => "passkey_removed",
+            Self::PasskeyRenamed => "passkey_renamed",
             Self::PasskeyUsed => "passkey_used",
             Self::ProviderPrincipalCreated => "provider_principal_created",
             Self::ProviderSignInRefused => "provider_sign_in_refused",
@@ -54,6 +57,7 @@ impl AuditCode {
             Self::TagMoveRefused => "tag_move_refused",
             Self::TotpEnrolled => "totp_enrolled",
             Self::TotpRemoved => "totp_removed",
+            Self::TotpRenamed => "totp_renamed",
         }
     }
 }

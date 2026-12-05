@@ -1,4 +1,5 @@
 mod chosen_password;
+mod factor_name;
 mod grant;
 mod invitation;
 mod passkey_relying_party;
@@ -18,6 +19,7 @@ mod totp_keyring;
 pub use chosen_password::{
     ChosenPassword, LONGEST_PASSWORD, SHORTEST_CHOSEN_PASSWORD, WeakPassword,
 };
+pub use factor_name::{FactorName, InvalidFactorName};
 pub use grant::{Grant, InvalidGrant};
 pub use invitation::{INVITATION_LIFETIME, InvitationHash, InvitationSecret};
 pub use passkey_relying_party::{

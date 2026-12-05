@@ -40,7 +40,7 @@ pub use no_second_factors::NoSecondFactors;
 pub use own_credentials::{OwnCredentials, OwnCredentialsError};
 pub use passkey_enrolment::{
     PasskeyCeremony, PasskeyEnrolmentError, begin_passkey_enrolment,
-    close_ended_passkey_ceremonies, finish_passkey_enrolment, remove_passkey,
+    close_ended_passkey_ceremonies, finish_passkey_enrolment, remove_passkey, rename_passkey,
 };
 pub use password_choice::{ChoiceError, PasswordChoice};
 pub use port::{
@@ -86,5 +86,5 @@ pub use tokens::{
 };
 pub use totp_enrolment::{
     Resealing, TotpEnrolment, TotpEnrolmentError, begin_totp_enrolment, confirm_totp_enrolment,
-    remove_totp_factor, reseal_totp_secrets, totp_factors,
+    remove_totp_factor, rename_totp_factor, reseal_totp_secrets, totp_factors,
 };
