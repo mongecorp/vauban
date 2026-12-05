@@ -146,8 +146,13 @@ maintain:
     # The feeds to sync, as OSV names its ecosystems: Debian, Alpine, npm, Maven. Empty: none.
     feeds: []
     # The PersistentVolumeClaim holding the bundle, laid out as OSV publishes its data:
-    # `<ecosystem>/all.zip`. Required when feeds is set; mounted read-only.
+    # `<ecosystem>/all.zip`. Required when feeds is set and source is not; mounted read-only.
     mirrorClaim: ""
+    # Where OSV serves its data, e.g. https://osv-vulnerabilities.storage.googleapis.com: each
+    # run downloads the feeds into scratch space of downloadSize, then imports them as a bundle.
+    # Empty: the install has no egress for feeds, and imports mirrorClaim.
+    source: ""
+    downloadSize: 2Gi
 
 migrate:
   # The migration role's URL, `vauban_migration`, owner of the schema. The migrations grant to

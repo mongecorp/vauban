@@ -61,6 +61,15 @@ expect "maintain cannot write to the mirror bundle" \
 expect "maintain mounts no mirror without feeds" "$maintain | .volumes" null --set maintain.advisories.feeds=null
 refuses "maintain needs a mirror to sync feeds from" "maintain.advisories.mirrorClaim is required" \
   --set maintain.advisories.mirrorClaim=
+osv=https://osv-vulnerabilities.storage.googleapis.com
+expect "maintain downloads the feeds from their source" \
+  "$(env "$maintain" VAUBAN_ADVISORY_SOURCE) | .value" "$osv" --set maintain.advisories.source=$osv
+expect "maintain downloads into scratch space rather than a claim" \
+  "$maintain | .volumes[] | select(.name == \"advisory-mirror\") | .emptyDir.sizeLimit" 2Gi \
+  --set maintain.advisories.source=$osv
+expect "maintain can write the feeds it downloads" \
+  "$maintain | .containers[0].volumeMounts[] | select(.name == \"advisory-mirror\") | .readOnly" false \
+  --set maintain.advisories.source=$osv
 expect "maintain has nothing to collect while the registry is off" \
   'select(.kind == "CronJob") | .kind' "" --set registry.enabled=false
 
