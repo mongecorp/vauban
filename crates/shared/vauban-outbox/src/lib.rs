@@ -1,7 +1,9 @@
 //! The transactional outbox: an event is written in the caller's transaction, or not at all.
 
+mod backlog;
 mod delivery;
 
+pub use backlog::{Backlog, backlog};
 pub use delivery::{Delivered, Failure, Handler, Handling, PARKED_AFTER, Worker};
 use serde::Serialize;
 use sqlx::PgConnection;
