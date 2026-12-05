@@ -4,15 +4,27 @@ import { RouterLink } from '@angular/router';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
+import { SecondStep } from '../second-step.service';
 import { SignIn } from '../sign-in.service';
+import { SecondStepForm } from './second-step-form';
 
 @Component({
   selector: 'vb-login-form',
-  imports: [FormRoot, FormField, RouterLink, HlmFieldImports, HlmInputImports, HlmButtonImports],
-  providers: [SignIn],
+  imports: [
+    FormRoot,
+    FormField,
+    RouterLink,
+    SecondStepForm,
+    HlmFieldImports,
+    HlmInputImports,
+    HlmButtonImports,
+  ],
+  providers: [SignIn, SecondStep],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (signIn.pending(); as pending) {
+    @if (secondStep.due()) {
+      <vb-second-step-form [returnTo]="returnTo()" />
+    } @else if (signIn.pending(); as pending) {
       <hlm-field-group>
         <div class="flex flex-col items-center gap-1 text-center">
           <h1 class="text-2xl font-bold">Finish signing in</h1>
@@ -104,6 +116,7 @@ import { SignIn } from '../sign-in.service';
 })
 export class LoginForm {
   protected readonly signIn = inject(SignIn);
+  protected readonly secondStep = inject(SecondStep);
 
   /** The problem type a refused sign-in came back with. */
   public readonly problem = input<string>();
@@ -119,7 +132,7 @@ export class LoginForm {
   private readonly refused = signal<string | undefined>(undefined);
 
   protected readonly refusal = computed(
-    () => this.refused() ?? this.signIn.refusal(this.problem()),
+    () => this.refused() ?? this.secondStep.ended() ?? this.signIn.refusal(this.problem()),
   );
 
   protected readonly _model = signal({
