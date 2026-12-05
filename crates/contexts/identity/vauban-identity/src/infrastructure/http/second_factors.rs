@@ -155,7 +155,8 @@ impl<S: Sessions, F, Z, A, R, T, P, C, X> SecondFactorsApi<S, F, Z, A, R, T, P, 
             return Err(Problem::session_required());
         };
         match application::read_live_session(&self.sessions, self.lifetime, &secret).await {
-            Ok(Some(principal)) => Ok(principal),
+            Ok(Some(held)) if held.is_provider_principal => Err(at_the_provider()),
+            Ok(Some(held)) => Ok(held),
             Ok(None) => Err(Problem::session_required()),
             Err(_) => Err(unavailable()),
         }
@@ -176,6 +177,14 @@ impl<S: Sessions, F, Z, A, R, T, P, C, X> SecondFactorsApi<S, F, Z, A, R, T, P, 
             audit: &self.audit,
         }
     }
+}
+
+fn at_the_provider() -> Problem {
+    Problem::new(
+        StatusCode::FORBIDDEN,
+        "second-factors-at-provider",
+        "Your second factors are managed by your identity provider, not by Vauban.",
+    )
 }
 
 fn unavailable() -> Problem {
@@ -281,7 +290,9 @@ fn factor_href(template: &str, id: uuid::Uuid) -> String {
     tag = "second-factors",
     responses(
         (status = 200, description = "The caller's second factors, never their secrets", body = SecondFactorsView),
-        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json")
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "The principal's second factors are its identity provider's", body = Problem,
+         content_type = "application/problem+json")
     )
 )]
 pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes, T, P: Passkeys, C, X>(
@@ -340,7 +351,7 @@ pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes, T, P: Pas
     responses(
         (status = 201, description = "The factor awaits its first code", body = TotpEnrolmentView),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "A fresh proof of the second factor is required, or the request came from another origin",
+        (status = 403, description = "A fresh proof of the second factor is required, or the request came from another origin; or the principal's second factors are its identity provider's",
          body = ChangeRefusedView, content_type = "application/problem+json"),
         (status = 429, description = "Too many proofs attempted on the principal", body = Problem,
          content_type = "application/problem+json",
@@ -401,7 +412,7 @@ pub async fn begin_totp<
     responses(
         (status = 204, description = "Enrolled"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "Sent from another origin", body = Problem,
+        (status = 403, description = "Sent from another origin; or the principal's second factors are its identity provider's", body = Problem,
          content_type = "application/problem+json"),
         (status = 404, description = "No factor of the caller's awaits a code by that id",
          body = Problem, content_type = "application/problem+json"),
@@ -456,7 +467,7 @@ pub async fn confirm_totp<
     responses(
         (status = 204, description = "Removed"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "A fresh proof of the second factor is required, or the request came from another origin",
+        (status = 403, description = "A fresh proof of the second factor is required, or the request came from another origin; or the principal's second factors are its identity provider's",
          body = ChangeRefusedView, content_type = "application/problem+json"),
         (status = 429, description = "Too many proofs attempted on the principal", body = Problem,
          content_type = "application/problem+json",
@@ -522,7 +533,7 @@ pub async fn remove_totp<
     responses(
         (status = 201, description = "Ten recovery codes, each signing in once", body = IssuedRecoveryCodesView),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "A fresh proof of the second factor is required, or the request came from another origin",
+        (status = 403, description = "A fresh proof of the second factor is required, or the request came from another origin; or the principal's second factors are its identity provider's",
          body = ChangeRefusedView, content_type = "application/problem+json"),
         (status = 429, description = "Too many proofs attempted on the principal", body = Problem,
          content_type = "application/problem+json",
@@ -633,7 +644,7 @@ pub(super) fn passkey_refused(error: PasskeyEnrolmentError, retried: Affordance)
     responses(
         (status = 200, description = "The registration in flight", body = PasskeyRegistrationView),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "A fresh proof of the second factor is required, or the request came from another origin",
+        (status = 403, description = "A fresh proof of the second factor is required, or the request came from another origin; or the principal's second factors are its identity provider's",
          body = ChangeRefusedView, content_type = "application/problem+json"),
         (status = 429, description = "Too many proofs attempted on the principal", body = Problem,
          content_type = "application/problem+json",
@@ -694,7 +705,7 @@ pub async fn begin_passkey<
     responses(
         (status = 201, description = "Enrolled", body = EnrolledPasskeyView),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "Sent from another origin", body = Problem,
+        (status = 403, description = "Sent from another origin; or the principal's second factors are its identity provider's", body = Problem,
          content_type = "application/problem+json"),
         (status = 404, description = "No registration of this session's is in flight", body = Problem,
          content_type = "application/problem+json"),
@@ -754,7 +765,7 @@ pub async fn finish_passkey<
     responses(
         (status = 204, description = "Removed"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "A fresh proof of the second factor is required, or the request came from another origin",
+        (status = 403, description = "A fresh proof of the second factor is required, or the request came from another origin; or the principal's second factors are its identity provider's",
          body = ChangeRefusedView, content_type = "application/problem+json"),
         (status = 404, description = "The caller holds no passkey by that id", body = Problem,
          content_type = "application/problem+json"),
@@ -837,7 +848,7 @@ fn proof_refused(error: SecondStepError) -> Response {
     responses(
         (status = 200, description = "The challenge", body = PasskeyChallengeView),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "The caller holds no passkey, or the request came from another origin",
+        (status = 403, description = "The caller holds no passkey, or the request came from another origin; or the principal's second factors are its identity provider's",
          body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "No public URL is configured", body = Problem,
          content_type = "application/problem+json")
@@ -887,7 +898,7 @@ pub async fn challenge_passkey_proof<
     responses(
         (status = 204, description = "Proven for the next five minutes"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "The passkey did not prove it, or the request came from another origin",
+        (status = 403, description = "The passkey did not prove it, or the request came from another origin; or the principal's second factors are its identity provider's",
          body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many proofs attempted on the principal", body = Problem,
          content_type = "application/problem+json",

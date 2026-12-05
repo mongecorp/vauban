@@ -65,7 +65,9 @@ impl Sessions for PostgresSessions {
             r#"SELECT principal.id, principal.name,
                       (EXTRACT(EPOCH FROM now() - session.created_at) * 1000000)::bigint AS "age_micros!",
                       (EXTRACT(EPOCH FROM now() - session.last_seen_at) * 1000000)::bigint AS "idle_micros!",
-                      (EXTRACT(EPOCH FROM now() - session.second_step_at) * 1000000)::bigint AS second_step_micros
+                      (EXTRACT(EPOCH FROM now() - session.second_step_at) * 1000000)::bigint AS second_step_micros,
+                      EXISTS (SELECT 1 FROM provider_identity
+                              WHERE provider_identity.principal_id = principal.id) AS "is_provider_principal!"
                FROM session JOIN principal ON principal.id = session.principal_id
                WHERE session.identifier_hash = $1"#,
             &session.0[..]
@@ -87,6 +89,7 @@ impl Sessions for PostgresSessions {
             age: since(row.age_micros),
             idle: since(row.idle_micros),
             second_step_age: row.second_step_micros.map(since),
+            is_provider_principal: row.is_provider_principal,
         }))
     }
 
