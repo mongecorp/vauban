@@ -104,4 +104,34 @@ expect "work scales out on the age of the oldest undelivered event" \
 expect "the autoscaler alone sets work's replicas" \
   'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .spec.replicas' null
 
+gateway=(--values "$chart/lint-values-gateway.yaml")
+route='select(.kind == "HTTPRoute") | .spec'
+expect "the route sends the backend's first prefix to serve" \
+  "$route | .rules[0].matches[0].path.value" /api "${gateway[@]}"
+expect "the route's backend prefixes go to serve" \
+  "$route | .rules[0].backendRefs[0].name" vauban-serve "${gateway[@]}"
+expect "the route sends every other path to the SPA" \
+  "$route | .rules[-1].backendRefs[0].name" vauban-web "${gateway[@]}"
+expect "the route answers for the gateway's host" "$route | .hostnames[0]" vauban.example "${gateway[@]}"
+expect "standalone, the chart brings its own Gateway" \
+  'select(.kind == "Gateway") | .spec.gatewayClassName' envoy "${gateway[@]}"
+expect "standalone, the route attaches to the chart's Gateway" \
+  "$route | .parentRefs[0].name" vauban "${gateway[@]}"
+expect "the Gateway terminates TLS with the named certificate" \
+  'select(.kind == "Gateway") | .spec.listeners[0].tls.certificateRefs[0].name' vauban-tls "${gateway[@]}"
+expect "attached to an existing Gateway, the chart brings none" \
+  'select(.kind == "Gateway") | .kind' "" "${gateway[@]}" --set gateway.parentRef.name=monge
+expect "attached to an existing Gateway, the route names it" \
+  "$route | .parentRefs[0].namespace" monge "${gateway[@]}" \
+  --set gateway.parentRef.name=monge --set gateway.parentRef.namespace=monge
+expect "serve is told the gateway's host as its public URL" \
+  "$(env "$serve" VAUBAN_PUBLIC_URL) | .value" https://vauban.example "${gateway[@]}"
+expect "the Ingress steps aside for the Gateway" 'select(.kind == "Ingress") | .kind' "" "${gateway[@]}"
+refuses "routes through one edge, never both" "ingress.enabled and gateway.enabled exclude each other" \
+  "${gateway[@]}" --set ingress.enabled=true
+refuses "routes through one edge even without a database" "ingress.enabled and gateway.enabled exclude each other" \
+  "${gateway[@]}" --set ingress.enabled=true --set serve.databaseSecret.name= --set registry.enabled=false \
+  --set serve.oidc.issuer=
+refuses "a Gateway of its own needs a class" "gateway.className" "${gateway[@]}" --set gateway.className=
+
 exit $((failures > 0))
