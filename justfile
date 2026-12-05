@@ -105,6 +105,10 @@ provider-journey:
 airgap-test:
     ./tests/airgap/run.sh
 
+# The durable store's suite against one S3 implementation: rustfs, or external (VAUBAN_TEST_S3_*).
+s3-compat implementation:
+    ./tests/s3-compat/run.sh {{ implementation }}
+
 # VADR-022: the SPA's server — cache rules and no shell for an unknown asset.
 web-check:
     #!/usr/bin/env bash
