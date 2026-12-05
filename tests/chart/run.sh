@@ -11,9 +11,12 @@ render() {
 }
 
 expect() {
-  local description=$1 query=$2 expected=$3 actual
+  local description=$1 query=$2 expected=$3 rendered actual
   shift 3
-  actual=$(render "$@" | yq -r "$query")
+  if ! rendered=$(render "$@" 2>&1); then
+    echo "FAIL $description: the chart did not render: $rendered"; failures=$((failures + 1)); return
+  fi
+  actual=$(yq -r "$query" <<<"$rendered")
   if [[ $actual != "$expected" ]]; then
     echo "FAIL $description: got '$actual', expected '$expected'"; failures=$((failures + 1)); return
   fi
