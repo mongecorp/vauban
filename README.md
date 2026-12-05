@@ -56,6 +56,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `crate-rules` | the EUPL boundary, and the dependency table below |
 | `conformance` · `airgap-test` | the OCI suite, and serve with egress blocked |
+| `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, or one near its `ephemeral-storage` limit. Outside `ci` |
 | `web-check` | the SPA's image: its cache rules, and no shell for an unknown asset (VADR-022) |
 | `build` · `sbom` · `sign` | release: binary, bundle, image — then CycloneDX and cosign |
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>` |
