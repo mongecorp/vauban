@@ -128,6 +128,7 @@ pub trait Sessions: Send + Sync {
         &self,
         session: &SessionHash,
         principal: PrincipalId,
+        proof: SecondStepProof,
     ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
 
     fn find(
@@ -493,6 +494,22 @@ pub struct HeldSession {
     /// Whether the principal was first seen through the identity provider, whose second factors
     /// are its own.
     pub is_provider_principal: bool,
+    /// The invitation to enrol again, while the session began with a recovery code and no factor
+    /// has been enrolled since.
+    pub re_enrolment: Option<ReEnrolment>,
+}
+
+/// What completed a session's second step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecondStepProof {
+    Factor,
+    RecoveryCode,
+}
+
+/// An invitation to enrol a factor again, after signing in with a recovery code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReEnrolment {
+    pub recovery_codes_left: u64,
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -10,7 +10,7 @@ use serde::Deserialize;
 use utoipa::ToSchema;
 use vauban_identity_contract::{Audit, Authorisation};
 
-use super::session::{Problem, SessionView, signed_in, throttled};
+use super::session::{Problem, SessionView, recovered, throttled};
 use super::{RecoveryApi, cookie};
 use crate::application::{
     self, OwnCredentials, PendingSessions, RecoveryAttempt, RecoveryCodes, SecondStepError,
@@ -79,7 +79,7 @@ pub async fn complete<
     )
     .await;
     match completed {
-        Ok(session) => signed_in(session),
+        Ok(session) => recovered(session),
         Err(SecondStepError::NotPending) => Problem::session_required().into_response(),
         Err(SecondStepError::Refused) => Problem::new(
             StatusCode::UNAUTHORIZED,

@@ -162,7 +162,7 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
-    use crate::application::{HeldCredential, HeldSession, NoSecondFactors};
+    use crate::application::{HeldCredential, HeldSession, NoSecondFactors, SecondStepProof};
     use crate::domain::{PasswordHash, SessionHash, SessionLifetime, ThrottlePolicy};
 
     const RIGHT: &str = "correct horse battery staple";
@@ -223,6 +223,7 @@ mod tests {
             &self,
             _: &SessionHash,
             _: PrincipalId,
+            _: SecondStepProof,
         ) -> Result<(), IdentityStoreError> {
             Ok(())
         }
