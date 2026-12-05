@@ -24,6 +24,7 @@ vauban-outbox.workspace = true
 vauban-registry.workspace = true
 vauban-storage.workspace = true
 vauban-telemetry.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate"] }
 zstd = "0.13"
 
 [dev-dependencies]
