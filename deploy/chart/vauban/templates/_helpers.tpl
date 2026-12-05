@@ -93,3 +93,17 @@ capabilities: { drop: [ALL] }
 {{- end }}
 {{- end }}
 
+{{- /* Bytes of disk the read cache claims at startup, zero while the registry is off. */}}
+{{- define "vauban.diskCacheSize" -}}
+{{- if .Values.registry.enabled }}{{ int64 .Values.registry.cacheDiskSize }}{{ else }}0{{ end }}
+{{- end }}
+
+{{- /* The cache volume: the claimed store and the filesystem's own bookkeeping, 64 MiB. */}}
+{{- define "vauban.cacheVolumeSize" -}}
+{{ add (include "vauban.diskCacheSize" . | int64) 67108864 }}
+{{- end }}
+
+{{- /* The pod's ephemeral storage: the cache volume and 64 MiB of logs. */}}
+{{- define "vauban.cacheEphemeralStorage" -}}
+{{ add (include "vauban.cacheVolumeSize" . | int64) 67108864 }}
+{{- end }}
