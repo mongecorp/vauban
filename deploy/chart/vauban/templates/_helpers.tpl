@@ -40,3 +40,70 @@ allowPrivilegeEscalation: false
 readOnlyRootFilesystem: true
 capabilities: { drop: [ALL] }
 {{- end }}
+
+{{- define "vauban.durableStoreEnv" -}}
+{{- with .Values.registry.store -}}
+- name: VAUBAN_S3_ENDPOINT
+  value: {{ required "registry.store.endpoint is the durable store's URL" .endpoint | quote }}
+- name: VAUBAN_S3_REGION
+  value: {{ required "registry.store.region is the durable store's region" .region | quote }}
+- name: VAUBAN_S3_BUCKET
+  value: {{ required "registry.store.bucket is the durable store's bucket" .bucket | quote }}
+- name: VAUBAN_S3_ACCESS_KEY_ID
+  valueFrom:
+    secretKeyRef:
+      name: {{ required "registry.store.credentialsSecret.name must name the Secret holding the store's credentials" .credentialsSecret.name }}
+      key: {{ .credentialsSecret.accessKeyIdKey }}
+- name: VAUBAN_S3_SECRET_ACCESS_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ .credentialsSecret.name }}
+      key: {{ .credentialsSecret.secretAccessKeyKey }}
+{{- end }}
+{{- end }}
+
+{{- define "vauban.auditDatabaseEnv" -}}
+{{- with .Values.registry.auditDatabaseSecret -}}
+- name: VAUBAN_AUDIT_DATABASE_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ required "registry.auditDatabaseSecret.name must name the Secret holding the audit writer's URL" .name }}
+      key: {{ .key }}
+{{- end }}
+{{- end }}
+
+{{- define "vauban.sessionEnv" -}}
+{{- with .Values.serve.session.idleSeconds }}
+- name: VAUBAN_SESSION_IDLE_SECONDS
+  value: {{ . | int64 | quote }}
+{{- end }}
+{{- with .Values.serve.session.absoluteSeconds }}
+- name: VAUBAN_SESSION_ABSOLUTE_SECONDS
+  value: {{ . | int64 | quote }}
+{{- end }}
+{{- end }}
+
+{{- define "vauban.totpKeysEnv" -}}
+{{- with .Values.serve.totpKeysSecret.name -}}
+- name: VAUBAN_TOTP_KEYS
+  valueFrom:
+    secretKeyRef:
+      name: {{ . }}
+      key: {{ $.Values.serve.totpKeysSecret.key }}
+{{- end }}
+{{- end }}
+
+{{- /* Bytes of disk the read cache claims at startup, zero while the registry is off. */}}
+{{- define "vauban.diskCacheSize" -}}
+{{- if .Values.registry.enabled }}{{ int64 .Values.registry.cacheDiskSize }}{{ else }}0{{ end }}
+{{- end }}
+
+{{- /* The cache volume: the claimed store and the filesystem's own bookkeeping, 64 MiB. */}}
+{{- define "vauban.cacheVolumeSize" -}}
+{{ add (include "vauban.diskCacheSize" . | int64) 67108864 }}
+{{- end }}
+
+{{- /* The pod's ephemeral storage: the cache volume and 64 MiB of logs. */}}
+{{- define "vauban.cacheEphemeralStorage" -}}
+{{ add (include "vauban.cacheVolumeSize" . | int64) 67108864 }}
+{{- end }}
