@@ -1,0 +1,21 @@
+{{- with .Values.gateway }}
+{{- if and .enabled (not .parentRef.name) }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ $.Release.Name }}
+  labels:
+    {{- include "vauban.labels" $ | nindent 4 }}
+spec:
+  gatewayClassName: {{ required "gateway.className names the GatewayClass of the chart's own Gateway, unless gateway.parentRef names an existing one" .className }}
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: {{ required "gateway.host is required when the gateway is enabled" .host | quote }}
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: {{ required "gateway.tlsSecret names the certificate the Gateway terminates TLS with" .tlsSecret }}
+{{- end }}
+{{- end }}

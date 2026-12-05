@@ -22,4 +22,5 @@ vauban-tls.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
+proptest = "1.12"
 uuid.workspace = true

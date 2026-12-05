@@ -9,3 +9,12 @@ which is MIT licensed:
   https://github.com/spartan-ng/spartan — MIT
 
 The vendored tree carries no local modifications and is regenerable.
+
+This product's tests vendor the version-ordering vectors published by osv-scanner
+v1.9.2 under crates/contexts/intel/vauban-intel/tests/version_vectors, which are
+Apache-2.0 licensed:
+
+  osv-scanner — Copyright Google LLC
+  https://github.com/google/osv-scanner/tree/v1.9.2/internal/semantic/fixtures — Apache-2.0
+
+The vendored vectors carry no local modifications.
