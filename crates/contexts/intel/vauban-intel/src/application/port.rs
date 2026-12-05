@@ -12,13 +12,13 @@ pub trait AdvisorySets: Send + Sync {
     /// The set a sync writes into: the one an interrupted sync left open, or the next.
     fn open(&self) -> impl Future<Output = Result<i64, AdvisorySetsError>> + Send;
 
-    /// Keeps the advisories `feed` modified since it last asserted them; how many changed.
+    /// Keeps the advisories `feed` modified since it last asserted them.
     fn record(
         &self,
         set: i64,
         feed: &str,
         advisories: &[Advisory],
-    ) -> impl Future<Output = Result<usize, AdvisorySetsError>> + Send;
+    ) -> impl Future<Output = Result<(), AdvisorySetsError>> + Send;
 
     /// Commits `set` if it changed anything; the advisory set now current.
     fn commit(&self, set: i64) -> impl Future<Output = Result<i64, AdvisorySetsError>> + Send;
