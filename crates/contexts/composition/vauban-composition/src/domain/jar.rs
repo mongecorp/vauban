@@ -5,6 +5,7 @@
 use std::io::{Cursor, Read};
 
 use super::{Package, PackageType, Reading};
+use crate::contract::Licence;
 
 const NESTED_DEPTH: usize = 1;
 const NESTED_SEPARATOR: &str = "!/";
@@ -93,5 +94,6 @@ fn coordinates(properties: &[u8]) -> Option<Package> {
         name: property("artifactId")?,
         version: property("version")?,
         architecture: None,
+        licence: Licence::Undetermined,
     })
 }

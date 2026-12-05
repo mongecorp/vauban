@@ -14,6 +14,7 @@ serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 rusqlite = { version = "0.41", features = ["bundled"] }
+spdx = "0.13"
 tar = "0.4"
 tempfile = "3"
 thiserror.workspace = true
