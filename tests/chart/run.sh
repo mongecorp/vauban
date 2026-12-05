@@ -70,4 +70,19 @@ expect "serve claims no cache volume without a disk cache" \
 
 expect "serve outlasts a large layer over a slow client" "$serve | .terminationGracePeriodSeconds" 1800
 
+expect "serve scales out on network I/O" \
+  'select(.kind == "HorizontalPodAutoscaler") | .spec.metrics[0].pods.metric.name' \
+  container_network_transmit_bytes_per_second
+expect "serve never scales on CPU" \
+  'select(.kind == "HorizontalPodAutoscaler") | .spec.metrics[] | select(.type == "Resource") | .type' ""
+expect "the autoscaler alone sets serve's replicas" \
+  'select(.kind == "Deployment" and .metadata.name == "vauban-serve") | .spec.replicas' null
+refuses "serve keeps two replicas however quiet it is" "serve.autoscaling.minReplicas must be at least 2" \
+  --set serve.autoscaling.minReplicas=1
+
+expect "a node drain leaves serve answering" \
+  'select(.kind == "PodDisruptionBudget" and .metadata.name == "vauban-serve") | .spec.maxUnavailable' 1
+expect "a node drain leaves the SPA answering" \
+  'select(.kind == "PodDisruptionBudget" and .metadata.name == "vauban-web") | .spec.maxUnavailable' 1
+
 exit $((failures > 0))

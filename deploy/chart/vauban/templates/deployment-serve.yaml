@@ -6,7 +6,9 @@ metadata:
     {{- include "vauban.labels" . | nindent 4 }}
     app.kubernetes.io/component: serve
 spec:
+  {{- if not .Values.serve.autoscaling.enabled }}
   replicas: {{ .Values.serve.replicas }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "vauban.selectorLabels" . | nindent 6 }}
