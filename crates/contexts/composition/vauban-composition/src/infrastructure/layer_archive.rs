@@ -1,0 +1,154 @@
+//! A layer's tar archive, inflated under T1's limits; only package databases are kept, in memory.
+
+use std::io::{self, Cursor, Read};
+use std::time::Instant;
+
+use crate::application::port::TraversalError;
+use crate::domain::{EscapesRoot, LayerEntry, Limit, PackageDatabases, TraversalLimits};
+
+const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
+const ZSTD_MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
+
+/// One image's traversal: its limits span every layer, applied in order.
+pub struct Traversal {
+    limits: TraversalLimits,
+    started: Instant,
+    entries: usize,
+    databases: PackageDatabases,
+}
+
+impl Traversal {
+    pub fn new(limits: TraversalLimits) -> Self {
+        Self {
+            limits,
+            started: Instant::now(),
+            entries: 0,
+            databases: PackageDatabases::default(),
+        }
+    }
+
+    pub fn finish(self) -> PackageDatabases {
+        self.databases
+    }
+
+    pub fn apply(&mut self, layer: usize, compressed: impl Read) -> Result<(), TraversalError> {
+        let mut inflated = Inflated {
+            inner: decompress(compressed).map_err(|source| unreadable(layer, source))?,
+            remaining: self.limits.inflated_bytes_per_layer,
+            is_exhausted: false,
+        };
+        let crossed = |limit| TraversalError::LimitCrossed { layer, limit };
+        let result = self.apply_archive(layer, tar::Archive::new(&mut inflated));
+        match result {
+            Err(TraversalError::UnreadableLayer { .. }) if inflated.is_exhausted => {
+                Err(crossed(Limit::InflatedBytesPerLayer))
+            }
+            other => other,
+        }
+    }
+
+    fn apply_archive(
+        &mut self,
+        layer: usize,
+        mut archive: tar::Archive<impl Read>,
+    ) -> Result<(), TraversalError> {
+        let entries = archive
+            .entries()
+            .map_err(|source| unreadable(layer, source))?;
+        for entry in entries {
+            let entry = entry.map_err(|source| unreadable(layer, source))?;
+            self.apply_entry(layer, entry)?;
+        }
+        Ok(())
+    }
+
+    fn apply_entry(
+        &mut self,
+        layer: usize,
+        mut entry: tar::Entry<impl Read>,
+    ) -> Result<(), TraversalError> {
+        let crossed = |limit| TraversalError::LimitCrossed { layer, limit };
+        self.entries += 1;
+        if self.entries > self.limits.entries {
+            return Err(crossed(Limit::Entries));
+        }
+        if self.started.elapsed() >= self.limits.duration {
+            return Err(crossed(Limit::Duration));
+        }
+        let raw_path = String::from_utf8_lossy(&entry.path_bytes()).into_owned();
+        if raw_path.split('/').filter(|part| !part.is_empty()).count() > self.limits.path_depth {
+            return Err(crossed(Limit::PathDepth));
+        }
+        let kind = entry.header().entry_type();
+        let change = LayerEntry::read(&raw_path, kind.is_dir())
+            .map_err(|EscapesRoot(path)| TraversalError::EscapesRoot { layer, path })?;
+        self.databases.apply(layer, &change);
+        let LayerEntry::Writes(path) = change else {
+            return Ok(());
+        };
+        if !kind.is_file() || !PackageDatabases::is_package_database(&path) {
+            return Ok(());
+        }
+        if entry.size() > self.limits.package_database_bytes {
+            return Err(crossed(Limit::PackageDatabaseBytes));
+        }
+        let mut contents = Vec::with_capacity(entry.size() as usize);
+        entry
+            .read_to_end(&mut contents)
+            .map_err(|source| unreadable(layer, source))?;
+        self.databases.record(layer, path, contents);
+        Ok(())
+    }
+}
+
+fn unreadable(layer: usize, source: io::Error) -> TraversalError {
+    TraversalError::UnreadableLayer { layer, source }
+}
+
+/// Inflates by magic number: gzip, zstd, or an uncompressed tar.
+fn decompress<'a>(mut compressed: impl Read + 'a) -> io::Result<Box<dyn Read + 'a>> {
+    let mut magic = [0u8; 4];
+    let read = read_up_to(&mut compressed, &mut magic)?;
+    let stream = Cursor::new(magic[..read].to_vec()).chain(compressed);
+    let magic = &magic[..read];
+    if magic.starts_with(&GZIP_MAGIC) {
+        return Ok(Box::new(flate2::read::GzDecoder::new(stream)));
+    }
+    if magic == ZSTD_MAGIC {
+        return Ok(Box::new(zstd::stream::read::Decoder::new(stream)?));
+    }
+    Ok(Box::new(stream))
+}
+
+fn read_up_to(source: &mut impl Read, buffer: &mut [u8]) -> io::Result<usize> {
+    let mut filled = 0;
+    while filled < buffer.len() {
+        match source.read(&mut buffer[filled..])? {
+            0 => break,
+            read => filled += read,
+        }
+    }
+    Ok(filled)
+}
+
+/// Counts inflated bytes and fails the read once the budget is spent, so a bomb is never inflated.
+struct Inflated<R> {
+    inner: R,
+    remaining: u64,
+    is_exhausted: bool,
+}
+
+impl<R: Read> Read for Inflated<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if self.remaining == 0 {
+            self.is_exhausted = true;
+            return Err(io::Error::other("the inflated size limit was reached"));
+        }
+        let allowed = buffer
+            .len()
+            .min(usize::try_from(self.remaining).unwrap_or(usize::MAX));
+        let read = self.inner.read(&mut buffer[..allowed])?;
+        self.remaining -= read as u64;
+        Ok(read)
+    }
+}
