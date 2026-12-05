@@ -151,6 +151,22 @@ metrics API must serve.
 Layers are pushed in a single request as large as the layer: the ingress in front of `serve` must
 let one through, `nginx.ingress.kubernetes.io/proxy-body-size: "0"` on ingress-nginx.
 
+### Signals and alerts
+
+`serve` (with the registry on) and `work` export Prometheus metrics at `/metrics`; no sample
+carries a label, so none can carry a credential or a principal's name. With the Prometheus
+Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
+`monitoring.alerts.enabled` adds the recommended rules — what each means, and what to do:
+
+| Alert | Severity | What it means | What to do |
+| --- | --- | --- | --- |
+| `VaubanOutboxFallingBehind` | page | The oldest undelivered outbox event has waited over 15 minutes | Check that `work` runs and reaches PostgreSQL; scale it out, or let `work.autoscaling` do so |
+| `VaubanOutboxParked` | ticket | An event failed every retry and is parked | Read its `failure` in the `outbox` table and fix the cause, then set `parked_at` to null and `attempts` to 0 to redeliver it |
+| `VaubanMaintainFailed` | page | A `maintain` run failed: garbage collection, retention, sessions or the audit partitions | Read the failed Job's log; the next scheduled run retries. Needs kube-state-metrics |
+| `VaubanReadCacheBypassing` | ticket | Over a tenth of reads bypass `serve`'s read cache for 30 minutes | Read `serve`'s log for the disk tier's errors; check `registry.cacheDiskSize` and the node's disk |
+
+Nothing alerts on a full read cache or on its evictions: a full cache is a healthy one.
+
 ## Configuration
 
 Every setting is a flag and an environment variable of the same name; `vauban <command> --help`
