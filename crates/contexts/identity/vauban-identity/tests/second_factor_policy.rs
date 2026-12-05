@@ -118,6 +118,7 @@ async fn install() -> Install {
         PostgresTotpFactors::new(pool.clone()),
         keyring,
         PostgresPasskeys::new(pool.clone()),
+        PostgresRecoveryCodes::new(pool.clone()),
         LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
         PostgresAudit::new(audit.clone()),
     );
@@ -177,6 +178,7 @@ async fn install_where_a_second_factor_is(is_required: bool) -> Install {
         PostgresTotpFactors::new(pool.clone()),
         keyring.clone(),
         PostgresPasskeys::new(pool.clone()),
+        PostgresRecoveryCodes::new(pool.clone()),
         LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
         PostgresAudit::new(audit.clone()),
     )
@@ -621,6 +623,22 @@ async fn enrolling_a_one_time_code_completes_the_session_pending_it() {
 }
 
 #[tokio::test]
+async fn enrolling_a_one_time_code_issues_ten_recovery_codes_shown_this_once() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let (completed, _) = enrolled_by_totp(&install, &name).await;
+    assert_eq!(
+        completed.body["recoveryCodes"].as_array().unwrap().len(),
+        10
+    );
+    let session = completed.cookie.unwrap();
+    assert_eq!(
+        listed_factors(&install, &session).await["recoveryCodesLeft"],
+        10
+    );
+}
+
+#[tokio::test]
 async fn the_enrolment_shows_the_secret_and_where_to_confirm_it() {
     let install = install_where_a_second_factor_is(true).await;
     let name = principal(&install).await;
@@ -826,6 +844,23 @@ async fn enrolling_a_passkey_completes_the_session_pending_it() {
 }
 
 #[tokio::test]
+async fn enrolling_a_passkey_issues_ten_recovery_codes_shown_this_once() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let completed = register_from(&install, &pending, &SoftPasskey::counting(), ORIGIN).await;
+    assert_eq!(
+        completed.body["recoveryCodes"].as_array().unwrap().len(),
+        10
+    );
+    let session = completed.cookie.unwrap();
+    assert_eq!(
+        listed_factors(&install, &session).await["recoveryCodesLeft"],
+        10
+    );
+}
+
+#[tokio::test]
 async fn the_passkey_registration_says_where_to_answer() {
     let install = install_where_a_second_factor_is(true).await;
     let name = principal(&install).await;
@@ -1019,7 +1054,10 @@ async fn a_code_enrolled_from_a_pending_session_is_audited_as_the_principal_writ
     enrolled_by_totp(&install, &name).await;
     assert_eq!(
         own_credentials_of(&install, &name).await,
-        [written_by_itself("totp_enrolled")]
+        [
+            written_by_itself("totp_enrolled"),
+            written_by_itself("recovery_codes_issued")
+        ]
     );
 }
 
@@ -1031,7 +1069,10 @@ async fn a_passkey_enrolled_from_a_pending_session_is_audited_as_the_principal_w
     register_from(&install, &pending, &SoftPasskey::counting(), ORIGIN).await;
     assert_eq!(
         own_credentials_of(&install, &name).await,
-        [written_by_itself("passkey_enrolled")]
+        [
+            written_by_itself("passkey_enrolled"),
+            written_by_itself("recovery_codes_issued")
+        ]
     );
 }
 

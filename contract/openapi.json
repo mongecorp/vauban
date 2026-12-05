@@ -1775,7 +1775,7 @@
         },
         "responses": {
           "201": {
-            "description": "Enrolled and signed in; the cookie is set to a new session",
+            "description": "Enrolled and signed in, with the first recovery codes; the cookie is set to a new session",
             "headers": {
               "Set-Cookie": {
                 "schema": {
@@ -1787,7 +1787,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SessionView"
+                  "$ref": "#/components/schemas/EnrolledSessionView"
                 }
               }
             }
@@ -1957,7 +1957,7 @@
         },
         "responses": {
           "201": {
-            "description": "Enrolled and signed in; the cookie is set to a new session",
+            "description": "Enrolled and signed in, with the first recovery codes; the cookie is set to a new session",
             "headers": {
               "Set-Cookie": {
                 "schema": {
@@ -1969,7 +1969,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SessionView"
+                  "$ref": "#/components/schemas/EnrolledSessionView"
                 }
               }
             }
@@ -2922,6 +2922,31 @@
             "format": "uuid"
           }
         }
+      },
+      "EnrolledSessionView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SessionView"
+          },
+          {
+            "type": "object",
+            "required": [
+              "recoveryCodes"
+            ],
+            "properties": {
+              "recoveryCodes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "example": [
+                  "abcd-efgh-ijkm-npqr"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "The session an enrolment completed, and the ten recovery codes issued with it, shown this once."
       },
       "Health": {
         "type": "object",

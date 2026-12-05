@@ -411,22 +411,23 @@ where
 }
 
 /// What enrolling a second factor in a pending session needs: where pending sessions, sessions,
-/// attempts and factors are kept, the keyring that seals TOTP secrets, and where the enrolment is
+/// attempts, factors and recovery codes are kept, the keyring that seals TOTP secrets, and where the enrolment is
 /// decided and recorded.
-pub struct EnrolmentApi<Q, S, T, F, K, Z, A, C = NoSecondFactors> {
+pub struct EnrolmentApi<Q, S, T, F, K, R, Z, A, C = NoSecondFactors> {
     pending: Q,
     sessions: S,
     throttle: T,
     totp: F,
     keyring: TotpKeyring,
     passkeys: K,
+    recovery_codes: R,
     authorisation: Z,
     audit: A,
     ceremonies: C,
     relying_party: Option<PasskeyRelyingParty>,
 }
 
-impl<Q, S, T, F, K, Z, A> EnrolmentApi<Q, S, T, F, K, Z, A> {
+impl<Q, S, T, F, K, R, Z, A> EnrolmentApi<Q, S, T, F, K, R, Z, A> {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         pending: Q,
@@ -435,6 +436,7 @@ impl<Q, S, T, F, K, Z, A> EnrolmentApi<Q, S, T, F, K, Z, A> {
         totp: F,
         keyring: TotpKeyring,
         passkeys: K,
+        recovery_codes: R,
         authorisation: Z,
         audit: A,
     ) -> Self {
@@ -445,6 +447,7 @@ impl<Q, S, T, F, K, Z, A> EnrolmentApi<Q, S, T, F, K, Z, A> {
             totp,
             keyring,
             passkeys,
+            recovery_codes,
             authorisation,
             audit,
             ceremonies: NoSecondFactors,
@@ -458,7 +461,7 @@ impl<Q, S, T, F, K, Z, A> EnrolmentApi<Q, S, T, F, K, Z, A> {
         self,
         ceremonies: C,
         relying_party: Option<PasskeyRelyingParty>,
-    ) -> EnrolmentApi<Q, S, T, F, K, Z, A, C> {
+    ) -> EnrolmentApi<Q, S, T, F, K, R, Z, A, C> {
         EnrolmentApi {
             pending: self.pending,
             sessions: self.sessions,
@@ -466,6 +469,7 @@ impl<Q, S, T, F, K, Z, A> EnrolmentApi<Q, S, T, F, K, Z, A> {
             totp: self.totp,
             keyring: self.keyring,
             passkeys: self.passkeys,
+            recovery_codes: self.recovery_codes,
             authorisation: self.authorisation,
             audit: self.audit,
             ceremonies,
@@ -475,13 +479,16 @@ impl<Q, S, T, F, K, Z, A> EnrolmentApi<Q, S, T, F, K, Z, A> {
 }
 
 /// The routes a session pending the enrolment of a second factor completes by.
-pub fn enrolment_router<Q, S, T, F, K, Z, A, C>(api: EnrolmentApi<Q, S, T, F, K, Z, A, C>) -> Router
+pub fn enrolment_router<Q, S, T, F, K, R, Z, A, C>(
+    api: EnrolmentApi<Q, S, T, F, K, R, Z, A, C>,
+) -> Router
 where
     Q: PendingSessions + 'static,
     S: Sessions + 'static,
     T: SignInThrottle + 'static,
     F: TotpFactors + 'static,
     K: Passkeys + 'static,
+    R: RecoveryCodes + 'static,
     Z: Authorisation + 'static,
     A: Audit + 'static,
     C: PasskeyCeremonies + 'static,
@@ -489,19 +496,19 @@ where
     Router::new()
         .route(
             session::ENROL_TOTP,
-            post(enrolment::begin_totp::<Q, S, T, F, K, Z, A, C>),
+            post(enrolment::begin_totp::<Q, S, T, F, K, R, Z, A, C>),
         )
         .route(
             enrolment::TOTP_CONFIRMATION,
-            post(enrolment::confirm_totp::<Q, S, T, F, K, Z, A, C>),
+            post(enrolment::confirm_totp::<Q, S, T, F, K, R, Z, A, C>),
         )
         .route(
             session::ENROL_PASSKEY,
-            post(enrolment::begin_passkey::<Q, S, T, F, K, Z, A, C>),
+            post(enrolment::begin_passkey::<Q, S, T, F, K, R, Z, A, C>),
         )
         .route(
             enrolment::PASSKEY_REGISTRATION,
-            post(enrolment::finish_passkey::<Q, S, T, F, K, Z, A, C>),
+            post(enrolment::finish_passkey::<Q, S, T, F, K, R, Z, A, C>),
         )
         .layer(DefaultBodyLimit::max(PASSKEY_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))

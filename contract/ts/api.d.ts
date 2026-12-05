@@ -704,6 +704,15 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        /** @description The session an enrolment completed, and the ten recovery codes issued with it, shown this once. */
+        EnrolledSessionView: components["schemas"]["SessionView"] & {
+            /**
+             * @example [
+             *       "abcd-efgh-ijkm-npqr"
+             *     ]
+             */
+            recoveryCodes: string[];
+        };
         Health: {
             /**
              * @description `ok` when the process is serving. Readiness is a separate route.
@@ -2447,7 +2456,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Enrolled and signed in; the cookie is set to a new session */
+            /** @description Enrolled and signed in, with the first recovery codes; the cookie is set to a new session */
             201: {
                 headers: {
                     /** @description The session cookie: HttpOnly, Secure, SameSite=Lax */
@@ -2455,7 +2464,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SessionView"];
+                    "application/json": components["schemas"]["EnrolledSessionView"];
                 };
             };
             /** @description No session is pending */
@@ -2588,7 +2597,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Enrolled and signed in; the cookie is set to a new session */
+            /** @description Enrolled and signed in, with the first recovery codes; the cookie is set to a new session */
             201: {
                 headers: {
                     /** @description The session cookie: HttpOnly, Secure, SameSite=Lax */
@@ -2596,7 +2605,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SessionView"];
+                    "application/json": components["schemas"]["EnrolledSessionView"];
                 };
             };
             /** @description No session is pending */
