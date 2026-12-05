@@ -4592,6 +4592,7 @@ dependencies = [
 name = "vauban-intel"
 version = "0.1.0"
 dependencies = [
+ "reqwest",
  "serde",
  "serde_json",
  "sqlx",
@@ -4601,6 +4602,7 @@ dependencies = [
  "uuid",
  "vauban-ecosystem",
  "vauban-telemetry",
+ "vauban-tls",
  "zip",
 ]
 

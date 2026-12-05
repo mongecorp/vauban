@@ -46,11 +46,15 @@ spec:
                 - name: VAUBAN_ADVISORY_MIRROR
                   value: /var/lib/vauban/advisories
                 {{- end }}
+                {{- with .Values.maintain.advisories.source }}
+                - name: VAUBAN_ADVISORY_SOURCE
+                  value: {{ . | quote }}
+                {{- end }}
               {{- if .Values.maintain.advisories.feeds }}
               volumeMounts:
                 - name: advisory-mirror
                   mountPath: /var/lib/vauban/advisories
-                  readOnly: true
+                  readOnly: {{ not .Values.maintain.advisories.source }}
               {{- end }}
               securityContext:
                 {{- include "vauban.containerSecurityContext" . | nindent 16 }}
@@ -59,8 +63,13 @@ spec:
           {{- if .Values.maintain.advisories.feeds }}
           volumes:
             - name: advisory-mirror
+              {{- if .Values.maintain.advisories.source }}
+              emptyDir:
+                sizeLimit: {{ .Values.maintain.advisories.downloadSize }}
+              {{- else }}
               persistentVolumeClaim:
                 claimName: {{ required "maintain.advisories.mirrorClaim is required when feeds is set" .Values.maintain.advisories.mirrorClaim }}
                 readOnly: true
+              {{- end }}
           {{- end }}
 {{- end }}

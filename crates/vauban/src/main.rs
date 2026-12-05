@@ -40,6 +40,7 @@ use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity
 use vauban_identity_contract::{Action, Resource};
 use vauban_intel::application::sync_advisories;
 use vauban_intel::infrastructure::mirror::MirrorBundle;
+use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
 use vauban_outbox::Worker;
 use vauban_registry::application::port::{Repositories, RepositoriesError};
@@ -258,6 +259,10 @@ struct AdvisorySettings {
     /// A bundle laid out as OSV publishes its data: `<ecosystem>/all.zip`.
     #[arg(long, env = "VAUBAN_ADVISORY_MIRROR")]
     advisory_mirror: Option<PathBuf>,
+    /// Where OSV serves its data, to download the feeds into the mirror path before importing
+    /// them; unset, the bundle already there is imported.
+    #[arg(long, env = "VAUBAN_ADVISORY_SOURCE")]
+    advisory_source: Option<String>,
 }
 
 /// The keys TOTP secrets are kept encrypted under: read by serve to enrol and verify, by maintain
@@ -900,6 +905,11 @@ async fn sync_advisory_feeds(
         .advisory_mirror
         .as_deref()
         .ok_or("VAUBAN_ADVISORY_MIRROR must be set when VAUBAN_ADVISORY_FEEDS is")?;
+    if let Some(source) = &settings.advisory_source {
+        OsvDownload::new(source.clone())
+            .into_bundle(&settings.advisory_feeds, mirror)
+            .await?;
+    }
     let sets = PostgresAdvisorySets::new(durable.pool().await?);
     let report = sync_advisories(
         &sets,
