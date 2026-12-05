@@ -7,10 +7,30 @@ image:
 imagePullSecrets: []
 
 serve:
+  # Ignored while autoscaling is enabled: the autoscaler sets them.
   replicas: 2
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }
+  # Seconds a stopping pod has to finish its transfers before it is killed: sized to a large
+  # layer over a slow client, about 2 GiB at 10 Mbit/s, not to an API call.
+  terminationGracePeriodSeconds: 1800
+  # Scales serve out on the bytes it sends, never on CPU: every blob goes through it.
+  # The metric is a per-pod rate the cluster's custom metrics API must serve, e.g. a
+  # prometheus-adapter rule over cAdvisor's container_network_transmit_bytes_total.
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    networkMetric:
+      name: container_network_transmit_bytes_per_second
+      # Bytes per second per pod above which another replica is added.
+      averageValue: 100M
+  # How long a web session lives, read by serve to end it and by maintain to purge it. Unset:
+  # eight hours unused, seven days at most.
+  session:
+    idleSeconds: ""
+    absoluteSeconds: ""
   # The prefixes the ingress sends to the backend; every other path is the SPA's.
   pathPrefixes: [/api, /v2]
   # The application role's URL, `vauban_app`. Set, serve answers the web session at /api/session.
@@ -83,6 +103,10 @@ registry:
       secretAccessKeyKey: secret-access-key
   # Bytes of memory the read cache keeps small blobs in; zero runs without it.
   cacheMemorySize: 0
+  # Bytes of node disk the read cache claims at startup; zero runs without it. The cache
+  # volume and serve's ephemeral-storage request and limit are sized from it, so the kubelet
+  # never evicts a pod for a full cache.
+  cacheDiskSize: 0
 
 web:
   repository: vauban-web
@@ -90,6 +114,33 @@ web:
   resources:
     requests: { cpu: 10m, memory: 16Mi }
     limits: { memory: 64Mi }
+
+# Delivers the outbox to the contexts that react to it; runs once serve.databaseSecret is named.
+work:
+  # Ignored while autoscaling is enabled: the autoscaler sets them.
+  replicas: 1
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  # Scales work on its backlog, never on CPU. Both metrics are exported by work at
+  # /metrics and must be served by the cluster's external metrics API, e.g. by a
+  # prometheus-adapter rule over them.
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 4
+    # Undelivered events per replica above which another is added.
+    depthPerReplica: 100
+    # Seconds the oldest undelivered event may wait before another replica is added.
+    oldestAgeSeconds: 300
+
+maintain:
+  # Garbage collection, retention, session purge and audit partitions, once per run; runs while
+  # the registry is enabled. A failed run is not retried: it pages.
+  schedule: "17 * * * *"
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
 
 migrate:
   # The migration role's URL, `vauban_migration`, owner of the schema. The migrations grant to

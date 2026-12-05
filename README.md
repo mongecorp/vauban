@@ -52,7 +52,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `test` | `cargo test --workspace`, then the web unit suite |
 | `e2e` | Playwright: journeys and AXE. Starts its own dev server |
 | `api-spec` · `api-check` | regenerate `contract/`, then fail on drift or a breaking diff |
-| `chart-check` | `helm lint --strict` on the chart, every optional branch on |
+| `chart-check` | `helm lint --strict` on the chart, every optional branch on, then what it renders read back |
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `crate-rules` | the EUPL boundary, and the dependency table below |
 | `conformance` · `airgap-test` | the OCI suite, and serve with egress blocked |
@@ -139,6 +139,15 @@ kubectl -n vauban create secret generic vauban-token-signing \
 kubectl -n vauban create secret generic vauban-s3 \
   --from-literal=access-key-id=… --from-literal=secret-access-key=…
 ```
+
+With the registry on, `maintain` runs on `maintain.schedule` as every role it needs: the three
+database Secrets, the store's, and the TOTP keys if named. A failed run is not retried, so it can
+page. `registry.cacheDiskSize` gives `serve` a disk cache of that many bytes, and sizes its volume
+and its `ephemeral-storage` request and limit to fit. `serve.autoscaling` scales `serve` on the
+bytes each pod sends, never on CPU, from a per-pod metric the cluster's custom metrics API must
+serve. `work` runs once `serve.databaseSecret` is named; `work.autoscaling` scales it on
+`vauban_outbox_depth` and `vauban_outbox_oldest_age_seconds`, which the cluster's external
+metrics API must serve.
 
 Layers are pushed in a single request as large as the layer: the ingress in front of `serve` must
 let one through, `nginx.ingress.kubernetes.io/proxy-body-size: "0"` on ingress-nginx.
@@ -243,7 +252,7 @@ tests/
 ├─ airgap/run.sh         serve with egress blocked, in a namespace with loopback only
 └─ conformance/run.sh    the OCI suite. Turns itself on when /v2/ reaches the contract
 deploy/
-├─ chart/vauban/         own chart, own release, own namespace: serve, web, the migrate hook, ingress
+├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress
 └─ local/                compose: PostgreSQL + Garage (S3), and the three database roles
 justfile                 every gate. CI invokes these recipes and adds no logic of its own
 deny.toml                the licence boundary, as cargo-deny reads it

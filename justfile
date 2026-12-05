@@ -59,6 +59,7 @@ api-check: api-spec
 
 chart-check:
     helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml
+    ./tests/chart/run.sh
 
 # ── the architecture checks ────────────────────────────────────────────
 licence-check:
