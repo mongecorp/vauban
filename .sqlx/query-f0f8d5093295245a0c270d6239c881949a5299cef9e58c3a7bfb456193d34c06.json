@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO denial (ref, rule, rule_author, rule_modified_at)\n                 VALUES ($1, $2, $3, $4) ON CONFLICT (ref) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f0f8d5093295245a0c270d6239c881949a5299cef9e58c3a7bfb456193d34c06"
+}
