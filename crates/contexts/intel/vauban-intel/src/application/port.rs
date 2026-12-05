@@ -40,3 +40,18 @@ pub enum AdvisorySetsError {
     #[error("the advisories are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
+
+/// Records in a feed's own words, a batch at a time.
+pub type Batches<'a> = Box<dyn Iterator<Item = Result<Vec<Vec<u8>>, FeedError>> + Send + 'a>;
+
+/// Where a feed's records are read from: a mirror bundle, or the feed itself.
+pub trait FeedSource: Send + Sync {
+    /// Every record `feed` publishes.
+    fn records(&self, feed: &str) -> Result<Batches<'_>, FeedError>;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum FeedError {
+    #[error("feed `{feed}` is unreadable: {reason}")]
+    Unreadable { feed: String, reason: String },
+}
