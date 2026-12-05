@@ -52,6 +52,15 @@ expect "maintain purges sessions by the lifetime serve ends them by" \
   "$(env "$maintain" VAUBAN_SESSION_IDLE_SECONDS) | .value" 3600
 expect "serve ends sessions by the same lifetime" \
   "$(env "$serve" VAUBAN_SESSION_IDLE_SECONDS) | .value" 3600
+expect "maintain syncs the configured advisory feeds" \
+  "$(env "$maintain" VAUBAN_ADVISORY_FEEDS) | .value" "Debian,Alpine,npm,Maven"
+expect "maintain reads the mirror bundle from its claim" \
+  "$maintain | .volumes[] | select(.name == \"advisory-mirror\") | .persistentVolumeClaim.claimName" vauban-advisory-mirror
+expect "maintain cannot write to the mirror bundle" \
+  "$maintain | .containers[0].volumeMounts[] | select(.name == \"advisory-mirror\") | .readOnly" true
+expect "maintain mounts no mirror without feeds" "$maintain | .volumes" null --set maintain.advisories.feeds=null
+refuses "maintain needs a mirror to sync feeds from" "maintain.advisories.mirrorClaim is required" \
+  --set maintain.advisories.mirrorClaim=
 expect "maintain has nothing to collect while the registry is off" \
   'select(.kind == "CronJob") | .kind' "" --set registry.enabled=false
 

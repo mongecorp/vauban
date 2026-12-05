@@ -141,6 +141,13 @@ maintain:
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }
+  # Advisory feeds (VFR-11), brought to the vintage of a mirror bundle each run (SAD §7.8).
+  advisories:
+    # The feeds to sync, as OSV names its ecosystems: Debian, Alpine, npm, Maven. Empty: none.
+    feeds: []
+    # The PersistentVolumeClaim holding the bundle, laid out as OSV publishes its data:
+    # `<ecosystem>/all.zip`. Required when feeds is set; mounted read-only.
+    mirrorClaim: ""
 
 migrate:
   # The migration role's URL, `vauban_migration`, owner of the schema. The migrations grant to

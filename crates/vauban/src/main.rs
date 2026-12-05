@@ -7,6 +7,7 @@ use axum::Router;
 use clap::Parser;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use time::OffsetDateTime;
 use tokio::signal::unix::{SignalKind, signal};
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
@@ -37,6 +38,9 @@ use vauban_identity::infrastructure::postgres::{
 };
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
+use vauban_intel::application::sync_advisories;
+use vauban_intel::infrastructure::mirror::MirrorBundle;
+use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
 use vauban_outbox::Worker;
 use vauban_registry::application::port::{Repositories, RepositoriesError};
 use vauban_registry::application::{apply_retention, declare_repositories};
@@ -91,6 +95,8 @@ enum Cmd {
         lifetime: LifetimeSettings,
         #[command(flatten)]
         totp: TotpSettings,
+        #[command(flatten)]
+        advisories: AdvisorySettings,
     },
     /// Helm hook Job: forward-only migrations.
     Migrate {
@@ -243,6 +249,17 @@ impl ProviderSettings {
     }
 }
 
+/// Advisory feeds (VFR-11), brought to the vintage of a mirror bundle (SAD §7.8).
+#[derive(clap::Args)]
+struct AdvisorySettings {
+    /// The feeds to sync, as OSV names its ecosystems, comma-separated; unset, none is.
+    #[arg(long, env = "VAUBAN_ADVISORY_FEEDS", value_delimiter = ',')]
+    advisory_feeds: Vec<String>,
+    /// A bundle laid out as OSV publishes its data: `<ecosystem>/all.zip`.
+    #[arg(long, env = "VAUBAN_ADVISORY_MIRROR")]
+    advisory_mirror: Option<PathBuf>,
+}
+
 /// The keys TOTP secrets are kept encrypted under: read by serve to enrol and verify, by maintain
 /// to reseal under the newest (SAD §4.6.7).
 #[derive(clap::Args)]
@@ -352,11 +369,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             audit,
             lifetime,
             totp,
+            advisories,
         } => {
             keep_audit_partitions(&audit).await?;
             tidy_sign_in(&durable, &lifetime).await?;
             reseal_totp(&durable, &totp).await?;
             apply_repository_retention(&durable, &audit).await?;
+            sync_advisory_feeds(&durable, &advisories).await?;
             maintain(durable, Duration::from_secs(gc_grace_seconds)).await
         }
         Cmd::Migrate { database_url } => migrate(&database_url).await,
@@ -870,6 +889,32 @@ async fn tidy_sign_in(
 }
 
 /// Reseals every TOTP secret under the newest key, so an older key can leave the ring.
+async fn sync_advisory_feeds(
+    durable: &DurableSettings,
+    settings: &AdvisorySettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if settings.advisory_feeds.is_empty() {
+        return Ok(());
+    }
+    let mirror = settings
+        .advisory_mirror
+        .as_deref()
+        .ok_or("VAUBAN_ADVISORY_MIRROR must be set when VAUBAN_ADVISORY_FEEDS is")?;
+    let sets = PostgresAdvisorySets::new(durable.pool().await?);
+    let report = sync_advisories(
+        &sets,
+        &MirrorBundle::new(mirror),
+        &settings.advisory_feeds,
+        OffsetDateTime::now_utc(),
+    )
+    .await?;
+    println!(
+        "vauban maintain: advisory set {} current, {} records were not OSV",
+        report.advisory_set, report.rejected
+    );
+    Ok(())
+}
+
 async fn reseal_totp(
     durable: &DurableSettings,
     totp: &TotpSettings,
