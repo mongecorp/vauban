@@ -11,7 +11,12 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+sqlx.workspace = true
 thiserror.workspace = true
 time = { version = "0.3", features = ["serde", "parsing", "macros"] }
 vauban-ecosystem.workspace = true
 vauban-telemetry.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true }
+uuid.workspace = true

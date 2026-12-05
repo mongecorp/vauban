@@ -1,0 +1,135 @@
+use sqlx::PgPool;
+use time::OffsetDateTime;
+use time::macros::datetime;
+use tokio::sync::Mutex;
+use uuid::Uuid;
+use vauban_intel::application::port::AdvisorySets;
+use vauban_intel::domain::Advisory;
+use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
+
+const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+const REFRESHED_AT: OffsetDateTime = datetime!(2026-12-05 12:00 UTC);
+
+/// The advisory set is one for the whole install, so these tests take turns.
+static THE_ADVISORY_SET: Mutex<()> = Mutex::const_new(());
+
+async fn pool() -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+fn new_feed() -> String {
+    format!("test:{}", Uuid::now_v7().simple())
+}
+
+fn osv(id: &str, modified: &str, fixed: &str) -> Advisory {
+    let json = format!(
+        r#"{{ "id": "{id}", "modified": "{modified}",
+              "affected": [{{ "package": {{ "ecosystem": "npm", "name": "left-pad" }},
+                              "ranges": [{{ "type": "SEMVER",
+                                            "events": [{{ "introduced": "0" }}, {{ "fixed": "{fixed}" }}] }}] }}] }}"#
+    );
+    Advisory::from_osv(json.as_bytes()).expect("an OSV record")
+}
+
+async fn fixed_versions_kept(pool: &PgPool, feed: &str, id: &str) -> Vec<Option<String>> {
+    sqlx::query_scalar("SELECT fixed FROM advisory_range WHERE feed = $1 AND advisory_id = $2")
+        .bind(feed)
+        .bind(id)
+        .fetch_all(pool)
+        .await
+        .expect("ranges are readable")
+}
+
+#[tokio::test]
+async fn a_sync_that_changes_advisories_commits_the_next_advisory_set() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let sets = PostgresAdvisorySets::new(pool().await);
+    let committed = sets.current().await.unwrap();
+    let feed = new_feed();
+    let set = sets.open().await.unwrap();
+    sets.record(set, &feed, &[osv("OSV-1", "2026-11-30T10:00:00Z", "1.0.1")])
+        .await
+        .unwrap();
+    assert_eq!(sets.commit(set).await.unwrap(), committed + 1);
+}
+
+#[tokio::test]
+async fn a_sync_that_changes_nothing_keeps_the_advisory_set() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let sets = PostgresAdvisorySets::new(pool().await);
+    let feed = new_feed();
+    let advisory = osv("OSV-1", "2026-11-30T10:00:00Z", "1.0.1");
+    let first = sets.open().await.unwrap();
+    sets.record(first, &feed, std::slice::from_ref(&advisory))
+        .await
+        .unwrap();
+    let committed = sets.commit(first).await.unwrap();
+    let second = sets.open().await.unwrap();
+    sets.record(second, &feed, &[advisory]).await.unwrap();
+    assert_eq!(sets.commit(second).await.unwrap(), committed);
+}
+
+#[tokio::test]
+async fn an_advisory_the_feed_modified_since_replaces_its_ranges() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let sets = PostgresAdvisorySets::new(pool.clone());
+    let feed = new_feed();
+    let set = sets.open().await.unwrap();
+    sets.record(set, &feed, &[osv("OSV-1", "2026-11-30T10:00:00Z", "1.0.1")])
+        .await
+        .unwrap();
+    sets.record(set, &feed, &[osv("OSV-1", "2026-12-01T10:00:00Z", "1.0.2")])
+        .await
+        .unwrap();
+    assert_eq!(
+        fixed_versions_kept(&pool, &feed, "OSV-1").await,
+        vec![Some("1.0.2".to_owned())]
+    );
+}
+
+#[tokio::test]
+async fn an_advisory_not_modified_since_is_left_as_kept() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let sets = PostgresAdvisorySets::new(pool().await);
+    let feed = new_feed();
+    let advisory = osv("OSV-1", "2026-11-30T10:00:00Z", "1.0.1");
+    let set = sets.open().await.unwrap();
+    sets.record(set, &feed, std::slice::from_ref(&advisory))
+        .await
+        .unwrap();
+    assert_eq!(sets.record(set, &feed, &[advisory]).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn an_interrupted_sync_resumes_in_the_set_it_opened() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let sets = PostgresAdvisorySets::new(pool().await);
+    let feed = new_feed();
+    let interrupted = sets.open().await.unwrap();
+    sets.record(
+        interrupted,
+        &feed,
+        &[osv("OSV-1", "2026-11-30T10:00:00Z", "1.0.1")],
+    )
+    .await
+    .unwrap();
+    let resumed = sets.open().await.unwrap();
+    sets.commit(resumed).await.unwrap();
+    assert_eq!(resumed, interrupted);
+}
+
+#[tokio::test]
+async fn records_when_a_feed_was_last_refreshed() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let sets = PostgresAdvisorySets::new(pool().await);
+    let feed = new_feed();
+    sets.refreshed(&feed, REFRESHED_AT).await.unwrap();
+    assert_eq!(
+        sets.last_refreshed(&feed).await.unwrap(),
+        Some(REFRESHED_AT)
+    );
+}
