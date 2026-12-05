@@ -59,6 +59,7 @@ api-check: api-spec
 
 chart-check:
     helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml
+    ./tests/chart/run.sh
 
 # ── the architecture checks ────────────────────────────────────────────
 licence-check:
@@ -104,6 +105,10 @@ provider-journey:
 
 airgap-test:
     ./tests/airgap/run.sh
+
+# The durable store's suite against one S3 implementation: rustfs, or external (VAUBAN_TEST_S3_*).
+s3-compat implementation:
+    ./tests/s3-compat/run.sh {{ implementation }}
 
 # The read cache under sustained push and pull; given a namespace, no serve pod evicted.
 soak url seconds namespace="":
