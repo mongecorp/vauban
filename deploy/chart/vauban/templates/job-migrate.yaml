@@ -29,5 +29,8 @@ spec:
                 secretKeyRef:
                   name: {{ required "migrate.databaseSecret.name must name the Secret holding the migration role's URL" .Values.migrate.databaseSecret.name }}
                   key: {{ .Values.migrate.databaseSecret.key }}
+            {{- if .Values.registry.enabled }}
+            {{- include "vauban.durableStoreEnv" . | nindent 12 }}
+            {{- end }}
           securityContext:
             {{- include "vauban.containerSecurityContext" . | nindent 12 }}

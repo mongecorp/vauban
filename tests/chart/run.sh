@@ -101,4 +101,10 @@ expect "work scales out on the age of the oldest undelivered event" \
 expect "the autoscaler alone sets work's replicas" \
   'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .spec.replicas' null
 
+migrate='select(.kind == "Job" and .metadata.name == "vauban-migrate") | .spec.template.spec'
+expect "the migrate hook's preflight reaches the durable store" \
+  "$(env "$migrate" VAUBAN_S3_BUCKET) | .value" vauban
+expect "the migrate hook checks no store while the registry is off" \
+  "$(env "$migrate" VAUBAN_S3_BUCKET) | .value" "" --set registry.enabled=false
+
 exit $((failures > 0))
