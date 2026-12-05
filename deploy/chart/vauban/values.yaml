@@ -11,6 +11,9 @@ serve:
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }
+  # Seconds a stopping pod has to finish its transfers before it is killed: sized to a large
+  # layer over a slow client, about 2 GiB at 10 Mbit/s, not to an API call (SAD §7.6).
+  terminationGracePeriodSeconds: 1800
   # How long a web session lives, read by serve to end it and by maintain to purge it. Unset:
   # eight hours unused, seven days at most.
   session:
