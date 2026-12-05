@@ -6,8 +6,8 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{DateTime, TimeDelta, Utc};
 use openidconnect::core::{
-    CoreAuthenticationFlow, CoreClient, CoreIdToken, CoreIdTokenClaims, CoreIdTokenVerifier,
-    CoreJwsSigningAlgorithm, CoreProviderMetadata,
+    CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreIdToken, CoreIdTokenClaims,
+    CoreIdTokenVerifier, CoreJwsSigningAlgorithm, CoreProviderMetadata,
 };
 use openidconnect::{
     AuthorizationCode, ClaimsVerificationError, ClientId, ClientSecret, CsrfToken, IssuerUrl,
@@ -163,19 +163,26 @@ fn is_within_skew(time: DateTime<Utc>) -> bool {
 }
 
 impl IdentityProvider for OpenIdProvider {
-    async fn authorisation_url(&self, sign_in: &ProviderSignIn) -> Result<String, ProviderError> {
+    async fn authorisation_url(
+        &self,
+        sign_in: &ProviderSignIn,
+        is_reauthentication: bool,
+    ) -> Result<String, ProviderError> {
         let client = self.client(self.metadata().await?);
         let verifier = PkceCodeVerifier::new(sign_in.pkce_verifier.clone());
         let (state, nonce) = (sign_in.state.clone(), sign_in.nonce.clone());
-        let (url, _, _) = client
+        let mut request = client
             .authorize_url(
                 CoreAuthenticationFlow::AuthorizationCode,
                 move || CsrfToken::new(state),
                 move || Nonce::new(nonce),
             )
             .add_scope(Scope::new("profile".to_owned()))
-            .set_pkce_challenge(PkceCodeChallenge::from_code_verifier_sha256(&verifier))
-            .url();
+            .set_pkce_challenge(PkceCodeChallenge::from_code_verifier_sha256(&verifier));
+        if is_reauthentication {
+            request = request.add_prompt(CoreAuthPrompt::Login);
+        }
+        let (url, _, _) = request.url();
         Ok(url.to_string())
     }
 

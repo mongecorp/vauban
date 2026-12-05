@@ -14,10 +14,10 @@ use vauban_identity_contract::{Audit, Authorisation};
 
 use super::passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
 use super::session::{Affordance, Problem, throttled};
-use super::{SecondFactorsApi, cookie};
+use super::{SecondFactorsApi, cookie, provider_sign_in};
 use crate::application::{
     self, FreshProof, FreshProofCheck, HeldSession, OwnCredentials, PasskeyCeremonies,
-    PasskeyCeremony, PasskeyEnrolmentError, Passkeys, ProofError, RecoveryCodes,
+    PasskeyCeremony, PasskeyEnrolmentError, Passkeys, ProofError, Proofs, RecoveryCodes,
     RecoveryCodesError, SecondFactorPolicy, SecondStepError, Sessions, SignInThrottle,
     TotpEnrolmentError, TotpFactors,
 };
@@ -37,6 +37,7 @@ pub const PASSKEY: &str = "/api/second-factors/passkeys/{id}";
 pub const PASSKEY_NAME: &str = "/api/second-factors/passkeys/{id}/name";
 pub const PASSKEY_PROOF_CHALLENGE: &str = "/api/second-factors/passkey-proof-challenge";
 pub const PASSKEY_PROOF: &str = "/api/second-factors/passkey-proof";
+pub const SESSION_PROOF: &str = "/api/session/proof";
 
 /// The second-factor routes' state, as every request shares it.
 type Shared<S, F, Z, A, R, T, P, C, X> = State<Arc<SecondFactorsApi<S, F, Z, A, R, T, P, C, X>>>;
@@ -146,6 +147,12 @@ pub struct ProofAffordances {
     /// offered to a principal holding a passkey.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prove_with_passkey: Option<Affordance>,
+    /// The password, posted as proof; offered to a local principal holding no second factor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prove_with_password: Option<Affordance>,
+    /// A sign-in at the identity provider, asked again; offered to a provider principal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prove_with_provider: Option<Affordance>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -296,6 +303,8 @@ fn unproven(error: ProofError, retried: Affordance) -> Response {
                     prove_with_passkey: held
                         .passkey
                         .then(|| Affordance::post(PASSKEY_PROOF_CHALLENGE)),
+                    prove_with_password: None,
+                    prove_with_provider: None,
                 },
             })),
         )
@@ -303,6 +312,31 @@ fn unproven(error: ProofError, retried: Affordance) -> Response {
         ProofError::Throttled(wait) => throttled(wait),
         ProofError::Store(_) => unavailable().into_response(),
     }
+}
+
+/// The answer to an action refused until the session is proven afresh (SAD VADR-035), offering
+/// what proves it; the action is then sent again.
+pub(super) fn fresh_proof_required(proofs: Proofs) -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        [(header::CONTENT_TYPE, "application/problem+json")],
+        Json(ProofRequiredView {
+            kind: "urn:vauban:problem:second-factor-proof-required".to_owned(),
+            detail: "Prove it is you again to do this.",
+            status: StatusCode::FORBIDDEN.as_u16(),
+            affordances: ProofAffordances {
+                prove_with_totp: proofs.totp.then(|| Affordance::post(SESSION_PROOF)),
+                prove_with_passkey: proofs
+                    .passkey
+                    .then(|| Affordance::post(PASSKEY_PROOF_CHALLENGE)),
+                prove_with_password: proofs.password.then(|| Affordance::post(SESSION_PROOF)),
+                prove_with_provider: proofs
+                    .provider
+                    .then(|| Affordance::get(format!("{}?prompt=login", provider_sign_in::PATH))),
+            },
+        }),
+    )
+        .into_response()
 }
 
 fn epoch_seconds(at: SystemTime) -> u64 {
