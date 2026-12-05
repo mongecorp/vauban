@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM advisory_range WHERE feed = $1 AND advisory_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9df8a39e4cd53588a29e03622d1bb9bfd4af218da232f5933c4b89e69c8fe1f5"
+}
