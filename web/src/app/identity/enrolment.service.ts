@@ -1,7 +1,7 @@
 import { computed, inject, Injectable } from '@angular/core';
 import { components } from '@contract';
 import { Session } from '@core/session/session';
-import { PASSKEYS } from './passkeys';
+import { PASSKEYS } from '@core/passkeys/passkeys';
 import { PASSKEY_SILENT, SecondStep, Step } from './second-step.service';
 
 type Affordance = components['schemas']['Affordance'];
