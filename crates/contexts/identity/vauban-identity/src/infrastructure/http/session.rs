@@ -283,10 +283,18 @@ fn pending_view(status: StatusCode, held: HeldFactorKinds) -> Response {
 }
 
 pub(super) fn signed_in(signed_in: SignedIn) -> Response {
+    signed_in_with(signed_in, |view| view)
+}
+
+/// Signed in, the session set in the cookie and answered as `answer` shapes its view.
+pub(super) fn signed_in_with<B: Serialize>(
+    signed_in: SignedIn,
+    answer: impl FnOnce(SessionView) -> B,
+) -> Response {
     (
         StatusCode::CREATED,
         [(header::SET_COOKIE, cookie::set(&signed_in.secret))],
-        Json(view(signed_in.principal)),
+        Json(answer(view(signed_in.principal))),
     )
         .into_response()
 }

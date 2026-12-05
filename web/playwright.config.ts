@@ -4,6 +4,9 @@ import { SIGNED_IN } from './e2e/principal';
 const PORT = 4200;
 const BASE_URL = process.env.VAUBAN_URL ?? `http://localhost:${PORT}`;
 
+const DESKTOP = { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } };
+const NARROW = { ...devices['Desktop Chrome'], viewport: { width: 1024, height: 800 } };
+
 export default defineConfig({
   testDir: './e2e',
   testIgnore: 'provider/**',
@@ -21,20 +24,35 @@ export default defineConfig({
     {
       name: 'desktop',
       dependencies: ['signed-in'],
-      use: {
-        ...devices['Desktop Chrome'],
-        viewport: { width: 1280, height: 900 },
-        storageState: SIGNED_IN,
-      },
+      testIgnore: ['provider/**', 'required/**'],
+      use: { ...DESKTOP, storageState: SIGNED_IN },
     },
     {
       name: 'narrow',
       dependencies: ['signed-in'],
-      use: {
-        ...devices['Desktop Chrome'],
-        viewport: { width: 1024, height: 800 },
-        storageState: SIGNED_IN,
-      },
+      testIgnore: ['provider/**', 'required/**'],
+      use: { ...NARROW, storageState: SIGNED_IN },
+    },
+    // A second factor required of every principal changes what the bootstrap principal's own
+    // sign-in meets, so these run once the others are done, and the teardown undoes it.
+    {
+      name: 'require-second-factors',
+      dependencies: ['desktop', 'narrow'],
+      testMatch: 'required/require.setup.ts',
+      teardown: 'leave-second-factors-to-each',
+    },
+    { name: 'leave-second-factors-to-each', testMatch: 'required/leave.teardown.ts' },
+    {
+      name: 'required-desktop',
+      dependencies: ['require-second-factors'],
+      testMatch: 'required/**/*.spec.ts',
+      use: DESKTOP,
+    },
+    {
+      name: 'required-narrow',
+      dependencies: ['require-second-factors'],
+      testMatch: 'required/**/*.spec.ts',
+      use: NARROW,
     },
   ],
   webServer: process.env.VAUBAN_URL

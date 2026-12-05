@@ -72,10 +72,6 @@ export class SignIn {
     return this.pending() ? undefined : (problem?.detail ?? UNAVAILABLE);
   }
 
-  signOut(): Promise<void> {
-    return this.session.signOut();
-  }
-
   /** Leaves for the provider: the browser itself goes, not a call. */
   follow(affordance: Affordance): void {
     this.page.assign(affordance.href);

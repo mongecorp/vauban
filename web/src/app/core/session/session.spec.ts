@@ -154,6 +154,22 @@ describe('Session', () => {
     server.expectOne({ method: 'GET', url: '/api/session' }).flush(SIGNED_OUT, UNAUTHORIZED);
   });
 
+  it('is authenticated once the server answers that the second step completed', async () => {
+    await loadedWith(SECOND_FACTOR_DUE, UNAUTHORIZED);
+
+    session.completed(SIGNED_IN);
+
+    expect(session.state()).toEqual({ status: 'authenticated', view: SIGNED_IN });
+  });
+
+  it('completes no session that is not pending', async () => {
+    await loadedWith(SIGNED_OUT, UNAUTHORIZED);
+
+    session.completed(SIGNED_IN);
+
+    expect(session.state()).toEqual({ status: 'anonymous', view: SIGNED_OUT });
+  });
+
   it('keeps nothing in web storage', async () => {
     const local = vi.spyOn(Storage.prototype, 'setItem');
 

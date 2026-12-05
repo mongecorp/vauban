@@ -264,14 +264,14 @@ describe('LoginForm', () => {
     expect(element(fixture).querySelector('a[href="/signup"]')).toBeNull();
   });
 
-  it('while a second factor is due, says what the server says and offers to sign out', async () => {
+  it('asks for the second step while a second factor is due, not for a password', async () => {
     await sessionAnswered(
       {
         type: 'urn:vauban:problem:second-factor-required',
-        detail: 'Enter a code from your authenticator.',
+        detail: 'Prove your second factor, or type a recovery code, to finish signing in.',
         status: 401,
         affordances: {
-          signOut: { method: 'DELETE', href: '/api/session/offered-sign-out' },
+          signOut: { method: 'DELETE', href: '/api/session' },
           useRecoveryCode: { method: 'POST', href: '/api/session/recovery-code' },
         },
       },
@@ -280,14 +280,62 @@ describe('LoginForm', () => {
     const fixture = TestBed.createComponent(LoginForm);
     fixture.detectChanges();
 
-    expect(element(fixture).textContent).toContain('Enter a code from your authenticator.');
-    expect(element(fixture).querySelector('form')).toBeNull();
-    Array.from(element(fixture).querySelectorAll('button'))
-      .find((button) => button.textContent?.includes('Sign out'))!
-      .click();
-    TestBed.inject(HttpTestingController)
-      .expectOne({ method: 'DELETE', url: '/api/session/offered-sign-out' })
-      .flush(null, { status: 204, statusText: 'No Content' });
+    expect(element(fixture).querySelector('vb-second-step-form #recovery-code')).not.toBeNull();
+    expect(element(fixture).querySelector('#password')).toBeNull();
+  });
+
+  it('asks to enrol a second factor while the install requires one, not for a password', async () => {
+    await sessionAnswered(
+      {
+        type: 'urn:vauban:problem:second-factor-enrolment-required',
+        detail: 'This install requires a second factor. Enrol one to finish signing in.',
+        status: 401,
+        affordances: {
+          signOut: { method: 'DELETE', href: '/api/session' },
+          enrolTotp: { method: 'POST', href: '/api/session/enrolment/totp' },
+          enrolPasskey: { method: 'POST', href: '/api/session/enrolment/passkey' },
+        },
+      },
+      UNAUTHORIZED,
+    );
+    const fixture = TestBed.createComponent(LoginForm);
+    fixture.detectChanges();
+
+    expect(element(fixture).querySelector('vb-enrolment-form h1')?.textContent).toContain(
+      'Set up a second factor',
+    );
+    expect(element(fixture).querySelector('#password')).toBeNull();
+  });
+
+  it('says why the second step ended when it sends the person back to the password', async () => {
+    await sessionAnswered(
+      {
+        type: 'urn:vauban:problem:second-factor-required',
+        detail: 'Prove your second factor, or type a recovery code, to finish signing in.',
+        status: 401,
+        affordances: {
+          signOut: { method: 'DELETE', href: '/api/session' },
+          useRecoveryCode: { method: 'POST', href: '/api/session/recovery-code' },
+        },
+      },
+      UNAUTHORIZED,
+    );
+    const fixture = TestBed.createComponent(LoginForm);
+    fixture.detectChanges();
+    const field = element(fixture).querySelector<HTMLInputElement>('#recovery-code')!;
+    field.value = 'abcd-efgh-ijkm-npqr';
+    field.dispatchEvent(new Event('input'));
+    field.closest('form')!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    await fixture.whenStable();
+    TestBed.inject(HttpTestingController).expectOne('/api/session/recovery-code').flush(
+      {
+        type: 'urn:vauban:problem:sign-in-throttled',
+        detail: 'Too many attempts. Wait before trying again.',
+        status: 429,
+      },
+      { status: 429, statusText: 'Too Many Requests' },
+    );
+    await settled(fixture);
     TestBed.inject(HttpTestingController)
       .expectOne({ method: 'GET', url: '/api/session' })
       .flush(
@@ -301,7 +349,8 @@ describe('LoginForm', () => {
       );
     await settled(fixture);
 
-    expect(element(fixture).querySelector('form')).not.toBeNull();
+    expect(element(fixture).querySelector('#password')).not.toBeNull();
+    expect(refusal(fixture)).toBe('Too many attempts. Wait before trying again.');
   });
 
   it('says signing in is unavailable when the server answers no problem', async () => {

@@ -9,6 +9,14 @@ pub struct OwnCredentials<'a, Z, A> {
     pub audit: &'a A,
 }
 
+impl<Z, A> Clone for OwnCredentials<'_, Z, A> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<Z, A> Copy for OwnCredentials<'_, Z, A> {}
+
 #[derive(Debug, thiserror::Error)]
 pub enum OwnCredentialsError {
     #[error(transparent)]
