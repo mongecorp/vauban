@@ -912,6 +912,92 @@
         }
       }
     },
+    "/api/second-factors/passkeys/{id}/name": {
+      "put": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Names one of the caller's passkeys.",
+        "operationId": "rename_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The passkey",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FactorNameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Named"
+          },
+          "400": {
+            "description": "The body is not a name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request came from another origin, or the principal's second factors are its identity provider's",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The caller holds no passkey by that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name is empty, too long or holds a control character",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/second-factors/recovery-codes": {
       "post": {
         "tags": [
@@ -1246,6 +1332,92 @@
           },
           "422": {
             "description": "The code is not right",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/second-factors/totp/{id}/name": {
+      "put": {
+        "tags": [
+          "second-factors"
+        ],
+        "summary": "Names one of the caller's TOTP factors.",
+        "operationId": "rename_totp",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The factor",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FactorNameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Named"
+          },
+          "400": {
+            "description": "The body is not a name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request came from another origin, or the principal's second factors are its identity provider's",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The caller holds no factor by that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name is empty, too long or holds a control character",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2958,6 +3130,19 @@
         ],
         "description": "The session an enrolment completed, and the ten recovery codes issued with it, shown this once."
       },
+      "FactorNameBody": {
+        "type": "object",
+        "description": "The name a principal gives one of its second factors.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Work laptop"
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "required": [
@@ -3179,10 +3364,11 @@
       },
       "PasskeyView": {
         "type": "object",
-        "description": "An enrolled passkey: never more than when it was enrolled.",
+        "description": "An enrolled passkey: never more than its name and when it was enrolled.",
         "required": [
           "id",
           "enrolledAt",
+          "rename",
           "remove"
         ],
         "properties": {
@@ -3196,7 +3382,16 @@
             "type": "string",
             "format": "uuid"
           },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "remove": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "rename": {
             "$ref": "#/components/schemas/Affordance"
           }
         }
@@ -3877,6 +4072,7 @@
         "required": [
           "id",
           "enrolledAt",
+          "rename",
           "remove"
         ],
         "properties": {
@@ -3890,7 +4086,16 @@
             "type": "string",
             "format": "uuid"
           },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "remove": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "rename": {
             "$ref": "#/components/schemas/Affordance"
           }
         }

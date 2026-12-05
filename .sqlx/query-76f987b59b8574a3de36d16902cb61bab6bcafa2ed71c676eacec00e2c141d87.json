@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, key_id, sealed_secret, last_used_step, EXTRACT(EPOCH FROM enrolled_at)::float8 AS \"enrolled_at!\"\n               FROM totp_factor WHERE principal_id = $1 AND enrolled_at IS NOT NULL\n               ORDER BY enrolled_at",
+  "query": "SELECT id, name, key_id, sealed_secret, last_used_step, EXTRACT(EPOCH FROM enrolled_at)::float8 AS \"enrolled_at!\"\n               FROM totp_factor WHERE principal_id = $1 AND enrolled_at IS NOT NULL\n               ORDER BY enrolled_at",
   "describe": {
     "columns": [
       {
@@ -16,6 +16,17 @@
       },
       {
         "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "totp_factor",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "key_id",
         "type_info": "Text",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "sealed_secret",
         "type_info": "Bytea",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "last_used_step",
         "type_info": "Int8",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "enrolled_at!",
         "type_info": "Float8",
         "origin": "Expression"
@@ -61,11 +72,12 @@
     },
     "nullable": [
       false,
+      true,
       false,
       false,
       true,
       null
     ]
   },
-  "hash": "e7ffd16ca02f6179b166a2bc58a7762f35ed0b6a11484ce2750ca0ed1e930138"
+  "hash": "76f987b59b8574a3de36d16902cb61bab6bcafa2ed71c676eacec00e2c141d87"
 }

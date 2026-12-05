@@ -5,10 +5,10 @@ use vauban_identity_contract::{PrincipalId, Resource};
 
 use super::SignedInPrincipal;
 use crate::domain::{
-    ExternalIdentity, Grant, InvitationHash, Passkey, Password, PasswordHash, PrincipalName,
-    ProviderClaims, ProviderSignIn, ProviderStateHash, RecoveryCodeHash, SealedTotpSecret,
-    SessionHash, SessionLifetime, ThrottleKey, ThrottlePolicy, TimeStep, TokenHash, TokenKind,
-    TokenName, TokenScope, TokenTerms,
+    ExternalIdentity, FactorName, Grant, InvitationHash, Passkey, Password, PasswordHash,
+    PrincipalName, ProviderClaims, ProviderSignIn, ProviderStateHash, RecoveryCodeHash,
+    SealedTotpSecret, SessionHash, SessionLifetime, ThrottleKey, ThrottlePolicy, TimeStep,
+    TokenHash, TokenKind, TokenName, TokenScope, TokenTerms,
 };
 
 /// Where principals and their password credentials are kept, found by name.
@@ -221,11 +221,20 @@ pub trait Passkeys: Send + Sync {
         principal: PrincipalId,
         id: uuid::Uuid,
     ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+
+    /// Names the principal's passkey of that id; answers whether it held one.
+    fn rename(
+        &self,
+        principal: PrincipalId,
+        id: uuid::Uuid,
+        name: &FactorName,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
 }
 
 #[derive(Debug, Clone)]
 pub struct HeldPasskey {
     pub id: uuid::Uuid,
+    pub name: Option<FactorName>,
     pub passkey: Passkey,
     pub enrolled_at: SystemTime,
 }
@@ -366,6 +375,14 @@ pub trait TotpFactors: Send + Sync {
         factor: uuid::Uuid,
     ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
 
+    /// Names the principal's factor; answers whether it held one.
+    fn rename(
+        &self,
+        principal: PrincipalId,
+        factor: uuid::Uuid,
+        name: &FactorName,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+
     /// Every factor whose secret is sealed under another key than `key_id`.
     fn sealed_under_another_key(
         &self,
@@ -384,6 +401,7 @@ pub trait TotpFactors: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnrolledTotp {
     pub id: uuid::Uuid,
+    pub name: Option<FactorName>,
     pub secret: SealedTotpSecret,
     pub last_used: Option<TimeStep>,
     pub enrolled_at: SystemTime,

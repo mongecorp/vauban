@@ -2130,3 +2130,144 @@ async fn proving_with_a_passkey_is_audited_as_the_principal_writing_its_own_cred
         ]
     );
 }
+
+async fn rename(install: &Install, session: &str, affordance: &Value, name: &str) -> Answer {
+    assert_eq!(affordance["method"], "PUT", "{affordance}");
+    let href = affordance["href"].as_str().expect("an affordance's href");
+    send(
+        install,
+        request("PUT", href, Some(session), Some(json!({ "name": name }))),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_one_time_code_factor_is_listed_unnamed_with_how_to_name_it() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    let enrolled = enrol(&install, &session).await;
+    let listed = list_factors(&install, &session).await;
+    let factor = &listed.body["totp"][0];
+    assert_eq!(factor["name"], Value::Null);
+    assert_eq!(
+        factor["rename"],
+        json!({ "method": "PUT", "href": format!("/api/second-factors/totp/{}/name", enrolled.factor) })
+    );
+}
+
+#[tokio::test]
+async fn a_one_time_code_factor_named_is_listed_by_its_name() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    enrol(&install, &session).await;
+    let listed = list_factors(&install, &session).await;
+    let renamed = rename(
+        &install,
+        &session,
+        &listed.body["totp"][0]["rename"],
+        " Phone ",
+    )
+    .await;
+    assert_eq!(renamed.status, StatusCode::NO_CONTENT, "{}", renamed.body);
+    let listed = list_factors(&install, &session).await;
+    assert_eq!(listed.body["totp"][0]["name"], "Phone");
+}
+
+#[tokio::test]
+async fn a_passkey_named_is_listed_by_its_name() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    enrol_passkey(&install, &session, &SoftPasskey::counting()).await;
+    let listed = list_factors(&install, &session).await;
+    assert_eq!(listed.body["passkeys"][0]["name"], Value::Null);
+    let renamed = rename(
+        &install,
+        &session,
+        &listed.body["passkeys"][0]["rename"],
+        "Work YubiKey",
+    )
+    .await;
+    assert_eq!(renamed.status, StatusCode::NO_CONTENT, "{}", renamed.body);
+    let listed = list_factors(&install, &session).await;
+    assert_eq!(listed.body["passkeys"][0]["name"], "Work YubiKey");
+}
+
+#[tokio::test]
+async fn a_name_of_control_characters_is_refused_and_the_factor_keeps_its_name() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    enrol(&install, &session).await;
+    let listed = list_factors(&install, &session).await;
+    let affordance = listed.body["totp"][0]["rename"].clone();
+    rename(&install, &session, &affordance, "Phone").await;
+    let refused = rename(&install, &session, &affordance, "Pho\nne").await;
+    assert_eq!(
+        refused.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        refused.body
+    );
+    assert_eq!(
+        refused.body["type"],
+        "urn:vauban:problem:factor-name-invalid"
+    );
+    let listed = list_factors(&install, &session).await;
+    assert_eq!(listed.body["totp"][0]["name"], "Phone");
+}
+
+#[tokio::test]
+async fn a_principal_cannot_name_another_s_passkey() {
+    let install = install().await;
+    let owner = signed_in(&install, &principal(&install).await).await;
+    enrol_passkey(&install, &owner, &SoftPasskey::counting()).await;
+    let listed = list_factors(&install, &owner).await;
+    let affordance = listed.body["passkeys"][0]["rename"].clone();
+    let other = signed_in(&install, &principal(&install).await).await;
+    let refused = rename(&install, &other, &affordance, "Mine now").await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND, "{}", refused.body);
+    let listed = list_factors(&install, &owner).await;
+    assert_eq!(listed.body["passkeys"][0]["name"], Value::Null);
+}
+
+#[tokio::test]
+async fn naming_a_factor_is_audited_as_the_principal_writing_its_own_credentials() {
+    let install = install().await;
+    let (name, session, _) = fresh_with_totp_and_passkey(&install).await;
+    let listed = list_factors(&install, &session).await;
+    rename(
+        &install,
+        &session,
+        &listed.body["totp"][0]["rename"],
+        "Phone",
+    )
+    .await;
+    rename(
+        &install,
+        &session,
+        &listed.body["passkeys"][0]["rename"],
+        "Key",
+    )
+    .await;
+    let recorded = audited(&install, &name).await;
+    assert_eq!(
+        recorded[recorded.len() - 2..],
+        [
+            written_by_itself("totp_renamed"),
+            written_by_itself("passkey_renamed")
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_principal_cannot_name_another_s_one_time_code_factor() {
+    let install = install().await;
+    let owner = signed_in(&install, &principal(&install).await).await;
+    enrol(&install, &owner).await;
+    let listed = list_factors(&install, &owner).await;
+    let affordance = listed.body["totp"][0]["rename"].clone();
+    let other = signed_in(&install, &principal(&install).await).await;
+    let refused = rename(&install, &other, &affordance, "Mine now").await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND, "{}", refused.body);
+    let listed = list_factors(&install, &owner).await;
+    assert_eq!(listed.body["totp"][0]["name"], Value::Null);
+}
