@@ -62,6 +62,7 @@ fn read_stanza(stanza: &str, is_status_required: bool) -> Result<Option<Package>
     }
     Ok(Some(Package {
         package_type: PackageType::Deb,
+        namespace: None,
         name,
         version: field("Version").ok_or("no Version field")?,
         architecture: field("Architecture"),
