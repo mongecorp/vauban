@@ -27,11 +27,11 @@ struct Written {
     kept: Kept,
 }
 
-/// A package database is kept whole; an executable, as the reading of the list it embeds.
+/// A package database is kept whole; an executable or a language manifest, as its reading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Kept {
     Database(Vec<u8>),
-    Executable(Reading),
+    Read(Reading),
 }
 
 impl PackageDatabases {
@@ -61,14 +61,14 @@ impl PackageDatabases {
             .take_while(move |(path, _)| path.starts_with(directory))
             .filter_map(|(path, written)| match &written.kept {
                 Kept::Database(contents) => Some((path.as_str(), contents.as_slice())),
-                Kept::Executable(_) => None,
+                Kept::Read(_) => None,
             })
     }
 
     pub fn get(&self, path: &str) -> Option<&[u8]> {
         match &self.files.get(path)?.kept {
             Kept::Database(contents) => Some(contents.as_slice()),
-            Kept::Executable(_) => None,
+            Kept::Read(_) => None,
         }
     }
 
@@ -92,18 +92,19 @@ impl PackageDatabases {
         self.files.insert(path, Written { layer, kept });
     }
 
-    /// Keeps the reading of an executable's embedded list; the entry was applied first.
-    pub fn record_executable(&mut self, layer: usize, path: String, reading: Reading) {
-        let kept = Kept::Executable(reading);
+    /// Keeps the reading of a file read for the components it names; the entry was applied first.
+    pub fn record_reading(&mut self, layer: usize, path: String, reading: Reading) {
+        let kept = Kept::Read(reading);
         self.files.insert(path, Written { layer, kept });
     }
 
-    /// The readings of the executables the layers leave, by path.
-    pub fn executables(&self) -> impl Iterator<Item = &Reading> {
+    /// The readings of the executables and language manifests the layers leave, each with the
+    /// layer that wrote its file.
+    pub fn readings(&self) -> impl Iterator<Item = (usize, &Reading)> {
         self.files
             .values()
             .filter_map(|written| match &written.kept {
-                Kept::Executable(reading) => Some(reading),
+                Kept::Read(reading) => Some((written.layer, reading)),
                 Kept::Database(_) => None,
             })
     }

@@ -11,6 +11,8 @@ pub enum PackageType {
     Rpm,
     Golang,
     Cargo,
+    Npm,
+    Maven,
 }
 
 impl PackageType {
@@ -21,6 +23,8 @@ impl PackageType {
             Self::Rpm => "rpm",
             Self::Golang => "golang",
             Self::Cargo => "cargo",
+            Self::Npm => "npm",
+            Self::Maven => "maven",
         }
     }
 
