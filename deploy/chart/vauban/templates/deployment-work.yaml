@@ -1,0 +1,46 @@
+{{- with .Values.serve.databaseSecret.name }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $.Release.Name }}-work
+  labels:
+    {{- include "vauban.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: work
+spec:
+  {{- if not $.Values.work.autoscaling.enabled }}
+  replicas: {{ $.Values.work.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "vauban.selectorLabels" $ | nindent 6 }}
+      app.kubernetes.io/component: work
+  template:
+    metadata:
+      labels:
+        {{- include "vauban.labels" $ | nindent 8 }}
+        app.kubernetes.io/component: work
+    spec:
+      {{- include "vauban.podDefaults" $ | nindent 6 }}
+      containers:
+        - name: work
+          image: {{ include "vauban.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args: [work]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $.Values.serve.databaseSecret.key }}
+          ports:
+            - name: metrics
+              containerPort: 8080
+          readinessProbe:
+            httpGet: { path: /metrics, port: metrics }
+          livenessProbe:
+            httpGet: { path: /metrics, port: metrics }
+          securityContext:
+            {{- include "vauban.containerSecurityContext" $ | nindent 12 }}
+          resources:
+            {{- toYaml $.Values.work.resources | nindent 12 }}
+{{- end }}

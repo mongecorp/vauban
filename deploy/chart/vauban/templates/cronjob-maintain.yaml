@@ -1,0 +1,47 @@
+{{- if .Values.registry.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-maintain
+  labels:
+    {{- include "vauban.labels" . | nindent 4 }}
+    app.kubernetes.io/component: maintain
+spec:
+  schedule: {{ .Values.maintain.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            {{- include "vauban.labels" . | nindent 12 }}
+            app.kubernetes.io/component: maintain
+        spec:
+          restartPolicy: Never
+          {{- include "vauban.podDefaults" . | nindent 10 }}
+          containers:
+            - name: maintain
+              image: {{ include "vauban.image" . }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              args: [maintain]
+              env:
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.serve.databaseSecret.name }}
+                      key: {{ .Values.serve.databaseSecret.key }}
+                - name: VAUBAN_MIGRATION_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.migrate.databaseSecret.name }}
+                      key: {{ .Values.migrate.databaseSecret.key }}
+                {{- include "vauban.auditDatabaseEnv" . | nindent 16 }}
+                {{- include "vauban.durableStoreEnv" . | nindent 16 }}
+                {{- include "vauban.totpKeysEnv" . | nindent 16 }}
+                {{- include "vauban.sessionEnv" . | nindent 16 }}
+              securityContext:
+                {{- include "vauban.containerSecurityContext" . | nindent 16 }}
+              resources:
+                {{- toYaml .Values.maintain.resources | nindent 16 }}
+{{- end }}
