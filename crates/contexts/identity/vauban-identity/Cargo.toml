@@ -15,7 +15,7 @@ axum.workspace = true
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 getrandom = "0.4"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+reqwest = { version = "0.12", default-features = false }
 hmac = "0.13"
 openidconnect = { version = "=4.1.0", default-features = false, features = ["reqwest"] }
 serde.workspace = true
@@ -34,6 +34,7 @@ utoipa = { version = "6.0.0", features = ["axum_extras", "uuid"] }
 uuid.workspace = true
 vauban-identity-contract.workspace = true
 vauban-telemetry.workspace = true
+vauban-tls.workspace = true
 webauthn-rs = { version = "=0.6.2", features = ["danger-allow-state-serialisation"] }
 
 [dev-dependencies]

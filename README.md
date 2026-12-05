@@ -102,6 +102,11 @@ that creates roles for you (CloudNativePG's managed roles, for instance) can cre
 with their passwords, but not set their `search_path` or grant on the schema: run those
 statements once, as a superuser, after it has.
 
+The URL decides whether the connection is encrypted: `?sslmode=verify-full` checks the server's
+certificate against the image's trusted roots, `?sslmode=require` encrypts without checking it.
+Every TLS connection Vauban opens offers the hybrid post-quantum key exchange X25519MLKEM768
+first, which a PostgreSQL built on OpenSSL 3.5 or later accepts.
+
 Each Secret holds the role's URL under the key `uri`, the chart's default. The operator's
 principal is a second Secret, named in `serve.bootstrapSecret`, with keys `name` and `password`:
 
