@@ -11,6 +11,8 @@ LISTEN="127.0.0.1:8080"
 export VAUBAN_PUBLIC_URL="http://localhost:4200"
 export VAUBAN_BOOTSTRAP_PRINCIPAL="operator"
 export VAUBAN_BOOTSTRAP_PASSWORD="journeys-walk-the-supply-frame"
+# Seals the journeys' TOTP secrets: a local test key, 32 zero bytes.
+export VAUBAN_TOTP_KEYS="journeys=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
 pid=""
 trap '[[ -n ${pid} ]] && kill ${pid} 2>/dev/null || true' EXIT
