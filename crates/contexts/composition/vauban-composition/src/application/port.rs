@@ -3,7 +3,29 @@ use std::io;
 
 use vauban_storage::contract::Digest;
 
-use crate::domain::{Limit, PackageDatabases};
+use crate::domain::{Composition, Limit, PackageDatabases};
+
+/// Reads an image's composition from its layers, in order (VFR-7, VADR-014).
+pub trait ExtractComposition: Send + Sync {
+    fn extract(
+        &self,
+        layers: &[Digest],
+    ) -> impl Future<Output = Result<Composition, ExtractionError>> + Send;
+}
+
+/// The layers could not be read at all: the extraction is retried, never recorded.
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+pub struct ExtractionError(pub TraversalError);
+
+/// Reads `rpmdb.sqlite`'s header blobs, in package order; SQLite needs a file to open.
+pub trait RpmSqlite: Send + Sync {
+    fn header_blobs(
+        &self,
+        database: &[u8],
+        write_ahead_log: Option<&[u8]>,
+    ) -> Result<Vec<Vec<u8>>, String>;
+}
 
 /// Reads an image's layers, in order, down to the package databases they leave (SAD §8.3 T1).
 pub trait LayerTraversal: Send + Sync {
