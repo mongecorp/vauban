@@ -16,7 +16,7 @@ const MANIFEST_TYPES: &str = "application/vnd.oci.image.index.v1+json, \
      application/vnd.docker.distribution.manifest.list.v2+json, \
      application/vnd.docker.distribution.manifest.v2+json";
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct HttpUpstream {
     client: reqwest::Client,
     /// User and password per registry host, from a Docker `config.json`.
@@ -42,6 +42,17 @@ pub enum UpstreamError {
 #[derive(Debug, thiserror::Error)]
 #[error("the Docker config cannot be read: {0}")]
 pub struct DockerConfigError(String);
+
+impl Default for HttpUpstream {
+    fn default() -> Self {
+        Self {
+            client: vauban_tls::http_client()
+                .build()
+                .expect("a client over Vauban's TLS builds"),
+            credentials: HashMap::new(),
+        }
+    }
+}
 
 impl HttpUpstream {
     pub fn new() -> Self {
