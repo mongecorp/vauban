@@ -153,6 +153,23 @@ metrics API must serve.
 Layers are pushed in a single request as large as the layer: the ingress in front of `serve` must
 let one through, `nginx.ingress.kubernetes.io/proxy-body-size: "0"` on ingress-nginx.
 
+### Routing
+
+One edge sends `serve.pathPrefixes` (`/api`, `/v2`) to `serve` and every other path to the SPA:
+the Ingress (`ingress.*`) or, in its place, the Gateway API (`gateway.*`). With `gateway.className`
+the chart brings its own Gateway, terminating TLS with `gateway.tlsSecret`; with
+`gateway.parentRef` it attaches an HTTPRoute to an existing Gateway instead — the core's when
+federated, or a shared one — whose listener then owns TLS. Either edge meets
+[the edge's prerequisites](#the-edge-in-front-of-vauban); with `gateway.parentRef`, that Gateway's.
+
+**Optional: routing blobs by digest.** Each `serve` replica keeps its own read cache, so a hot
+blob is cached on every replica. An edge that hashes on the request path can send each
+blob to one replica, and the fleet's cache becomes the sum of theirs: hash
+`/v2/<name>/blobs/sha256:<digest>` consistently across the `serve` endpoints, with whatever
+consistent-hash load balancing the edge offers on the request path — on ingress-nginx, a second
+Ingress for `/v2` with `nginx.ingress.kubernetes.io/upstream-hash-by: "$request_uri"`. Vauban
+neither needs nor detects it: without it, every replica caches what it serves.
+
 ### The edge in front of Vauban
 
 TLS ends at the ingress, not in Vauban, so three things are the ingress's to provide:
@@ -277,7 +294,7 @@ tests/
 ├─ airgap/run.sh         serve with egress blocked, in a namespace with loopback only
 └─ conformance/run.sh    the OCI suite. Turns itself on when /v2/ reaches the contract
 deploy/
-├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress
+├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress or gateway
 └─ local/                compose: PostgreSQL + Garage (S3), and the three database roles
 justfile                 every gate. CI invokes these recipes and adds no logic of its own
 deny.toml                the licence boundary, as cargo-deny reads it

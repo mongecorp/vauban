@@ -51,8 +51,8 @@ spec:
             {{- include "vauban.totpKeysEnv" $ | nindent 12 }}
             {{- with $.Values.serve.oidc }}
             {{- if .issuer }}
-            {{- if not (and $.Values.ingress.enabled $.Values.ingress.host) }}
-            {{- fail "serve.oidc.issuer needs ingress.enabled and ingress.host: the provider returns the browser there" }}
+            {{- if not (include "vauban.publicHost" $) }}
+            {{- fail "serve.oidc.issuer needs an ingress or a gateway with its host: the provider returns the browser there" }}
             {{- end }}
             - name: VAUBAN_OIDC_ISSUER
               value: {{ .issuer | quote }}
@@ -71,9 +71,9 @@ spec:
             {{- end }}
             {{- end }}
             {{- end }}
-            {{- if and $.Values.ingress.enabled $.Values.ingress.host }}
+            {{- with include "vauban.publicHost" $ }}
             - name: VAUBAN_PUBLIC_URL
-              value: {{ printf "https://%s" $.Values.ingress.host | quote }}
+              value: {{ printf "https://%s" . | quote }}
             {{- end }}
             {{- with $.Values.registry }}
             {{- if or .enabled .auditDatabaseSecret.name }}
