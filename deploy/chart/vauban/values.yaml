@@ -150,6 +150,23 @@ migrate:
     name: ""
     key: uri
 
+# The Gateway API in place of the Ingress: the same split, serve.pathPrefixes to serve and every
+# other path to the SPA. Excludes ingress.enabled. Like the Ingress, the edge passes the SPA's
+# security headers through and adds no second CSP (README, Routing).
+gateway:
+  enabled: false
+  # Also the public URL serve is reached at, https://<host>: passkeys are enrolled for it.
+  host: ""
+  # The chart's own Gateway: its GatewayClass, and the certificate its HTTPS listener presents.
+  className: ""
+  tlsSecret: ""
+  # An existing Gateway to attach to instead — the core's when federated, or an operator's
+  # shared one. Named, the chart creates no Gateway, and that Gateway's listener owns TLS.
+  parentRef:
+    name: ""
+    namespace: ""
+    sectionName: ""
+
 ingress:
   enabled: false
   className: ""

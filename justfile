@@ -59,6 +59,8 @@ api-check: api-spec
 
 chart-check:
     helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml
+    helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml \
+      --values deploy/chart/lint-values-gateway.yaml
     ./tests/chart/run.sh
 
 # ── the architecture checks ────────────────────────────────────────────
