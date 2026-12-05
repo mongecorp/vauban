@@ -68,3 +68,27 @@ fn red_hat_orders_versions_as_rpm_does() {
         Vec::<String>::new()
     );
 }
+
+#[test]
+fn alpine_ranks_a_zero_component_below_a_non_zero_one() {
+    assert_eq!(
+        PackageEcosystem::Alpine.compare_versions("1.0", "1.1"),
+        Ordering::Less
+    );
+}
+
+#[test]
+fn alpine_ranks_a_component_with_more_leading_zeros_lower() {
+    assert_eq!(
+        PackageEcosystem::Alpine.compare_versions("1.005", "1.05"),
+        Ordering::Less
+    );
+}
+
+#[test]
+fn maven_reads_a_release_qualifier_inside_a_version_as_the_release() {
+    assert_eq!(
+        PackageEcosystem::Maven.compare_versions("1.ga.1", "1"),
+        Ordering::Greater
+    );
+}
