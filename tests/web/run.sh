@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The SPA's web server caches what never changes, never caches the shell, and
 # answers an unknown asset with a 404 rather than with index.html. The shell is
-# served with the browser's defences, and starts under them.
+# served with the browser's defences, and starts under them. Script sinks take only
+# Trusted Types.
 # Usage: run.sh <base-url>   — against a running vauban-web
 set -euo pipefail
 
@@ -32,6 +33,7 @@ expect "an unhashed asset is revalidated"                 /favicon.ico          
 expect "an unknown asset is a 404, never the shell"       /chunk-AAAAAAAA.js    404
 expect "the shell may not be framed"                      /login                200 content-security-policy "frame-ancestors 'none'"
 expect "the shell talks only to its own origin"           /login                200 content-security-policy "connect-src 'self'"
+expect "the shell's script sinks take only Trusted Types" /login                200 content-security-policy "require-trusted-types-for 'script'"
 expect "the shell sends no referrer to another origin"    /login                200 referrer-policy same-origin
 expect "the shell shares no window with another origin"   /login                200 cross-origin-opener-policy same-origin
 
