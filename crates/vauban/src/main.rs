@@ -24,7 +24,7 @@ use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAU
 use vauban_identity::infrastructure::http::{
     self as session, EnrolmentApi, InvitationsApi, PROVIDER_SIGN_IN_CALLBACK, PasskeySignInApi,
     ProviderSignInApi, RecoveryApi, RegistryTokenApi, SecondFactorPolicyApi, SecondFactorResetApi,
-    SecondFactorsApi, SessionApi, SignUpApi, TokensApi, TrustedProxies,
+    SecondFactorsApi, SessionApi, SessionProofApi, SignUpApi, TokensApi, TrustedProxies,
 };
 use vauban_identity::infrastructure::openid_provider::OpenIdProvider;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
@@ -579,17 +579,6 @@ async fn web_session(
             .map(str::parse::<PasskeyRelyingParty>)
             .transpose()
     };
-    let tokens = TokensApi::new(
-        PostgresSessions::new(pool.clone()),
-        lifetime,
-        PostgresPrincipals::new(pool.clone()),
-        PostgresTokens::new(pool.clone()),
-        CachedAuthorisation::new(
-            LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
-            DEFAULT_LIFETIME,
-        ),
-        DeclaredRepositories(PostgresRepositories::new(pool.clone())),
-    );
     let session_api = SessionApi::new(
         principals,
         PostgresSessions::new(pool.clone()),
@@ -606,10 +595,10 @@ async fn web_session(
     );
     let Some(url) = audit_url else {
         println!(
-            "vauban serve: invitations, sign-up, second factors, their policy and their reset, and \
-             the identity provider are off until VAUBAN_AUDIT_DATABASE_URL is set"
+            "vauban serve: tokens, invitations, sign-up, second factors, their policy and their \
+             reset, and the identity provider are off until VAUBAN_AUDIT_DATABASE_URL is set"
         );
-        return Ok(session::router(session_api).merge(session::tokens_router(tokens)));
+        return Ok(session::router(session_api));
     };
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(url).await?);
     let authorisation = || {
@@ -626,6 +615,27 @@ async fn web_session(
         )
         .await?;
     }
+    let tokens = TokensApi::new(
+        PostgresSessions::new(pool.clone()),
+        lifetime,
+        PostgresPrincipals::new(pool.clone()),
+        PostgresTokens::new(pool.clone()),
+        authorisation(),
+        audit.clone(),
+        DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+    );
+    let session_proof = SessionProofApi::new(
+        PostgresSessions::new(pool.clone()),
+        lifetime,
+        PostgresPrincipals::new(pool.clone()),
+        passwords.clone(),
+        PostgresTotpFactors::new(pool.clone()),
+        keyring.clone(),
+        PostgresSignInThrottle::new(pool.clone()),
+        authorisation(),
+        audit.clone(),
+        settings.trusted_proxies.clone(),
+    );
     let session_api =
         session_api.following_second_factor_policy(PostgresSecondFactorPolicy::new(pool.clone()));
     let provider_sign_in = settings
@@ -745,6 +755,7 @@ async fn web_session(
     .checking_breaches(corpus());
     let routes = session::router(session_api.offering_sign_up(PostgresSignUps::new(pool.clone())))
         .merge(session::tokens_router(tokens))
+        .merge(session::session_proof_router(session_proof))
         .merge(session::invitations_router(invitations))
         .merge(session::sign_up_router(sign_up))
         .merge(session::second_factors_router(second_factors))

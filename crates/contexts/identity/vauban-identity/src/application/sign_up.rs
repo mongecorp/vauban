@@ -7,8 +7,9 @@ use vauban_identity_contract::{
 };
 
 use super::{
-    BreachedPasswords, ChoiceError, Filing, IdentityStoreError, PasswordChoice, Passwords,
-    PendingRequest, SignInThrottle, SignUps,
+    BreachedPasswords, ChoiceError, Filing, FreshProofRequired, HeldSession, IdentityStoreError,
+    PasswordChoice, Passwords, PendingRequest, SignInThrottle, SignUps,
+    fresh_session::refuse_unless_fresh,
 };
 use crate::domain::{
     PENDING_SIGN_UP_CEILING, Password, PrincipalName, SIGN_UP_POLICY, SIGN_UP_REQUEST_LIFETIME,
@@ -21,6 +22,8 @@ pub enum SignUpAdministrationError {
     NotAdministrator,
     #[error("no sign-up request is pending for that name")]
     NoSuchRequest,
+    #[error(transparent)]
+    FreshProofRequired(#[from] FreshProofRequired),
     #[error(transparent)]
     Store(#[from] IdentityStoreError),
     #[error(transparent)]
@@ -59,10 +62,11 @@ pub async fn approve_sign_up(
     sign_ups: &impl SignUps,
     authorisation: &impl Authorisation,
     audit: &impl Audit,
-    caller: PrincipalId,
+    session: &HeldSession,
     name: &PrincipalName,
 ) -> Result<(), SignUpAdministrationError> {
-    let decision = administering(authorisation, caller).await?;
+    let decision = administering(authorisation, session.principal.id).await?;
+    refuse_unless_fresh(session, &decision, audit).await?;
     let principal = sign_ups
         .approve(name)
         .await?

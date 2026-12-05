@@ -1173,12 +1173,13 @@ async fn age_second_step(name: &str, age: &str) {
     .unwrap();
 }
 
-/// A principal holding a TOTP factor, still signed in by password alone: its session and the
-/// factor.
+/// A principal holding a TOTP factor, signed in by password alone over five minutes ago: its
+/// session and the factor.
 async fn signed_in_with_totp(install: &Install) -> (String, Enrolled) {
     let name = principal(install).await;
     let session = signed_in(install, &name).await;
     let enrolled = enrol(install, &session).await;
+    age_second_step(&name, "5 minutes").await;
     (session, enrolled)
 }
 
@@ -1237,6 +1238,7 @@ async fn a_refused_removal_leaves_the_factor_enrolled() {
     let name = principal(&install).await;
     let session = signed_in(&install, &name).await;
     let enrolled = enrol(&install, &session).await;
+    age_second_step(&name, "5 minutes").await;
     remove_unproven(&install, &session, &enrolled).await;
     assert_eq!(sign_in(&install, &name).await.status, StatusCode::ACCEPTED);
 }
@@ -1419,13 +1421,15 @@ async fn enrol_passkey(install: &Install, session: &str, passkey: &SoftPasskey) 
     finish_passkey(install, session, credential).await
 }
 
-/// A principal holding a passkey, still signed in by password alone: its name, session and key.
+/// A principal holding a passkey, signed in by password alone over five minutes ago: its name,
+/// session and key.
 async fn principal_with_passkey(install: &Install) -> (String, String, SoftPasskey) {
     let name = principal(install).await;
     let session = signed_in(install, &name).await;
     let passkey = SoftPasskey::counting();
     let enrolled = enrol_passkey(install, &session, &passkey).await;
     assert_eq!(enrolled.status, StatusCode::CREATED, "{}", enrolled.body);
+    age_second_step(&name, "5 minutes").await;
     (name, session, passkey)
 }
 

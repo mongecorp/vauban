@@ -4,13 +4,16 @@ use vauban_identity_contract::{
 };
 
 use super::{
-    IdentityStoreError, Passkeys, SecondFactorPolicy, SecondFactorPolicySwitch, TotpFactors,
+    FreshProofRequired, HeldSession, IdentityStoreError, Passkeys, SecondFactorPolicy,
+    SecondFactorPolicySwitch, TotpFactors, fresh_session::refuse_unless_fresh,
 };
 
 #[derive(Debug, thiserror::Error)]
 pub enum SecondFactorPolicyError {
     #[error("only an install administrator may do this")]
     NotAdministrator,
+    #[error(transparent)]
+    FreshProofRequired(#[from] FreshProofRequired),
     #[error(transparent)]
     Store(#[from] IdentityStoreError),
     #[error(transparent)]
@@ -34,10 +37,11 @@ pub async fn change_second_factor_policy(
     policy: &impl SecondFactorPolicySwitch,
     authorisation: &impl Authorisation,
     audit: &impl Audit,
-    caller: PrincipalId,
+    session: &HeldSession,
     is_required: bool,
 ) -> Result<(), SecondFactorPolicyError> {
-    let decision = administering(authorisation, caller).await?;
+    let decision = administering(authorisation, session.principal.id).await?;
+    refuse_unless_fresh(session, &decision, audit).await?;
     if !policy.set_required(is_required).await? {
         return Ok(());
     }

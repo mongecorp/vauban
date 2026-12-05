@@ -5,7 +5,8 @@ use vauban_identity_contract::PrincipalId;
 
 use super::store_error;
 use crate::application::{
-    HeldSession, IdentityStoreError, ReEnrolment, SecondStepProof, Sessions, SignedInPrincipal,
+    HeldFactorKinds, HeldSession, IdentityStoreError, ReEnrolment, SecondStepProof, Sessions,
+    SignedInPrincipal,
 };
 use crate::domain::{SessionHash, SessionLifetime};
 
@@ -35,7 +36,7 @@ impl Sessions for PostgresSessions {
         principal: PrincipalId,
     ) -> Result<(), IdentityStoreError> {
         sqlx::query!(
-            "INSERT INTO session (identifier_hash, principal_id) VALUES ($1, $2)",
+            "INSERT INTO session (identifier_hash, principal_id, second_step_at) VALUES ($1, $2, now())",
             &session.0[..],
             principal.as_uuid()
         )
@@ -69,7 +70,12 @@ impl Sessions for PostgresSessions {
             r#"SELECT principal.id, principal.name,
                       (EXTRACT(EPOCH FROM now() - session.created_at) * 1000000)::bigint AS "age_micros!",
                       (EXTRACT(EPOCH FROM now() - session.last_seen_at) * 1000000)::bigint AS "idle_micros!",
-                      (EXTRACT(EPOCH FROM now() - session.second_step_at) * 1000000)::bigint AS second_step_micros,
+                      (EXTRACT(EPOCH FROM now() - session.second_step_at) * 1000000)::bigint AS proven_micros,
+                      EXISTS (SELECT 1 FROM totp_factor
+                              WHERE totp_factor.principal_id = principal.id
+                                AND totp_factor.enrolled_at IS NOT NULL) AS "holds_totp!",
+                      EXISTS (SELECT 1 FROM passkey
+                              WHERE passkey.principal_id = principal.id) AS "holds_passkey!",
                       EXISTS (SELECT 1 FROM provider_identity
                               WHERE provider_identity.principal_id = principal.id) AS "is_provider_principal!",
                       CASE WHEN session.began_with_recovery_code
@@ -102,7 +108,11 @@ impl Sessions for PostgresSessions {
             },
             age: since(row.age_micros),
             idle: since(row.idle_micros),
-            second_step_age: row.second_step_micros.map(since),
+            proven_age: row.proven_micros.map(since),
+            held_factors: HeldFactorKinds {
+                totp: row.holds_totp,
+                passkey: row.holds_passkey,
+            },
             is_provider_principal: row.is_provider_principal,
             re_enrolment: row.re_enrolment_codes_left.map(|left| ReEnrolment {
                 recovery_codes_left: left.unsigned_abs(),
@@ -110,7 +120,7 @@ impl Sessions for PostgresSessions {
         }))
     }
 
-    async fn mark_second_step(&self, session: &SessionHash) -> Result<(), IdentityStoreError> {
+    async fn mark_proven(&self, session: &SessionHash) -> Result<(), IdentityStoreError> {
         sqlx::query!(
             "UPDATE session SET second_step_at = now() WHERE identifier_hash = $1",
             &session.0[..]
