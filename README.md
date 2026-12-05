@@ -56,6 +56,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `crate-rules` | the EUPL boundary, and the dependency table below |
 | `conformance` · `airgap-test` | the OCI suite, and serve with egress blocked |
+| `s3-compat <implementation>` | the durable store's suite against `rustfs`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
 | `web-check` | the SPA's image: its cache rules, and no shell for an unknown asset (VADR-022) |
 | `build` · `sbom` · `sign` | release: binary, bundle, image — then CycloneDX and cosign |
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>` |
@@ -166,6 +167,18 @@ Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 | `VaubanReadCacheBypassing` | ticket | Over a tenth of reads bypass `serve`'s read cache for 30 minutes | Read `serve`'s log for the disk tier's errors; check `registry.cacheDiskSize` and the node's disk |
 
 Nothing alerts on a full read cache or on its evictions: a full cache is a healthy one (VFR-30).
+
+### S3 compatibility
+
+The durable store is any S3-compatible endpoint (VFR-5), as far as the store's suite has shown
+it. Garage runs under `just test` on every commit; the others under `just s3-compat`.
+
+| Implementation | Version | Last run | Result |
+| --- | --- | --- | --- |
+| Garage | 2.6.0 | every commit | passes |
+| RustFS | 1.0.7 | 2026-12-05 | passes, no gap |
+| Ceph RGW | — | not yet run | — |
+| A cloud provider | — | not yet run | — |
 
 ## Configuration
 
