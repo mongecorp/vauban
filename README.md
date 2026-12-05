@@ -52,11 +52,12 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `test` | `cargo test --workspace`, then the web unit suite |
 | `e2e` | Playwright: journeys and AXE. Starts its own dev server |
 | `api-spec` · `api-check` | regenerate `contract/`, then fail on drift or a breaking diff |
-| `chart-check` | `helm lint --strict` on the chart, every optional branch on |
+| `chart-check` | `helm lint --strict` on the chart, every optional branch on, then what it renders read back |
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `crate-rules` | the EUPL boundary, and the dependency table below |
 | `conformance` · `airgap-test` | the OCI suite, and serve with egress blocked |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
+| `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, or one near its `ephemeral-storage` limit. Outside `ci` |
 | `web-check` | the SPA's image: its cache rules, and no shell for an unknown asset |
 | `build` · `sbom` · `sign` | release: binary, bundle, image — then CycloneDX and cosign |
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>` |
@@ -140,8 +141,58 @@ kubectl -n vauban create secret generic vauban-s3 \
   --from-literal=access-key-id=… --from-literal=secret-access-key=…
 ```
 
+With the registry on, `maintain` runs on `maintain.schedule` as every role it needs: the three
+database Secrets, the store's, and the TOTP keys if named. A failed run is not retried, so it can
+page. `registry.cacheDiskSize` gives `serve` a disk cache of that many bytes, and sizes its volume
+and its `ephemeral-storage` request and limit to fit. `serve.autoscaling` scales `serve` on the
+bytes each pod sends, never on CPU, from a per-pod metric the cluster's custom metrics API must
+serve. `work` runs once `serve.databaseSecret` is named; `work.autoscaling` scales it on
+`vauban_outbox_depth` and `vauban_outbox_oldest_age_seconds`, which the cluster's external
+metrics API must serve.
+
 Layers are pushed in a single request as large as the layer: the ingress in front of `serve` must
 let one through, `nginx.ingress.kubernetes.io/proxy-body-size: "0"` on ingress-nginx.
+
+### Routing
+
+One edge sends `serve.pathPrefixes` (`/api`, `/v2`) to `serve` and every other path to the SPA:
+the Ingress (`ingress.*`) or, in its place, the Gateway API (`gateway.*`). With `gateway.className`
+the chart brings its own Gateway, terminating TLS with `gateway.tlsSecret`; with
+`gateway.parentRef` it attaches an HTTPRoute to an existing Gateway instead — the core's when
+federated, or a shared one — whose listener then owns TLS. Either edge meets
+[the edge's prerequisites](#the-edge-in-front-of-vauban); with `gateway.parentRef`, that Gateway's.
+
+**Optional: routing blobs by digest.** Each `serve` replica keeps its own read cache, so a hot
+blob is cached on every replica. An edge that hashes on the request path can send each
+blob to one replica, and the fleet's cache becomes the sum of theirs: hash
+`/v2/<name>/blobs/sha256:<digest>` consistently across the `serve` endpoints, with whatever
+consistent-hash load balancing the edge offers on the request path — on ingress-nginx, a second
+Ingress for `/v2` with `nginx.ingress.kubernetes.io/upstream-hash-by: "$request_uri"`. Vauban
+neither needs nor detects it: without it, every replica caches what it serves.
+
+### The edge in front of Vauban
+
+TLS ends at the ingress, not in Vauban, so three things are the ingress's to provide:
+
+| Prerequisite | Why | On ingress-nginx |
+| --- | --- | --- |
+| TLS 1.3, offering the hybrid post-quantum key exchange X25519MLKEM768 | traffic recorded today stays unreadable once classical key exchange falls | an image built on OpenSSL 3.5 or later, and `ssl-ecdh-curve: X25519MLKEM768:X25519` in the controller's ConfigMap |
+| `Strict-Transport-Security` on every response | the web server behind it cannot know the install is served over TLS | `hsts: "true"`, its default; `hsts-include-subdomains` is on by default too, turn it off if a subdomain is not served over TLS |
+| The responses' own security headers, passed through | the content security policy is the web image's, written for what it serves | nothing to set: do not add a `Content-Security-Policy` of your own |
+
+HAProxy built on OpenSSL 3.5 takes the same group list in `curves`; Envoy, Traefik and the
+others offer the hybrid exchange from their own versions.
+
+Each can be checked from outside the cluster, with OpenSSL 3.5 or later and curl:
+
+```sh
+# Completes only if the ingress negotiates the hybrid exchange.
+openssl s_client -connect vauban.example.com:443 -servername vauban.example.com \
+  -tls1_3 -groups X25519MLKEM768 </dev/null 2>&1 | grep -E 'Negotiated TLS1.3 group|alert'
+
+# Strict-Transport-Security, and the web image's Content-Security-Policy, once each.
+curl -sI https://vauban.example.com/ | grep -iE '^(strict-transport-security|content-security-policy):'
+```
 
 ### S3 compatibility
 
@@ -243,7 +294,7 @@ tests/
 ├─ airgap/run.sh         serve with egress blocked, in a namespace with loopback only
 └─ conformance/run.sh    the OCI suite. Turns itself on when /v2/ reaches the contract
 deploy/
-├─ chart/vauban/         own chart, own release, own namespace: serve, web, the migrate hook, ingress
+├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress or gateway
 └─ local/                compose: PostgreSQL + Garage (S3), and the three database roles
 justfile                 every gate. CI invokes these recipes and adds no logic of its own
 deny.toml                the licence boundary, as cargo-deny reads it

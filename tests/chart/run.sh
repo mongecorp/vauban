@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# What the chart renders, read back from `helm template`.
+# Every case starts from lint-values.yaml, every optional branch on, and overrides with --set.
+set -euo pipefail
+
+chart="$(dirname "$0")/../../deploy/chart"
+failures=0
+
+render() {
+  helm template vauban "$chart/vauban" --values "$chart/lint-values.yaml" "$@"
+}
+
+expect() {
+  local description=$1 query=$2 expected=$3 rendered actual
+  shift 3
+  if ! rendered=$(render "$@" 2>&1); then
+    echo "FAIL $description: the chart did not render: $rendered"; failures=$((failures + 1)); return
+  fi
+  actual=$(yq -r "$query" <<<"$rendered")
+  if [[ $actual != "$expected" ]]; then
+    echo "FAIL $description: got '$actual', expected '$expected'"; failures=$((failures + 1)); return
+  fi
+  echo "ok   $description"
+}
+
+refuses() {
+  local description=$1 message=$2 output
+  shift 2
+  if output=$(render "$@" 2>&1); then
+    echo "FAIL $description: the chart rendered"; failures=$((failures + 1)); return
+  fi
+  if ! grep -qF "$message" <<<"$output"; then
+    echo "FAIL $description: '$message' not in: $output"; failures=$((failures + 1)); return
+  fi
+  echo "ok   $description"
+}
+
+serve='select(.kind == "Deployment" and .metadata.name == "vauban-serve") | .spec.template.spec'
+maintain='select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec'
+env() { echo "$1 | .containers[0].env[] | select(.name == \"$2\")"; }
+
+expect "maintain runs as a CronJob" "$maintain | .containers[0].args[0]" maintain
+expect "maintain never overlaps itself" 'select(.kind == "CronJob") | .spec.concurrencyPolicy' Forbid
+expect "maintain connects as the application role" \
+  "$(env "$maintain" DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-app
+expect "maintain keeps the audit partitions as the migration role" \
+  "$(env "$maintain" VAUBAN_MIGRATION_DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-migration
+expect "maintain audits retention as the audit writer" \
+  "$(env "$maintain" VAUBAN_AUDIT_DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-audit
+expect "maintain collects garbage in the durable store" \
+  "$(env "$maintain" VAUBAN_S3_BUCKET) | .value" vauban
+expect "maintain reseals TOTP secrets under the newest key" \
+  "$(env "$maintain" VAUBAN_TOTP_KEYS) | .valueFrom.secretKeyRef.name" vauban-totp-keys
+expect "maintain purges sessions by the lifetime serve ends them by" \
+  "$(env "$maintain" VAUBAN_SESSION_IDLE_SECONDS) | .value" 3600
+expect "serve ends sessions by the same lifetime" \
+  "$(env "$serve" VAUBAN_SESSION_IDLE_SECONDS) | .value" 3600
+expect "maintain has nothing to collect while the registry is off" \
+  'select(.kind == "CronJob") | .kind' "" --set registry.enabled=false
+
+expect "serve claims the disk cache it is given" \
+  "$(env "$serve" VAUBAN_CACHE_DISK_SIZE) | .value" 1073741824
+expect "the cache volume is sized from the disk cache, never smaller" \
+  "$serve | .volumes[] | select(.name == \"cache\") | .emptyDir.sizeLimit" 1140850688
+expect "the cache volume is mounted where serve keeps the disk cache" \
+  "$serve | .containers[0].volumeMounts[] | select(.name == \"cache\") | .mountPath" /var/cache/vauban
+expect "the node reserves the cache's disk before scheduling serve" \
+  "$serve | .containers[0].resources.requests[\"ephemeral-storage\"]" 1207959552
+expect "the kubelet never evicts serve for a full cache" \
+  "$serve | .containers[0].resources.limits[\"ephemeral-storage\"]" 1207959552
+expect "serve claims no cache volume without a disk cache" \
+  "$serve | .volumes" null --set registry.cacheDiskSize=0
+
+expect "serve outlasts a large layer over a slow client" "$serve | .terminationGracePeriodSeconds" 1800
+
+expect "serve scales out on network I/O" \
+  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-serve") | .spec.metrics[0].pods.metric.name' \
+  container_network_transmit_bytes_per_second
+expect "serve never scales on CPU" \
+  'select(.kind == "HorizontalPodAutoscaler") | .spec.metrics[] | select(.type == "Resource") | .type' ""
+expect "the autoscaler alone sets serve's replicas" \
+  'select(.kind == "Deployment" and .metadata.name == "vauban-serve") | .spec.replicas' null
+refuses "serve keeps two replicas however quiet it is" "serve.autoscaling.minReplicas must be at least 2" \
+  --set serve.autoscaling.minReplicas=1
+
+expect "a node drain leaves serve answering" \
+  'select(.kind == "PodDisruptionBudget" and .metadata.name == "vauban-serve") | .spec.maxUnavailable' 1
+expect "a node drain leaves the SPA answering" \
+  'select(.kind == "PodDisruptionBudget" and .metadata.name == "vauban-web") | .spec.maxUnavailable' 1
+
+work='select(.kind == "Deployment" and .metadata.name == "vauban-work") | .spec.template.spec'
+expect "work delivers the outbox in its own Deployment" "$work | .containers[0].args[0]" work
+expect "work reads the outbox as the application role" \
+  "$(env "$work" DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-app
+expect "work exports its backlog for the autoscaler" "$work | .containers[0].readinessProbe.httpGet.path" /metrics
+expect "work has no outbox to read without a database" \
+  'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .kind' "" --set serve.databaseSecret.name= --set registry.enabled=false
+expect "work scales out on the outbox's depth" \
+  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-work") | .spec.metrics[0].external.metric.name' \
+  vauban_outbox_depth
+expect "work scales out on the age of the oldest undelivered event" \
+  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-work") | .spec.metrics[1].external.metric.name' \
+  vauban_outbox_oldest_age_seconds
+expect "the autoscaler alone sets work's replicas" \
+  'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .spec.replicas' null
+
+gateway=(--values "$chart/lint-values-gateway.yaml")
+route='select(.kind == "HTTPRoute") | .spec'
+expect "the route sends the backend's first prefix to serve" \
+  "$route | .rules[0].matches[0].path.value" /api "${gateway[@]}"
+expect "the route's backend prefixes go to serve" \
+  "$route | .rules[0].backendRefs[0].name" vauban-serve "${gateway[@]}"
+expect "the route sends every other path to the SPA" \
+  "$route | .rules[-1].backendRefs[0].name" vauban-web "${gateway[@]}"
+expect "the route answers for the gateway's host" "$route | .hostnames[0]" vauban.example "${gateway[@]}"
+expect "standalone, the chart brings its own Gateway" \
+  'select(.kind == "Gateway") | .spec.gatewayClassName' envoy "${gateway[@]}"
+expect "standalone, the route attaches to the chart's Gateway" \
+  "$route | .parentRefs[0].name" vauban "${gateway[@]}"
+expect "the Gateway terminates TLS with the named certificate" \
+  'select(.kind == "Gateway") | .spec.listeners[0].tls.certificateRefs[0].name' vauban-tls "${gateway[@]}"
+expect "attached to an existing Gateway, the chart brings none" \
+  'select(.kind == "Gateway") | .kind' "" "${gateway[@]}" --set gateway.parentRef.name=core
+expect "attached to an existing Gateway, the route names it" \
+  "$route | .parentRefs[0].namespace" core "${gateway[@]}" \
+  --set gateway.parentRef.name=core --set gateway.parentRef.namespace=core
+expect "serve is told the gateway's host as its public URL" \
+  "$(env "$serve" VAUBAN_PUBLIC_URL) | .value" https://vauban.example "${gateway[@]}"
+expect "the Ingress steps aside for the Gateway" 'select(.kind == "Ingress") | .kind' "" "${gateway[@]}"
+refuses "routes through one edge, never both" "ingress.enabled and gateway.enabled exclude each other" \
+  "${gateway[@]}" --set ingress.enabled=true
+refuses "routes through one edge even without a database" "ingress.enabled and gateway.enabled exclude each other" \
+  "${gateway[@]}" --set ingress.enabled=true --set serve.databaseSecret.name= --set registry.enabled=false \
+  --set serve.oidc.issuer=
+refuses "a Gateway of its own needs a class" "gateway.className" "${gateway[@]}" --set gateway.className=
+
+exit $((failures > 0))

@@ -7,6 +7,7 @@ use axum::Router;
 use clap::Parser;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use tokio::signal::unix::{SignalKind, signal};
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
     appoint_install_administrator, bootstrap_principal, close_ended_passkey_ceremonies,
@@ -383,18 +384,30 @@ async fn serve(
     }
 
     let listener = tokio::net::TcpListener::bind(listen).await?;
+    let stopping = termination();
     println!("vauban serve listening on {}", listener.local_addr()?);
 
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(async {
-        let _ = tokio::signal::ctrl_c().await;
-    })
+    .with_graceful_shutdown(stopping)
     .await?;
 
     Ok(())
+}
+
+/// Resolves on SIGINT, or on the SIGTERM the kubelet sends before the grace period runs out,
+/// caught from the moment this is called.
+fn termination() -> impl Future<Output = ()> {
+    let mut sigterm =
+        signal(SignalKind::terminate()).expect("a Unix process may listen for SIGTERM");
+    async move {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = sigterm.recv() => {}
+        }
+    }
 }
 
 /// Delivers outbox events to the contexts that react to them, and exports the backlog.
@@ -406,6 +419,7 @@ async fn work(
     let worker = Worker::new(pool.clone(), DELIVERY_LEASE);
     let backlog = Arc::new(Mutex::new(vauban_outbox::backlog(&pool).await?.samples()));
     let listener = tokio::net::TcpListener::bind(listen).await?;
+    let stopping = termination();
     println!("vauban work listening on {}", listener.local_addr()?);
     let observed = backlog.clone();
     let metrics = axum::serve(
@@ -416,7 +430,7 @@ async fn work(
         delivered = worker.run() => delivered?,
         observed = observe_backlog(pool, backlog) => observed?,
         served = metrics => served?,
-        _ = tokio::signal::ctrl_c() => {}
+        () = stopping => {}
     }
     Ok(())
 }

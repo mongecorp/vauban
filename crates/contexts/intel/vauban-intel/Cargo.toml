@@ -11,3 +11,6 @@ publish.workspace = true
 [dependencies]
 vauban-ecosystem.workspace = true
 vauban-telemetry.workspace = true
+
+[dev-dependencies]
+proptest = "1.12"

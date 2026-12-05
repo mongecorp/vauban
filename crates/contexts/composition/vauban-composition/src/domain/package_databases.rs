@@ -7,13 +7,15 @@ const DATABASE_FILES: [&str; 3] = [
     "lib/apk/db/installed",
     "usr/lib/apk/db/installed",
 ];
+const OS_RELEASE: [&str; 2] = ["etc/os-release", "usr/lib/os-release"];
 const DATABASE_DIRECTORIES: [&str; 3] = [
     "var/lib/dpkg/status.d/",
     "var/lib/rpm/",
     "usr/lib/sysimage/rpm/",
 ];
 
-/// The package database files an image's layers leave, by path, with the layer that wrote each.
+/// The package database files an image's layers leave, and the `os-release` naming their
+/// distribution, by path, with the layer that wrote each.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct PackageDatabases {
     files: BTreeMap<String, Written>,
@@ -31,6 +33,26 @@ impl PackageDatabases {
             || DATABASE_DIRECTORIES
                 .iter()
                 .any(|directory| path.starts_with(directory))
+    }
+
+    /// Whether traversal keeps the file at `path`.
+    pub fn is_kept(path: &str) -> bool {
+        Self::is_package_database(path) || OS_RELEASE.contains(&path)
+    }
+
+    pub fn os_release(&self) -> Option<&[u8]> {
+        OS_RELEASE.iter().find_map(|path| self.get(path))
+    }
+
+    pub fn layer_of(&self, path: &str) -> Option<usize> {
+        self.files.get(path).map(|written| written.layer)
+    }
+
+    pub fn under<'a>(&'a self, directory: &'a str) -> impl Iterator<Item = (&'a str, &'a [u8])> {
+        self.files
+            .range(directory.to_owned()..)
+            .take_while(move |(path, _)| path.starts_with(directory))
+            .map(|(path, written)| (path.as_str(), written.contents.as_slice()))
     }
 
     pub fn get(&self, path: &str) -> Option<&[u8]> {

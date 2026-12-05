@@ -59,6 +59,9 @@ api-check: api-spec
 
 chart-check:
     helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml
+    helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml \
+      --values deploy/chart/lint-values-gateway.yaml
+    ./tests/chart/run.sh
 
 # ── the architecture checks ────────────────────────────────────────────
 licence-check:
@@ -96,6 +99,11 @@ crate-rules:
       | "FORBIDDEN: \(.id | sub(".*#"; "")) runs on ring"')
     if [[ -n "$found" ]]; then echo "$found"; exit 1; fi
 
+# OS package databases match their distribution's own tooling, image by image.
+golden-corpus corpus="target/golden-corpus":
+    crates/contexts/composition/vauban-composition/tests/golden/fetch-corpus.sh {{ corpus }}
+    EXTRACTION_CORPUS={{ absolute_path(corpus) }} cargo test -p vauban-composition --test golden_corpus -- --ignored
+
 conformance:
     ./tests/conformance/run.sh
 
@@ -108,6 +116,10 @@ airgap-test:
 # The durable store's suite against one S3 implementation: rustfs, or external (VAUBAN_TEST_S3_*).
 s3-compat implementation:
     ./tests/s3-compat/run.sh {{ implementation }}
+
+# The read cache under sustained push and pull; given a namespace, no serve pod evicted.
+soak url seconds namespace="":
+    ./tests/soak/run.sh {{ url }} {{ seconds }} {{ namespace }}
 
 # The SPA's server — cache rules and no shell for an unknown asset.
 web-check:
@@ -199,7 +211,7 @@ publish build_number:
     helm package deploy/chart/vauban --version "$chart_version" --app-version "$tag" --destination dist
     helm push "dist/vauban-$chart_version.tgz" "oci://{{ REGISTRY }}/charts"
 
-ci: lint licence-check crate-rules chart-check check-sql api-check test e2e provider-journey web-check conformance airgap-test
+ci: lint licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey web-check conformance airgap-test
 
 # ── development ──────────────────────────────────────────────────────────────
 hooks:
@@ -236,6 +248,5 @@ spike-reevaluation:
     cd spikes/reevaluation && SPIKE_DATABASE_URL={{ SPIKE_DATABASE_URL }} sh -c \
       'cargo run --release -- load && cargo run --release -- full && cargo run --release -- delta && cargo run --release -- lookups'
 
-spike-extraction corpus="spikes/extraction/corpus":
-    spikes/extraction/fetch-corpus.sh {{ corpus }}
-    cd spikes/extraction && EXTRACTION_CORPUS={{ absolute_path(corpus) }} cargo test --release
+spike-extraction:
+    cd spikes/extraction && cargo test --release
