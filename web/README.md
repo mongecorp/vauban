@@ -66,9 +66,12 @@ e2e/
 ├─ routes.ts                the route list the a11y sweep reads
 ├─ signed-in.setup.ts       signs in once; every other project starts from its browser state
 ├─ principal.ts             the bootstrap principal the journeys sign in as
+├─ second-factors.ts        principals of a journey's own, with factors seeded through the API
 ├─ a11y/                    AXE over every route in routes.ts
 ├─ journeys/                the user journeys, end to end
 ├─ provider/                sign-in through a real OIDC provider: `just provider-journey`
+├─ required/                required enrolment: a second factor required of every principal,
+│                           once the other journeys are done, and left to each again after
 ├─ fixtures/                the non-happy states, seeded through the API rather than mocked
 └─ checklists/              the dated manual keyboard and screen-reader passes
 public/                     copied verbatim into the bundle — and nothing fetched from a CDN
