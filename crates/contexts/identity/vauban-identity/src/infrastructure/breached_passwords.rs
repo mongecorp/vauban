@@ -20,7 +20,7 @@ impl PwnedPasswordsRange {
     /// Over the range endpoint at `base`, such as `https://api.pwnedpasswords.com`.
     pub fn new(base: &str) -> Self {
         Self {
-            client: reqwest::Client::builder()
+            client: vauban_tls::http_client()
                 .timeout(LONGEST_WAIT)
                 .build()
                 .expect("a client with a timeout builds"),
