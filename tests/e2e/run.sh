@@ -14,6 +14,9 @@ export VAUBAN_BOOTSTRAP_PASSWORD="journeys-walk-the-supply-frame"
 # Seals the journeys' TOTP secrets: a local test key, 32 zero bytes.
 export VAUBAN_TOTP_KEYS="journeys=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
+# Every journey reaches serve from 127.0.0.1, so one run's deliberate refusals throttle the next.
+psql "${DATABASE_URL}" -qc "DELETE FROM sign_in_throttle"
+
 pid=""
 trap '[[ -n ${pid} ]] && kill ${pid} 2>/dev/null || true' EXIT
 
