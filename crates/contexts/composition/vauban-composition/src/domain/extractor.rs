@@ -67,7 +67,7 @@ fn compose(
     .into_iter()
     .flatten()
     .collect();
-    if readings.is_empty() {
+    if readings.is_empty() && databases.executables().next().is_none() {
         return Composition::unknown(UnknownReason::NoPackageDatabase);
     }
     let distribution = databases
@@ -75,10 +75,11 @@ fn compose(
         .and_then(Distribution::from_os_release);
     let mut occurrences = Vec::new();
     let mut reasons = Vec::new();
-    for reading in readings {
-        if let Some(reason) = unreadable_database(&reading) {
-            return Composition::unknown(reason);
-        }
+    if let Some(reason) = readings.iter().find_map(unreadable_database) {
+        return Composition::unknown(reason);
+    }
+    let executables = databases.executables().cloned();
+    for reading in readings.into_iter().chain(executables) {
         reasons.extend(reading.unreadable);
         occurrences.extend(reading.packages.into_iter().map(|(path, package)| {
             let layer = databases
