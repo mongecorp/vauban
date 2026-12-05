@@ -55,6 +55,10 @@ jobs:
       - name: allow unprivileged user namespaces
         run: sudo sysctl -e -w kernel.apparmor_restrict_unprivileged_userns=0
 
+      # airgap-test traces every connect() the processes make.
+      - name: install strace
+        run: sudo apt-get update && sudo apt-get install -y strace
+
       - name: postgres at the floor
         run: |
           docker run -d --name vauban-pg \
