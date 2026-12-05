@@ -9,7 +9,7 @@ const NARROW = { ...devices['Desktop Chrome'], viewport: { width: 1024, height: 
 
 export default defineConfig({
   testDir: './e2e',
-  testIgnore: 'provider/**',
+  testIgnore: ['provider/**', 'served/**'],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
@@ -24,13 +24,13 @@ export default defineConfig({
     {
       name: 'desktop',
       dependencies: ['signed-in'],
-      testIgnore: ['provider/**', 'required/**'],
+      testIgnore: ['provider/**', 'required/**', 'served/**'],
       use: { ...DESKTOP, storageState: SIGNED_IN },
     },
     {
       name: 'narrow',
       dependencies: ['signed-in'],
-      testIgnore: ['provider/**', 'required/**'],
+      testIgnore: ['provider/**', 'required/**', 'served/**'],
       use: { ...NARROW, storageState: SIGNED_IN },
     },
     // A second factor required of every principal changes what the bootstrap principal's own
