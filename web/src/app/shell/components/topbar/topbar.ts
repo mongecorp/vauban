@@ -56,19 +56,25 @@ import { Trail } from '../trail/trail';
           }
         </hlm-dropdown-menu>
       </ng-template>
-      @if (principal(); as principal) {
+      @if (signedIn(); as signedIn) {
         <button
           hlmBtn
           variant="ghost"
           size="sm"
-          [attr.aria-label]="'Signed in as ' + principal.name"
+          [attr.aria-label]="'Signed in as ' + signedIn.principal.name"
           [hlmDropdownMenuTrigger]="principalMenu"
         >
-          {{ principal.name }}
+          {{ signedIn.principal.name }}
           <ng-icon name="lucideChevronDown" aria-hidden="true" />
         </button>
         <ng-template #principalMenu>
           <hlm-dropdown-menu class="min-w-40">
+            @if (signedIn.affordances.secondFactors) {
+              <a hlmDropdownMenuItem routerLink="/supply/settings/second-factors">
+                Your second factors
+              </a>
+              <hlm-dropdown-menu-separator />
+            }
             <button hlmDropdownMenuItem type="button" (click)="signOut()">Sign out</button>
           </hlm-dropdown-menu>
         </ng-template>
@@ -82,9 +88,9 @@ export class Topbar {
 
   protected readonly screens = [...QUESTIONS, ...WORKING_SURFACES];
 
-  protected readonly principal = computed(() => {
+  protected readonly signedIn = computed(() => {
     const state = this.session.state();
-    return state.status === 'authenticated' ? state.view.principal : undefined;
+    return state.status === 'authenticated' ? state.view : undefined;
   });
 
   protected async signOut(): Promise<void> {

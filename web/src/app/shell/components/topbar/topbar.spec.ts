@@ -27,7 +27,10 @@ describe('Topbar', () => {
     const loading = TestBed.inject(Session).load();
     server.expectOne('/api/session').flush({
       principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' },
-      affordances: { signOut: { method: 'DELETE', href: '/api/session/offered-sign-out' } },
+      affordances: {
+        secondFactors: { method: 'GET', href: '/api/second-factors' },
+        signOut: { method: 'DELETE', href: '/api/session/offered-sign-out' },
+      },
     });
     await loading;
   });
@@ -60,6 +63,20 @@ describe('Topbar', () => {
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Signed in as alex"]'),
     ).not.toBeNull();
+  });
+
+  it("leads to the principal's second factors, as the session offers", async () => {
+    const fixture = await opened();
+
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>('[aria-label="Signed in as alex"]')!
+      .click();
+    await fixture.whenStable();
+    const entry = Array.from(document.querySelectorAll('[role="menuitem"]')).find(
+      (item) => item.textContent?.trim() === 'Your second factors',
+    );
+
+    expect(entry?.getAttribute('href')).toBe('/supply/settings/second-factors');
   });
 
   it('signs out through the sign-out the server offered, then goes to sign in', async () => {

@@ -1,0 +1,129 @@
+import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import { components } from '@contract';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideCircleCheck } from '@ng-icons/lucide';
+import { RecoveryCodes } from '@shared/recovery-codes';
+import { HlmButtonImports } from '@spartan-ng/helm/button';
+import { FactorRow } from './components/factor-row';
+import { FreshProofDialog } from './components/fresh-proof-dialog';
+import { PasskeyEnrolment } from './components/passkey-enrolment';
+import { Refusal } from './components/refusal';
+import { TotpEnrolment } from './components/totp-enrolment';
+import { OwnFactors } from './own-factors.service';
+
+type Affordance = components['schemas']['Affordance'];
+type Problem = components['schemas']['Problem'];
+
+/** Your second factors: what finishes the sign-in, and the recovery codes. */
+@Component({
+  selector: 'vb-second-factors',
+  imports: [
+    FactorRow,
+    FreshProofDialog,
+    HlmButtonImports,
+    NgIcon,
+    PasskeyEnrolment,
+    RecoveryCodes,
+    Refusal,
+    TotpEnrolment,
+  ],
+  providers: [OwnFactors, provideIcons({ lucideCircleCheck })],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <section class="flex max-w-3xl flex-col gap-8 p-6">
+      <header class="flex flex-col gap-1">
+        <h1 class="text-2xl font-semibold">Your second factors</h1>
+        @if (own.refusal(); as refusal) {
+          <p class="text-muted-foreground">{{ refusal.detail }}</p>
+        } @else {
+          <p class="text-muted-foreground">
+            What finishes your sign-in after the password, and the recovery codes for when you lose
+            it.
+          </p>
+        }
+      </header>
+      @if (own.factors(); as factors) {
+        <section aria-labelledby="authenticator-apps" class="flex flex-col gap-3">
+          <h2 id="authenticator-apps" class="text-muted-foreground text-xs font-semibold uppercase">
+            Authenticator apps
+          </h2>
+          <ul class="divide-y rounded-md border">
+            @for (factor of factors.totp; track factor.id) {
+              <li><vb-factor-row [factor]="factor" kind="Authenticator app" /></li>
+            } @empty {
+              <li class="text-muted-foreground p-3 text-sm">No authenticator app enrolled.</li>
+            }
+          </ul>
+          <vb-totp-enrolment [offered]="factors.enrolTotp" />
+        </section>
+        <section aria-labelledby="passkeys" class="flex flex-col gap-3">
+          <h2 id="passkeys" class="text-muted-foreground text-xs font-semibold uppercase">
+            Passkeys
+          </h2>
+          <ul class="divide-y rounded-md border">
+            @for (factor of factors.passkeys; track factor.id) {
+              <li><vb-factor-row [factor]="factor" kind="Passkey" /></li>
+            } @empty {
+              <li class="text-muted-foreground p-3 text-sm">No passkey enrolled.</li>
+            }
+          </ul>
+          <vb-passkey-enrolment [offered]="factors.enrolPasskey" />
+        </section>
+        <section aria-labelledby="recovery-codes" class="flex flex-col gap-3">
+          <h2 id="recovery-codes" class="text-muted-foreground text-xs font-semibold uppercase">
+            Recovery codes
+          </h2>
+          @if (issued(); as codes) {
+            <div class="flex flex-col gap-3 rounded-md border p-4">
+              <p class="flex items-center gap-2 font-medium">
+                <ng-icon name="lucideCircleCheck" aria-hidden="true" />
+                New recovery codes issued — shown once, here, now
+              </p>
+              <vb-recovery-codes [codes]="codes" />
+              <p class="text-muted-foreground text-sm">
+                Your previous ten no longer work. Leaving this page loses these.
+              </p>
+            </div>
+          }
+          <p class="font-medium">{{ factors.recoveryCodesLeft }} of 10 left</p>
+          <p class="text-muted-foreground text-sm">
+            Issuing new codes replaces all ten: the ones you hold stop working at once.
+          </p>
+          <div>
+            <button
+              hlmBtn
+              variant="outline"
+              size="sm"
+              type="button"
+              (click)="issue(factors.issueRecoveryCodes)"
+            >
+              Issue new recovery codes
+            </button>
+          </div>
+          @if (issueRefusal(); as refusal) {
+            <vb-refusal [problem]="refusal" />
+          }
+        </section>
+      }
+      <vb-fresh-proof-dialog />
+    </section>
+  `,
+})
+export class SecondFactors implements OnInit {
+  protected readonly own = inject(OwnFactors);
+
+  protected readonly issued = signal<string[] | undefined>(undefined);
+  protected readonly issueRefusal = signal<Problem | undefined>(undefined);
+
+  ngOnInit(): Promise<void> {
+    return this.own.load();
+  }
+
+  protected async issue(offered: Affordance) {
+    const issued = await this.own.issueRecoveryCodes(offered);
+    this.issueRefusal.set('problem' in issued ? issued.problem : undefined);
+    if ('answer' in issued) {
+      this.issued.set(issued.answer.codes);
+    }
+  }
+}

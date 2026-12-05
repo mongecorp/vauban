@@ -6,7 +6,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { Session } from '@core/session/session';
 import { Enrolment } from '../enrolment.service';
-import { PASSKEYS } from '../passkeys';
+import { PASSKEYS } from '@core/passkeys/passkeys';
 import { SecondStep } from '../second-step.service';
 import { EnrolmentForm } from './enrolment-form';
 
@@ -31,7 +31,7 @@ const ENROLMENT_DUE = {
 
 const SIGNED_IN = {
   principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' },
-  affordances: { signOut: SIGN_OUT },
+  affordances: { secondFactors: { method: 'GET', href: '/api/second-factors' }, signOut: SIGN_OUT },
 };
 
 const RECOVERY_CODES = Array.from({ length: 10 }, (_, index) => `code-${index}-abcd-efgh`);

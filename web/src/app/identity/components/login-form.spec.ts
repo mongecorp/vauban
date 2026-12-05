@@ -20,7 +20,10 @@ const UNAUTHORIZED = { status: 401, statusText: 'Unauthorized' };
 
 const SIGNED_IN = {
   principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' },
-  affordances: { signOut: { method: 'DELETE', href: '/api/session' } },
+  affordances: {
+    secondFactors: { method: 'GET', href: '/api/second-factors' },
+    signOut: { method: 'DELETE', href: '/api/session' },
+  },
 };
 
 describe('LoginForm', () => {
@@ -116,6 +119,18 @@ describe('LoginForm', () => {
       .querySelector('p[role="alert"]')
       ?.textContent?.trim();
   }
+
+  it('asks the person to sign in, in those words', async () => {
+    const fixture = await openedWith({ signIn: SIGN_IN });
+
+    expect(element(fixture).querySelector('h1')?.textContent?.trim()).toBe(
+      'Sign in to your account',
+    );
+    expect(element(fixture).querySelector('button[type="submit"]')?.textContent?.trim()).toBe(
+      'Sign in',
+    );
+    expect(element(fixture).textContent).not.toMatch(/log ?in/i);
+  });
 
   it('offers the identity provider when the signed-out view does', async () => {
     const fixture = await openedWith({ signIn: SIGN_IN, signInWithProvider: WITH_PROVIDER });

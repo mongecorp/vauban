@@ -11,6 +11,7 @@ test('a person signs in through the identity provider and lands signed in', asyn
   await page.getByRole('button', { name: 'Sign in with your identity provider' }).click();
   await page.getByPlaceholder('email address').fill(EMAIL);
   await page.getByPlaceholder('password').fill(PASSWORD);
+  // The identity provider's own form, in its own words.
   await page.getByRole('button', { name: 'Login' }).click();
 
   await expect(page).toHaveURL(/\/supply$/);

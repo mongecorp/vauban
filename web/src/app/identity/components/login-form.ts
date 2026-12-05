@@ -33,9 +33,9 @@ import { SecondStepForm } from './second-step-form';
       <form [formRoot]="form">
         <hlm-field-group>
           <div class="flex flex-col items-center gap-1 text-center">
-            <h1 class="text-2xl font-bold">Login to your account</h1>
+            <h1 class="text-2xl font-bold">Sign in to your account</h1>
             <p class="text-muted-foreground text-sm text-balance">
-              Enter your name and password to login to your account
+              Enter your name and password to sign in to your account
             </p>
           </div>
           @if (hasSessionEnded()) {
@@ -83,7 +83,7 @@ import { SecondStepForm } from './second-step-form';
           </hlm-field>
           <hlm-field>
             <button hlmBtn type="submit" [disabled]="form().submitting()">
-              {{ form().submitting() ? 'Signing in…' : 'Login' }}
+              {{ form().submitting() ? 'Signing in…' : 'Sign in' }}
             </button>
           </hlm-field>
           @if (signIn.withProvider(); as withProvider) {
