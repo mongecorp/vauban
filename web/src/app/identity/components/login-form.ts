@@ -4,8 +4,10 @@ import { RouterLink } from '@angular/router';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
+import { Enrolment } from '../enrolment.service';
 import { SecondStep } from '../second-step.service';
 import { SignIn } from '../sign-in.service';
+import { EnrolmentForm } from './enrolment-form';
 import { SecondStepForm } from './second-step-form';
 
 @Component({
@@ -15,27 +17,18 @@ import { SecondStepForm } from './second-step-form';
     FormField,
     RouterLink,
     SecondStepForm,
+    EnrolmentForm,
     HlmFieldImports,
     HlmInputImports,
     HlmButtonImports,
   ],
-  providers: [SignIn, SecondStep],
+  providers: [SignIn, SecondStep, Enrolment],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (secondStep.due()) {
       <vb-second-step-form [returnTo]="returnTo()" />
-    } @else if (signIn.pending(); as pending) {
-      <hlm-field-group>
-        <div class="flex flex-col items-center gap-1 text-center">
-          <h1 class="text-2xl font-bold">Finish signing in</h1>
-          <p class="text-muted-foreground text-sm text-balance">{{ pending.detail }}</p>
-        </div>
-        <hlm-field>
-          <button hlmBtn variant="outline" type="button" (click)="signIn.signOut()">
-            Sign out
-          </button>
-        </hlm-field>
-      </hlm-field-group>
+    } @else if (enrolment.due()) {
+      <vb-enrolment-form [returnTo]="returnTo()" />
     } @else {
       <form [formRoot]="form">
         <hlm-field-group>
@@ -117,6 +110,7 @@ import { SecondStepForm } from './second-step-form';
 export class LoginForm {
   protected readonly signIn = inject(SignIn);
   protected readonly secondStep = inject(SecondStep);
+  protected readonly enrolment = inject(Enrolment);
 
   /** The problem type a refused sign-in came back with. */
   public readonly problem = input<string>();
