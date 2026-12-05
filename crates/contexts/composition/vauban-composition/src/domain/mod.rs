@@ -1,7 +1,20 @@
+mod apk;
+mod component;
+mod composition;
+mod distribution;
+mod dpkg;
+mod extractor;
 mod layer_entry;
 mod package_databases;
+mod reading;
+mod rpm;
 mod traversal_limits;
 
+pub use component::{Component, Package, PackageType};
+pub use composition::{Composition, Occurrence, Quality};
+pub use distribution::Distribution;
+pub use extractor::Extractor;
 pub use layer_entry::{EscapesRoot, LayerEntry};
 pub use package_databases::PackageDatabases;
+pub use reading::Reading;
 pub use traversal_limits::{Limit, TraversalLimits};
