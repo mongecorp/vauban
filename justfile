@@ -115,6 +115,10 @@ airgap-test:
 s3-compat implementation:
     ./tests/s3-compat/run.sh {{ implementation }}
 
+# The read cache under sustained push and pull; given a namespace, no serve pod evicted (VFR-30).
+soak url seconds namespace="":
+    ./tests/soak/run.sh {{ url }} {{ seconds }} {{ namespace }}
+
 # VADR-022: the SPA's server — cache rules and no shell for an unknown asset.
 web-check:
     #!/usr/bin/env bash
