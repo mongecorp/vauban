@@ -68,6 +68,13 @@ export class Session {
     );
   }
 
+  /** Holds the session the server answered when the second step completed it. */
+  completed(view: SessionView): void {
+    if (this.current().status === 'pending') {
+      this.current.set({ status: 'authenticated', view });
+    }
+  }
+
   /** Signs out as the session offered, then holds what a signed-out visitor is offered. */
   signOut(): Promise<void> {
     const state = this.current();
