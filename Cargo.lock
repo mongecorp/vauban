@@ -4331,6 +4331,7 @@ dependencies = [
  "vauban-intel",
  "vauban-outbox",
  "vauban-policy",
+ "vauban-preflight",
  "vauban-registry",
  "vauban-storage",
  "vauban-telemetry",
@@ -4462,6 +4463,15 @@ dependencies = [
  "vauban-identity-contract",
  "vauban-intel",
  "vauban-telemetry",
+]
+
+[[package]]
+name = "vauban-preflight"
+version = "0.1.0"
+dependencies = [
+ "sqlx",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
