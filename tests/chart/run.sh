@@ -68,4 +68,6 @@ expect "the kubelet never evicts serve for a full cache" \
 expect "serve claims no cache volume without a disk cache" \
   "$serve | .volumes" null --set registry.cacheDiskSize=0
 
+expect "serve outlasts a large layer over a slow client" "$serve | .terminationGracePeriodSeconds" 1800
+
 exit $((failures > 0))

@@ -18,6 +18,7 @@ spec:
         app.kubernetes.io/component: serve
     spec:
       {{- include "vauban.podDefaults" . | nindent 6 }}
+      terminationGracePeriodSeconds: {{ .Values.serve.terminationGracePeriodSeconds }}
       containers:
         - name: serve
           image: {{ include "vauban.image" . }}
