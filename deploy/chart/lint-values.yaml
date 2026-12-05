@@ -25,6 +25,8 @@ serve:
   session:
     idleSeconds: 3600
     absoluteSeconds: 86400
+  autoscaling:
+    enabled: true
 
 registry:
   enabled: true

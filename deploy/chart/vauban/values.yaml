@@ -7,6 +7,7 @@ image:
 imagePullSecrets: []
 
 serve:
+  # Ignored while autoscaling is enabled: the autoscaler sets them.
   replicas: 2
   resources:
     requests: { cpu: 100m, memory: 128Mi }
@@ -14,6 +15,17 @@ serve:
   # Seconds a stopping pod has to finish its transfers before it is killed: sized to a large
   # layer over a slow client, about 2 GiB at 10 Mbit/s, not to an API call.
   terminationGracePeriodSeconds: 1800
+  # Scales serve out on the bytes it sends, never on CPU: every blob goes through it.
+  # The metric is a per-pod rate the cluster's custom metrics API must serve, e.g. a
+  # prometheus-adapter rule over cAdvisor's container_network_transmit_bytes_total.
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    networkMetric:
+      name: container_network_transmit_bytes_per_second
+      # Bytes per second per pod above which another replica is added.
+      averageValue: 100M
   # How long a web session lives, read by serve to end it and by maintain to purge it. Unset:
   # eight hours unused, seven days at most.
   session:
