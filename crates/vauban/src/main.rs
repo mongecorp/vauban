@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
@@ -37,6 +37,7 @@ use vauban_identity::infrastructure::postgres::{
 };
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
+use vauban_outbox::Worker;
 use vauban_registry::application::port::{Repositories, RepositoriesError};
 use vauban_registry::application::{apply_retention, declare_repositories};
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
@@ -50,6 +51,13 @@ use vauban_storage::infrastructure::blob_ledger::PostgresBlobLedger;
 use vauban_storage::infrastructure::custody::Custody;
 use vauban_storage::infrastructure::read_cache::{ReadCache, ReadCacheSettings};
 use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings};
+use vauban_telemetry::Sample;
+
+/// How long a delivery holds its event before another `work` replica may take it.
+const DELIVERY_LEASE: Duration = Duration::from_secs(15 * 60);
+/// How often `work` reads the outbox backlog it exports.
+const BACKLOG_PERIOD: Duration = Duration::from_secs(10);
+const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
 
 #[derive(clap::Parser)]
 #[command(name = "vauban", version)]
@@ -64,7 +72,12 @@ enum Cmd {
         identity: IdentitySettings,
     },
     /// Outbox consumer: extraction, verification, matching, finding writes.
-    Work,
+    Work {
+        #[arg(long, env = "VAUBAN_LISTEN", default_value = "0.0.0.0:8080")]
+        listen: SocketAddr,
+        #[command(flatten)]
+        durable: DurableSettings,
+    },
     /// CronJob: feed sync, garbage collection, retention.
     Maintain {
         #[command(flatten)]
@@ -332,7 +345,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             registry,
             identity,
         } => serve(listen, *registry, identity).await,
-        Cmd::Work => Err("`work` is not implemented yet".into()),
+        Cmd::Work { listen, durable } => work(listen, durable).await,
         Cmd::Maintain {
             durable,
             gc_grace_seconds,
@@ -390,6 +403,41 @@ async fn termination() {
     tokio::select! {
         _ = tokio::signal::ctrl_c() => {}
         _ = sigterm.recv() => {}
+    }
+}
+
+/// Delivers outbox events to the contexts that react to them, and exports the backlog.
+async fn work(
+    listen: SocketAddr,
+    durable: DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let worker = Worker::new(pool.clone(), DELIVERY_LEASE);
+    let backlog = Arc::new(Mutex::new(vauban_outbox::backlog(&pool).await?.samples()));
+    let listener = tokio::net::TcpListener::bind(listen).await?;
+    println!("vauban work listening on {}", listener.local_addr()?);
+    let observed = backlog.clone();
+    let metrics = axum::serve(
+        listener,
+        vauban_api::metrics(move || observed.lock().expect(BACKLOG_UNPOISONED).clone()),
+    );
+    tokio::select! {
+        delivered = worker.run() => delivered?,
+        observed = observe_backlog(pool, backlog) => observed?,
+        served = metrics => served?,
+        _ = tokio::signal::ctrl_c() => {}
+    }
+    Ok(())
+}
+
+async fn observe_backlog(
+    pool: PgPool,
+    latest: Arc<Mutex<Vec<Sample>>>,
+) -> Result<(), vauban_outbox::OutboxError> {
+    loop {
+        tokio::time::sleep(BACKLOG_PERIOD).await;
+        let samples = vauban_outbox::backlog(&pool).await?.samples();
+        *latest.lock().expect(BACKLOG_UNPOISONED) = samples;
     }
 }
 
