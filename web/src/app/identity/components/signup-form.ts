@@ -91,7 +91,7 @@ import { HlmInputImports } from '@spartan-ng/helm/input';
         <hlm-field>
           <button hlmBtn variant="outline" type="button">
             <ng-icon name="remixGithubFill" class="text-xl" />
-            Login with GitHub
+            Sign in with GitHub
           </button>
           <p hlmFieldDescription class="text-center">
             Already have an account?
