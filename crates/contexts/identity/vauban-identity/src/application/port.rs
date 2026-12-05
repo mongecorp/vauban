@@ -472,6 +472,9 @@ pub struct HeldSession {
     pub idle: Duration,
     /// How long ago the session completed a second step; none if it took none.
     pub second_step_age: Option<Duration>,
+    /// Whether the principal was first seen through the identity provider, whose second factors
+    /// are its own.
+    pub is_provider_principal: bool,
 }
 
 #[derive(Debug, thiserror::Error)]

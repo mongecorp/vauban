@@ -1448,6 +1448,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description The principal's second factors are its identity provider's */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     prove_with_passkey: {
@@ -1479,7 +1488,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The passkey did not prove it, or the request came from another origin */
+            /** @description The passkey did not prove it, or the request came from another origin; or the principal's second factors are its identity provider's */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1537,7 +1546,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The caller holds no passkey, or the request came from another origin */
+            /** @description The caller holds no passkey, or the request came from another origin; or the principal's second factors are its identity provider's */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1589,7 +1598,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A fresh proof of the second factor is required, or the request came from another origin */
+            /** @description A fresh proof of the second factor is required, or the request came from another origin; or the principal's second factors are its identity provider's */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1651,7 +1660,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Sent from another origin */
+            /** @description Sent from another origin; or the principal's second factors are its identity provider's */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1731,7 +1740,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A fresh proof of the second factor is required, or the request came from another origin */
+            /** @description A fresh proof of the second factor is required, or the request came from another origin; or the principal's second factors are its identity provider's */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1803,7 +1812,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A fresh proof of the second factor is required, or the request came from another origin */
+            /** @description A fresh proof of the second factor is required, or the request came from another origin; or the principal's second factors are its identity provider's */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1857,7 +1866,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A fresh proof of the second factor is required, or the request came from another origin */
+            /** @description A fresh proof of the second factor is required, or the request came from another origin; or the principal's second factors are its identity provider's */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1921,7 +1930,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A fresh proof of the second factor is required, or the request came from another origin */
+            /** @description A fresh proof of the second factor is required, or the request came from another origin; or the principal's second factors are its identity provider's */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1993,7 +2002,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Sent from another origin */
+            /** @description Sent from another origin; or the principal's second factors are its identity provider's */
             403: {
                 headers: {
                     [name: string]: unknown;
