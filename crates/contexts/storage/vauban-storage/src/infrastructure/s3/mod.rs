@@ -45,6 +45,15 @@ pub struct S3BlobStore {
     bucket: String,
 }
 
+/// Why the durable store cannot be reached, as an install's preflight names it.
+#[derive(Debug, thiserror::Error)]
+pub enum Unreachable {
+    #[error("the bucket does not exist")]
+    BucketMissing,
+    #[error("the durable store is unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
 impl S3BlobStore {
     pub fn connect(settings: S3Settings) -> Self {
         let credentials = Credentials::new(
@@ -64,6 +73,17 @@ impl S3BlobStore {
         Self {
             client: Client::from_conf(config),
             bucket: settings.bucket,
+        }
+    }
+
+    /// Answers whether the endpoint answers and holds the bucket, reading and writing nothing.
+    pub async fn reach(&self) -> Result<(), Unreachable> {
+        match self.client.head_bucket().bucket(&self.bucket).send().await {
+            Ok(_) => Ok(()),
+            Err(error) if error.as_service_error().is_some_and(|e| e.is_not_found()) => {
+                Err(Unreachable::BucketMissing)
+            }
+            Err(error) => Err(Unreachable::Unavailable(Box::new(error))),
         }
     }
 
