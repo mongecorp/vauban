@@ -92,16 +92,22 @@ async fn an_advisory_the_feed_modified_since_replaces_its_ranges() {
 }
 
 #[tokio::test]
-async fn an_advisory_not_modified_since_is_left_as_kept() {
+async fn an_older_record_never_replaces_a_newer_one() {
     let _turn = THE_ADVISORY_SET.lock().await;
-    let sets = PostgresAdvisorySets::new(pool().await);
+    let pool = pool().await;
+    let sets = PostgresAdvisorySets::new(pool.clone());
     let feed = new_feed();
-    let advisory = osv("OSV-1", "2026-11-30T10:00:00Z", "1.0.1");
     let set = sets.open().await.unwrap();
-    sets.record(set, &feed, std::slice::from_ref(&advisory))
+    sets.record(set, &feed, &[osv("OSV-1", "2026-12-01T10:00:00Z", "1.0.2")])
         .await
         .unwrap();
-    assert_eq!(sets.record(set, &feed, &[advisory]).await.unwrap(), 0);
+    sets.record(set, &feed, &[osv("OSV-1", "2026-11-30T10:00:00Z", "1.0.1")])
+        .await
+        .unwrap();
+    assert_eq!(
+        fixed_versions_kept(&pool, &feed, "OSV-1").await,
+        vec![Some("1.0.2".to_owned())]
+    );
 }
 
 #[tokio::test]

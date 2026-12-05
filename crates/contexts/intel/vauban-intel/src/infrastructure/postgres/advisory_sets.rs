@@ -52,16 +52,12 @@ impl AdvisorySets for PostgresAdvisorySets {
         set: i64,
         feed: &str,
         advisories: &[Advisory],
-    ) -> Result<usize, AdvisorySetsError> {
+    ) -> Result<(), AdvisorySetsError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
-        let mut changed = 0;
         for advisory in advisories {
-            if keep(&mut transaction, set, feed, advisory).await? {
-                changed += 1;
-            }
+            keep(&mut transaction, set, feed, advisory).await?;
         }
-        transaction.commit().await.map_err(unavailable)?;
-        Ok(changed)
+        transaction.commit().await.map_err(unavailable)
     }
 
     async fn commit(&self, set: i64) -> Result<i64, AdvisorySetsError> {
@@ -101,13 +97,13 @@ impl AdvisorySets for PostgresAdvisorySets {
     }
 }
 
-/// Whether the feed modified `advisory` since it was kept, in which case its ranges are replaced.
+/// Replaces `advisory` and its ranges if the feed modified it since it was kept.
 async fn keep(
     transaction: &mut Transaction<'_, Postgres>,
     set: i64,
     feed: &str,
     advisory: &Advisory,
-) -> Result<bool, AdvisorySetsError> {
+) -> Result<(), AdvisorySetsError> {
     let document: serde_json::Value =
         serde_json::from_slice(&advisory.document).map_err(unavailable)?;
     let changed = sqlx::query_scalar!(
@@ -129,7 +125,7 @@ async fn keep(
     .await
     .map_err(unavailable)?;
     if changed.is_none() {
-        return Ok(false);
+        return Ok(());
     }
     sqlx::query!(
         "DELETE FROM advisory_range WHERE feed = $1 AND advisory_id = $2",
@@ -142,7 +138,7 @@ async fn keep(
     for range in &advisory.ranges {
         insert_range(transaction, feed, &advisory.id, range).await?;
     }
-    Ok(true)
+    Ok(())
 }
 
 async fn insert_range(
