@@ -152,6 +152,30 @@ metrics API must serve.
 Layers are pushed in a single request as large as the layer: the ingress in front of `serve` must
 let one through, `nginx.ingress.kubernetes.io/proxy-body-size: "0"` on ingress-nginx.
 
+### The edge in front of Vauban
+
+TLS ends at the ingress, not in Vauban, so three things are the ingress's to provide:
+
+| Prerequisite | Why | On ingress-nginx |
+| --- | --- | --- |
+| TLS 1.3, offering the hybrid post-quantum key exchange X25519MLKEM768 | traffic recorded today stays unreadable once classical key exchange falls | an image built on OpenSSL 3.5 or later, and `ssl-ecdh-curve: X25519MLKEM768:X25519` in the controller's ConfigMap |
+| `Strict-Transport-Security` on every response | the web server behind it cannot know the install is served over TLS | `hsts: "true"`, its default; `hsts-include-subdomains` is on by default too, turn it off if a subdomain is not served over TLS |
+| The responses' own security headers, passed through | the content security policy is the web image's, written for what it serves | nothing to set: do not add a `Content-Security-Policy` of your own |
+
+HAProxy built on OpenSSL 3.5 takes the same group list in `curves`; Envoy, Traefik and the
+others offer the hybrid exchange from their own versions.
+
+Each can be checked from outside the cluster, with OpenSSL 3.5 or later and curl:
+
+```sh
+# Completes only if the ingress negotiates the hybrid exchange.
+openssl s_client -connect vauban.example.com:443 -servername vauban.example.com \
+  -tls1_3 -groups X25519MLKEM768 </dev/null 2>&1 | grep -E 'Negotiated TLS1.3 group|alert'
+
+# Strict-Transport-Security, and the web image's Content-Security-Policy, once each.
+curl -sI https://vauban.example.com/ | grep -iE '^(strict-transport-security|content-security-policy):'
+```
+
 ### S3 compatibility
 
 The durable store is any S3-compatible endpoint, as far as the store's suite has shown
