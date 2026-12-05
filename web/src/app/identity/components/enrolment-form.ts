@@ -1,7 +1,7 @@
-import { Clipboard } from '@angular/cdk/clipboard';
 import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
 import { form, FormField, FormRoot, pattern, required } from '@angular/forms/signals';
 import { components } from '@contract';
+import { RecoveryCodes } from '@shared/recovery-codes';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -14,7 +14,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
 
 @Component({
   selector: 'vb-enrolment-form',
-  imports: [FormRoot, FormField, HlmFieldImports, HlmInputImports, HlmButtonImports],
+  imports: [FormRoot, FormField, HlmFieldImports, HlmInputImports, HlmButtonImports, RecoveryCodes],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (enrolled(); as enrolled) {
@@ -26,21 +26,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
             they are shown only now.
           </p>
         </div>
-        <ol class="grid grid-cols-2 gap-2 font-mono text-sm">
-          @for (code of enrolled.recoveryCodes; track code) {
-            <li>{{ code }}</li>
-          }
-        </ol>
-        <hlm-field>
-          <button hlmBtn variant="outline" type="button" (click)="copy(enrolled.recoveryCodes)">
-            Copy the {{ enrolled.recoveryCodes.length }} recovery codes
-          </button>
-          <p role="status" class="text-muted-foreground text-sm">
-            @if (hasCopied()) {
-              Copied the {{ enrolled.recoveryCodes.length }} recovery codes.
-            }
-          </p>
-        </hlm-field>
+        <vb-recovery-codes [codes]="enrolled.recoveryCodes" />
         <hlm-field>
           <button hlmBtn type="button" (click)="continue(enrolled)">Continue</button>
         </hlm-field>
@@ -131,7 +117,6 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
 })
 export class EnrolmentForm {
   protected readonly enrolment = inject(Enrolment);
-  private readonly clipboard = inject(Clipboard);
 
   /** The URL the person was on before signing in was asked of them. */
   public readonly returnTo = input<string>();
@@ -141,7 +126,6 @@ export class EnrolmentForm {
   protected readonly refusal = signal<string | undefined>(undefined);
   protected readonly codeRefusal = signal<string | undefined>(undefined);
   protected readonly isWaiting = signal(false);
-  protected readonly hasCopied = signal(false);
 
   public readonly codeForm = form(
     signal({ code: '' }),
@@ -177,10 +161,6 @@ export class EnrolmentForm {
     this.isWaiting.set(true);
     this.refusal.set(this.enrolledBy(await this.enrolment.enrolPasskey(offered)));
     this.isWaiting.set(false);
-  }
-
-  protected copy(codes: string[]) {
-    this.hasCopied.set(this.clipboard.copy(codes.join('\n')));
   }
 
   protected continue(enrolled: EnrolledSessionView) {
