@@ -7,7 +7,9 @@ use super::{
     PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, PendingSessions, RecoveryCodes,
     SecondFactorPolicy, TotpFactors,
 };
-use crate::domain::{Passkey, RecoveryCodeHash, SealedTotpSecret, SessionHash, TimeStep};
+use crate::domain::{
+    FactorName, Passkey, RecoveryCodeHash, SealedTotpSecret, SessionHash, TimeStep,
+};
 
 /// An install where no principal holds a second factor, so no session is ever pending one.
 pub struct NoSecondFactors;
@@ -74,6 +76,15 @@ impl TotpFactors for NoSecondFactors {
         Ok(false)
     }
 
+    async fn rename(
+        &self,
+        _: PrincipalId,
+        _: uuid::Uuid,
+        _: &FactorName,
+    ) -> Result<bool, IdentityStoreError> {
+        Ok(false)
+    }
+
     async fn sealed_under_another_key(
         &self,
         _: &str,
@@ -133,6 +144,15 @@ impl Passkeys for NoSecondFactors {
     }
 
     async fn remove(&self, _: PrincipalId, _: uuid::Uuid) -> Result<bool, IdentityStoreError> {
+        Ok(false)
+    }
+
+    async fn rename(
+        &self,
+        _: PrincipalId,
+        _: uuid::Uuid,
+        _: &FactorName,
+    ) -> Result<bool, IdentityStoreError> {
         Ok(false)
     }
 }

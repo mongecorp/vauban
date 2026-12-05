@@ -35,7 +35,17 @@ pub use tokens::PostgresTokens;
 pub use totp_factors::PostgresTotpFactors;
 
 use crate::application::IdentityStoreError;
+use crate::domain::FactorName;
 
 fn store_error(error: sqlx::Error) -> IdentityStoreError {
     IdentityStoreError(error.to_string())
+}
+
+fn name_from_column(name: Option<String>) -> Result<Option<FactorName>, IdentityStoreError> {
+    name.map(|name| {
+        name.parse().map_err(|error| {
+            IdentityStoreError(format!("a stored factor name is invalid: {error}"))
+        })
+    })
+    .transpose()
 }

@@ -22,17 +22,19 @@ use crate::application::{
     TotpEnrolmentError, TotpFactors,
 };
 use crate::domain::{
-    CreationChallengeResponse, RecoveryCode, RegisterPublicKeyCredential, SessionHash,
+    CreationChallengeResponse, FactorName, RecoveryCode, RegisterPublicKeyCredential, SessionHash,
 };
 
 pub const SECOND_FACTORS: &str = "/api/second-factors";
 pub const TOTP_FACTORS: &str = "/api/second-factors/totp";
 pub const TOTP_FACTOR: &str = "/api/second-factors/totp/{id}";
+pub const TOTP_FACTOR_NAME: &str = "/api/second-factors/totp/{id}/name";
 pub const TOTP_CONFIRMATION: &str = "/api/second-factors/totp/{id}/confirmation";
 pub const RECOVERY_CODES: &str = "/api/second-factors/recovery-codes";
 pub const PASSKEYS: &str = "/api/second-factors/passkeys";
 pub const PASSKEY_REGISTRATION: &str = "/api/second-factors/passkeys/registration";
 pub const PASSKEY: &str = "/api/second-factors/passkeys/{id}";
+pub const PASSKEY_NAME: &str = "/api/second-factors/passkeys/{id}/name";
 pub const PASSKEY_PROOF_CHALLENGE: &str = "/api/second-factors/passkey-proof-challenge";
 pub const PASSKEY_PROOF: &str = "/api/second-factors/passkey-proof";
 
@@ -51,13 +53,15 @@ pub struct SecondFactorsView {
     pub enrol_passkey: Affordance,
 }
 
-/// An enrolled passkey: never more than when it was enrolled.
+/// An enrolled passkey: never more than its name and when it was enrolled.
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyView {
     pub id: uuid::Uuid,
+    pub name: Option<String>,
     /// Seconds since the Unix epoch.
     pub enrolled_at: u64,
+    pub rename: Affordance,
     pub remove: Affordance,
 }
 
@@ -87,8 +91,10 @@ pub struct EnrolledPasskeyView {
 #[serde(rename_all = "camelCase")]
 pub struct TotpFactorView {
     pub id: uuid::Uuid,
+    pub name: Option<String>,
     /// Seconds since the Unix epoch.
     pub enrolled_at: u64,
+    pub rename: Affordance,
     pub remove: Affordance,
 }
 
@@ -146,6 +152,13 @@ pub struct ProofAffordances {
 pub struct TotpCode {
     #[schema(example = "123456")]
     pub code: String,
+}
+
+/// The name a principal gives one of its second factors.
+#[derive(Deserialize, ToSchema)]
+pub struct FactorNameBody {
+    #[schema(example = "Work laptop")]
+    pub name: String,
 }
 
 impl<S: Sessions, F, Z, A, R, T, P, C, X> SecondFactorsApi<S, F, Z, A, R, T, P, C, X> {
@@ -241,6 +254,24 @@ fn offered_code(body: &Bytes) -> Result<Option<String>, serde_json::Error> {
     serde_json::from_slice::<TotpCode>(body).map(|offered| Some(offered.code))
 }
 
+/// The name a request body gives a factor.
+fn offered_name(body: &Bytes) -> Result<FactorName, Problem> {
+    let offered = serde_json::from_slice::<FactorNameBody>(body).map_err(|_| {
+        Problem::new(
+            StatusCode::BAD_REQUEST,
+            "malformed-request",
+            "The body is not a name.",
+        )
+    })?;
+    offered.name.parse().map_err(|_| {
+        Problem::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "factor-name-invalid",
+            "A name is 1 to 64 characters, none of them a control character.",
+        )
+    })
+}
+
 fn malformed() -> Problem {
     Problem::new(
         StatusCode::BAD_REQUEST,
@@ -313,7 +344,9 @@ pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes, T, P: Pas
         .into_iter()
         .map(|held| PasskeyView {
             id: held.id,
+            name: held.name.map(|name| name.to_string()),
             enrolled_at: epoch_seconds(held.enrolled_at),
+            rename: Affordance::put(factor_href(PASSKEY_NAME, held.id)),
             remove: Affordance::delete(factor_href(PASSKEY, held.id)),
         })
         .collect();
@@ -326,7 +359,9 @@ pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes, T, P: Pas
         .into_iter()
         .map(|factor| TotpFactorView {
             id: factor.id,
+            name: factor.name.map(|name| name.to_string()),
             enrolled_at: epoch_seconds(factor.enrolled_at),
+            rename: Affordance::put(factor_href(TOTP_FACTOR_NAME, factor.id)),
             remove: Affordance::delete(factor_href(TOTP_FACTOR, factor.id)),
         })
         .collect();
@@ -519,6 +554,53 @@ pub async fn remove_totp<
         Err(TotpEnrolmentError::Proof(error)) => {
             unproven(error, Affordance::delete(factor_href(TOTP_FACTOR, id)))
         }
+        Err(error) => refused(error).into_response(),
+    }
+}
+
+/// Names one of the caller's TOTP factors.
+#[utoipa::path(
+    put,
+    path = TOTP_FACTOR_NAME,
+    tag = "second-factors",
+    params(("id" = uuid::Uuid, Path, description = "The factor")),
+    request_body = FactorNameBody,
+    responses(
+        (status = 204, description = "Named"),
+        (status = 400, description = "The body is not a name", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "The request came from another origin, or the principal's second factors are its identity provider's",
+         body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "The caller holds no factor by that id", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 422, description = "The name is empty, too long or holds a control character", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn rename_totp<S: Sessions, F: TotpFactors, Z: Authorisation, A: Audit, R, T, P, C, X>(
+    State(api): Shared<S, F, Z, A, R, T, P, C, X>,
+    Path(id): Path<uuid::Uuid>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let name = match offered_name(&body) {
+        Ok(name) => name,
+        Err(problem) => return problem.into_response(),
+    };
+    let renamed = application::rename_totp_factor(
+        &api.totp,
+        api.own_credentials(),
+        caller.principal.id,
+        id,
+        &name,
+    )
+    .await;
+    match renamed {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => refused(error).into_response(),
     }
 }
@@ -815,6 +897,53 @@ pub async fn remove_passkey<
     match removed {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => passkey_refused(error, Affordance::delete(factor_href(PASSKEY, id))),
+    }
+}
+
+/// Names one of the caller's passkeys.
+#[utoipa::path(
+    put,
+    path = PASSKEY_NAME,
+    tag = "second-factors",
+    params(("id" = uuid::Uuid, Path, description = "The passkey")),
+    request_body = FactorNameBody,
+    responses(
+        (status = 204, description = "Named"),
+        (status = 400, description = "The body is not a name", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "The request came from another origin, or the principal's second factors are its identity provider's",
+         body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "The caller holds no passkey by that id", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 422, description = "The name is empty, too long or holds a control character", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn rename_passkey<S: Sessions, F, Z: Authorisation, A: Audit, R, T, P: Passkeys, C, X>(
+    State(api): Shared<S, F, Z, A, R, T, P, C, X>,
+    Path(id): Path<uuid::Uuid>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let name = match offered_name(&body) {
+        Ok(name) => name,
+        Err(problem) => return problem.into_response(),
+    };
+    let renamed = application::rename_passkey(
+        &api.passkeys,
+        api.own_credentials(),
+        caller.principal.id,
+        id,
+        &name,
+    )
+    .await;
+    match renamed {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => passkey_refused(error, Affordance::put(factor_href(PASSKEY_NAME, id))),
     }
 }
 

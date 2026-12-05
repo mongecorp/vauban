@@ -3,9 +3,9 @@ use std::time::{Duration, SystemTime};
 use sqlx::PgPool;
 use vauban_identity_contract::PrincipalId;
 
-use super::store_error;
+use super::{name_from_column, store_error};
 use crate::application::{EnrolledTotp, IdentityStoreError, TotpFactors};
-use crate::domain::{SealedTotpSecret, TimeStep};
+use crate::domain::{FactorName, SealedTotpSecret, TimeStep};
 
 #[derive(Clone)]
 pub struct PostgresTotpFactors {
@@ -100,7 +100,7 @@ impl TotpFactors for PostgresTotpFactors {
         principal: PrincipalId,
     ) -> Result<Vec<EnrolledTotp>, IdentityStoreError> {
         let rows = sqlx::query!(
-            r#"SELECT id, key_id, sealed_secret, last_used_step, EXTRACT(EPOCH FROM enrolled_at)::float8 AS "enrolled_at!"
+            r#"SELECT id, name, key_id, sealed_secret, last_used_step, EXTRACT(EPOCH FROM enrolled_at)::float8 AS "enrolled_at!"
                FROM totp_factor WHERE principal_id = $1 AND enrolled_at IS NOT NULL
                ORDER BY enrolled_at"#,
             principal.as_uuid()
@@ -112,6 +112,7 @@ impl TotpFactors for PostgresTotpFactors {
             .map(|row| {
                 Ok(EnrolledTotp {
                     id: row.id,
+                    name: name_from_column(row.name)?,
                     secret: SealedTotpSecret {
                         key_id: row.key_id,
                         sealed: row.sealed_secret,
@@ -156,6 +157,24 @@ impl TotpFactors for PostgresTotpFactors {
         .await
         .map_err(store_error)?;
         Ok(removed.rows_affected() == 1)
+    }
+
+    async fn rename(
+        &self,
+        principal: PrincipalId,
+        factor: uuid::Uuid,
+        name: &FactorName,
+    ) -> Result<bool, IdentityStoreError> {
+        let renamed = sqlx::query!(
+            "UPDATE totp_factor SET name = $3 WHERE id = $1 AND principal_id = $2",
+            factor,
+            principal.as_uuid(),
+            name.to_string()
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(store_error)?;
+        Ok(renamed.rows_affected() == 1)
     }
 
     async fn sealed_under_another_key(

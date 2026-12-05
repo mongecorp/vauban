@@ -3,9 +3,9 @@ use std::time::{Duration, SystemTime};
 use sqlx::PgPool;
 use vauban_identity_contract::PrincipalId;
 
-use super::store_error;
+use super::{name_from_column, store_error};
 use crate::application::{HeldPasskey, IdentityStoreError, Passkeys};
-use crate::domain::Passkey;
+use crate::domain::{FactorName, Passkey};
 
 #[derive(Clone)]
 pub struct PostgresPasskeys {
@@ -29,7 +29,7 @@ impl Passkeys for PostgresPasskeys {
         principal: PrincipalId,
     ) -> Result<Vec<HeldPasskey>, IdentityStoreError> {
         let rows = sqlx::query!(
-            r#"SELECT id, credential, EXTRACT(EPOCH FROM enrolled_at)::float8 AS "enrolled_at!"
+            r#"SELECT id, name, credential, EXTRACT(EPOCH FROM enrolled_at)::float8 AS "enrolled_at!"
                FROM passkey WHERE principal_id = $1 ORDER BY enrolled_at"#,
             principal.as_uuid()
         )
@@ -43,6 +43,7 @@ impl Passkeys for PostgresPasskeys {
                 })?;
                 Ok(HeldPasskey {
                     id: row.id,
+                    name: name_from_column(row.name)?,
                     passkey,
                     enrolled_at: SystemTime::UNIX_EPOCH
                         + Duration::from_secs_f64(row.enrolled_at.max(0.0)),
@@ -105,5 +106,23 @@ impl Passkeys for PostgresPasskeys {
         .await
         .map_err(store_error)?;
         Ok(removed.rows_affected() == 1)
+    }
+
+    async fn rename(
+        &self,
+        principal: PrincipalId,
+        id: uuid::Uuid,
+        name: &FactorName,
+    ) -> Result<bool, IdentityStoreError> {
+        let renamed = sqlx::query!(
+            "UPDATE passkey SET name = $3 WHERE id = $1 AND principal_id = $2",
+            id,
+            principal.as_uuid(),
+            name.to_string()
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(store_error)?;
+        Ok(renamed.rows_affected() == 1)
     }
 }

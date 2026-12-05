@@ -7,8 +7,8 @@ use super::{
     SecondFactorPolicy, SignInThrottle, SignedInPrincipal, TotpFactors,
 };
 use crate::domain::{
-    CreationChallengeResponse, PASSKEY_CEREMONY_LIFETIME, PasskeyRefused, PasskeyRegistration,
-    PasskeyRelyingParty, RegisterPublicKeyCredential, SessionHash,
+    CreationChallengeResponse, FactorName, PASSKEY_CEREMONY_LIFETIME, PasskeyRefused,
+    PasskeyRegistration, PasskeyRelyingParty, RegisterPublicKeyCredential, SessionHash,
 };
 
 /// Where a session's passkey ceremonies are verified and kept: the relying party, if the install
@@ -160,6 +160,22 @@ pub async fn remove_passkey<P: Passkeys>(
         return Err(PasskeyEnrolmentError::NoSuchPasskey);
     }
     own.record(&decision, AuditCode::PasskeyRemoved).await;
+    Ok(())
+}
+
+/// Names one of the principal's passkeys.
+pub async fn rename_passkey(
+    passkeys: &impl Passkeys,
+    own: OwnCredentials<'_, impl Authorisation, impl Audit>,
+    principal: PrincipalId,
+    passkey: uuid::Uuid,
+    name: &FactorName,
+) -> Result<(), PasskeyEnrolmentError> {
+    let decision = own.decide(principal).await?;
+    if !passkeys.rename(principal, passkey, name).await? {
+        return Err(PasskeyEnrolmentError::NoSuchPasskey);
+    }
+    own.record(&decision, AuditCode::PasskeyRenamed).await;
     Ok(())
 }
 
