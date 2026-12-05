@@ -70,9 +70,22 @@ export const routes: Routes = [
       },
       {
         path: 'settings',
-        title: 'Settings',
-        loadComponent: unbuilt,
-        data: { trail: 'Settings', heading: 'Settings' },
+        data: { trail: 'Settings' },
+        children: [
+          {
+            path: '',
+            title: 'Settings',
+            loadComponent: unbuilt,
+            data: { heading: 'Settings' },
+          },
+          {
+            path: 'second-factors',
+            title: 'Your second factors',
+            loadComponent: () =>
+              import('./second-factors/second-factors').then((m) => m.SecondFactors),
+            data: { trail: 'Second factors' },
+          },
+        ],
       },
     ],
   },

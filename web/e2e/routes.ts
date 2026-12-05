@@ -11,4 +11,5 @@ export const ROUTES = [
   '/supply/repositories',
   '/supply/audit',
   '/supply/settings',
+  '/supply/settings/second-factors',
 ] as const;

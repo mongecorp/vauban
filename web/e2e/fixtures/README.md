@@ -2,14 +2,14 @@
 
 The seeded non-happy states, which are deliverables rather than conveniences:
 
-| State | Reached by |
-| --- | --- |
-| `degraded` | A storage provider unavailable while serving from cache |
-| `empty` | A repository with no artefacts; a corpus with no advisories |
-| `unevaluable` | Composition quality `unknown` — a corrupt package database, not a mock |
-| `undetermined` | Provenance unverifiable: an unreachable transparency log with egress blocked |
-| `expired reference` | A denial whose rule has since been modified |
-| `superseded denial` | A denial replaced by a later evaluation under a new verdict key |
+| State               | Reached by                                                                   |
+| ------------------- | ---------------------------------------------------------------------------- |
+| `degraded`          | A storage provider unavailable while serving from cache                      |
+| `empty`             | A repository with no artefacts; a corpus with no advisories                  |
+| `unevaluable`       | Composition quality `unknown` — a corrupt package database, not a mock       |
+| `undetermined`      | Provenance unverifiable: an unreachable transparency log with egress blocked |
+| `expired reference` | A denial whose rule has since been modified                                  |
+| `superseded denial` | A denial replaced by a later evaluation under a new verdict key              |
 
 **Seed them through the API against the local stack** (`just up`), never by mocking the
 frontend: a mocked `unevaluable` proves nothing about the path that produces it. These states
