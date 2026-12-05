@@ -11,6 +11,16 @@
         document.documentElement.classList.add('dark');
       }
     </script>
+    <script>
+      if (globalThis.trustedTypes) {
+        trustedTypes.createPolicy('default', {
+          createScriptURL: (url) => {
+            if (/^[\w-]+\.js$/.test(url)) return url;
+            throw new TypeError('script URL refused: ' + url);
+          },
+        });
+      }
+    </script>
   </head>
   <body>
     <vb-root></vb-root>
