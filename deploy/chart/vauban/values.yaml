@@ -11,6 +11,11 @@ serve:
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }
+  # How long a web session lives, read by serve to end it and by maintain to purge it. Unset:
+  # eight hours unused, seven days at most.
+  session:
+    idleSeconds: ""
+    absoluteSeconds: ""
   # The prefixes the ingress sends to the backend; every other path is the SPA's.
   pathPrefixes: [/api, /v2]
   # The application role's URL, `vauban_app`. Set, serve answers the web session at /api/session.
@@ -90,6 +95,14 @@ web:
   resources:
     requests: { cpu: 10m, memory: 16Mi }
     limits: { memory: 64Mi }
+
+maintain:
+  # Garbage collection, retention, session purge and audit partitions, once per run; runs while
+  # the registry is enabled. A failed run is not retried: it pages.
+  schedule: "17 * * * *"
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
 
 migrate:
   # The migration role's URL, `vauban_migration`, owner of the schema. The migrations grant to
