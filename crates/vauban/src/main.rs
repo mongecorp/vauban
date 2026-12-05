@@ -592,6 +592,7 @@ async fn web_session(
         PostgresTotpFactors::new(pool.clone()),
         keyring.clone(),
         PostgresPasskeys::new(pool.clone()),
+        PostgresRecoveryCodes::new(pool.clone()),
         authorisation(),
         audit.clone(),
     )
