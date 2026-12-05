@@ -14,15 +14,29 @@ accept='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribut
 registry_of() { case $1 in gcr.io/*) echo gcr.io ;; *) echo registry-1.docker.io ;; esac; }
 repository_of() { local r=${1%%:*}; r=${r#gcr.io/}; [[ $1 == gcr.io/* || $r == */* ]] && echo "$r" || echo "library/$r"; }
 
+# Retries 429 and 5xx with exponential backoff, honouring Retry-After.
+RETRY=(--retry 6 --retry-delay 0 --retry-max-time 600)
+
+gave_up() {
+  echo "fetch-corpus: $1 still failing after retries. Anonymous registry pulls are rate-limited" \
+    "(HTTP 429): this is the registry's limit, not a code failure — retry later." >&2
+  return 1
+}
+
 token_for() {
   local registry=$1 repository=$2
   case $registry in
-    registry-1.docker.io) curl -fsS "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repository:pull" | jq -r .token ;;
-    gcr.io) curl -fsS "https://gcr.io/v2/token?scope=repository:$repository:pull" | jq -r .token ;;
+    registry-1.docker.io) curl -fsS "${RETRY[@]}" "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repository:pull" | jq -r .token ;;
+    gcr.io) curl -fsS "${RETRY[@]}" "https://gcr.io/v2/token?scope=repository:$repository:pull" | jq -r .token ;;
   esac
 }
 
-get() { curl -fsSL -H "Authorization: Bearer $token" -H "Accept: $accept" "$@"; }
+get() {
+  curl -fsSL "${RETRY[@]}" -H "Authorization: Bearer $token" -H "Accept: $accept" "$@" \
+    || gave_up "$registry/$repository"
+}
+
+is_pinned() { echo "${1#sha256:}  $2" | sha256sum -c --quiet --status 2>/dev/null; }
 
 resolve_amd64() {
   local reference=$1 tag=${1##*:}
@@ -69,14 +83,21 @@ fi
 while read -r name reference digest; do
   [[ -z $name || $name == \#* ]] && continue
   target="$corpus/$name"
-  [[ -f $target/manifest.json ]] && continue
   mkdir -p "$target/blobs"
-  registry=$(registry_of "$reference"); repository=$(repository_of "$reference"); token=$(token_for "$registry" "$repository")
-  get "https://$registry/v2/$repository/manifests/$digest" > "$target/manifest.json"
+  registry=$(registry_of "$reference"); repository=$(repository_of "$reference"); token=
+  if ! is_pinned "$digest" "$target/manifest.json"; then
+    token=$(token_for "$registry" "$repository")
+    get "https://$registry/v2/$repository/manifests/$digest" > "$target/manifest.json"
+    is_pinned "$digest" "$target/manifest.json" || { echo "$name: manifest does not match $digest" >&2; exit 1; }
+  fi
   for layer in $(jq -r '.layers[].digest' "$target/manifest.json"); do
-    get "https://$registry/v2/$repository/blobs/$layer" -o "$target/blobs/${layer#sha256:}"
-    echo "${layer#sha256:}  $target/blobs/${layer#sha256:}" | sha256sum -c --quiet
+    blob="$target/blobs/${layer#sha256:}"
+    is_pinned "$layer" "$blob" && continue
+    [[ -n $token ]] || token=$(token_for "$registry" "$repository")
+    get "https://$registry/v2/$repository/blobs/$layer" -o "$blob"
+    is_pinned "$layer" "$blob" || { echo "$name: blob does not match $layer" >&2; exit 1; }
   done
+  [[ -n $token ]] || { echo "verified $name ($reference@$digest)"; continue; }
   fetch_sbom "$reference" "$digest" "$target"
   echo "fetched $name ($reference@$digest)$([[ -f $target/sbom.spdx.json ]] && echo ', with its SBOM attestation')"
 done < "$lock"

@@ -8,7 +8,7 @@ Go/no-go before 1.0 commits: can Vauban read an image's composition in Rust (VAD
 ## Run it
 
 ```sh
-just spike-extraction          # fetches the corpus, then runs every proof
+just spike-extraction          # proofs 1 and 4; proofs 2 and 3 are now `just golden-corpus`
 ```
 
 Anonymous Docker Hub pulls are rate-limited; the fetch skips images already present.
@@ -18,8 +18,8 @@ Anonymous Docker Hub pulls are rate-limited; the fetch skips images already pres
 | # | Proof | Where | Result |
 | --- | --- | --- | --- |
 | 1 | `unknown` and `partial` are reachable and correct before any parser is finished, against corrupt databases | `tests/tri_state.rs` — 9 cases | **Pass** |
-| 2 | dpkg and apk match the corpus exactly | `tests/golden_corpus.rs` — Debian, Ubuntu, distroless, Alpine, Wolfi | **Pass** |
-| 3 | `rpmdb.sqlite` and `ndb` match the corpus exactly | `tests/golden_corpus.rs` — Fedora 42, openSUSE Tumbleweed | **Pass** |
+| 2 | dpkg and apk match the corpus exactly | `vauban-composition`'s `tests/golden_corpus.rs` — Debian, Ubuntu, distroless, Alpine, Wolfi | **Pass** |
+| 3 | `rpmdb.sqlite` and `ndb` match the corpus exactly | `vauban-composition`'s `tests/golden_corpus.rs` — Fedora 42, openSUSE Tumbleweed | **Pass** |
 | 4 | Layer mechanics and §8.3 T1's limits hold | `tests/layer_mechanics.rs` — 10 cases | **Pass** |
 
 **Gate: Go, pending the maintainer's reading of the timebox** (first open question). All four
@@ -30,7 +30,7 @@ bundled SQLite.
 
 ## The corpus and its oracle
 
-`corpus.lock` pins eight linux/amd64 images by digest: one per row of §10.4's fixture. Each
+`vauban-composition/tests/golden/corpus.lock` pins eight linux/amd64 images by digest: one per row of §10.4's fixture. Each
 image's expected set (`expected/*.tsv`) comes from `expected.sh`, which never runs the extractor
 and never executes anything an image ships:
 
