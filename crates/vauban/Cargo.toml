@@ -13,7 +13,7 @@ axum  = { workspace = true }
 clap  = { version = "4", features = ["derive", "env"] }
 serde_json.workspace = true
 sqlx = { workspace = true, features = ["migrate", "runtime-tokio", "postgres"] }
-tokio = { workspace = true, features = ["net"] }
+tokio = { workspace = true, features = ["net", "time"] }
 vauban-api.workspace = true
 vauban-composition.workspace = true
 vauban-ecosystem.workspace = true
