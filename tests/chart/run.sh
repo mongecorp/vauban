@@ -101,4 +101,23 @@ expect "work scales out on the age of the oldest undelivered event" \
 expect "the autoscaler alone sets work's replicas" \
   'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .spec.replicas' null
 
+scrape='select(.kind == "PodMonitor") | .spec'
+expect "Prometheus scrapes serve on its http port" "$scrape | .podMetricsEndpoints[0].port" http
+expect "Prometheus scrapes work on its metrics port" "$scrape | .podMetricsEndpoints[1].port" metrics
+expect "Prometheus scrapes this release's pods only" \
+  "$scrape | .selector.matchLabels[\"app.kubernetes.io/instance\"]" vauban
+rule() { echo "select(.kind == \"PrometheusRule\") | .spec.groups[].rules[] | select(.alert == \"$1\")"; }
+expect "an outbox falling behind pages" "$(rule VaubanOutboxFallingBehind) | .labels.severity" page
+expect "a parked event asks for a person" "$(rule VaubanOutboxParked) | .labels.severity" ticket
+expect "a failed maintain run pages" "$(rule VaubanMaintainFailed) | .labels.severity" page
+expect "the maintain alert watches this release's CronJob" \
+  "$(rule VaubanMaintainFailed) | .expr | test(\"vauban-maintain\")" true
+expect "a read cache bypassed asks for a person" "$(rule VaubanReadCacheBypassing) | .labels.severity" ticket
+expect "a full read cache never alerts" \
+  'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.expr | test("evictions")) | .alert' ""
+expect "every alert points at its runbook line" \
+  'select(.kind == "PrometheusRule") | [.spec.groups[].rules[] | select(.annotations.runbook_url == null)] | length' 0
+expect "nothing is scraped unless asked" 'select(.kind == "PodMonitor") | .kind' "" \
+  --set monitoring.podMonitor.enabled=false
+
 exit $((failures > 0))
