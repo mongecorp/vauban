@@ -58,7 +58,7 @@ impl OpenIdProvider {
         name_claim: &str,
     ) -> Result<Self, InvalidProviderSettings> {
         let invalid = |error: &dyn std::fmt::Display| InvalidProviderSettings(error.to_string());
-        let http = reqwest::Client::builder()
+        let http = vauban_tls::http_client()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(ANSWER_TIME)
             .build()
