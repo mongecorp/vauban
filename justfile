@@ -89,6 +89,12 @@ crate-rules:
       | .dependencies[] | select(.name == "rsa" and .kind != "dev")
       | "FORBIDDEN: \($from) -> rsa outside its tests"')
     if [[ -n "$found" ]]; then echo "$found"; exit 1; fi
+    # TLS never runs on ring, which offers no hybrid post-quantum key exchange.
+    found=$(cargo metadata --format-version 1 | jq -r '
+      .resolve.nodes[] | select(.id | test("#(rustls|hyper-rustls|tokio-rustls)@"))
+      | select(.features | index("ring"))
+      | "FORBIDDEN: \(.id | sub(".*#"; "")) runs on ring"')
+    if [[ -n "$found" ]]; then echo "$found"; exit 1; fi
 
 # OS package databases match their distribution's own tooling, image by image.
 golden-corpus corpus="target/golden-corpus":
