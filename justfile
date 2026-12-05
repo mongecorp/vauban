@@ -59,6 +59,8 @@ api-check: api-spec
 
 chart-check:
     helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml
+    helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml \
+      --values deploy/chart/lint-values-gateway.yaml
     ./tests/chart/run.sh
 
 # ── the architecture checks ────────────────────────────────────────────
@@ -114,6 +116,10 @@ airgap-test:
 # The durable store's suite against one S3 implementation: rustfs, or external (VAUBAN_TEST_S3_*).
 s3-compat implementation:
     ./tests/s3-compat/run.sh {{ implementation }}
+
+# The read cache under sustained push and pull; given a namespace, no serve pod evicted (VFR-30).
+soak url seconds namespace="":
+    ./tests/soak/run.sh {{ url }} {{ seconds }} {{ namespace }}
 
 # VADR-022: the SPA's server — cache rules and no shell for an unknown asset.
 web-check:

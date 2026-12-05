@@ -107,3 +107,10 @@ capabilities: { drop: [ALL] }
 {{- define "vauban.cacheEphemeralStorage" -}}
 {{ add (include "vauban.cacheVolumeSize" . | int64) 67108864 }}
 {{- end }}
+
+{{- /* The host people reach Vauban at, through whichever edge the chart routes. */}}
+{{- define "vauban.publicHost" -}}
+{{- if .Values.ingress.enabled }}{{ .Values.ingress.host }}
+{{- else if .Values.gateway.enabled }}{{ .Values.gateway.host }}
+{{- end }}
+{{- end }}
