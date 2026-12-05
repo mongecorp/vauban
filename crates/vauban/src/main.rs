@@ -8,6 +8,11 @@ use clap::Parser;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::signal::unix::{SignalKind, signal};
+use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
+use vauban_composition::infrastructure::{
+    ArtefactIngestedHandler, PostgresCompositionRecords, StoredImageManifests,
+    StoredLayerTraversal, TemporaryRpmSqlite,
+};
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
     appoint_install_administrator, bootstrap_principal, close_ended_passkey_ceremonies,
@@ -40,6 +45,7 @@ use vauban_identity_contract::{Action, Resource};
 use vauban_outbox::Worker;
 use vauban_registry::application::port::{Repositories, RepositoriesError};
 use vauban_registry::application::{apply_retention, declare_repositories};
+use vauban_registry::contract::ARTEFACT_INGESTED;
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::http::{self as oci, Oci};
@@ -77,6 +83,8 @@ enum Cmd {
         listen: SocketAddr,
         #[command(flatten)]
         durable: DurableSettings,
+        #[command(flatten)]
+        extraction: ExtractionSettings,
     },
     /// CronJob: feed sync, garbage collection, retention.
     Maintain {
@@ -303,6 +311,40 @@ struct AuditSettings {
 /// Months of partitions prepared ahead, so a write never finds its month missing.
 const AUDIT_MONTHS_AHEAD: i32 = 2;
 
+/// The hard limits on reading an image's layers; each unset one keeps its default.
+#[derive(clap::Args)]
+struct ExtractionSettings {
+    #[arg(long, env = "VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER")]
+    extraction_inflated_bytes_per_layer: Option<u64>,
+    #[arg(long, env = "VAUBAN_EXTRACTION_ENTRIES")]
+    extraction_entries: Option<usize>,
+    #[arg(long, env = "VAUBAN_EXTRACTION_PATH_DEPTH")]
+    extraction_path_depth: Option<usize>,
+    #[arg(long, env = "VAUBAN_EXTRACTION_PACKAGE_DATABASE_BYTES")]
+    extraction_package_database_bytes: Option<u64>,
+    #[arg(long, env = "VAUBAN_EXTRACTION_DURATION_SECONDS")]
+    extraction_duration_seconds: Option<u64>,
+}
+
+impl ExtractionSettings {
+    fn limits(&self) -> TraversalLimits {
+        let default = TraversalLimits::default();
+        TraversalLimits {
+            inflated_bytes_per_layer: self
+                .extraction_inflated_bytes_per_layer
+                .unwrap_or(default.inflated_bytes_per_layer),
+            entries: self.extraction_entries.unwrap_or(default.entries),
+            path_depth: self.extraction_path_depth.unwrap_or(default.path_depth),
+            package_database_bytes: self
+                .extraction_package_database_bytes
+                .unwrap_or(default.package_database_bytes),
+            duration: self
+                .extraction_duration_seconds
+                .map_or(default.duration, Duration::from_secs),
+        }
+    }
+}
+
 /// Where custody lives: the database that counts references, and the S3 durable store.
 #[derive(clap::Args)]
 struct DurableSettings {
@@ -345,7 +387,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             registry,
             identity,
         } => serve(listen, *registry, identity).await,
-        Cmd::Work { listen, durable } => work(listen, durable).await,
+        Cmd::Work {
+            listen,
+            durable,
+            extraction,
+        } => work(listen, durable, extraction).await,
         Cmd::Maintain {
             durable,
             gc_grace_seconds,
@@ -414,9 +460,18 @@ fn termination() -> impl Future<Output = ()> {
 async fn work(
     listen: SocketAddr,
     durable: DurableSettings,
+    extraction: ExtractionSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
-    let worker = Worker::new(pool.clone(), DELIVERY_LEASE);
+    let mut worker = Worker::new(pool.clone(), DELIVERY_LEASE);
+    if durable.s3_endpoint.is_some() {
+        let composer = composer(
+            Arc::new(durable.store()?),
+            pool.clone(),
+            extraction.limits(),
+        );
+        worker = worker.handle(ARTEFACT_INGESTED, ArtefactIngestedHandler::new(composer));
+    }
     let backlog = Arc::new(Mutex::new(vauban_outbox::backlog(&pool).await?.samples()));
     let listener = tokio::net::TcpListener::bind(listen).await?;
     let stopping = termination();
@@ -433,6 +488,24 @@ async fn work(
         () = stopping => {}
     }
     Ok(())
+}
+
+/// Composition's reaction to an ingested artefact: its layers, read from the durable store.
+fn composer(
+    store: Arc<S3BlobStore>,
+    pool: PgPool,
+    limits: TraversalLimits,
+) -> Composer<
+    StoredImageManifests<S3BlobStore>,
+    Extractor<StoredLayerTraversal<S3BlobStore>, TemporaryRpmSqlite>,
+    PostgresCompositionRecords,
+> {
+    let traversal = StoredLayerTraversal::new(store.clone(), limits);
+    Composer::new(
+        StoredImageManifests::new(store),
+        Extractor::new(traversal, TemporaryRpmSqlite),
+        PostgresCompositionRecords::new(pool),
+    )
 }
 
 async fn observe_backlog(
