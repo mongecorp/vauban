@@ -6,7 +6,7 @@ import { applicationPath } from '@core/session/return-url';
 import { Session } from '@core/session/session';
 import { SessionService } from '@core/session/session.service';
 import { firstValueFrom } from 'rxjs';
-import { PASSKEYS } from './passkeys';
+import { PASSKEYS } from '@core/passkeys/passkeys';
 
 type Affordance = components['schemas']['Affordance'];
 type PasskeyChallengeView = components['schemas']['PasskeyChallengeView'];

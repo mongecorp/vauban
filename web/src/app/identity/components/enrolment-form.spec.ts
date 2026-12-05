@@ -6,7 +6,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { Session } from '@core/session/session';
 import { Enrolment } from '../enrolment.service';
-import { PASSKEYS } from '../passkeys';
+import { PASSKEYS } from '@core/passkeys/passkeys';
 import { SecondStep } from '../second-step.service';
 import { EnrolmentForm } from './enrolment-form';
 
