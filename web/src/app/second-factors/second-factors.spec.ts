@@ -1,0 +1,407 @@
+import { Clipboard } from '@angular/cdk/clipboard';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { PASSKEYS } from '@core/passkeys/passkeys';
+import { Session } from '@core/session/session';
+import { SecondFactors } from './second-factors';
+
+const SECOND_FACTORS = { method: 'GET', href: '/api/second-factors/offered' };
+
+const SIGNED_IN = {
+  principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' },
+  affordances: {
+    secondFactors: SECOND_FACTORS,
+    signOut: { method: 'DELETE', href: '/api/session' },
+  },
+};
+
+const PHONE = {
+  id: '0190c8f0-0000-7000-8000-0000000000a1',
+  name: 'Phone',
+  enrolledAt: 1787129520,
+  rename: { method: 'PUT', href: '/offered/totp/a1/name' },
+  remove: { method: 'DELETE', href: '/offered/totp/a1' },
+};
+
+const UNNAMED_PASSKEY = {
+  id: '0190c8f0-0000-7000-8000-0000000000b1',
+  name: null,
+  enrolledAt: 1795190700,
+  rename: { method: 'PUT', href: '/offered/passkeys/b1/name' },
+  remove: { method: 'DELETE', href: '/offered/passkeys/b1' },
+};
+
+const LAPTOP = {
+  id: '0190c8f0-0000-7000-8000-0000000000a2',
+  name: null,
+  enrolledAt: 1795190800,
+  rename: { method: 'PUT', href: '/offered/totp/a2/name' },
+  remove: { method: 'DELETE', href: '/offered/totp/a2' },
+};
+
+const SECURITY_KEY = {
+  id: '0190c8f0-0000-7000-8000-0000000000b2',
+  name: null,
+  enrolledAt: 1795190900,
+  rename: { method: 'PUT', href: '/offered/passkeys/b2/name' },
+  remove: { method: 'DELETE', href: '/offered/passkeys/b2' },
+};
+
+const ISSUE_RECOVERY_CODES = { method: 'POST', href: '/offered/recovery-codes' };
+
+const FACTORS = {
+  totp: [PHONE],
+  enrolTotp: { method: 'POST', href: '/offered/totp' },
+  passkeys: [UNNAMED_PASSKEY],
+  enrolPasskey: { method: 'POST', href: '/offered/passkeys' },
+  recoveryCodesLeft: 8,
+  issueRecoveryCodes: ISSUE_RECOVERY_CODES,
+};
+
+const NEW_RECOVERY_CODES = [
+  '676n-m8mg-6vjf-c36k',
+  'aedc-nrb7-w6nq-u9af',
+  '7t4f-swqu-beg3-gu2e',
+  'bapp-d823-4ent-xfvx',
+  'a4hi-rgad-79mn-6ni4',
+  '2h34-patv-bpm3-gcjp',
+  '6sax-u2ee-fpra-zz7i',
+  '8i2m-jvqr-nkn2-8f4d',
+  'ggcs-r3s4-9ume-iq8e',
+  'tppb-et46-rdcm-uzif',
+];
+
+const PROVE_WITH_PASSKEY = { method: 'POST', href: '/offered/passkey-proof-challenge' };
+
+function proofRequired(affordances: object) {
+  return {
+    type: 'urn:vauban:problem:second-factor-proof-required',
+    detail: 'Type the code your authenticator shows now to confirm this change.',
+    status: 403,
+    affordances,
+  };
+}
+
+const OK = { status: 200, statusText: 'OK' };
+const CREATED = { status: 201, statusText: 'Created' };
+const NO_CONTENT = { status: 204, statusText: 'No Content' };
+const FORBIDDEN = { status: 403, statusText: 'Forbidden' };
+const CONFLICT = { status: 409, statusText: 'Conflict' };
+
+describe('SecondFactors', () => {
+  let passkeys: { get: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
+  let clipboard: { copy: ReturnType<typeof vi.fn> };
+  let server: HttpTestingController;
+
+  beforeEach(async () => {
+    passkeys = { get: vi.fn(), create: vi.fn() };
+    clipboard = { copy: vi.fn().mockReturnValue(true) };
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: PASSKEYS, useValue: passkeys },
+        { provide: Clipboard, useValue: clipboard },
+      ],
+    });
+    server = TestBed.inject(HttpTestingController);
+    const loading = TestBed.inject(Session).load();
+    server.expectOne('/api/session').flush(SIGNED_IN);
+    await loading;
+  });
+
+  afterEach(() => server.verify());
+
+  async function opened(factors: object = FACTORS) {
+    const fixture = TestBed.createComponent(SecondFactors);
+    fixture.detectChanges();
+    server.expectOne({ method: 'GET', url: SECOND_FACTORS.href }).flush(factors, OK);
+    await settled(fixture);
+    return fixture;
+  }
+
+  async function settled(fixture: ComponentFixture<SecondFactors>) {
+    await new Promise((answered) => setTimeout(answered));
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  function text(fixture: ComponentFixture<SecondFactors>) {
+    return (fixture.nativeElement as HTMLElement).textContent ?? '';
+  }
+
+  function control(name: string) {
+    return Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.getAttribute('aria-label') === name || button.textContent?.trim() === name,
+    );
+  }
+
+  function type(label: string, value: string) {
+    const labelled = Array.from(document.querySelectorAll('label')).find(
+      (candidate) => candidate.textContent?.trim() === label,
+    );
+    const field = document.getElementById(labelled!.htmlFor) as HTMLInputElement;
+    field.value = value;
+    field.dispatchEvent(new Event('input'));
+  }
+
+  function answer(request: { method: string; url: string }, body: object | null, status: object) {
+    const sent = server.expectOne(request);
+    sent.flush(body, status);
+    return sent.request.body;
+  }
+
+  async function reread(fixture: ComponentFixture<SecondFactors>, factors: object) {
+    answer({ method: 'GET', url: SECOND_FACTORS.href }, factors, OK);
+    await settled(fixture);
+  }
+
+  async function sessionReread(fixture: ComponentFixture<SecondFactors>) {
+    answer({ method: 'GET', url: '/api/session' }, SIGNED_IN, OK);
+    await settled(fixture);
+  }
+
+  function dialog() {
+    return document.querySelector('[role="dialog"]');
+  }
+
+  it('lists each factor by its name, or its kind when it has none, with when it was enrolled', async () => {
+    const fixture = await opened();
+
+    expect(text(fixture)).toContain('Phone');
+    expect(text(fixture)).toContain('enrolled 2026-08-19 08:52 UTC');
+    expect(text(fixture)).toContain('Passkey');
+    expect(text(fixture)).toContain('enrolled 2026-11-20 16:05 UTC');
+  });
+
+  it('counts the recovery codes left', async () => {
+    const fixture = await opened();
+
+    expect(text(fixture)).toContain('8 of 10 left');
+  });
+
+  it('adds an authenticator app as offered, named by the person', async () => {
+    const fixture = await opened();
+
+    control('Add an authenticator app')!.click();
+    answer(
+      { method: 'POST', url: '/offered/totp' },
+      {
+        id: LAPTOP.id,
+        secret: 'JBSWY3DPEHPK3PXP',
+        uri: 'otpauth://totp/Vauban:alex?secret=JBSWY3DPEHPK3PXP&issuer=Vauban',
+        confirm: { method: 'POST', href: '/offered/totp/a2/confirmation' },
+      },
+      CREATED,
+    );
+    await settled(fixture);
+    expect(text(fixture)).toContain('JBSWY3DPEHPK3PXP');
+    type('Name of the authenticator app (required)', 'Laptop');
+    type('Code from your authenticator app (required)', '123456');
+    control('Confirm')!.click();
+    await settled(fixture);
+    const confirmation = answer(
+      { method: 'POST', url: '/offered/totp/a2/confirmation' },
+      null,
+      NO_CONTENT,
+    );
+    await settled(fixture);
+    await reread(fixture, { ...FACTORS, totp: [PHONE, LAPTOP] });
+    const naming = answer({ method: 'PUT', url: LAPTOP.rename.href }, null, NO_CONTENT);
+    await settled(fixture);
+    await reread(fixture, { ...FACTORS, totp: [PHONE, { ...LAPTOP, name: 'Laptop' }] });
+    await sessionReread(fixture);
+
+    expect(confirmation).toEqual({ code: '123456' });
+    expect(naming).toEqual({ name: 'Laptop' });
+    expect(text(fixture)).toContain('Laptop');
+  });
+
+  it('adds a passkey as offered, named by the person', async () => {
+    const fixture = await opened();
+    passkeys.create.mockResolvedValue({ id: 'created-credential' });
+
+    control('Add a passkey')!.click();
+    await settled(fixture);
+    type('Name of the passkey (required)', 'Security key');
+    control('Create the passkey')!.click();
+    await settled(fixture);
+    answer(
+      { method: 'POST', url: '/offered/passkeys' },
+      {
+        options: { publicKey: { challenge: 'offered' } },
+        finish: { method: 'POST', href: '/offered/passkeys/registration' },
+      },
+      OK,
+    );
+    await settled(fixture);
+    const credential = answer(
+      { method: 'POST', url: '/offered/passkeys/registration' },
+      { id: SECURITY_KEY.id },
+      CREATED,
+    );
+    await settled(fixture);
+    await reread(fixture, { ...FACTORS, passkeys: [UNNAMED_PASSKEY, SECURITY_KEY] });
+    const naming = answer({ method: 'PUT', url: SECURITY_KEY.rename.href }, null, NO_CONTENT);
+    await settled(fixture);
+    await reread(fixture, {
+      ...FACTORS,
+      passkeys: [UNNAMED_PASSKEY, { ...SECURITY_KEY, name: 'Security key' }],
+    });
+    await sessionReread(fixture);
+
+    expect(passkeys.create).toHaveBeenCalledWith({ publicKey: { challenge: 'offered' } });
+    expect(credential).toEqual({ id: 'created-credential' });
+    expect(naming).toEqual({ name: 'Security key' });
+    expect(text(fixture)).toContain('Security key');
+  });
+
+  it('renames a factor through the rename it offers', async () => {
+    const fixture = await opened();
+
+    control('Rename Phone')!.click();
+    await settled(fixture);
+    type('New name for Phone (required)', 'Work phone');
+    control('Save')!.click();
+    await settled(fixture);
+    const naming = answer({ method: 'PUT', url: PHONE.rename.href }, null, NO_CONTENT);
+    await settled(fixture);
+    await reread(fixture, { ...FACTORS, totp: [{ ...PHONE, name: 'Work phone' }] });
+
+    expect(naming).toEqual({ name: 'Work phone' });
+    expect(text(fixture)).toContain('Work phone');
+  });
+
+  it('removes a factor through the remove it offers', async () => {
+    const fixture = await opened();
+
+    control('Remove Phone')!.click();
+    answer({ method: 'DELETE', url: PHONE.remove.href }, null, NO_CONTENT);
+    await settled(fixture);
+    await reread(fixture, { ...FACTORS, totp: [] });
+
+    expect(text(fixture)).not.toContain('Phone');
+  });
+
+  it('issues new recovery codes as offered and shows them this once', async () => {
+    const fixture = await opened();
+
+    control('Issue new recovery codes')!.click();
+    answer(
+      { method: 'POST', url: ISSUE_RECOVERY_CODES.href },
+      { codes: NEW_RECOVERY_CODES },
+      CREATED,
+    );
+    await settled(fixture);
+    await reread(fixture, { ...FACTORS, recoveryCodesLeft: 10 });
+
+    const shown = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('ol li')).map(
+      (item) => item.textContent?.trim(),
+    );
+    expect(shown).toEqual(NEW_RECOVERY_CODES);
+    expect(text(fixture)).toContain('Your previous ten no longer work.');
+    expect(text(fixture)).toContain('10 of 10 left');
+  });
+
+  it('asks for a fresh proof when the server does, and completes the change with a code', async () => {
+    const fixture = await opened();
+
+    control('Remove Phone')!.click();
+    answer(
+      { method: 'DELETE', url: PHONE.remove.href },
+      proofRequired({ proveWithTotp: PHONE.remove, proveWithPasskey: PROVE_WITH_PASSKEY }),
+      FORBIDDEN,
+    );
+    await settled(fixture);
+    expect(dialog()?.textContent).toContain('Prove it is you');
+    expect(dialog()?.textContent).toContain('To remove Phone.');
+    type('Code from your authenticator app (required)', '654321');
+    control('Confirm')!.click();
+    await settled(fixture);
+    const proven = answer({ method: 'DELETE', url: PHONE.remove.href }, null, NO_CONTENT);
+    await settled(fixture);
+    await reread(fixture, { ...FACTORS, totp: [] });
+
+    expect(proven).toEqual({ code: '654321' });
+    expect(dialog()).toBeNull();
+    expect(text(fixture)).not.toContain('Phone');
+  });
+
+  it('asks for a fresh proof when the server does, and completes the change with a passkey', async () => {
+    const fixture = await opened();
+    passkeys.get.mockResolvedValue({ id: 'asserted' });
+
+    control('Remove Phone')!.click();
+    answer(
+      { method: 'DELETE', url: PHONE.remove.href },
+      proofRequired({ proveWithPasskey: PROVE_WITH_PASSKEY }),
+      FORBIDDEN,
+    );
+    await settled(fixture);
+    expect(control('Confirm')).toBeUndefined();
+    control('Use a passkey')!.click();
+    answer(
+      { method: 'POST', url: PROVE_WITH_PASSKEY.href },
+      {
+        options: { publicKey: { challenge: 'proof' } },
+        verify: { method: 'POST', href: '/offered/passkey-proof' },
+      },
+      OK,
+    );
+    await settled(fixture);
+    const assertion = answer({ method: 'POST', url: '/offered/passkey-proof' }, null, NO_CONTENT);
+    await settled(fixture);
+    answer({ method: 'DELETE', url: PHONE.remove.href }, null, NO_CONTENT);
+    await settled(fixture);
+    await reread(fixture, { ...FACTORS, totp: [] });
+
+    expect(passkeys.get).toHaveBeenCalledWith({ publicKey: { challenge: 'proof' } });
+    expect(assertion).toEqual({ id: 'asserted' });
+    expect(dialog()).toBeNull();
+  });
+
+  it('shows the refusal to remove the last factor under the factor, with its code', async () => {
+    const fixture = await opened({ ...FACTORS, passkeys: [] });
+
+    control('Remove Phone')!.click();
+    answer(
+      { method: 'DELETE', url: PHONE.remove.href },
+      {
+        type: 'urn:vauban:problem:last-second-factor',
+        detail: 'The install requires a second factor. Enrol another before removing this one.',
+        status: 409,
+      },
+      CONFLICT,
+    );
+    await settled(fixture);
+    control('Copy error code')!.click();
+
+    const refusal = (fixture.nativeElement as HTMLElement).querySelector('[role="alert"]');
+    expect(refusal?.textContent).toContain(
+      'The install requires a second factor. Enrol another before removing this one.',
+    );
+    expect(refusal?.textContent).toContain('urn:vauban:problem:last-second-factor');
+    expect(clipboard.copy).toHaveBeenCalledWith('urn:vauban:problem:last-second-factor');
+  });
+
+  it('tells a provider principal why, and offers it nothing', async () => {
+    const fixture = TestBed.createComponent(SecondFactors);
+    fixture.detectChanges();
+    answer(
+      { method: 'GET', url: SECOND_FACTORS.href },
+      {
+        type: 'urn:vauban:problem:second-factors-at-provider',
+        detail: 'Your second factors are managed by your identity provider, not by Vauban.',
+        status: 403,
+      },
+      FORBIDDEN,
+    );
+    await settled(fixture);
+
+    expect(text(fixture)).toContain(
+      'Your second factors are managed by your identity provider, not by Vauban.',
+    );
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('button')).toHaveLength(0);
+  });
+});

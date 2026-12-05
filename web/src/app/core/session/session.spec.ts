@@ -12,7 +12,10 @@ const UNAUTHORIZED = { status: 401, statusText: 'Unauthorized' };
 
 const SIGNED_IN: SessionView = {
   principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' },
-  affordances: { signOut: { method: 'DELETE', href: '/api/session/offered-sign-out' } },
+  affordances: {
+    secondFactors: { method: 'GET', href: '/api/second-factors' },
+    signOut: { method: 'DELETE', href: '/api/session/offered-sign-out' },
+  },
 };
 
 const SIGNED_OUT: SignedOutView = {

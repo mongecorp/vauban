@@ -7,7 +7,7 @@ export const ROUTES: Routes = [
     children: [
       {
         path: 'login',
-        title: 'Login',
+        title: 'Sign in',
         loadComponent: () => import('./components/login-form').then((m) => m.LoginForm),
       },
       {
