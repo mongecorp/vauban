@@ -116,7 +116,7 @@ expect "a read cache bypassed asks for a person" "$(rule VaubanReadCacheBypassin
 expect "a full read cache never alerts" \
   'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.expr | test("evictions")) | .alert' ""
 expect "every alert points at its runbook line" \
-  'select(.kind == "PrometheusRule") | [.spec.groups[].rules[] | select(.annotations.runbook_url == null)] | length' 0
+  'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.annotations.runbook_url == null) | .alert' ""
 expect "nothing is scraped unless asked" 'select(.kind == "PodMonitor") | .kind' "" \
   --set monitoring.podMonitor.enabled=false
 
