@@ -7,6 +7,7 @@ use axum::Router;
 use clap::Parser;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use tokio::signal::unix::{SignalKind, signal};
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
     appoint_install_administrator, bootstrap_principal, close_ended_passkey_ceremonies,
@@ -376,12 +377,20 @@ async fn serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(async {
-        let _ = tokio::signal::ctrl_c().await;
-    })
+    .with_graceful_shutdown(termination())
     .await?;
 
     Ok(())
+}
+
+/// Resolves on SIGINT, or on the SIGTERM the kubelet sends before the grace period runs out.
+async fn termination() {
+    let mut sigterm =
+        signal(SignalKind::terminate()).expect("a Unix process may listen for SIGTERM");
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = sigterm.recv() => {}
+    }
 }
 
 async fn oci_registry(
