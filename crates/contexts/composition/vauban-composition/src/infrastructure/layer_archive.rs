@@ -86,7 +86,7 @@ impl Traversal {
         let LayerEntry::Writes(path) = change else {
             return Ok(());
         };
-        if !kind.is_file() || !PackageDatabases::is_package_database(&path) {
+        if !kind.is_file() || !PackageDatabases::is_kept(&path) {
             return Ok(());
         }
         if entry.size() > self.limits.package_database_bytes {
