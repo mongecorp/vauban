@@ -97,6 +97,11 @@ crate-rules:
       | "FORBIDDEN: \(.id | sub(".*#"; "")) runs on ring"')
     if [[ -n "$found" ]]; then echo "$found"; exit 1; fi
 
+# SAD §10.4: OS package databases match their distribution's own tooling, image by image.
+golden-corpus corpus="target/golden-corpus":
+    crates/contexts/composition/vauban-composition/tests/golden/fetch-corpus.sh {{ corpus }}
+    EXTRACTION_CORPUS={{ absolute_path(corpus) }} cargo test -p vauban-composition --test golden_corpus -- --ignored
+
 conformance:
     ./tests/conformance/run.sh
 
@@ -200,7 +205,7 @@ publish build_number:
     helm package deploy/chart/vauban --version "$chart_version" --app-version "$tag" --destination dist
     helm push "dist/vauban-$chart_version.tgz" "oci://{{ REGISTRY }}/charts"
 
-ci: lint licence-check crate-rules chart-check check-sql api-check test e2e provider-journey web-check conformance airgap-test
+ci: lint licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey web-check conformance airgap-test
 
 # ── development ──────────────────────────────────────────────────────────────
 hooks:
@@ -237,6 +242,5 @@ spike-reevaluation:
     cd spikes/reevaluation && SPIKE_DATABASE_URL={{ SPIKE_DATABASE_URL }} sh -c \
       'cargo run --release -- load && cargo run --release -- full && cargo run --release -- delta && cargo run --release -- lookups'
 
-spike-extraction corpus="spikes/extraction/corpus":
-    spikes/extraction/fetch-corpus.sh {{ corpus }}
-    cd spikes/extraction && EXTRACTION_CORPUS={{ absolute_path(corpus) }} cargo test --release
+spike-extraction:
+    cd spikes/extraction && cargo test --release
