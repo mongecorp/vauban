@@ -1,0 +1,26 @@
+use serde::{Deserialize, Serialize};
+
+use super::CompositionQuality;
+
+/// The outbox topic of [`ComponentsExtracted`].
+pub const COMPONENTS_EXTRACTED: &str = "components.extracted";
+
+/// The outbox topic of [`CompositionUndetermined`].
+pub const COMPOSITION_UNDETERMINED: &str = "composition.undetermined";
+
+/// An artefact's components are recorded, its composition complete or partial.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComponentsExtracted {
+    pub repository: String,
+    pub digest: String,
+    pub facts_version: i64,
+}
+
+/// An artefact's composition is partial or unknown: a fact, not an absence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompositionUndetermined {
+    pub repository: String,
+    pub digest: String,
+    pub facts_version: i64,
+    pub quality: CompositionQuality,
+}

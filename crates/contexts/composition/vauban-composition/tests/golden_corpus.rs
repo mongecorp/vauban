@@ -4,12 +4,15 @@
 
 mod support;
 
+use std::sync::Arc;
+
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use support::MemoryStore;
 use vauban_composition::application::port::ExtractComposition;
-use vauban_composition::domain::{Composition, Extractor, Quality, TraversalLimits};
+use vauban_composition::contract::{CompositionQuality, UnknownReason};
+use vauban_composition::domain::{Composition, Extractor, TraversalLimits};
 use vauban_composition::infrastructure::{StoredLayerTraversal, TemporaryRpmSqlite};
 
 fn corpus_directory() -> PathBuf {
@@ -39,7 +42,7 @@ async fn extract_image(name: &str) -> Composition {
         })
         .collect();
     let (store, digests) = MemoryStore::of(&layers);
-    let traversal = StoredLayerTraversal::new(store, TraversalLimits::default());
+    let traversal = StoredLayerTraversal::new(Arc::new(store), TraversalLimits::default());
     Extractor::new(traversal, TemporaryRpmSqlite)
         .extract(&digests)
         .await
@@ -93,7 +96,7 @@ async fn assert_matches_the_oracle(name: &str) {
     let found = found(&composition, is_architecture_known);
     let missing: Vec<_> = expected.difference(&found).collect();
     let invented: Vec<_> = found.difference(&expected).collect();
-    assert_eq!(composition.quality, Quality::Complete, "{name}");
+    assert_eq!(composition.quality, CompositionQuality::Complete, "{name}");
     assert!(
         missing.is_empty() && invented.is_empty(),
         "{name}: missing {missing:?}, invented {invented:?}"
@@ -144,9 +147,11 @@ async fn opensuse_ndb_matches_rpm() {
 
 #[tokio::test]
 #[ignore = "needs the fetched corpus: just golden-corpus"]
-async fn a_scratch_image_is_unknown_never_empty() {
-    assert!(matches!(
+async fn a_scratch_image_is_unknown_for_want_of_a_package_database() {
+    assert_eq!(
         extract_image("scratch").await.quality,
-        Quality::Unknown { .. }
-    ));
+        CompositionQuality::Unknown {
+            reason: UnknownReason::NoPackageDatabase
+        }
+    );
 }

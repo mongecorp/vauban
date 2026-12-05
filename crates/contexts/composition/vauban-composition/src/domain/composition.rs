@@ -1,20 +1,13 @@
 use vauban_storage::contract::Digest;
 
 use super::Component;
+use crate::contract::{CompositionQuality, UnknownReason};
 
-/// What an extraction found, and how much of the image it could account for (VADR-014).
+/// What an extraction found, and how much of the artefact it could account for (VADR-014).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Composition {
-    pub quality: Quality,
+    pub quality: CompositionQuality,
     pub occurrences: Vec<Occurrence>,
-}
-
-/// `Complete` is a claim; `Partial` and `Unknown` say why the claim cannot be made.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Quality {
-    Complete,
-    Partial { reasons: Vec<String> },
-    Unknown { reason: String },
 }
 
 /// A component found at a path, in the layer that wrote the database it was read from.
@@ -26,11 +19,9 @@ pub struct Occurrence {
 }
 
 impl Composition {
-    pub fn unknown(reason: impl Into<String>) -> Self {
+    pub fn unknown(reason: UnknownReason) -> Self {
         Self {
-            quality: Quality::Unknown {
-                reason: reason.into(),
-            },
+            quality: CompositionQuality::Unknown { reason },
             occurrences: Vec::new(),
         }
     }

@@ -1,6 +1,7 @@
 use std::fmt::Write;
 
 use super::Distribution;
+use crate::contract::Licence;
 
 /// The purl type of an operating-system package.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -21,7 +22,7 @@ impl PackageType {
 }
 
 /// A package, identified by its purl: the same package in two images is the same component.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Component {
     pub package_type: PackageType,
     pub namespace: Option<String>,
@@ -30,6 +31,7 @@ pub struct Component {
     pub version: String,
     pub architecture: Option<String>,
     pub distro: Option<String>,
+    pub licence: Licence,
 }
 
 /// A package as its database records it, before the image's distribution is known.
@@ -50,6 +52,7 @@ impl Component {
             version: package.version,
             architecture: package.architecture,
             distro: distribution.and_then(Distribution::release),
+            licence: Licence::Undetermined,
         }
     }
 

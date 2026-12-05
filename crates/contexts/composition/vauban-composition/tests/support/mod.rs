@@ -121,12 +121,58 @@ impl MemoryStore {
         (store, vec![digest])
     }
 
+    /// Holds `bytes` under a digest no other test uses, as a pushed manifest would be.
+    pub fn hold_manifest(&self, bytes: Vec<u8>) -> Digest {
+        let digest: Digest = format!(
+            "sha256:{}{}",
+            uuid::Uuid::now_v7().simple(),
+            uuid::Uuid::now_v7().simple()
+        )
+        .parse()
+        .expect("a valid digest");
+        let mut blobs = self.blobs.lock().expect("an unpoisoned store");
+        blobs.insert(digest.clone(), Stocked::Bytes(bytes));
+        digest
+    }
+
     fn stock(&self, stocked: Stocked) -> Digest {
         let mut blobs = self.blobs.lock().expect("an unpoisoned store");
         let digest = position_digest(blobs.len());
         blobs.insert(digest.clone(), stocked);
         digest
     }
+}
+
+pub const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
+pub const IMAGE_INDEX: &str = "application/vnd.oci.image.index.v1+json";
+
+pub fn image_manifest(layers: &[Digest]) -> Vec<u8> {
+    manifest("application/vnd.oci.image.config.v1+json", layers)
+}
+
+/// An OCI manifest whose config names what it is: an image, or any other artefact.
+pub fn manifest(config_media_type: &str, layers: &[Digest]) -> Vec<u8> {
+    let layers: Vec<serde_json::Value> = layers
+        .iter()
+        .map(|digest| {
+            serde_json::json!({
+                "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+                "digest": digest.to_string(),
+                "size": 1,
+            })
+        })
+        .collect();
+    serde_json::to_vec(&serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": IMAGE_MANIFEST,
+        "config": {
+            "mediaType": config_media_type,
+            "digest": position_digest(999).to_string(),
+            "size": 1,
+        },
+        "layers": layers,
+    }))
+    .expect("a JSON manifest")
 }
 
 pub fn position_digest(position: usize) -> Digest {

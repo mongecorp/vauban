@@ -16,11 +16,8 @@ pub struct StoredLayerTraversal<S> {
 }
 
 impl<S> StoredLayerTraversal<S> {
-    pub fn new(store: S, limits: TraversalLimits) -> Self {
-        Self {
-            store: Arc::new(store),
-            limits,
-        }
+    pub fn new(store: Arc<S>, limits: TraversalLimits) -> Self {
+        Self { store, limits }
     }
 }
 
