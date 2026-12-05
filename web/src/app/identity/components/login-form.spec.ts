@@ -284,6 +284,29 @@ describe('LoginForm', () => {
     expect(element(fixture).querySelector('#password')).toBeNull();
   });
 
+  it('asks to enrol a second factor while the install requires one, not for a password', async () => {
+    await sessionAnswered(
+      {
+        type: 'urn:vauban:problem:second-factor-enrolment-required',
+        detail: 'This install requires a second factor. Enrol one to finish signing in.',
+        status: 401,
+        affordances: {
+          signOut: { method: 'DELETE', href: '/api/session' },
+          enrolTotp: { method: 'POST', href: '/api/session/enrolment/totp' },
+          enrolPasskey: { method: 'POST', href: '/api/session/enrolment/passkey' },
+        },
+      },
+      UNAUTHORIZED,
+    );
+    const fixture = TestBed.createComponent(LoginForm);
+    fixture.detectChanges();
+
+    expect(element(fixture).querySelector('vb-enrolment-form h1')?.textContent).toContain(
+      'Set up a second factor',
+    );
+    expect(element(fixture).querySelector('#password')).toBeNull();
+  });
+
   it('says why the second step ended when it sends the person back to the password', async () => {
     await sessionAnswered(
       {
