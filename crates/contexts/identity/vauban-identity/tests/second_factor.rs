@@ -2270,3 +2270,61 @@ async fn a_principal_cannot_name_another_s_one_time_code_factor() {
     let listed = list_factors(&install, &owner).await;
     assert_eq!(listed.body["totp"][0]["name"], Value::Null);
 }
+
+fn re_enrolment_invited_with(codes_left: u64) -> Value {
+    json!({
+        "recoveryCodesLeft": codes_left,
+        "secondFactors": { "method": "GET", "href": "/api/second-factors" }
+    })
+}
+
+#[tokio::test]
+async fn a_recovery_code_sign_in_answers_with_an_invitation_to_enrol_again() {
+    let install = install().await;
+    let (name, codes) = principal_with_recovery_codes(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let completed = recover(&install, &pending, &codes[0]).await;
+    assert_eq!(completed.body["reEnrolment"], re_enrolment_invited_with(9));
+}
+
+#[tokio::test]
+async fn a_session_begun_with_a_recovery_code_keeps_inviting_to_enrol_again() {
+    let install = install().await;
+    let (name, codes) = principal_with_recovery_codes(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let session = recover(&install, &pending, &codes[0]).await.cookie.unwrap();
+    let read = read_session(&install, &session).await;
+    assert_eq!(read.body["reEnrolment"], re_enrolment_invited_with(9));
+}
+
+#[tokio::test]
+async fn a_session_begun_with_a_one_time_code_invites_nothing() {
+    let install = install().await;
+    let (name, enrolled) = principal_with_totp(&install).await;
+    let session = signed_in_through_totp(&install, &name, &enrolled).await;
+    let read = read_session(&install, &session).await;
+    assert_eq!(read.body["reEnrolment"], Value::Null);
+}
+
+#[tokio::test]
+async fn enrolling_a_passkey_ends_the_invitation_to_enrol_again() {
+    let install = install().await;
+    let (name, codes) = principal_with_recovery_codes(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let session = recover(&install, &pending, &codes[0]).await.cookie.unwrap();
+    let enrolled = enrol_passkey(&install, &session, &SoftPasskey::counting()).await;
+    assert_eq!(enrolled.status, StatusCode::CREATED, "{}", enrolled.body);
+    let read = read_session(&install, &session).await;
+    assert_eq!(read.body["reEnrolment"], Value::Null);
+}
+
+#[tokio::test]
+async fn enrolling_a_one_time_code_factor_ends_the_invitation_to_enrol_again() {
+    let install = install().await;
+    let (name, codes) = principal_with_recovery_codes(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let session = recover(&install, &pending, &codes[0]).await.cookie.unwrap();
+    enrol(&install, &session).await;
+    let read = read_session(&install, &session).await;
+    assert_eq!(read.body["reEnrolment"], Value::Null);
+}

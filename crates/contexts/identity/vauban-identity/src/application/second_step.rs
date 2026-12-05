@@ -4,8 +4,8 @@ use vauban_identity_contract::{Audit, AuditCode, Authorisation, PrincipalId};
 
 use super::{
     IdentityStoreError, OwnCredentials, OwnCredentialsError, PasskeyCeremonies, PasskeyCeremony,
-    PasskeyCeremonyKind, Passkeys, PendingSessions, RecoveryCodes, Sessions, SignInThrottle,
-    SignedIn, SignedInPrincipal, TotpFactors,
+    PasskeyCeremonyKind, Passkeys, PendingSessions, ReEnrolment, RecoveryCodes, SecondStepProof,
+    Sessions, SignInThrottle, SignedIn, SignedInPrincipal, TotpFactors,
 };
 use crate::domain::{
     NAME_POLICY, PASSKEY_CEREMONY_LIFETIME, PENDING_SESSION_LIFETIME, PasskeyAuthentication,
@@ -24,6 +24,12 @@ pub struct TotpAttempt<'a> {
 pub struct RecoveryAttempt<'a> {
     pub pending: &'a SessionSecret,
     pub code: &'a str,
+}
+
+/// A session begun with a recovery code, inviting its principal to enrol again.
+pub struct RecoveredSession {
+    pub signed_in: SignedIn,
+    pub re_enrolment: ReEnrolment,
 }
 
 /// A passkey's answer to the pending session's challenge.
@@ -82,7 +88,15 @@ pub async fn complete_with_totp(
     if !is_proven_by_totp(factors, keyring, principal.id, attempt.code, attempt.now).await? {
         return Err(SecondStepError::Refused);
     }
-    complete(pending, sessions, throttle, attempt.pending, principal).await
+    complete(
+        pending,
+        sessions,
+        throttle,
+        attempt.pending,
+        principal,
+        SecondStepProof::Factor,
+    )
+    .await
 }
 
 /// Completes a pending session with one of the principal's recovery codes, which is then used
@@ -94,7 +108,7 @@ pub async fn complete_with_recovery_code(
     throttle: &impl SignInThrottle,
     own: OwnCredentials<'_, impl Authorisation, impl Audit>,
     attempt: RecoveryAttempt<'_>,
-) -> Result<SignedIn, SecondStepError> {
+) -> Result<RecoveredSession, SecondStepError> {
     let principal = waiting_principal(pending, throttle, attempt.pending).await?;
     let code = RecoveryCode::from_typed(attempt.code).ok_or(SecondStepError::Refused)?;
     let decision = own.decide(principal.id).await?;
@@ -102,7 +116,23 @@ pub async fn complete_with_recovery_code(
         return Err(SecondStepError::Refused);
     }
     own.record(&decision, AuditCode::RecoveryCodeUsed).await;
-    complete(pending, sessions, throttle, attempt.pending, principal).await
+    let id = principal.id;
+    let signed_in = complete(
+        pending,
+        sessions,
+        throttle,
+        attempt.pending,
+        principal,
+        SecondStepProof::RecoveryCode,
+    )
+    .await?;
+    let re_enrolment = ReEnrolment {
+        recovery_codes_left: codes.left(id).await?,
+    };
+    Ok(RecoveredSession {
+        signed_in,
+        re_enrolment,
+    })
 }
 
 /// Challenges the principal a pending session waits for to prove one of its passkeys; the
@@ -134,7 +164,15 @@ pub async fn complete_with_passkey(
     if !is_proven_by_passkey(passkeys, ceremony, own, principal.id, attempt.credential).await? {
         return Err(SecondStepError::Refused);
     }
-    complete(pending, sessions, throttle, attempt.pending, principal).await
+    complete(
+        pending,
+        sessions,
+        throttle,
+        attempt.pending,
+        principal,
+        SecondStepProof::Factor,
+    )
+    .await
 }
 
 /// Begins a challenge to the principal's passkeys, kept for the ceremony's session.
@@ -256,6 +294,7 @@ pub(super) async fn complete(
     throttle: &impl SignInThrottle,
     secret: &SessionSecret,
     principal: SignedInPrincipal,
+    proof: SecondStepProof,
 ) -> Result<SignedIn, SecondStepError> {
     throttle
         .forgive(&ThrottleKey::for_second_step_of(principal.id.as_uuid()))
@@ -263,7 +302,7 @@ pub(super) async fn complete(
     pending.close(&secret.hash()).await?;
     let secret = SessionSecret::generate();
     sessions
-        .open_after_second_step(&secret.hash(), principal.id)
+        .open_after_second_step(&secret.hash(), principal.id, proof)
         .await?;
     Ok(SignedIn { secret, principal })
 }

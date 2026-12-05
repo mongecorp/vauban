@@ -49,9 +49,9 @@ pub use port::{
     IdentityProvider, IdentityStoreError, Invitations, LiveToken, OpenInvitation,
     PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, Passwords, PasswordsBusy, PendingInvitation,
     PendingRequest, PendingSessions, Principals, ProviderCreation, ProviderError,
-    ProviderPrincipal, ProviderPrincipals, ProviderSignIns, RecoveryCodes, RepositoryDirectory,
-    SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset, Sessions, SignInThrottle,
-    SignUpSwitch, SignUps, Tokens, TotpFactors,
+    ProviderPrincipal, ProviderPrincipals, ProviderSignIns, ReEnrolment, RecoveryCodes,
+    RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset,
+    SecondStepProof, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
 pub use provider_sign_in::{
     ProviderReturn, ProviderSignInError, ProviderSignInStores, begin_provider_sign_in,
@@ -64,9 +64,9 @@ pub use second_factor_policy::{
 };
 pub use second_factor_reset::{ResetError, reset_second_factors};
 pub use second_step::{
-    PasskeyAttempt, RecoveryAttempt, SecondStepError, TotpAttempt, challenge_with_passkey,
-    close_ended_pending_sessions, complete_with_passkey, complete_with_recovery_code,
-    complete_with_totp, read_pending_session,
+    PasskeyAttempt, RecoveredSession, RecoveryAttempt, SecondStepError, TotpAttempt,
+    challenge_with_passkey, close_ended_pending_sessions, complete_with_passkey,
+    complete_with_recovery_code, complete_with_totp, read_pending_session,
 };
 pub use session::{
     SignedInPrincipal, bootstrap_principal, close_ended_sessions, read_live_session, read_session,
