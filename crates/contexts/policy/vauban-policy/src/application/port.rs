@@ -3,6 +3,7 @@ use std::future::Future;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::PrincipalId;
+use vauban_storage::contract::Digest;
 
 use crate::domain::{Policy, Verdict, VerdictKey, Waiver};
 
@@ -29,6 +30,9 @@ pub trait Policies: Send + Sync {
     /// The policy in force and its version: the default, at version 0, until one is kept.
     fn current(&self) -> impl Future<Output = Result<(i64, Policy), PoliciesError>> + Send;
 
+    /// The version of the policy in force, without reading the policy: 0 until one is kept.
+    fn current_version(&self) -> impl Future<Output = Result<i64, PoliciesError>> + Send;
+
     /// Keeps `policy` as the version after `superseded`, unless another took its place first.
     fn supersede(
         &self,
@@ -42,6 +46,31 @@ pub enum PoliciesError {
     #[error("the policy changed meanwhile")]
     Superseded,
     #[error("the policy is unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+impl<C: VerdictCache> VerdictCache for &C {
+    async fn find(&self, key: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
+        (**self).find(key).await
+    }
+
+    async fn keep(&self, verdict: &Verdict) -> Result<(), VerdictCacheError> {
+        (**self).keep(verdict).await
+    }
+}
+
+/// Where the key of an artefact's current verdict is read: every input's version as it stands.
+pub trait VerdictKeys: Send + Sync {
+    fn current(
+        &self,
+        repository: &str,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<VerdictKey, VerdictKeysError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum VerdictKeysError {
+    #[error("the verdict's inputs are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 

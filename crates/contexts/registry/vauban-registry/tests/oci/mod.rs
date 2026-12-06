@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 use tower::ServiceExt;
 
 use vauban_identity_contract::{Action, Caller, PrincipalId};
+use vauban_policy_contract::Enforcement;
 use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Repositories, RepositoryAccess,
 };
@@ -437,6 +438,32 @@ impl Registry {
             router,
             ..self
         }
+    }
+
+    /// The same registry, its repository enforcing policy as `enforcement` decides.
+    pub async fn enforced_by<E: Enforcement + 'static>(self, enforcement: E) -> Self {
+        sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
+            .bind(&self.name)
+            .execute(&self.pool)
+            .await
+            .expect("the repository enforces policy");
+        self.answered_by(enforcement)
+    }
+
+    /// The same registry, asking `enforcement` about pulls from repositories that enforce policy.
+    pub fn answered_by<E: Enforcement + 'static>(self, enforcement: E) -> Self {
+        let router = router(
+            Oci::new(
+                PostgresRepositories::new(self.pool.clone()),
+                PostgresManifests::new(self.pool.clone()),
+                self.store.clone(),
+                HttpUpstream::new(),
+                self.trail.clone(),
+                self.access.clone(),
+            )
+            .enforcing(enforcement),
+        );
+        Self { router, ..self }
     }
 
     /// A bearer token for a principal of its own, who may do `actions` on each repository named.

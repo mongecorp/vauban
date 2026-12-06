@@ -25,11 +25,14 @@ uuid.workspace = true
 vauban-ecosystem.workspace = true
 vauban-identity-contract.workspace = true
 vauban-outbox.workspace = true
+vauban-policy-contract.workspace = true
 vauban-storage.workspace = true
 vauban-telemetry.workspace = true
 vauban-tls.workspace = true
+time = { version = "0.3", features = ["formatting"] }
 
 [dev-dependencies]
+time = { version = "0.3", features = ["macros"] }
 serde_json.workspace = true
 tokio = { workspace = true }
 tower = { version = "0.5.2", features = ["util"] }
