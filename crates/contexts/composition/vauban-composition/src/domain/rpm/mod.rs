@@ -30,25 +30,26 @@ pub fn read(databases: &PackageDatabases, sqlite: &impl RpmSqlite) -> Option<Rea
     })
 }
 
+/// The path of a BerkeleyDB `Packages`, when no tractable form sits beside it.
 pub fn unsupported(databases: &PackageDatabases) -> Option<String> {
     let has_tractable_form = database(databases, "rpmdb.sqlite").is_some()
         || database(databases, "Packages.db").is_some();
-    (!has_tractable_form && database(databases, "Packages").is_some())
-        .then(|| "BerkeleyDB rpmdb is not read: declared debt,".to_owned())
+    if has_tractable_form {
+        return None;
+    }
+    database(databases, "Packages").map(|(path, _)| path)
 }
 
 fn read_blobs(path: &str, blobs: Result<Vec<Result<Vec<u8>, String>>, String>) -> Reading {
     let blobs = match blobs {
         Ok(blobs) => blobs,
-        Err(reason) => return Reading::unreadable(format!("{path}: {reason}")),
+        Err(reason) => return Reading::unreadable(path, reason),
     };
     let mut reading = Reading::default();
     for (index, blob) in blobs.into_iter().enumerate() {
         match blob.and_then(|blob| header::package(&blob)) {
             Ok(package) => reading.packages.push((path.to_owned(), package)),
-            Err(reason) => reading
-                .unreadable
-                .push(format!("{path}: header {index}: {reason}")),
+            Err(reason) => reading.push_unreadable(path, format!("header {index}: {reason}")),
         }
     }
     reading

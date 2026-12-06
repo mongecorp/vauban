@@ -1,3 +1,4 @@
+{{- if .Values.registry.enabled }}
 {{- with .Values.serve.databaseSecret.name }}
 apiVersion: apps/v1
 kind: Deployment
@@ -32,6 +33,7 @@ spec:
                 secretKeyRef:
                   name: {{ . }}
                   key: {{ $.Values.serve.databaseSecret.key }}
+            {{- include "vauban.durableStoreEnv" $ | nindent 12 }}
           ports:
             - name: metrics
               containerPort: 8080
@@ -43,4 +45,5 @@ spec:
             {{- include "vauban.containerSecurityContext" $ | nindent 12 }}
           resources:
             {{- toYaml $.Values.work.resources | nindent 12 }}
+{{- end }}
 {{- end }}
