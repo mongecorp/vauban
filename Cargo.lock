@@ -5273,7 +5273,6 @@ dependencies = [
  "vauban-composition",
  "vauban-ecosystem",
  "vauban-outbox",
- "vauban-storage",
  "vauban-telemetry",
  "vauban-tls",
  "zip",
