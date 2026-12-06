@@ -11,21 +11,23 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_identity::application::{
-    IdentityStoreError, LocalAuthorisation, RepositoryDirectory, appoint_install_administrator,
-    bootstrap_principal,
+    Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
+    appoint_install_administrator, bootstrap_principal, declare_repository_grants,
 };
-use vauban_identity::domain::{Password, SessionLifetime};
+use vauban_identity::domain::{Password, RegistryHost, SessionLifetime};
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::http::{self, SessionApi, TokensApi, TrustedProxies};
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
     PostgresGrants, PostgresPrincipals, PostgresSessions, PostgresSignInThrottle, PostgresTokens,
 };
+use vauban_identity_contract::{Action, Resource};
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const AUDIT_WRITER: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
 const PASSWORD: &str = "correct horse battery staple";
 const REPOSITORY: &str = "team-a/api";
+const REGISTRY: &str = "https://vauban.example/";
 
 async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| APP.to_owned());
@@ -58,15 +60,29 @@ impl RepositoryDirectory for Declared {
             .find(|(_, known)| **known == id)
             .map(|(name, _)| name.clone()))
     }
+
+    async fn declared(&self) -> Result<Vec<(uuid::Uuid, String)>, IdentityStoreError> {
+        Ok(self
+            .0
+            .iter()
+            .map(|(name, id)| (*id, name.clone()))
+            .collect())
+    }
 }
 
 struct Install {
     app: Router,
     pool: PgPool,
+    repository: uuid::Uuid,
 }
 
 async fn install() -> Install {
+    install_serving(Some(REGISTRY.parse().expect("a public URL"))).await
+}
+
+async fn install_serving(registry: Option<RegistryHost>) -> Install {
     let pool = pool().await;
+    let repository = uuid::Uuid::now_v7();
     let session = SessionApi::new(
         PostgresPrincipals::new(pool.clone()),
         PostgresSessions::new(pool.clone()),
@@ -82,14 +98,13 @@ async fn install() -> Install {
         PostgresTokens::new(pool.clone()),
         LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
         PostgresAudit::new(audit().await),
-        Declared(HashMap::from([(
-            REPOSITORY.to_owned(),
-            uuid::Uuid::now_v7(),
-        )])),
-    );
+        Declared(HashMap::from([(REPOSITORY.to_owned(), repository)])),
+    )
+    .serving_registry(registry);
     Install {
         app: http::router(session).merge(http::tokens_router(tokens)),
         pool,
+        repository,
     }
 }
 
@@ -155,6 +170,22 @@ impl Install {
             .unwrap()
             .to_owned();
         (name, cookie)
+    }
+
+    /// Grants `name` each of `actions` on the declared repository.
+    async fn grant(&self, name: &str, actions: &[Action]) {
+        let holders: Vec<(Action, Holder)> = actions
+            .iter()
+            .map(|action| (*action, Holder::Named(name.to_owned())))
+            .collect();
+        declare_repository_grants(
+            &PostgresPrincipals::new(self.pool.clone()),
+            &PostgresGrants::new(self.pool.clone()),
+            Resource::repository(self.repository),
+            &holders,
+        )
+        .await
+        .unwrap();
     }
 
     async fn administrator(&self) -> String {
@@ -542,4 +573,56 @@ async fn an_install_administrator_lists_and_revokes_a_service_account_s_tokens()
 
     assert_eq!(revoked.status, StatusCode::NO_CONTENT);
     assert!(after.body["tokens"][0]["revokedAt"].is_string());
+}
+
+#[tokio::test]
+async fn the_tokens_name_the_registry_a_client_logs_in_to() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+
+    let listed = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await;
+
+    assert_eq!(listed.body["registry"], "vauban.example");
+}
+
+#[tokio::test]
+async fn without_a_public_url_the_tokens_name_no_registry() {
+    let install = install_serving(None).await;
+    let (_, cookie) = install.signed_in().await;
+
+    let listed = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await;
+
+    assert_eq!(listed.body["registry"], Value::Null);
+}
+
+#[tokio::test]
+async fn the_tokens_list_the_repositories_the_caller_may_read_and_write() {
+    let install = install().await;
+    let (name, cookie) = install.signed_in().await;
+    install.grant(&name, &[Action::Read, Action::Write]).await;
+
+    let listed = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await;
+
+    assert_eq!(
+        listed.body["reachable"],
+        json!([{ "repository": REPOSITORY, "actions": ["read", "write"] }])
+    );
+}
+
+#[tokio::test]
+async fn a_repository_the_caller_holds_no_grant_on_is_not_reachable() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+
+    let listed = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await;
+
+    assert_eq!(listed.body["reachable"], json!([]));
 }

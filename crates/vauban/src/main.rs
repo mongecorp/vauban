@@ -26,7 +26,7 @@ use vauban_identity::application::{
     forget_quiet_attempts, require_second_factors_from_install, reseal_totp_secrets,
 };
 use vauban_identity::domain::{
-    PasskeyRelyingParty, Password, PrincipalName, SessionLifetime, TotpKeyring,
+    PasskeyRelyingParty, Password, PrincipalName, RegistryHost, SessionLifetime, TotpKeyring,
 };
 use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
 use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
@@ -865,6 +865,13 @@ async fn web_session(
         authorisation(),
         audit.clone(),
         DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+    )
+    .serving_registry(
+        settings
+            .public_url
+            .as_deref()
+            .map(str::parse::<RegistryHost>)
+            .transpose()?,
     );
     let session_proof = SessionProofApi::new(
         PostgresSessions::new(pool.clone()),
@@ -1038,6 +1045,14 @@ impl RepositoryDirectory for DeclaredRepositories {
             .await
             .map_err(directory_error)?;
         Ok(name.map(|name| name.to_string()))
+    }
+
+    async fn declared(&self) -> Result<Vec<(uuid::Uuid, String)>, IdentityStoreError> {
+        let declared = self.0.declared().await.map_err(directory_error)?;
+        Ok(declared
+            .into_iter()
+            .map(|(id, name)| (id.as_uuid(), name.to_string()))
+            .collect())
     }
 }
 

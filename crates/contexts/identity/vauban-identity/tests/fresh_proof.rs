@@ -54,6 +54,10 @@ impl RepositoryDirectory for NoRepositories {
     async fn name_of(&self, _: uuid::Uuid) -> Result<Option<String>, IdentityStoreError> {
         Ok(None)
     }
+
+    async fn declared(&self) -> Result<Vec<(uuid::Uuid, String)>, IdentityStoreError> {
+        Ok(Vec::new())
+    }
 }
 
 struct Install {
