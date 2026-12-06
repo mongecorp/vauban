@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ac.artefact_digest AS artefact, c.purl AS component, ac.path\n                         FROM component c\n                         JOIN artefact_component ac ON ac.component_id = c.id\n                        WHERE split_part(c.purl, '?', 1) = $1\n                        ORDER BY ac.artefact_digest, c.purl, ac.path",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "artefact",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact_component",
+            "name": "artefact_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "component",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "component",
+            "name": "purl"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact_component",
+            "name": "path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "297e55f1ccc9d83296edbc277024b6519f2b445f7c4ef316adb59a2b0041ffc7"
+}
