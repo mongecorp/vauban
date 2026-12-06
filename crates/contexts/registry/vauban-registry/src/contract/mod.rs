@@ -1,4 +1,8 @@
+mod attach_referrer;
+
 use serde::{Deserialize, Serialize};
+
+pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
 
 /// The outbox topic of [`ArtefactIngested`].
 pub const ARTEFACT_INGESTED: &str = "artefact.ingested";
