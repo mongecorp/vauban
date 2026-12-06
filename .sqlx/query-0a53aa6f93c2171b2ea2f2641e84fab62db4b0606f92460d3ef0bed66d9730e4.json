@@ -1,0 +1,89 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT range.feed, range.advisory_id, advisory.severity,\n                    range.introduced, range.fixed, range.last_affected\n             FROM advisory_range AS range\n             JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id\n             WHERE range.ecosystem = $1 AND range.package = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "feed",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "feed"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "advisory_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "advisory_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "introduced",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "introduced"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "fixed",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "fixed"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "last_affected",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "last_affected"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "0a53aa6f93c2171b2ea2f2641e84fab62db4b0606f92460d3ef0bed66d9730e4"
+}
