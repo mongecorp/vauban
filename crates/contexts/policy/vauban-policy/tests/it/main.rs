@@ -1,4 +1,6 @@
 mod artefact_judging;
+mod denial_reading;
+mod denials_api;
 mod judging;
 mod nothing_verified;
 mod policy_text;
