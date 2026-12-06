@@ -1,9 +1,9 @@
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use vauban_policy::application::port::VerdictCache;
+use vauban_policy::application::port::{Denials, VerdictCache};
 use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
-use vauban_policy::infrastructure::postgres::PostgresVerdictCache;
+use vauban_policy::infrastructure::postgres::{PostgresDenials, PostgresVerdictCache};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
@@ -288,4 +288,48 @@ async fn a_denial_keeps_the_finding_behind_it() {
     };
     cache.keep(&verdict).await.unwrap();
     assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+}
+
+#[tokio::test]
+async fn a_denial_keeps_the_authority_it_was_made_under() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let verdict = Verdict::NonCompliant {
+        key: key.clone(),
+        denial: Denial {
+            authority: Some(Uuid::now_v7()),
+            ..denial()
+        },
+    };
+    cache.keep(&verdict).await.unwrap();
+    assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+}
+
+#[tokio::test]
+async fn a_kept_denial_is_found_under_its_reference() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let denial = denial();
+    PostgresVerdictCache::new(pool.clone())
+        .keep(&Verdict::NonCompliant {
+            key,
+            denial: denial.clone(),
+        })
+        .await
+        .unwrap();
+    let found = PostgresDenials::new(pool)
+        .find(denial.reference.as_str())
+        .await
+        .unwrap();
+    assert_eq!(found, Some(denial));
+}
+
+#[tokio::test]
+async fn a_reference_never_minted_finds_no_denial() {
+    let found = PostgresDenials::new(pool().await)
+        .find("dn_never_minted")
+        .await
+        .unwrap();
+    assert_eq!(found, None);
 }

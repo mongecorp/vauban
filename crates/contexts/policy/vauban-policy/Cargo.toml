@@ -9,6 +9,10 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+axum.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+utoipa = { version = "6.0.0", features = ["axum_extras", "uuid"] }
 serde.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
@@ -24,4 +28,5 @@ vauban-telemetry.workspace = true
 spdx = "0.13"
 
 [dev-dependencies]
+tower = { version = "0.5.2", features = ["util"] }
 tokio = { workspace = true }
