@@ -541,7 +541,7 @@ async fn serve(
 
     axum::serve(
         listener,
-        vauban_api::request_spans(app).into_make_service_with_connect_info::<SocketAddr>(),
+        vauban_api::assembled(app).into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(stopping)
     .await?;
