@@ -1,4 +1,5 @@
 mod authorised_denial_access;
+pub mod http;
 mod nothing_verified;
 pub mod postgres;
 
