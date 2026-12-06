@@ -13,6 +13,27 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "The entry to Vauban's own APIs.",
+        "operationId": "home",
+        "responses": {
+          "200": {
+            "description": "What this install serves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiHome"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/denials/{reference}": {
       "get": {
         "tags": [
@@ -3426,6 +3447,18 @@
           }
         }
       },
+      "ApiHome": {
+        "type": "object",
+        "description": "What this install serves under `/api`, the same for every caller: the entry to Vauban's own\nAPIs, so a client never builds a URL.",
+        "required": [
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/HomeAffordances"
+          }
+        }
+      },
       "ChangeRefusedView": {
         "oneOf": [
           {
@@ -3670,6 +3703,23 @@
           },
           "state": {
             "$ref": "#/components/schemas/ReleaseState"
+          }
+        }
+      },
+      "HomeAffordances": {
+        "type": "object",
+        "description": "One entry per resource this install serves; absent where it serves none.",
+        "properties": {
+          "waivers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The waiver register."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

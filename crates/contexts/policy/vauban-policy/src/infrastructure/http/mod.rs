@@ -6,7 +6,7 @@ mod waivers;
 
 pub use denials::{DenialsApi, denials_router};
 pub use waivers::{
-    ConsequenceView, ConsiderWaiver, GrantWaiver, ScopeView, StandingView, WaiverView,
+    ConsequenceView, ConsiderWaiver, GrantWaiver, ScopeView, StandingView, WAIVERS, WaiverView,
     WaiversAffordances, WaiversApi, WaiversView, waivers_router,
 };
 
