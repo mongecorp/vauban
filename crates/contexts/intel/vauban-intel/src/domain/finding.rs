@@ -7,5 +7,6 @@ pub struct Finding {
     pub path: String,
     pub feed: String,
     pub advisory_id: String,
+    pub severity: Option<String>,
     pub fixed_version: Option<String>,
 }

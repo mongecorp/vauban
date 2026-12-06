@@ -25,6 +25,7 @@ pub async fn match_artefact(
                     path: occurrence.path.clone(),
                     feed: filed.feed,
                     advisory_id: filed.advisory_id,
+                    severity: filed.severity,
                     fixed_version: filed.range.upper.fixed_version().map(str::to_owned),
                 });
             }
