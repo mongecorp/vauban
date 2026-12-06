@@ -5166,6 +5166,8 @@ dependencies = [
 name = "vauban-composition"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "base64 0.22.1",
  "flate2",
  "jsonschema",
  "rusqlite",
@@ -5178,6 +5180,8 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+ "tower",
+ "utoipa",
  "uuid",
  "vauban-ecosystem",
  "vauban-identity-contract",

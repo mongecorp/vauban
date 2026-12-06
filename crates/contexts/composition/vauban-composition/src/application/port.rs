@@ -1,6 +1,7 @@
 use std::future::Future;
 use std::io;
 
+use vauban_identity_contract::Caller;
 use vauban_registry::contract::{ArtefactIngested, AttachError};
 use vauban_storage::contract::{Digest, DigestError};
 
@@ -164,3 +165,16 @@ pub enum TraversalError {
     #[error("the traversal was interrupted")]
     Interrupted,
 }
+
+/// Whether a caller may read what a repository holds, decided on the repository's authority (D-38).
+pub trait RepositoryReading: Send + Sync {
+    fn may_read(
+        &self,
+        caller: &Caller,
+        authority: uuid::Uuid,
+    ) -> impl Future<Output = Result<bool, ReadingError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("whether the caller may read could not be decided: {0}")]
+pub struct ReadingError(#[source] pub Box<dyn std::error::Error + Send + Sync>);

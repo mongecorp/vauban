@@ -12,9 +12,11 @@ use time::OffsetDateTime;
 use tokio::signal::unix::{SignalKind, signal};
 use vauban_composition::contract::{COMPONENTS_EXTRACTED, COMPOSITION_RECORDED};
 use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
+use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
 use vauban_composition::infrastructure::{
-    ArtefactIngestedHandler, CompositionRecordedHandler, PostgresCompositionRecords,
-    StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
+    ArtefactIngestedHandler, AuthorisedReading, CompositionRecordedHandler,
+    PostgresCompositionRecords, PostgresLineage, StoredImageManifests, StoredLayerTraversal,
+    TemporaryRpmSqlite,
 };
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
@@ -69,7 +71,9 @@ use vauban_registry::contract::ARTEFACT_INGESTED;
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::http::{self as oci, Oci};
-use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
+use vauban_registry::infrastructure::postgres::{
+    PostgresArtefactHoldings, PostgresManifests, PostgresRepositories,
+};
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::domain::collect_garbage;
@@ -516,7 +520,7 @@ async fn serve(
     registry: RegistrySettings,
     identity: IdentitySettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut app: Router = vauban_api::router(api_document());
+    let mut app: Router = vauban_api::router(contexts_openapi());
     if registry.oci_enabled && registry.durable.database_url.is_none() {
         return Err(required(None, "DATABASE_URL").unwrap_err().into());
     }
@@ -524,6 +528,7 @@ async fn serve(
         let proxies = identity.trusted_proxies.clone();
         let pool = registry.durable.pool().await?;
         let audit_url = registry.audit_database_url.as_deref();
+        app = app.merge(lineage(pool.clone(), identity.lifetime.lifetime()));
         app = app.merge(web_session(pool, identity, audit_url).await?);
         if registry.oci_enabled {
             app = app.merge(oci_registry(registry, proxies).await?);
@@ -1278,14 +1283,32 @@ async fn store_gap(store: StoreSettings) -> Option<Gap> {
     }
 }
 
-/// Every context's own `/api` routes, as one document.
-fn api_document() -> utoipa::openapi::OpenApi {
-    let mut document = session::openapi();
-    document.merge(policy_http::openapi());
-    document
+fn dump_openapi() -> Result<(), Box<dyn std::error::Error>> {
+    println!(
+        "{}",
+        vauban_api::openapi(contexts_openapi()).to_pretty_json()?
+    );
+    Ok(())
 }
 
-fn dump_openapi() -> Result<(), Box<dyn std::error::Error>> {
-    println!("{}", vauban_api::openapi(api_document()).to_pretty_json()?);
-    Ok(())
+/// What the contexts answer under `/api`, as their documents describe it.
+fn contexts_openapi() -> utoipa::openapi::OpenApi {
+    let mut contexts = session::openapi();
+    contexts.merge(composition_http::openapi());
+    contexts.merge(policy_http::openapi());
+    contexts
+}
+
+/// Which artefacts contain a component, answered to a signed-in caller as far as it may read
+/// (VFR-10).
+fn lineage(pool: PgPool, lifetime: SessionLifetime) -> Router {
+    composition_http::lineage_router(LineageApi::new(
+        PostgresLineage::new(pool.clone()),
+        PostgresArtefactHoldings::new(pool.clone()),
+        AuthorisedReading::new(CachedAuthorisation::new(
+            LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+            DEFAULT_LIFETIME,
+        )),
+        SessionCaller::new(PostgresSessions::new(pool), lifetime),
+    ))
 }
