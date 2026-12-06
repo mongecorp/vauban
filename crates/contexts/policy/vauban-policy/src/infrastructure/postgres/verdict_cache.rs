@@ -23,6 +23,9 @@ struct VerdictRow {
     rule: Option<String>,
     rule_author: Option<String>,
     rule_modified_at: Option<OffsetDateTime>,
+    advisory: Option<String>,
+    component: Option<String>,
+    path: Option<String>,
 }
 
 impl VerdictCache for PostgresVerdictCache {
@@ -31,12 +34,14 @@ impl VerdictCache for PostgresVerdictCache {
             VerdictRow,
             r#"SELECT verdict.state, verdict.reason, verdict.denial_ref,
                       denial.rule AS "rule?", denial.rule_author AS "rule_author?",
-                      denial.rule_modified_at AS "rule_modified_at?"
+                      denial.rule_modified_at AS "rule_modified_at?",
+                      denial.advisory, denial.component, denial.path
                FROM verdict LEFT JOIN denial ON denial.ref = verdict.denial_ref
-               WHERE verdict.artefact_id = $1 AND verdict.artefact_facts_version = $2
-                 AND verdict.policy_version = $3 AND verdict.advisory_set_version = $4
-                 AND verdict.waiver_set_version = $5"#,
-            key.artefact_id,
+               WHERE verdict.repository = $1 AND verdict.artefact_digest = $2
+                 AND verdict.artefact_facts_version = $3 AND verdict.policy_version = $4
+                 AND verdict.advisory_set_version = $5 AND verdict.waiver_set_version = $6"#,
+            key.repository,
+            key.artefact_digest,
             key.artefact_facts_version,
             key.policy_version,
             key.advisory_set_version,
@@ -45,19 +50,22 @@ impl VerdictCache for PostgresVerdictCache {
         .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;
-        row.map(|row| verdict_of(*key, row)).transpose()
+        row.map(|row| verdict_of(key.clone(), row)).transpose()
     }
 
     async fn keep(&self, verdict: &Verdict) -> Result<(), VerdictCacheError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         if let Verdict::NonCompliant { denial, .. } = verdict {
             sqlx::query!(
-                "INSERT INTO denial (ref, rule, rule_author, rule_modified_at)
-                 VALUES ($1, $2, $3, $4) ON CONFLICT (ref) DO NOTHING",
+                "INSERT INTO denial (ref, rule, rule_author, rule_modified_at, advisory, component, path)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (ref) DO NOTHING",
                 denial.reference.as_str(),
                 denial.rule,
                 denial.rule_author,
                 denial.rule_modified_at,
+                denial.advisory,
+                denial.component,
+                denial.path,
             )
             .execute(&mut *transaction)
             .await
@@ -66,10 +74,11 @@ impl VerdictCache for PostgresVerdictCache {
         let key = verdict.key();
         sqlx::query!(
             "INSERT INTO verdict
-               (artefact_id, artefact_facts_version, policy_version, advisory_set_version,
-                waiver_set_version, state, denial_ref, reason)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING",
-            key.artefact_id,
+               (repository, artefact_digest, artefact_facts_version, policy_version,
+                advisory_set_version, waiver_set_version, state, denial_ref, reason)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING",
+            key.repository,
+            key.artefact_digest,
             key.artefact_facts_version,
             key.policy_version,
             key.advisory_set_version,
@@ -101,6 +110,9 @@ fn verdict_of(key: VerdictKey, row: VerdictRow) -> Result<Verdict, VerdictCacheE
                 rule_modified_at: row
                     .rule_modified_at
                     .ok_or_else(|| malformed("a denial without its rule's last change"))?,
+                advisory: row.advisory,
+                component: row.component,
+                path: row.path,
             },
         }),
         ("unevaluable", Some(reason), None) => Ok(Verdict::Unevaluable {

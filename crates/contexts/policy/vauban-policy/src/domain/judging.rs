@@ -1,6 +1,6 @@
 use spdx::Expression;
 use time::{Duration, OffsetDateTime};
-use vauban_composition::contract::{CompositionQuality, Licence};
+use vauban_composition::contract::{CompositionQuality, Licence, Occurrence};
 
 use super::{
     ArtefactFacts, AuthoredRule, Denial, Finding, Policy, Rule, UnevaluableReason, Verdict,
@@ -10,14 +10,14 @@ use super::{
 impl Policy {
     /// The first rule that fires, in policy order, is the one the denial names.
     pub fn judge(&self, key: VerdictKey, facts: &ArtefactFacts, now: OffsetDateTime) -> Verdict {
-        if let Some(fired) = self
+        if let Some((fired, cause)) = self
             .rules()
             .iter()
-            .find(|rule| fires(&rule.rule, facts, now))
+            .find_map(|rule| cause(&rule.rule, facts, now).map(|cause| (rule, cause)))
         {
             return Verdict::NonCompliant {
                 key,
-                denial: denial_naming(fired),
+                denial: denial_naming(fired, cause),
             };
         }
         if matches!(facts.composition, CompositionQuality::Unknown { .. }) {
@@ -30,28 +30,59 @@ impl Policy {
     }
 }
 
-fn denial_naming(fired: &AuthoredRule) -> Denial {
-    Denial::mint(fired.id.clone(), fired.author.clone(), fired.modified_at)
+/// What made a rule fire: a finding, a component where it was found, or the artefact as a whole.
+enum Cause<'a> {
+    Finding(&'a Finding),
+    Occurrence(&'a Occurrence),
+    Artefact,
 }
 
-fn fires(rule: &Rule, facts: &ArtefactFacts, now: OffsetDateTime) -> bool {
+fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
+    let denial = Denial::mint(fired.id.clone(), fired.author.clone(), fired.modified_at);
+    match cause {
+        Cause::Finding(finding) => Denial {
+            advisory: Some(finding.advisory.clone()),
+            component: Some(finding.component.clone()),
+            path: Some(finding.path.clone()),
+            ..denial
+        },
+        Cause::Occurrence(occurrence) => Denial {
+            component: Some(occurrence.component.purl.clone()),
+            path: Some(occurrence.path.clone()),
+            ..denial
+        },
+        Cause::Artefact => denial,
+    }
+}
+
+fn cause<'a>(rule: &Rule, facts: &'a ArtefactFacts, now: OffsetDateTime) -> Option<Cause<'a>> {
     match rule {
-        Rule::SeverityThreshold { minimum } => {
-            unwaived(facts, now).any(|finding| finding.severity >= *minimum)
-        }
-        Rule::ScoreThreshold { minimum } => {
-            unwaived(facts, now).any(|finding| finding.score.is_some_and(|score| score >= *minimum))
-        }
+        Rule::SeverityThreshold { minimum } => unwaived(facts, now)
+            .find(|finding| finding.severity >= *minimum)
+            .map(Cause::Finding),
+        Rule::ScoreThreshold { minimum } => unwaived(facts, now)
+            .find(|finding| finding.score.is_some_and(|score| score >= *minimum))
+            .map(Cause::Finding),
         Rule::FixAvailable { minimum } => unwaived(facts, now)
-            .any(|finding| finding.fixed_version.is_some() && finding.severity >= *minimum),
-        Rule::LicenceAllow { licences } => readable_licences(facts)
-            .any(|expression| !expression.evaluate(|required| is_listed(licences, required))),
-        Rule::LicenceDeny { licences } => readable_licences(facts)
-            .any(|expression| !expression.evaluate(|required| !is_listed(licences, required))),
+            .find(|finding| finding.fixed_version.is_some() && finding.severity >= *minimum)
+            .map(Cause::Finding),
+        Rule::LicenceAllow { licences } => licensed_against(facts, |expression| {
+            !expression.evaluate(|required| is_listed(licences, required))
+        }),
+        Rule::LicenceDeny { licences } => licensed_against(facts, |expression| {
+            !expression.evaluate(|required| !is_listed(licences, required))
+        }),
         Rule::UndeterminedLicence => facts
             .occurrences
             .iter()
-            .any(|occurrence| readable(&occurrence.component.licence).is_none()),
+            .find(|occurrence| readable(&occurrence.component.licence).is_none())
+            .map(Cause::Occurrence),
+        rule => fires_on_the_artefact(rule, facts, now).then_some(Cause::Artefact),
+    }
+}
+
+fn fires_on_the_artefact(rule: &Rule, facts: &ArtefactFacts, now: OffsetDateTime) -> bool {
+    match rule {
         Rule::CompositionQuality { refuses_partial } => match facts.composition {
             CompositionQuality::Complete => false,
             CompositionQuality::Partial { .. } => *refuses_partial,
@@ -75,15 +106,26 @@ fn fires(rule: &Rule, facts: &ArtefactFacts, now: OffsetDateTime) -> bool {
         Rule::AdvisoryDataStaleness { maximum_age_hours } => {
             now - facts.advisories_refreshed_at > Duration::hours(i64::from(*maximum_age_hours))
         }
+        Rule::SeverityThreshold { .. }
+        | Rule::ScoreThreshold { .. }
+        | Rule::FixAvailable { .. }
+        | Rule::LicenceAllow { .. }
+        | Rule::LicenceDeny { .. }
+        | Rule::UndeterminedLicence => false,
     }
 }
 
-/// The licences policy can read; one it cannot is undetermined, for that rule alone to judge.
-fn readable_licences(facts: &ArtefactFacts) -> impl Iterator<Item = Expression> + '_ {
+/// The first occurrence whose licence policy can read and `refuses`; one it cannot read is
+/// undetermined, for that rule alone to judge.
+fn licensed_against<'a>(
+    facts: &'a ArtefactFacts,
+    refuses: impl Fn(&Expression) -> bool,
+) -> Option<Cause<'a>> {
     facts
         .occurrences
         .iter()
-        .filter_map(|occurrence| readable(&occurrence.component.licence))
+        .find(|occurrence| readable(&occurrence.component.licence).is_some_and(|e| refuses(&e)))
+        .map(Cause::Occurrence)
 }
 
 fn readable(licence: &Licence) -> Option<Expression> {
