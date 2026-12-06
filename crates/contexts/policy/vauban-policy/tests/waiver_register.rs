@@ -4,8 +4,8 @@ use time::{Duration, OffsetDateTime};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 use vauban_identity_contract::PrincipalId;
-use vauban_policy::application::port::Waivers;
-use vauban_policy::domain::{Waiver, WaiverRequest, WaiverScope};
+use vauban_policy::application::port::{WaiverRegister, Waivers};
+use vauban_policy::domain::{RegisteredWaiver, Waiver, WaiverEnd, WaiverRequest, WaiverScope};
 use vauban_policy::infrastructure::postgres::PostgresWaivers;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -174,4 +174,58 @@ async fn a_component_waiver_reads_back_with_its_component() {
         component: format!("pkg:npm/{}@1.0.0", Uuid::now_v7().simple()),
     });
     assert!(reads_back(&waiver).await);
+}
+
+async fn registered(waivers: &PostgresWaivers, waiver: &Waiver) -> Option<RegisteredWaiver> {
+    waivers
+        .register()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|registered| registered.waiver.id == waiver.id)
+}
+
+#[tokio::test]
+async fn a_waiver_in_force_is_registered_without_an_end() {
+    let _turn = THE_WAIVER_SET.lock().await;
+    let waivers = waivers().await;
+    let waiver = granted_until(NOW + Duration::days(7));
+    waivers.keep(&waiver, alice()).await.unwrap();
+    assert_eq!(
+        registered(&waivers, &waiver).await,
+        Some(RegisteredWaiver {
+            waiver,
+            ended: None
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_revoked_waiver_stays_registered_with_when_it_was_revoked() {
+    let _turn = THE_WAIVER_SET.lock().await;
+    let waivers = waivers().await;
+    let waiver = granted_until(NOW + Duration::days(7));
+    waivers.keep(&waiver, alice()).await.unwrap();
+    waivers.revoke(waiver.id, alice(), NOW).await.unwrap();
+    assert_eq!(
+        registered(&waivers, &waiver)
+            .await
+            .and_then(|registered| registered.ended),
+        Some(WaiverEnd::Revoked { at: NOW })
+    );
+}
+
+#[tokio::test]
+async fn a_lapsed_waiver_stays_registered_with_when_it_lapsed() {
+    let _turn = THE_WAIVER_SET.lock().await;
+    let waivers = waivers().await;
+    let waiver = granted_until(NOW - Duration::hours(1));
+    waivers.keep(&waiver, alice()).await.unwrap();
+    waivers.lapse(NOW).await.unwrap();
+    assert_eq!(
+        registered(&waivers, &waiver)
+            .await
+            .and_then(|registered| registered.ended),
+        Some(WaiverEnd::Lapsed { at: NOW })
+    );
 }
