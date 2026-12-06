@@ -46,6 +46,12 @@ registry:
   cacheMemorySize: 67108864
   cacheDiskSize: 1073741824
 
+monitoring:
+  podMonitor:
+    enabled: true
+  alerts:
+    enabled: true
+
 work:
   autoscaling:
     enabled: true
@@ -61,3 +67,8 @@ ingress:
   tlsSecret: vauban-tls
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt
+
+maintain:
+  advisories:
+    feeds: [Debian, Alpine, npm, Maven]
+    mirrorClaim: vauban-advisory-mirror

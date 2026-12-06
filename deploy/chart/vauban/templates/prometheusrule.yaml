@@ -1,0 +1,45 @@
+{{- if .Values.monitoring.alerts.enabled }}
+{{- $scraped := printf "job=\"%s/%s\"" .Release.Namespace .Release.Name }}
+{{- $runbook := "https://github.com/mongecorp/vauban/blob/main/README.md#signals-and-alerts" }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "vauban.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: vauban
+      rules:
+        - alert: VaubanOutboxFallingBehind
+          expr: max(vauban_outbox_oldest_age_seconds{ {{- $scraped -}} }) > 900
+          for: 10m
+          labels: { severity: page }
+          annotations:
+            summary: The oldest undelivered outbox event has waited more than 15 minutes.
+            runbook_url: {{ $runbook }}
+        - alert: VaubanOutboxParked
+          expr: max(vauban_outbox_parked{ {{- $scraped -}} }) > 0
+          for: 15m
+          labels: { severity: ticket }
+          annotations:
+            summary: An outbox event failed every retry and waits for a person.
+            runbook_url: {{ $runbook }}
+        - alert: VaubanMaintainFailed
+          expr: max(kube_job_status_failed{namespace="{{ .Release.Namespace }}", job_name=~"{{ .Release.Name }}-maintain-.*"}) > 0
+          labels: { severity: page }
+          annotations:
+            summary: A vauban maintain run failed — garbage collection, retention or the audit partitions.
+            runbook_url: {{ $runbook }}
+        - alert: VaubanReadCacheBypassing
+          expr: |
+            sum(rate(vauban_read_cache_bypasses_total{ {{- $scraped -}} }[30m]))
+              / sum(rate(vauban_read_cache_hits_total{ {{- $scraped -}} }[30m])
+                  + rate(vauban_read_cache_misses_total{ {{- $scraped -}} }[30m])
+                  + rate(vauban_read_cache_bypasses_total{ {{- $scraped -}} }[30m])) > 0.1
+          for: 30m
+          labels: { severity: ticket }
+          annotations:
+            summary: More than a tenth of reads bypass serve's read cache.
+            runbook_url: {{ $runbook }}
+{{- end }}
