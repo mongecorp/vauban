@@ -61,3 +61,29 @@ async fn a_new_artefact_starts_at_facts_version_zero() {
     .expect("the schema holds artefacts");
     assert_eq!(facts_version, 0);
 }
+
+#[tokio::test]
+async fn a_declared_repository_is_listed_by_its_id_and_name() {
+    let repositories = PostgresRepositories::new(pool().await);
+    let repository = Repository::local(unique_name(), Ecosystem::Oci);
+    repositories.create(&repository).await.unwrap();
+    let declared = repositories.declared().await.unwrap();
+    assert!(declared.contains(&(repository.id(), repository.name().clone())));
+}
+
+#[tokio::test]
+async fn a_repository_reached_below_a_declared_one_is_not_listed_as_declared() {
+    let repositories = PostgresRepositories::new(pool().await);
+    let declaring = Repository::local(unique_name(), Ecosystem::Oci);
+    let below = Repository::local(
+        format!("{}/library/alpine", declaring.name())
+            .parse()
+            .unwrap(),
+        Ecosystem::Oci,
+    )
+    .below(&declaring);
+    repositories.create(&declaring).await.unwrap();
+    repositories.create(&below).await.unwrap();
+    let declared = repositories.declared().await.unwrap();
+    assert!(!declared.iter().any(|(id, _)| *id == below.id()));
+}

@@ -2,10 +2,10 @@ use std::future::Future;
 
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
-use vauban_identity_contract::PrincipalId;
+use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_storage::contract::Digest;
 
-use crate::domain::{Policy, Provenance, Verdict, VerdictKey, Waiver};
+use crate::domain::{Denial, Policy, Provenance, Verdict, VerdictKey, Waiver};
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
 pub trait VerdictCache: Send + Sync {
@@ -140,4 +140,34 @@ pub trait ProvenanceEvidence: Send + Sync {
 pub enum ProvenanceEvidenceError {
     #[error("the provenance evidence is unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// Where denials are kept, each under its permanent reference.
+pub trait Denials: Send + Sync {
+    fn find(
+        &self,
+        reference: &str,
+    ) -> impl Future<Output = Result<Option<Denial>, DenialsError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum DenialsError {
+    #[error("the denials are unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// Who may read a denial: whoever may read the repository it was made in.
+pub trait DenialAccess: Send + Sync {
+    /// `authority` is `None` for a denial kept before authorities were recorded.
+    fn may_read(
+        &self,
+        caller: &Caller,
+        authority: Option<Uuid>,
+    ) -> impl Future<Output = Result<bool, DenialAccessError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum DenialAccessError {
+    #[error("who may read the denial cannot be decided: {0}")]
+    Undecidable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }

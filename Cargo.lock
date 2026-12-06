@@ -5115,6 +5115,7 @@ dependencies = [
  "tokio-rustls",
  "tower",
  "tracing",
+ "utoipa",
  "uuid",
  "vauban-api",
  "vauban-composition",
@@ -5165,6 +5166,8 @@ dependencies = [
 name = "vauban-composition"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "base64 0.22.1",
  "flate2",
  "jsonschema",
  "rusqlite",
@@ -5177,6 +5180,8 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+ "tower",
+ "utoipa",
  "uuid",
  "vauban-ecosystem",
  "vauban-identity-contract",
@@ -5292,13 +5297,18 @@ dependencies = [
 name = "vauban-policy"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "serde",
+ "serde_json",
  "spdx",
  "sqlx",
  "thiserror 2.0.21",
  "time",
  "tokio",
  "toml",
+ "tower",
+ "tracing",
+ "utoipa",
  "uuid",
  "vauban-composition",
  "vauban-identity-contract",
