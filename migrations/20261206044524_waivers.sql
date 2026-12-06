@@ -12,6 +12,7 @@ CREATE TABLE waiver (
     artefact      text        NULL,
     repository    text        NULL,
     component     text        NULL,
+    authority     uuid        NOT NULL,
     justification text        NOT NULL CHECK (length(btrim(justification)) > 0),
     granted_by    uuid        NOT NULL,
     granted_at    timestamptz NOT NULL,

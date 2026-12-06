@@ -517,11 +517,11 @@ fn waived_until(expires_at: OffsetDateTime) -> Waiver {
             scope: WaiverScope::Artefact {
                 artefact: "sha256:aaaa".to_owned(),
             },
+            authority: uuid::Uuid::nil(),
             justification: "Not reachable from the service".to_owned(),
             expires_at,
         },
         NOW - Duration::days(1),
-        Duration::days(90),
     )
     .expect("a justified waiver within the cap")
 }
