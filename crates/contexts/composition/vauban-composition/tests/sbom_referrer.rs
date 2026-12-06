@@ -77,6 +77,7 @@ async fn composed(pool: &PgPool, layers: &[Vec<u8>]) -> String {
         repository: REPOSITORY.to_owned(),
         digest: digest.clone(),
         media_type: support::IMAGE_MANIFEST.to_owned(),
+        pushed_by: None,
     })
     .expect("a serialisable event");
     ArtefactIngestedHandler::new(composer)

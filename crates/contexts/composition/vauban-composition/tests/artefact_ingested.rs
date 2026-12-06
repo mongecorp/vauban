@@ -53,6 +53,7 @@ fn ingested(store: MemoryStore, digest: String, media_type: &str) -> Pushed {
         repository: "library/debian".to_owned(),
         digest: digest.clone(),
         media_type: media_type.to_owned(),
+        pushed_by: None,
     })
     .expect("a serialisable event");
     Pushed {

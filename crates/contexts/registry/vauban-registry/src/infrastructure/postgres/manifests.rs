@@ -394,6 +394,7 @@ async fn record(
         repository,
         digest,
         media_type: manifest.media_type.clone(),
+        pushed_by: Some(manifest.pushed_by.as_uuid().to_string()),
     };
     vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
         .await
