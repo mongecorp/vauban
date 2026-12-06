@@ -68,7 +68,7 @@ fn series(sample: &Sample) -> String {
     let labels: Vec<String> = sample
         .labels
         .iter()
-        .map(|(label, value)| format!("{}=\"{value}\"", label.key()))
+        .map(|(label, value)| format!("{}=\"{}\"", label.key(), escaped(value)))
         .collect();
     let labels = if labels.is_empty() {
         String::new()
@@ -76,6 +76,14 @@ fn series(sample: &Sample) -> String {
         format!("{{{}}}", labels.join(","))
     };
     format!("{}{labels} {}\n", sample.name, sample.value)
+}
+
+/// A label value with its backslashes, quotes and line breaks escaped.
+fn escaped(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
 }
 
 #[cfg(test)]
@@ -156,6 +164,21 @@ mod tests {
              # HELP vauban_outbox_parked A backlog gauge.\n\
              # TYPE vauban_outbox_parked gauge\n\
              vauban_outbox_parked{subscriber=\"composition\"} 1\n"
+        );
+    }
+
+    #[test]
+    fn escapes_a_label_value_as_the_exposition_format_requires() {
+        let text = prometheus_text(&[Sample {
+            name: "vauban_outbox_depth",
+            help: "Deliveries waiting.",
+            kind: Kind::Gauge,
+            value: 1.0,
+            labels: vec![(Label::Subscriber, "a\\b\"c\nd")],
+        }]);
+        assert!(
+            text.ends_with("vauban_outbox_depth{subscriber=\"a\\\\b\\\"c\\nd\"} 1\n"),
+            "{text}"
         );
     }
 
