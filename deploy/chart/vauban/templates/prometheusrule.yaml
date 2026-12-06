@@ -18,6 +18,13 @@ spec:
           annotations:
             summary: The oldest undelivered outbox event has waited more than 15 minutes.
             runbook_url: {{ $runbook }}
+        - alert: VaubanOutboxUnreachable
+          expr: sum(increase(vauban_outbox_unreachable_total{ {{- $scraped -}} }[5m])) > 0
+          for: 10m
+          labels: { severity: page }
+          annotations:
+            summary: work has not reached the outbox for ten minutes; nothing is being delivered.
+            runbook_url: {{ $runbook }}
         - alert: VaubanOutboxParked
           expr: max(vauban_outbox_parked{ {{- $scraped -}} }) > 0
           for: 15m
@@ -41,5 +48,19 @@ spec:
           labels: { severity: ticket }
           annotations:
             summary: More than a tenth of reads bypass serve's read cache.
+            runbook_url: {{ $runbook }}
+        - alert: VaubanAdvisoryFeedStale
+          expr: max(vauban_feed_age_seconds{ {{- $scraped -}} }) > 86400
+          for: 15m
+          labels: { severity: page }
+          annotations:
+            summary: An advisory feed has not been refreshed for a day; verdicts judge against old advisories.
+            runbook_url: {{ $runbook }}
+        - alert: VaubanPullsUnevaluated
+          expr: sum(rate(vauban_pulls_unevaluated_total{ {{- $scraped -}} }[15m])) > 0
+          for: 30m
+          labels: { severity: ticket }
+          annotations:
+            summary: Pulls on enforcing repositories are served without a verdict, failing open.
             runbook_url: {{ $runbook }}
 {{- end }}
