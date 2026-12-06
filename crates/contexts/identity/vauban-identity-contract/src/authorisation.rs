@@ -12,6 +12,16 @@ pub trait Authorisation: Send + Sync {
     ) -> impl Future<Output = Result<Decision, AuthorisationError>> + Send;
 }
 
+/// The repositories whose grants let the actor take the action: what to show, never what to
+/// decide on.
+pub trait Reach: Send + Sync {
+    fn reached(
+        &self,
+        actor: PrincipalId,
+        action: Action,
+    ) -> impl Future<Output = Result<Vec<uuid::Uuid>, AuthorisationError>> + Send;
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum AuthorisationError {
     #[error("authorisation is unavailable: {0}")]

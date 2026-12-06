@@ -7,7 +7,7 @@ use vauban_identity::application::{Grants, LocalAuthorisation};
 use vauban_identity::domain::Grant;
 use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity_contract::decision_cases::{CASES, CaseActor, CaseResource, GRANTS, REVOKED};
-use vauban_identity_contract::{Authorisation, PrincipalId, Resource};
+use vauban_identity_contract::{Authorisation, Outcome, PrincipalId, Reach, Resource};
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
@@ -89,6 +89,36 @@ async fn the_local_adapter_reaches_every_decision_the_table_expects() {
             .unwrap();
         if decision.outcome() != case.expected {
             wrong.push(format!("{}: {:?}", case.name, decision.outcome()));
+        }
+    }
+
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Reach answers by grant alone, so the system's housekeeping, permitted by rule, is not in it.
+#[tokio::test]
+async fn reach_names_every_repository_the_table_permits_by_grant_and_no_other() {
+    let grants = PostgresGrants::new(pool().await);
+    let cast = Cast::new();
+    for grant in GRANTS {
+        grants.give(&cast.grant(grant)).await.unwrap();
+    }
+    for grant in REVOKED {
+        grants.take_back(&cast.grant(grant)).await.unwrap();
+    }
+    let authorisation = LocalAuthorisation::new(grants);
+
+    let mut wrong = Vec::new();
+    for case in CASES.iter().filter(|case| case.actor != CaseActor::System) {
+        let Some(repository) = cast.resources[&case.resource].repository_id() else {
+            continue;
+        };
+        let reached = authorisation
+            .reached(cast.actors[&case.actor], case.action)
+            .await
+            .unwrap();
+        if reached.contains(&repository) != (case.expected == Outcome::Permitted) {
+            wrong.push(case.name);
         }
     }
 
