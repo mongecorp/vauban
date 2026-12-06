@@ -146,3 +146,18 @@ fn reads_when_the_feed_last_modified_the_record() {
         time::macros::datetime!(2026-11-30 10:00 UTC)
     );
 }
+
+#[test]
+fn keeps_the_severity_the_feed_states() {
+    let json = r#"{
+      "id": "GHSA-0000-0000-0001", "modified": "2026-11-30T10:00:00Z",
+      "database_specific": { "severity": "HIGH" },
+      "affected": []
+    }"#;
+    assert_eq!(advisory(json).unwrap().severity.as_deref(), Some("HIGH"));
+}
+
+#[test]
+fn a_feed_stating_no_severity_leaves_it_unknown() {
+    assert_eq!(advisory(ONE_FIXED_RANGE).unwrap().severity, None);
+}

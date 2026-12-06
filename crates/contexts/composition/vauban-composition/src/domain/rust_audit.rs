@@ -5,6 +5,7 @@ use std::io::Read;
 use serde::Deserialize;
 
 use super::{Package, PackageType, Reading};
+use crate::contract::Licence;
 
 pub const SECTION: &str = ".dep-v0";
 
@@ -50,6 +51,7 @@ pub fn read(path: &str, section: &[u8], inflated_limit: u64) -> Reading {
                 name: krate.name,
                 version: krate.version,
                 architecture: None,
+                licence: Licence::Undetermined,
             };
             (path.to_owned(), package)
         })

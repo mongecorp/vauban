@@ -1,0 +1,115 @@
+use sqlx::PgPool;
+use tokio::sync::Mutex;
+use uuid::Uuid;
+use vauban_intel::application::port::{AdvisorySets, Findings, RangesByKey};
+use vauban_intel::domain::{Advisory, Finding};
+use vauban_intel::infrastructure::postgres::{
+    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings,
+};
+
+const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+
+/// The advisory set is one for the whole install, so tests that open one take turns.
+static THE_ADVISORY_SET: Mutex<()> = Mutex::const_new(());
+
+async fn pool() -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+fn unique(prefix: &str) -> String {
+    format!("{prefix}-{}", Uuid::now_v7().simple())
+}
+
+fn advisory_on(package: &str) -> Advisory {
+    let json = format!(
+        r#"{{ "id": "GHSA-0000-0000-0001", "modified": "2026-11-30T10:00:00Z",
+              "database_specific": {{ "severity": "HIGH" }},
+              "affected": [{{ "package": {{ "ecosystem": "npm", "name": "{package}" }},
+                              "ranges": [{{ "type": "SEMVER",
+                                            "events": [{{ "introduced": "0" }}, {{ "fixed": "1.0.1" }}] }}] }}] }}"#
+    );
+    Advisory::from_osv(json.as_bytes()).expect("an OSV record")
+}
+
+fn finding(digest: &str, advisory_id: &str) -> Finding {
+    Finding {
+        artefact_digest: digest.to_owned(),
+        component_purl: "pkg:npm/left-pad@1.0.0".to_owned(),
+        path: "/app/node_modules/left-pad/package.json".to_owned(),
+        feed: "npm".to_owned(),
+        advisory_id: advisory_id.to_owned(),
+        severity: Some("HIGH".to_owned()),
+        fixed_version: Some("1.0.1".to_owned()),
+    }
+}
+
+async fn findings_kept(pool: &PgPool, digest: &str) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT advisory_id FROM finding WHERE artefact_digest = $1 ORDER BY advisory_id",
+    )
+    .bind(digest)
+    .fetch_all(pool)
+    .await
+    .expect("findings are readable")
+}
+
+#[tokio::test]
+async fn a_range_is_found_under_its_key_with_its_advisory_feed_and_severity() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let sets = PostgresAdvisorySets::new(pool.clone());
+    let (feed, package) = (unique("test"), unique("pkg"));
+    let set = sets.open().await.unwrap();
+    sets.record(set, &feed, &[advisory_on(&package)])
+        .await
+        .unwrap();
+
+    let filed = PostgresAdvisoryRanges::new(pool)
+        .filed_under("npm", &package)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        filed
+            .iter()
+            .map(|filed| (
+                filed.feed.as_str(),
+                filed.advisory_id.as_str(),
+                filed.severity.as_deref()
+            ))
+            .collect::<Vec<_>>(),
+        vec![(feed.as_str(), "GHSA-0000-0000-0001", Some("HIGH"))]
+    );
+}
+
+#[tokio::test]
+async fn replacing_an_artefacts_findings_keeps_only_the_new_ones() {
+    let pool = pool().await;
+    let findings = PostgresFindings::new(pool.clone());
+    let digest = unique("sha256:test");
+    findings
+        .replace(&digest, &[finding(&digest, "OLD")])
+        .await
+        .unwrap();
+    findings
+        .replace(&digest, &[finding(&digest, "NEW")])
+        .await
+        .unwrap();
+    assert_eq!(findings_kept(&pool, &digest).await, vec!["NEW".to_owned()]);
+}
+
+#[tokio::test]
+async fn replacing_one_artefacts_findings_leaves_anothers() {
+    let pool = pool().await;
+    let findings = PostgresFindings::new(pool.clone());
+    let (one, other) = (unique("sha256:one"), unique("sha256:other"));
+    findings
+        .replace(&other, &[finding(&other, "KEPT")])
+        .await
+        .unwrap();
+    findings.replace(&one, &[]).await.unwrap();
+    assert_eq!(findings_kept(&pool, &other).await, vec!["KEPT".to_owned()]);
+}

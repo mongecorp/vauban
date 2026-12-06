@@ -55,6 +55,7 @@ pub struct Package {
     pub name: String,
     pub version: String,
     pub architecture: Option<String>,
+    pub licence: Licence,
 }
 
 impl Component {
@@ -69,7 +70,7 @@ impl Component {
             version: package.version,
             architecture: package.architecture,
             distro: distribution.and_then(Distribution::release),
-            licence: Licence::Undetermined,
+            licence: package.licence,
         }
     }
 
