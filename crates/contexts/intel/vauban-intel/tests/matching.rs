@@ -241,3 +241,9 @@ fn a_range_filed_under_a_components_key_judges_it_by_version_alone() {
     let (ecosystem, package) = log4j.advisory_key().expect("a Maven artefact has a key");
     assert!(range(&ecosystem, &package, "2.0", fixed("2.15.0")).affects(&log4j));
 }
+
+#[test]
+fn orders_an_npm_prerelease_before_its_release() {
+    let range = range("npm", "left-pad", "0", fixed("1.0.0"));
+    assert!(range.affects(&candidate("npm", None, "left-pad", "1.0.0-alpha", None)));
+}
