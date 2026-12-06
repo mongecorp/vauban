@@ -115,6 +115,16 @@ web:
     requests: { cpu: 10m, memory: 16Mi }
     limits: { memory: 64Mi }
 
+# What Prometheus scrapes and alerts on; both need the Prometheus Operator's CRDs (README,
+# Signals and alerts). The maintain alert also needs kube-state-metrics.
+monitoring:
+  # A PodMonitor for serve's and work's /metrics.
+  podMonitor:
+    enabled: false
+  # The recommended alert rules. Nothing alerts on a full read cache: that is a healthy one.
+  alerts:
+    enabled: false
+
 # Delivers the outbox to the contexts that react to it; runs once serve.databaseSecret is named.
 work:
   # Ignored while autoscaling is enabled: the autoscaler sets them.
@@ -141,6 +151,18 @@ maintain:
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }
+  # Advisory feeds (VFR-11), brought to the vintage of a mirror bundle each run (SAD §7.8).
+  advisories:
+    # The feeds to sync, as OSV names its ecosystems: Debian, Alpine, npm, Maven. Empty: none.
+    feeds: []
+    # The PersistentVolumeClaim holding the bundle, laid out as OSV publishes its data:
+    # `<ecosystem>/all.zip`. Required when feeds is set and source is not; mounted read-only.
+    mirrorClaim: ""
+    # Where OSV serves its data, e.g. https://osv-vulnerabilities.storage.googleapis.com: each
+    # run downloads the feeds into scratch space of downloadSize, then imports them as a bundle.
+    # Empty: the install has no egress for feeds, and imports mirrorClaim.
+    source: ""
+    downloadSize: 2Gi
 
 migrate:
   # The migration role's URL, `vauban_migration`, owner of the schema. The migrations grant to

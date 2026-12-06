@@ -145,7 +145,9 @@ kubectl -n vauban create secret generic vauban-s3 \
 
 With the registry on, `maintain` runs on `maintain.schedule` as every role it needs: the three
 database Secrets, the store's, and the TOTP keys if named. A failed run is not retried, so it can
-page. `registry.cacheDiskSize` gives `serve` a disk cache of that many bytes, and sizes its volume
+page, and a run never overlaps the last (`concurrencyPolicy: Forbid`). `maintain.advisories.feeds`
+syncs those feeds each run, from the bundle on `maintain.advisories.mirrorClaim`, mounted
+read-only, or from `maintain.advisories.source`, downloaded into scratch space. `registry.cacheDiskSize` gives `serve` a disk cache of that many bytes, and sizes its volume
 and its `ephemeral-storage` request and limit to fit. `serve.autoscaling` scales `serve` on the
 bytes each pod sends, never on CPU, from a per-pod metric the cluster's custom metrics API must
 serve. `work` runs once `serve.databaseSecret` is named; `work.autoscaling` scales it on
@@ -154,6 +156,22 @@ metrics API must serve.
 
 Layers are pushed in a single request as large as the layer: the ingress in front of `serve` must
 let one through, `nginx.ingress.kubernetes.io/proxy-body-size: "0"` on ingress-nginx.
+
+### Signals and alerts
+
+`serve` (with the registry on) and `work` export Prometheus metrics at `/metrics`; no sample
+carries a label, so none can carry a credential or a principal's name. With the Prometheus
+Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
+`monitoring.alerts.enabled` adds the recommended rules — what each means, and what to do:
+
+| Alert | Severity | What it means | What to do |
+| --- | --- | --- | --- |
+| `VaubanOutboxFallingBehind` | page | The oldest undelivered outbox event has waited over 15 minutes | Check that `work` runs and reaches PostgreSQL; scale it out, or let `work.autoscaling` do so |
+| `VaubanOutboxParked` | ticket | An event failed every retry and is parked | Read its `failure` in the `outbox` table and fix the cause, then set `parked_at` to null and `attempts` to 0 to redeliver it |
+| `VaubanMaintainFailed` | page | A `maintain` run failed: garbage collection, retention, sessions or the audit partitions | Read the failed Job's log; the next scheduled run retries. Needs kube-state-metrics |
+| `VaubanReadCacheBypassing` | ticket | Over a tenth of reads bypass `serve`'s read cache for 30 minutes | Read `serve`'s log for the disk tier's errors; check `registry.cacheDiskSize` and the node's disk |
+
+Nothing alerts on a full read cache or on its evictions: a full cache is a healthy one (VFR-30).
 
 ### Routing
 
@@ -233,6 +251,9 @@ lists them. The ones an operator sets:
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with |
 | `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, a day by default |
+| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is |
+| `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
+| `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
 
 A repository is declared as its name, then what it is, then its rules:
 
