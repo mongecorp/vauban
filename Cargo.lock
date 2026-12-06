@@ -5115,6 +5115,7 @@ dependencies = [
  "tokio-rustls",
  "tower",
  "tracing",
+ "utoipa",
  "uuid",
  "vauban-api",
  "vauban-composition",

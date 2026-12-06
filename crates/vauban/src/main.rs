@@ -32,7 +32,8 @@ use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAU
 use vauban_identity::infrastructure::http::{
     self as session, EnrolmentApi, InvitationsApi, PROVIDER_SIGN_IN_CALLBACK, PasskeySignInApi,
     ProviderSignInApi, RecoveryApi, RegistryTokenApi, SecondFactorPolicyApi, SecondFactorResetApi,
-    SecondFactorsApi, SessionApi, SessionProofApi, SignUpApi, TokensApi, TrustedProxies,
+    SecondFactorsApi, SessionApi, SessionCaller, SessionProofApi, SignUpApi, TokensApi,
+    TrustedProxies,
 };
 use vauban_identity::infrastructure::openid_provider::OpenIdProvider;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
@@ -56,8 +57,10 @@ use vauban_outbox::Worker;
 use vauban_policy::application::{
     CurrentVerdictKeys, PullEnforcement, expiring_waivers, lapse_waivers,
 };
+use vauban_policy::infrastructure::AuthorisedDenialAccess;
+use vauban_policy::infrastructure::http::{self as policy_http, DenialsApi, denials_router};
 use vauban_policy::infrastructure::postgres::{
-    PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
+    PostgresDenials, PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
@@ -513,7 +516,7 @@ async fn serve(
     registry: RegistrySettings,
     identity: IdentitySettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut app: Router = vauban_api::router(session::openapi());
+    let mut app: Router = vauban_api::router(api_document());
     if registry.oci_enabled && registry.durable.database_url.is_none() {
         return Err(required(None, "DATABASE_URL").unwrap_err().into());
     }
@@ -998,7 +1001,12 @@ async fn web_session(
         .merge(session::recovery_router(recovery))
         .merge(session::passkey_sign_in_router(passkey_sign_in))
         .merge(session::second_factor_reset_router(reset))
-        .merge(session::second_factor_policy_router(policy));
+        .merge(session::second_factor_policy_router(policy))
+        .merge(denials_router(DenialsApi::new(
+            PostgresDenials::new(pool.clone()),
+            AuthorisedDenialAccess::new(authorisation()),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )));
     Ok(match provider_sign_in {
         Some(api) => routes.merge(session::provider_sign_in_router(api)),
         None => routes,
@@ -1271,10 +1279,14 @@ async fn store_gap(store: StoreSettings) -> Option<Gap> {
     }
 }
 
+/// Every context's own `/api` routes, as one document.
+fn api_document() -> utoipa::openapi::OpenApi {
+    let mut document = session::openapi();
+    document.merge(policy_http::openapi());
+    document
+}
+
 fn dump_openapi() -> Result<(), Box<dyn std::error::Error>> {
-    println!(
-        "{}",
-        vauban_api::openapi(session::openapi()).to_pretty_json()?
-    );
+    println!("{}", vauban_api::openapi(api_document()).to_pretty_json()?);
     Ok(())
 }
