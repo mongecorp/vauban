@@ -97,14 +97,11 @@ async fn a_refused_pull_details_the_finding_and_who_set_the_rule() {
 }
 
 #[tokio::test]
-async fn a_manifest_head_refused_by_policy_answers_denied() {
+async fn a_manifest_head_is_answered_so_the_refusal_reaches_the_client_with_its_reason() {
     let registry = Registry::start().await;
     registry.pushed_manifest("v1").await;
     let registry = registry.enforced_by(Deciding::always(refused())).await;
-    assert_eq!(
-        pull(&registry, Method::HEAD).await.status,
-        StatusCode::FORBIDDEN
-    );
+    assert_eq!(pull(&registry, Method::HEAD).await.status, StatusCode::OK);
 }
 
 #[tokio::test]
