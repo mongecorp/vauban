@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 use vauban_identity_contract::{
-    Action, Authorisation, AuthorisationError, Decision, PrincipalId, Resource,
+    Action, Authorisation, AuthorisationError, Decision, PrincipalId, Reach, Resource,
 };
 
 /// However long a cache is asked to keep a decision, it keeps it no longer than this.
@@ -71,6 +71,17 @@ impl<A: Authorisation> Authorisation for CachedAuthorisation<A> {
         let decision = self.authorisation.check(actor, action, resource).await?;
         self.keep(key, &decision);
         Ok(decision)
+    }
+}
+
+/// Reach is never kept: it decides nothing, and is asked once per listing.
+impl<A: Reach> Reach for CachedAuthorisation<A> {
+    async fn reached(
+        &self,
+        actor: PrincipalId,
+        action: Action,
+    ) -> Result<Vec<uuid::Uuid>, AuthorisationError> {
+        self.authorisation.reached(actor, action).await
     }
 }
 
