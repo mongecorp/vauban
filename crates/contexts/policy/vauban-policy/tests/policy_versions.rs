@@ -71,3 +71,10 @@ async fn a_policy_superseded_meanwhile_is_not_overwritten() {
     let stale = policies.supersede(version, &Policy::default()).await;
     assert!(matches!(stale, Err(PoliciesError::Superseded)));
 }
+
+#[tokio::test]
+async fn a_refusal_other_than_a_version_taken_meanwhile_reads_as_unavailable() {
+    let policies = policies().await;
+    let refused = policies.supersede(-1, &Policy::default()).await;
+    assert!(matches!(refused, Err(PoliciesError::Unavailable(_))));
+}
