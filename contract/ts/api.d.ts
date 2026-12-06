@@ -4,6 +4,22 @@
  */
 
 export interface paths {
+    "/api/denials/{reference}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/invitation-acceptances": {
         parameters: {
             query?: never;
@@ -750,6 +766,27 @@ export interface components {
             /** @example ci-releases */
             name: string;
         };
+        DenialLinks: {
+            self: components["schemas"]["Affordance"];
+        };
+        /**
+         * @description Why something may not pass: the rule that fired, the finding behind it, who set the rule and
+         *     when.
+         */
+        DenialView: {
+            /** @description Absent for a rule judging no advisory. */
+            advisory?: string | null;
+            component?: string | null;
+            links: components["schemas"]["DenialLinks"];
+            path?: string | null;
+            /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
+            reference: string;
+            /** @example no-critical */
+            rule: string;
+            ruleAuthor: string;
+            /** @description RFC 3339. */
+            ruleModifiedAt: string;
+        };
         /** @description The passkey enrolled. */
         EnrolledPasskeyView: {
             /** Format: uuid */
@@ -1122,6 +1159,47 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The denial's permanent reference, `dn_…` */
+                reference: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The denial */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DenialView"];
+                };
+            };
+            /** @description No denial the caller may read is known under this reference */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Denials cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     accept: {
         parameters: {
             query?: never;

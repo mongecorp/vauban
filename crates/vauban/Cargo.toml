@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+utoipa = "6.0.0"
 axum  = { workspace = true }
 clap  = { version = "4", features = ["derive", "env"] }
 serde_json.workspace = true
