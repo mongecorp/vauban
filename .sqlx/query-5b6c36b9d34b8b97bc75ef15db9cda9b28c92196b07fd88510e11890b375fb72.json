@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO advisory_set (version)\n             SELECT coalesce(max(version), 0) + 1 FROM advisory_set\n             RETURNING version",
+  "query": "INSERT INTO advisory_set (version)\n                 SELECT coalesce(max(version), 0) + 1 FROM advisory_set\n                 RETURNING version",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "2de979de66b6c56c9d3e1c0a502f9a12421046a5c6ffceee7f9be52deace201c"
+  "hash": "5b6c36b9d34b8b97bc75ef15db9cda9b28c92196b07fd88510e11890b375fb72"
 }

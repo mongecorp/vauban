@@ -1,12 +1,13 @@
 //! An RPM header blob: index count, data length, 16-byte index entries, then the data store.
 //! Every offset is bounds-checked — the blob comes from an attacker-controlled layer.
 
-use super::super::{Package, PackageType};
+use super::super::{Package, PackageType, licence};
 
 const NAME: u32 = 1000;
 const VERSION: u32 = 1001;
 const RELEASE: u32 = 1002;
 const EPOCH: u32 = 1003;
+const LICENSE: u32 = 1014;
 const ARCH: u32 = 1022;
 
 const INT32: u32 = 4;
@@ -81,5 +82,6 @@ pub fn package(blob: &[u8]) -> Result<Package, String> {
         name,
         version: format!("{epoch}:{version}-{release}"),
         architecture: string(ARCH)?,
+        licence: licence::declared(string(LICENSE)?.as_deref()),
     })
 }

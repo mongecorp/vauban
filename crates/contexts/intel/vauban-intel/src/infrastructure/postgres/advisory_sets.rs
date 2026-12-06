@@ -27,24 +27,32 @@ impl AdvisorySets for PostgresAdvisorySets {
         .map_err(unavailable)
     }
 
+    /// Syncs that start together take turns, so they share the set the first opens.
     async fn open(&self) -> Result<i64, AdvisorySetsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query!("LOCK TABLE advisory_set IN SHARE ROW EXCLUSIVE MODE")
+            .execute(&mut *transaction)
+            .await
+            .map_err(unavailable)?;
         let open = sqlx::query_scalar!(
             "SELECT version FROM advisory_set WHERE committed_at IS NULL ORDER BY version LIMIT 1"
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *transaction)
         .await
         .map_err(unavailable)?;
-        if let Some(version) = open {
-            return Ok(version);
-        }
-        sqlx::query_scalar!(
-            "INSERT INTO advisory_set (version)
-             SELECT coalesce(max(version), 0) + 1 FROM advisory_set
-             RETURNING version"
-        )
-        .fetch_one(&self.pool)
-        .await
-        .map_err(unavailable)
+        let version = match open {
+            Some(version) => version,
+            None => sqlx::query_scalar!(
+                "INSERT INTO advisory_set (version)
+                 SELECT coalesce(max(version), 0) + 1 FROM advisory_set
+                 RETURNING version"
+            )
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(unavailable)?,
+        };
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(version)
     }
 
     async fn record(
@@ -114,11 +122,12 @@ async fn keep(
     let document: serde_json::Value =
         serde_json::from_slice(&advisory.document).map_err(unavailable)?;
     let changed = sqlx::query_scalar!(
-        "INSERT INTO advisory (feed, id, modified, aliases, document, changed_in_set)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        "INSERT INTO advisory (feed, id, modified, aliases, document, changed_in_set, severity)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT (feed, id) DO UPDATE
            SET modified = EXCLUDED.modified, aliases = EXCLUDED.aliases,
-               document = EXCLUDED.document, changed_in_set = EXCLUDED.changed_in_set
+               document = EXCLUDED.document, changed_in_set = EXCLUDED.changed_in_set,
+               severity = EXCLUDED.severity
            WHERE advisory.modified < EXCLUDED.modified
          RETURNING id",
         feed,
@@ -127,6 +136,7 @@ async fn keep(
         &advisory.aliases,
         document,
         set,
+        advisory.severity,
     )
     .fetch_optional(&mut **transaction)
     .await
