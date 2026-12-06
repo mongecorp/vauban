@@ -452,6 +452,33 @@ impl Registry {
         self.answered_by(enforcement)
     }
 
+    /// The same registry, enforcing as `enforced_by` does, printing each refusal's address under
+    /// `public_url`.
+    pub async fn enforced_addressing_denials<E: Enforcement + 'static>(
+        self,
+        enforcement: E,
+        public_url: &str,
+    ) -> Self {
+        sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
+            .bind(&self.name)
+            .execute(&self.pool)
+            .await
+            .expect("the repository enforces policy");
+        let router = router(
+            Oci::new(
+                PostgresRepositories::new(self.pool.clone()),
+                PostgresManifests::new(self.pool.clone()),
+                self.store.clone(),
+                HttpUpstream::new(),
+                self.trail.clone(),
+                self.access.clone(),
+            )
+            .addressing_denials_at(public_url)
+            .enforcing(enforcement),
+        );
+        Self { router, ..self }
+    }
+
     /// The same registry, asking `enforcement` about pulls from repositories that enforce policy.
     pub fn answered_by<E: Enforcement + 'static>(self, enforcement: E) -> Self {
         let router = router(

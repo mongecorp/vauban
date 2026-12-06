@@ -77,6 +77,23 @@ async fn a_refused_pull_names_the_rule_and_the_denial_in_its_message() {
 }
 
 #[tokio::test]
+async fn a_refused_pull_prints_the_address_of_its_denial_under_the_public_url() {
+    let registry = Registry::start().await;
+    registry.pushed_manifest("v1").await;
+    let registry = registry
+        .enforced_addressing_denials(Deciding::always(refused()), "https://vauban.example/")
+        .await;
+    let error = pull(&registry, Method::GET).await.json()["errors"][0].clone();
+    let address = "https://vauban.example/supply/denials/dn_0000";
+    assert!(
+        error["message"]
+            .as_str()
+            .is_some_and(|message| message.contains(address))
+    );
+    assert_eq!(error["detail"]["address"], address);
+}
+
+#[tokio::test]
 async fn a_refused_pull_details_the_finding_and_who_set_the_rule() {
     let registry = Registry::start().await;
     registry.pushed_manifest("v1").await;
