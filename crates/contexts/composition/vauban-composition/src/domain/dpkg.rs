@@ -1,11 +1,22 @@
 //! `/var/lib/dpkg/status`, and distroless's `status.d/`: one control stanza per package.
 
+use super::debian_copyright;
 use super::{Package, PackageDatabases, PackageType, Reading};
+use crate::contract::Licence;
 
 const STATUS: &str = "var/lib/dpkg/status";
 const STATUS_DIRECTORY: &str = "var/lib/dpkg/status.d/";
 
 pub fn read(databases: &PackageDatabases) -> Option<Reading> {
+    let mut reading = read_installed(databases)?;
+    for (_, package) in &mut reading.packages {
+        let copyright = databases.get(&debian_copyright::path_of(&package.name));
+        package.licence = debian_copyright::licence(copyright);
+    }
+    Some(reading)
+}
+
+fn read_installed(databases: &PackageDatabases) -> Option<Reading> {
     if let Some(status) = databases.get(STATUS) {
         return Some(read_stanzas(STATUS, status, true));
     }
@@ -66,5 +77,6 @@ fn read_stanza(stanza: &str, is_status_required: bool) -> Result<Option<Package>
         name,
         version: field("Version").ok_or("no Version field")?,
         architecture: field("Architecture"),
+        licence: Licence::Undetermined,
     }))
 }

@@ -44,7 +44,7 @@ impl PackageDatabases {
 
     /// Whether traversal keeps the file at `path`.
     pub fn is_kept(path: &str) -> bool {
-        Self::is_package_database(path) || OS_RELEASE.contains(&path)
+        Self::is_package_database(path) || OS_RELEASE.contains(&path) || is_debian_copyright(path)
     }
 
     pub fn os_release(&self) -> Option<&[u8]> {
@@ -117,4 +117,11 @@ impl PackageDatabases {
             written.layer == layer || !is_hidden
         });
     }
+}
+
+/// `usr/share/doc/<package>/copyright`, where a Debian package states its licence.
+fn is_debian_copyright(path: &str) -> bool {
+    path.strip_prefix("usr/share/doc/")
+        .and_then(|rest| rest.strip_suffix("/copyright"))
+        .is_some_and(|package| !package.is_empty() && !package.contains('/'))
 }
