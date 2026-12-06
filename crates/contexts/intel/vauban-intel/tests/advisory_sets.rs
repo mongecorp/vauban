@@ -195,3 +195,16 @@ async fn the_current_advisory_set_is_published_as_the_one_last_committed() {
     let committed = sets.commit(set).await.unwrap();
     assert_eq!(CurrentAdvisorySet::version(&sets).await.unwrap(), committed);
 }
+
+#[tokio::test]
+async fn when_the_stalest_feed_was_refreshed_is_published_as_kept() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let sets = PostgresAdvisorySets::new(pool().await);
+    sets.refreshed(&new_feed(), datetime!(1970-01-02 00:00 UTC))
+        .await
+        .unwrap();
+    assert_eq!(
+        CurrentAdvisorySet::refreshed_at(&sets).await.unwrap(),
+        sets.least_recent_refresh().await.unwrap()
+    );
+}

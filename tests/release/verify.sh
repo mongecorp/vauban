@@ -18,7 +18,7 @@ cleanup() {
 trap cleanup EXIT
 
 in_work() {
-  docker run --rm -u 0 -v "${WORK}:/work" -w /work \
+  docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work -v "${WORK}:/work" -w /work \
     -v "${DOCKER_CONFIG:-${HOME}/.docker}:/docker:ro" -e DOCKER_CONFIG=/docker "$@"
 }
 

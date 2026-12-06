@@ -1,0 +1,17 @@
+use vauban_policy::application::port::{Evidence, ProvenanceEvidence};
+use vauban_policy::infrastructure::NothingVerified;
+use vauban_storage::contract::Digest;
+
+#[tokio::test]
+async fn nothing_is_verified_about_an_artefact_before_provenance_is_built() {
+    let digest: Digest = format!("sha256:{}", "ab".repeat(32))
+        .parse()
+        .expect("a well-formed digest");
+    assert_eq!(
+        NothingVerified.of(&digest).await.unwrap(),
+        Evidence {
+            is_signature_verified: false,
+            provenance: None,
+        }
+    );
+}
