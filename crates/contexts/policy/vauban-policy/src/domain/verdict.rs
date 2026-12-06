@@ -1,0 +1,55 @@
+use uuid::Uuid;
+
+use super::Denial;
+
+/// The version of every input a verdict is computed from: a changed input makes the old verdict
+/// unreachable rather than stale (VADR-003).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct VerdictKey {
+    pub artefact_id: Uuid,
+    pub artefact_facts_version: i64,
+    pub policy_version: i64,
+    pub advisory_set_version: i64,
+    pub waiver_set_version: i64,
+}
+
+/// The only answer to "may this pass?": a refusal says why, and unevaluable is neither.
+///
+/// ```compile_fail,E0063
+/// # use vauban_policy::domain::{Verdict, VerdictKey};
+/// fn refuse(key: VerdictKey) -> Verdict {
+///     Verdict::NonCompliant { key }
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    Compliant {
+        key: VerdictKey,
+    },
+    NonCompliant {
+        key: VerdictKey,
+        denial: Denial,
+    },
+    Unevaluable {
+        key: VerdictKey,
+        reason: UnevaluableReason,
+    },
+}
+
+impl Verdict {
+    pub fn key(&self) -> &VerdictKey {
+        match self {
+            Verdict::Compliant { key }
+            | Verdict::NonCompliant { key, .. }
+            | Verdict::Unevaluable { key, .. } => key,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnevaluableReason {
+    CompositionUnknown,
+    CompositionPartial,
+    ProvenanceUnverifiable,
+    PolicyInputsUnavailable,
+}
