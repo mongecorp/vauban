@@ -603,10 +603,9 @@ async fn work(
         }),
     );
     tokio::select! {
-        () = worker.run() => {}
+        () = worker.run_until(stopping) => {}
         () = observe_backlog(pool, subscribers, backlog) => {}
         served = metrics => served?,
-        () = stopping => {}
     }
     Ok(())
 }
