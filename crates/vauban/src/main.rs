@@ -73,6 +73,9 @@ use vauban_telemetry::Sample;
 
 /// How long a delivery holds its event before another `work` replica may take it.
 const DELIVERY_LEASE: Duration = Duration::from_secs(15 * 60);
+/// The contexts that subscribe to outbox topics, by name: an event leaves once each has it.
+const COMPOSITION: &str = "composition";
+const INTEL: &str = "intel";
 /// How often `work` reads the outbox backlog it exports.
 const BACKLOG_PERIOD: Duration = Duration::from_secs(10);
 const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
@@ -536,13 +539,19 @@ async fn work(
         findings: PostgresFindings::new(pool.clone()),
     };
     let worker = Worker::new(pool.clone(), DELIVERY_LEASE)
-        .handle(ARTEFACT_INGESTED, ArtefactIngestedHandler::new(composer))
-        .handle(
+        .subscribe(
+            ARTEFACT_INGESTED,
+            COMPOSITION,
+            ArtefactIngestedHandler::new(composer),
+        )
+        .subscribe(
             COMPONENTS_EXTRACTED,
+            INTEL,
             ComponentsExtractedHandler::new(matching),
         )
-        .handle(
+        .subscribe(
             COMPOSITION_RECORDED,
+            COMPOSITION,
             CompositionRecordedHandler::new(sbom_attachment(custody, pool.clone())),
         );
     let backlog = Arc::new(Mutex::new(observed_samples(&pool).await?));
