@@ -239,9 +239,12 @@ it. Garage runs under `just test` on every commit; the others under `just s3-com
 | Implementation | Version | Last run | Result |
 | --- | --- | --- | --- |
 | Garage | 2.6.0 | every commit | passes |
-| RustFS | 1.0.7 | 2026-12-05 | passes, no gap |
+| RustFS | 1.0.7 | 2026-12-06 | passes, no gap |
 | Ceph RGW | 19.2.7, on its dbstore backend | 2026-12-06 | passes, no gap. The S3 front end only: RGW on RADOS, as a Ceph cluster runs it, is not covered |
-| A cloud provider | — | not yet run | — |
+
+No cloud provider's S3 is tested, by decision: the three above carry the claim. An operator can
+point the same suite at their own endpoint with `just s3-compat external`.
+MinIO no longer publishes images; RustFS stands in for it.
 
 ## Configuration
 
