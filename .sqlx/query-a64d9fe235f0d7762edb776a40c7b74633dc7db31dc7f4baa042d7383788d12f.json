@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.digest, r.name AS repository,\n                    coalesce(r.declared_by, r.id) AS \"authority!\", r.is_immutable\n               FROM artefact a\n               JOIN manifest m ON m.artefact_id = a.id\n               JOIN repository r ON r.id = m.repository_id\n              WHERE a.digest = ANY($1)\n              ORDER BY a.digest, r.name",
+  "query": "SELECT a.digest, r.name AS repository,\n                    coalesce(r.declared_by, r.id) AS \"authority!\", r.is_immutable, m.pushed_at\n               FROM artefact a\n               JOIN manifest m ON m.artefact_id = a.id\n               JOIN repository r ON r.id = m.repository_id\n              WHERE a.digest = ANY($1)\n              ORDER BY a.digest, r.name",
   "describe": {
     "columns": [
       {
@@ -41,6 +41,17 @@
             "name": "is_immutable"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "pushed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "manifest",
+            "name": "pushed_at"
+          }
+        }
       }
     ],
     "parameters": {
@@ -52,8 +63,9 @@
       false,
       false,
       null,
+      false,
       false
     ]
   },
-  "hash": "6ebd066267cc9bdab6b1b8132abff63e85ff61215e639f4de12d2292e397ebb3"
+  "hash": "a64d9fe235f0d7762edb776a40c7b74633dc7db31dc7f4baa042d7383788d12f"
 }
