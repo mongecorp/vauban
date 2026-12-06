@@ -92,3 +92,35 @@ async fn a_success_after_a_failure_is_recorded() {
     assert_eq!(still_failed_at, failed_at);
     assert!(reached_at > failed_at);
 }
+
+#[tokio::test]
+async fn two_replicas_seeing_the_same_failure_record_it_once() {
+    let pool = pool().await;
+    let one = PostgresRepositories::new(pool.clone());
+    let another = PostgresRepositories::new(self::pool().await);
+    let repository = remote(&one).await;
+    observe(&one, &repository, UpstreamOutcome::Reached).await;
+    observe(&one, &repository, UpstreamOutcome::Failed).await;
+    let failed = recorded(&pool, &repository).await;
+
+    observe(&another, &repository, UpstreamOutcome::Failed).await;
+
+    assert_eq!(recorded(&pool, &repository).await, failed);
+}
+
+#[tokio::test]
+async fn two_replicas_racing_the_same_failure_leave_the_upstream_failed() {
+    let pool = pool().await;
+    let one = PostgresRepositories::new(pool.clone());
+    let another = PostgresRepositories::new(self::pool().await);
+    let repository = remote(&one).await;
+    observe(&one, &repository, UpstreamOutcome::Reached).await;
+
+    tokio::join!(
+        observe(&one, &repository, UpstreamOutcome::Failed),
+        observe(&another, &repository, UpstreamOutcome::Failed),
+    );
+
+    let (reached_at, failed_at) = recorded(&pool, &repository).await;
+    assert!(failed_at > reached_at);
+}
