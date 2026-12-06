@@ -1,4 +1,4 @@
-//! The reverse lookup over recorded compositions, answered from the covering reverse index.
+//! The reverse lookup over recorded compositions, read in order from the reverse index.
 
 use sqlx::PgPool;
 
@@ -16,8 +16,21 @@ impl PostgresLineage {
 }
 
 impl Lineage for PostgresLineage {
-    async fn containing(&self, purl: &str) -> Result<Vec<Placement>, LineageError> {
+    async fn containing(
+        &self,
+        purl: &str,
+        after: Option<&Placement>,
+        limit: u32,
+    ) -> Result<Vec<Placement>, LineageError> {
         let key = LineageKey::of(purl).map_err(|refused| LineageError::NotAPurl(refused.0))?;
+        let (component, artefact, path) = match after {
+            Some(after) => (
+                after.component.as_str(),
+                after.artefact.as_str(),
+                after.path.as_str(),
+            ),
+            None => ("", "", ""),
+        };
         let placements = match key {
             LineageKey::Component(identity) => {
                 sqlx::query_as!(
@@ -26,8 +39,14 @@ impl Lineage for PostgresLineage {
                          FROM component c
                          JOIN artefact_component ac ON ac.component_id = c.id
                         WHERE split_part(c.purl, '?', 1) = $1
-                        ORDER BY ac.artefact_digest, c.purl, ac.path"#,
+                          AND (c.purl, ac.artefact_digest, ac.path) > ($2, $3, $4)
+                        ORDER BY c.purl, ac.artefact_digest, ac.path
+                        LIMIT $5"#,
                     identity,
+                    component,
+                    artefact,
+                    path,
+                    i64::from(limit),
                 )
                 .fetch_all(&self.pool)
                 .await
@@ -39,8 +58,14 @@ impl Lineage for PostgresLineage {
                          FROM component c
                          JOIN artefact_component ac ON ac.component_id = c.id
                         WHERE split_part(c.purl, '@', 1) = $1
-                        ORDER BY ac.artefact_digest, c.purl, ac.path"#,
+                          AND (c.purl, ac.artefact_digest, ac.path) > ($2, $3, $4)
+                        ORDER BY c.purl, ac.artefact_digest, ac.path
+                        LIMIT $5"#,
                     package,
+                    component,
+                    artefact,
+                    path,
+                    i64::from(limit),
                 )
                 .fetch_all(&self.pool)
                 .await

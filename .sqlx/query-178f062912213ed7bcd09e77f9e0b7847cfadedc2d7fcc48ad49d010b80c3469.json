@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT ac.artefact_digest AS artefact, c.purl AS component, ac.path\n                         FROM component c\n                         JOIN artefact_component ac ON ac.component_id = c.id\n                        WHERE split_part(c.purl, '@', 1) = $1\n                        ORDER BY ac.artefact_digest, c.purl, ac.path",
+  "query": "SELECT ac.artefact_digest AS artefact, c.purl AS component, ac.path\n                         FROM component c\n                         JOIN artefact_component ac ON ac.component_id = c.id\n                        WHERE split_part(c.purl, '@', 1) = $1\n                          AND (c.purl, ac.artefact_digest, ac.path) > ($2, $3, $4)\n                        ORDER BY c.purl, ac.artefact_digest, ac.path\n                        LIMIT $5",
   "describe": {
     "columns": [
       {
@@ -39,7 +39,11 @@
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
       ]
     },
     "nullable": [
@@ -48,5 +52,5 @@
       false
     ]
   },
-  "hash": "f09c62e48fdf61f8b7dc5fd95443d9f83f181bbda201eefbaf776095cfea651e"
+  "hash": "178f062912213ed7bcd09e77f9e0b7847cfadedc2d7fcc48ad49d010b80c3469"
 }

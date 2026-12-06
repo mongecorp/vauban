@@ -71,9 +71,15 @@ async fn artefact(pool: &PgPool, placed: &[(&Component, &str)]) -> Digest {
     artefact
 }
 
+const EVERY: u32 = 1000;
+
 async fn containing(pool: &PgPool, purl: &str) -> Vec<Placement> {
+    page(pool, purl, None, EVERY).await
+}
+
+async fn page(pool: &PgPool, purl: &str, after: Option<&Placement>, limit: u32) -> Vec<Placement> {
     PostgresLineage::new(pool.clone())
-        .containing(purl)
+        .containing(purl, after, limit)
         .await
         .expect("the lineage is readable")
 }
@@ -178,6 +184,36 @@ async fn a_component_no_artefact_contains_finds_nothing() {
 #[tokio::test]
 async fn a_lookup_by_something_that_is_not_a_purl_is_refused() {
     let pool = pool().await;
-    let refused = PostgresLineage::new(pool).containing("rxjs@7.8.1").await;
+    let refused = PostgresLineage::new(pool)
+        .containing("rxjs@7.8.1", None, EVERY)
+        .await;
     assert!(matches!(refused, Err(LineageError::NotAPurl(_))));
+}
+
+#[tokio::test]
+async fn a_page_holds_at_most_its_limit_of_placements() {
+    let pool = pool().await;
+    let tslib = npm(&unique_package(), "2.6.2");
+    artefact(
+        &pool,
+        &[(&tslib, "a/package.json"), (&tslib, "b/package.json")],
+    )
+    .await;
+    assert_eq!(page(&pool, &tslib.purl(), None, 1).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_page_continues_after_the_placement_it_follows() {
+    let pool = pool().await;
+    let tslib = npm(&unique_package(), "2.6.2");
+    let image = artefact(
+        &pool,
+        &[(&tslib, "a/package.json"), (&tslib, "b/package.json")],
+    )
+    .await;
+    let first = placed(&image, &tslib, "a/package.json");
+    assert_eq!(
+        page(&pool, &tslib.purl(), Some(&first), EVERY).await,
+        [placed(&image, &tslib, "b/package.json")]
+    );
 }
