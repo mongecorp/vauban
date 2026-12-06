@@ -56,7 +56,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `crate-rules` | the EUPL boundary, and the dependency table below |
 | `conformance` · `airgap-test` | the OCI suite, and serve with egress blocked |
-| `s3-compat <implementation>` | the durable store's suite against `rustfs`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
+| `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, or one near its `ephemeral-storage` limit. Outside `ci` |
 | `web-check <image>` | a vauban-web image: its cache rules, and no shell for an unknown asset (VADR-022). Run by `candidates` |
 | `build` · `sbom` · `sign` | release: binary, bundle, image — then CycloneDX and cosign |
@@ -239,9 +239,12 @@ it. Garage runs under `just test` on every commit; the others under `just s3-com
 | Implementation | Version | Last run | Result |
 | --- | --- | --- | --- |
 | Garage | 2.6.0 | every commit | passes |
-| RustFS | 1.0.7 | 2026-12-05 | passes, no gap |
-| Ceph RGW | — | not yet run | — |
-| A cloud provider | — | not yet run | — |
+| RustFS | 1.0.7 | 2026-12-06 | passes, no gap |
+| Ceph RGW | 19.2.7, on its dbstore backend | 2026-12-06 | passes, no gap. The S3 front end only: RGW on RADOS, as a Ceph cluster runs it, is not covered |
+
+No cloud provider's S3 is tested, by decision: the three above carry the claim. An operator can
+point the same suite at their own endpoint with `just s3-compat external`.
+MinIO no longer publishes images; RustFS stands in for it.
 
 ## Configuration
 
