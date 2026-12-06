@@ -173,6 +173,17 @@ Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 
 Nothing alerts on a full read cache or on its evictions: a full cache is a healthy one (VFR-30).
 
+Every process tells its events on stdout, at the level `RUST_LOG` names, `info` unless set. Named
+a collector in `telemetry.otlp.endpoint`, `serve`, `work`, `maintain` and `migrate` also export
+their spans to it over OTLP/HTTP: one per request, named by the route it matched, never the path
+it asked for. Unnamed, nothing is exported and nothing leaves the pods. A collector that wants
+credentials reads them from a Secret named in `telemetry.otlp.headersSecret` (key `headers`):
+
+```sh
+kubectl -n vauban create secret generic vauban-otlp \
+  --from-literal=headers="authorization=Bearer …"
+```
+
 ### Routing
 
 One edge sends `serve.pathPrefixes` (`/api`, `/v2`) to `serve` and every other path to the SPA:
@@ -226,6 +237,7 @@ Vauban reaches nothing its settings do not name. Every destination, and what nam
 | The OpenID provider | `VAUBAN_OIDC_ISSUER` | `serve`, when someone signs in through it |
 | A Pwned Passwords range endpoint | `VAUBAN_BREACHED_PASSWORDS_URL` | `serve`, when someone chooses a password |
 | Where OSV serves its data | `VAUBAN_ADVISORY_SOURCE` | `maintain`, to download the feeds before importing them |
+| An OpenTelemetry collector | `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve`, `work`, `maintain`, `migrate`, exporting their spans |
 | The nameservers in `/etc/resolv.conf` | any of the above given as a host name | every process |
 
 `just airgap-test` runs `migrate`, `serve`, `work` and `maintain` with only the database and the
@@ -262,6 +274,9 @@ lists them. The ones an operator sets:
 | `VAUBAN_PUBLIC_URL` | `serve` | The URL people reach Vauban at, such as `https://vauban.example`: its host is the passkeys' relying party, and its origin the only one a passkey may answer from. The chart sets it from `ingress.host`. Unset, no passkey can be enrolled |
 | `VAUBAN_MIGRATION_DATABASE_URL` | `migrate` · `maintain` | PostgreSQL as `vauban_migration`, the only role holding DDL; `maintain` uses it for the audit record's partitions |
 | `VAUBAN_DATABASE_STORAGE_BYTES` | `migrate` | The bytes the PostgreSQL volume holds, as its operator declares them; `migrate.databaseStorageBytes` in the chart. Set, the preflight refuses to migrate when the database leaves no room for a second `finding` table, which a full rebuild writes beside the first; zero or not a number is refused at startup. Unset, no room is checked: free disk cannot be read over SQL |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve` · `work` · `maintain` · `migrate` | The OpenTelemetry collector spans are exported to over OTLP/HTTP, e.g. `https://otel-collector:4318`. Unset, none is exported |
+| `OTEL_EXPORTER_OTLP_HEADERS` · `OTEL_SERVICE_NAME` | `serve` · `work` · `maintain` · `migrate` | The collector's credentials as `key=value` pairs, from a Secret; and the name spans are exported under, `vauban-<command>` by default |
+| `RUST_LOG` | every command but `dump-openapi` | The level of the events told on stdout, `info` by default |
 | `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations and no registry |
 | `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped. Unset keeps everything: no period is decided yet |
 | `VAUBAN_S3_ENDPOINT` · `_REGION` · `_BUCKET` · `_ACCESS_KEY_ID` · `_SECRET_ACCESS_KEY` | `serve` · `maintain` | The durable store |

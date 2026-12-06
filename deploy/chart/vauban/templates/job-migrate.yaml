@@ -36,5 +36,6 @@ spec:
             - name: VAUBAN_DATABASE_STORAGE_BYTES
               value: {{ . | int64 | quote }}
             {{- end }}
+            {{- include "vauban.telemetryEnv" . | nindent 12 }}
           securityContext:
             {{- include "vauban.containerSecurityContext" . | nindent 12 }}
