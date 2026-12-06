@@ -554,7 +554,8 @@ async fn work(
             COMPOSITION,
             CompositionRecordedHandler::new(sbom_attachment(custody, pool.clone())),
         );
-    let backlog = Arc::new(Mutex::new(observed_samples(&pool).await?));
+    let subscribers = worker.subscribers();
+    let backlog = Arc::new(Mutex::new(observed_samples(&pool, &subscribers).await?));
     let listener = tokio::net::TcpListener::bind(listen).await?;
     let stopping = termination();
     println!("vauban work listening on {}", listener.local_addr()?);
@@ -565,7 +566,7 @@ async fn work(
     );
     tokio::select! {
         delivered = worker.run() => delivered?,
-        observed = observe_backlog(pool, backlog) => observed?,
+        observed = observe_backlog(pool, subscribers, backlog) => observed?,
         served = metrics => served?,
         () = stopping => {}
     }
@@ -607,18 +608,30 @@ fn sbom_attachment(
 
 async fn observe_backlog(
     pool: PgPool,
+    subscribers: Vec<(&'static str, Vec<String>)>,
     latest: Arc<Mutex<Vec<Sample>>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     loop {
         tokio::time::sleep(BACKLOG_PERIOD).await;
-        let samples = observed_samples(&pool).await?;
+        let samples = observed_samples(&pool, &subscribers).await?;
         *latest.lock().expect(BACKLOG_UNPOISONED) = samples;
     }
 }
 
 /// The outbox backlog, and how stale the stalest advisory feed is.
-async fn observed_samples(pool: &PgPool) -> Result<Vec<Sample>, Box<dyn std::error::Error>> {
-    let mut samples = vauban_outbox::backlog(pool).await?.samples();
+/// The backlog of each subscriber, by the topics it subscribes to, and the advisory feeds' age.
+async fn observed_samples(
+    pool: &PgPool,
+    subscribers: &[(&'static str, Vec<String>)],
+) -> Result<Vec<Sample>, Box<dyn std::error::Error>> {
+    let mut samples = Vec::new();
+    for (subscriber, topics) in subscribers {
+        samples.extend(
+            vauban_outbox::backlog(pool, subscriber, topics)
+                .await?
+                .samples(),
+        );
+    }
     let sets = PostgresAdvisorySets::new(pool.clone());
     samples.extend(feed_age(&sets, OffsetDateTime::now_utc()).await?);
     Ok(samples)

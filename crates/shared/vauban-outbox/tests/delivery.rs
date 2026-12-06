@@ -364,3 +364,29 @@ async fn an_event_another_worker_removes_while_this_one_opens_its_delivery_stops
 
     assert!(matches!(opening.await, Ok(Ok(()))));
 }
+
+#[tokio::test]
+async fn lists_each_subscriber_with_the_topics_it_subscribes_to() {
+    let worker = Worker::new(pool().await, LEASE)
+        .subscribe("artefact.ingested", SUBSCRIBER, Recording::default())
+        .subscribe(
+            "components.extracted",
+            ANOTHER_SUBSCRIBER,
+            Recording::default(),
+        )
+        .subscribe("composition.recorded", SUBSCRIBER, Recording::default());
+
+    assert_eq!(
+        worker.subscribers(),
+        [
+            (
+                SUBSCRIBER,
+                vec![
+                    "artefact.ingested".to_owned(),
+                    "composition.recorded".to_owned()
+                ]
+            ),
+            (ANOTHER_SUBSCRIBER, vec!["components.extracted".to_owned()]),
+        ]
+    );
+}

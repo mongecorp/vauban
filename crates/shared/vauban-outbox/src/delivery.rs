@@ -129,6 +129,20 @@ impl Worker {
         self.lease * 9 / 10
     }
 
+    /// Each subscriber, with the topics it subscribes to.
+    pub fn subscribers(&self) -> Vec<(&'static str, Vec<String>)> {
+        let mut subscribers: Vec<(&'static str, Vec<String>)> = Vec::new();
+        let mut subscriptions: Vec<_> = self.handlers.keys().collect();
+        subscriptions.sort();
+        for (topic, subscriber) in subscriptions {
+            match subscribers.iter_mut().find(|(name, _)| name == subscriber) {
+                Some((_, topics)) => topics.push(topic.clone()),
+                None => subscribers.push((subscriber, vec![topic.clone()])),
+            }
+        }
+        subscribers
+    }
+
     /// The topics and subscribers this worker delivers to, as two parallel lists.
     fn subscriptions(&self) -> (Vec<String>, Vec<String>) {
         self.handlers
