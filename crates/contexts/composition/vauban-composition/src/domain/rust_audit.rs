@@ -52,6 +52,7 @@ pub fn read(path: &str, section: &[u8], inflated_limit: u64) -> Reading {
                 version: krate.version,
                 architecture: None,
                 licence: Licence::Undetermined,
+                source: None,
             };
             (path.to_owned(), package)
         })

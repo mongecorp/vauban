@@ -80,6 +80,7 @@ fn licensed(licence: Licence) -> ArtefactFacts {
                 name: "left-pad".to_owned(),
                 version: "1.3.0".to_owned(),
                 licence,
+                source: None,
             },
             path: "/app/node_modules/left-pad/package.json".to_owned(),
             layer: "sha256:0000".to_owned(),

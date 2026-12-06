@@ -28,6 +28,7 @@ fn occurrence(purl: &str, namespace: Option<&str>, licence: Licence, path: &str)
             name: name.unwrap_or_default().to_owned(),
             version: "1.0".to_owned(),
             licence,
+            source: None,
         },
         path: path.to_owned(),
         layer: LAYER.to_owned(),
