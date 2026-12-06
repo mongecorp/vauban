@@ -115,6 +115,18 @@ web:
     requests: { cpu: 10m, memory: 16Mi }
     limits: { memory: 64Mi }
 
+# Where serve, work, maintain and migrate send their spans, over OTLP/HTTP. Empty, nothing is
+# exported and nothing leaves the pods (README, Signals and alerts).
+telemetry:
+  otlp:
+    # The collector, e.g. https://otel-collector.observability:4318.
+    endpoint: ""
+    # A Secret holding the headers the collector authenticates by, as OTEL_EXPORTER_OTLP_HEADERS
+    # reads them: `key=value` pairs, comma-separated.
+    headersSecret:
+      name: ""
+      key: headers
+
 # What Prometheus scrapes and alerts on; both need the Prometheus Operator's CRDs (README,
 # Signals and alerts). The maintain alert also needs kube-state-metrics.
 monitoring:

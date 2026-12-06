@@ -186,4 +186,19 @@ expect "the migrate hook checks room for a rebuild in the storage the operator d
 expect "the migrate hook checks no room without a declared storage" \
   "$(env "$migrate" VAUBAN_DATABASE_STORAGE_BYTES) | .value" "" --set migrate.databaseStorageBytes=
 
+for process in serve work maintain migrate; do
+  case $process in
+    serve) spec="$serve" ;;
+    work) spec="$work" ;;
+    maintain) spec="$maintain" ;;
+    migrate) spec="$migrate" ;;
+  esac
+  expect "$process sends its spans to the collector the operator names" \
+    "$(env "$spec" OTEL_EXPORTER_OTLP_ENDPOINT) | .value" https://otel.example:4318
+  expect "$process authenticates to the collector with the headers in a Secret" \
+    "$(env "$spec" OTEL_EXPORTER_OTLP_HEADERS) | .valueFrom.secretKeyRef.name" vauban-otlp
+done
+expect "nothing is exported unless a collector is named" \
+  "$(env "$serve" OTEL_EXPORTER_OTLP_ENDPOINT) | .value" "" --set telemetry.otlp.endpoint=
+
 exit $((failures > 0))

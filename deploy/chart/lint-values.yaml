@@ -46,6 +46,12 @@ registry:
   cacheMemorySize: 67108864
   cacheDiskSize: 1073741824
 
+telemetry:
+  otlp:
+    endpoint: https://otel.example:4318
+    headersSecret:
+      name: vauban-otlp
+
 monitoring:
   podMonitor:
     enabled: true

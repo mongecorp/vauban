@@ -147,7 +147,8 @@ traced() {
 }
 
 configured "$DATABASE_URL" "$VAUBAN_MIGRATION_DATABASE_URL" "$VAUBAN_AUDIT_DATABASE_URL" \
-  "$VAUBAN_S3_ENDPOINT" ${VAUBAN_ADVISORY_SOURCE:+"$VAUBAN_ADVISORY_SOURCE"} >"$traces/configured"
+  "$VAUBAN_S3_ENDPOINT" ${VAUBAN_ADVISORY_SOURCE:+"$VAUBAN_ADVISORY_SOURCE"} \
+  ${OTEL_EXPORTER_OTLP_ENDPOINT:+"$OTEL_EXPORTER_OTLP_ENDPOINT"} >"$traces/configured"
 nameservers >"$traces/nameservers"
 
 traced migrate ./target/debug/vauban migrate >/dev/null
