@@ -1,0 +1,56 @@
+//! The install's policy kept in PostgreSQL, one row per version.
+
+use sqlx::PgPool;
+
+use crate::application::port::{Policies, PoliciesError};
+use crate::domain::Policy;
+
+const UNIQUE_VIOLATION: &str = "23505";
+
+pub struct PostgresPolicies {
+    pool: PgPool,
+}
+
+impl PostgresPolicies {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+impl Policies for PostgresPolicies {
+    async fn current(&self) -> Result<(i64, Policy), PoliciesError> {
+        let kept = sqlx::query!("SELECT version, text FROM policy ORDER BY version DESC LIMIT 1")
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        let Some(kept) = kept else {
+            return Ok((0, Policy::default()));
+        };
+        let policy = Policy::from_kept_text(&kept.text).map_err(unavailable)?;
+        Ok((kept.version, policy))
+    }
+
+    async fn supersede(&self, superseded: i64, policy: &Policy) -> Result<i64, PoliciesError> {
+        let version = superseded + 1;
+        let inserted = sqlx::query!(
+            "INSERT INTO policy (version, text) VALUES ($1, $2)",
+            version,
+            policy.to_text(),
+        )
+        .execute(&self.pool)
+        .await;
+        match inserted {
+            Ok(_) => Ok(version),
+            Err(sqlx::Error::Database(error))
+                if error.code().as_deref() == Some(UNIQUE_VIOLATION) =>
+            {
+                Err(PoliciesError::Superseded)
+            }
+            Err(error) => Err(unavailable(error)),
+        }
+    }
+}
+
+fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> PoliciesError {
+    PoliciesError::Unavailable(Box::new(error))
+}
