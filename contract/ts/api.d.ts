@@ -1043,6 +1043,8 @@ export interface components {
         SessionAffordances: {
             secondFactors: components["schemas"]["Affordance"];
             signOut: components["schemas"]["Affordance"];
+            /** @description The principal's registry tokens, and where a client logs in with one. */
+            tokens: components["schemas"]["Affordance"];
         };
         SessionPrincipal: {
             /** Format: uuid */
