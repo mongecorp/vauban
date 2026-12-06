@@ -1,6 +1,6 @@
 use vauban_composition::contract::ArtefactCompositions;
 
-use super::port::{Findings, MatchingError, RangesByKey};
+use super::port::{Findings, MatchArtefact, MatchingError, RangesByKey};
 use crate::domain::{Candidate, Finding};
 
 /// The artefact's findings, from its composition and the advisories kept (VFR-12): the same
@@ -34,4 +34,19 @@ pub async fn match_artefact(
     matched.sort();
     matched.dedup();
     findings.replace(digest, &matched).await
+}
+
+/// Matching as composed over its out-ports, answering the in-port.
+pub struct ArtefactMatching<C, R, F> {
+    pub compositions: C,
+    pub ranges: R,
+    pub findings: F,
+}
+
+impl<C: ArtefactCompositions, R: RangesByKey, F: Findings> MatchArtefact
+    for ArtefactMatching<C, R, F>
+{
+    async fn match_artefact(&self, digest: &str) -> Result<(), MatchingError> {
+        match_artefact(&self.compositions, &self.ranges, &self.findings, digest).await
+    }
 }

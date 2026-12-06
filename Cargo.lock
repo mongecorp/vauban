@@ -4750,6 +4750,7 @@ dependencies = [
  "uuid",
  "vauban-composition",
  "vauban-ecosystem",
+ "vauban-outbox",
  "vauban-telemetry",
  "vauban-tls",
  "zip",
