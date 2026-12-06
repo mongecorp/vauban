@@ -1,27 +1,31 @@
 use axum::extract::Request;
-use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
-use super::Problem;
+const REFUSAL: &str = r#"{"type":"urn:vauban:problem:another-origin","detail":"This request did not come from Vauban's own pages.","status":403}"#;
 
-/// Refuses an unsafe request a browser could have sent from another origin with the cookie
-/// attached; a request carrying its own credential in `Authorization` is not a browser's.
+/// Refuses an unsafe `/api/` request a browser could have sent from another origin with the
+/// cookie attached; a request carrying its own credential in `Authorization` is not a browser's.
 pub async fn refuse_another_origin(request: Request, next: Next) -> Response {
+    let is_api = request.uri().path().starts_with("/api/");
     let is_safe = matches!(
         *request.method(),
         Method::GET | Method::HEAD | Method::OPTIONS
     );
     let carries_its_own_credential = request.headers().contains_key(header::AUTHORIZATION);
-    if is_safe || carries_its_own_credential || is_same_origin(request.headers()) {
+    if !is_api || is_safe || carries_its_own_credential || is_same_origin(request.headers()) {
         return next.run(request).await;
     }
-    Problem::new(
+    (
         StatusCode::FORBIDDEN,
-        "another-origin",
-        "This request did not come from Vauban's own pages.",
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/problem+json"),
+        )],
+        REFUSAL,
     )
-    .into_response()
+        .into_response()
 }
 
 fn is_same_origin(headers: &HeaderMap) -> bool {
@@ -41,3 +45,6 @@ fn only<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     let value = values.next()?.to_str().ok()?;
     values.next().is_none().then_some(value)
 }
+
+#[cfg(test)]
+mod tests;
