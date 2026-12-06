@@ -9,6 +9,9 @@ pub struct Component {
     pub name: String,
     pub version: String,
     pub licence: Licence,
+    /// The source package it was built from, where its distribution's advisories are keyed.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// An SPDX expression kept whole, or a licence nobody could determine (VFR-14).

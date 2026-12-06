@@ -38,6 +38,7 @@ pub fn read(path: &str, contents: &[u8]) -> Reading {
                 .as_ref()
                 .and_then(serde_json::Value::as_str),
         ),
+        source: None,
     };
     Reading {
         packages: vec![(path.to_owned(), package)],

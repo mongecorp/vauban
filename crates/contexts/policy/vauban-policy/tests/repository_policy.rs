@@ -18,6 +18,9 @@ fn key() -> VerdictKey {
 
 fn unsigned_facts() -> ArtefactFacts {
     ArtefactFacts {
+        artefact: "sha256:aaaa".to_owned(),
+        repository: "team/app".to_owned(),
+        waivers: vec![],
         composition: CompositionQuality::Complete,
         findings: vec![],
         occurrences: vec![],

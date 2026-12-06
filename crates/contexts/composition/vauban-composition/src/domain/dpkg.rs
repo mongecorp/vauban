@@ -71,6 +71,7 @@ fn read_stanza(stanza: &str, is_status_required: bool) -> Result<Option<Package>
     if !is_installed {
         return Ok(None);
     }
+    let source = Package::source_named(field("Source").as_deref(), &name);
     Ok(Some(Package {
         package_type: PackageType::Deb,
         namespace: None,
@@ -78,5 +79,6 @@ fn read_stanza(stanza: &str, is_status_required: bool) -> Result<Option<Package>
         version: field("Version").ok_or("no Version field")?,
         architecture: field("Architecture"),
         licence: Licence::Undetermined,
+        source,
     }))
 }
