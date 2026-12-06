@@ -345,3 +345,9 @@ async fn refuses_a_bearer_token_that_names_nobody() {
 
     assert_eq!(response.status, StatusCode::UNAUTHORIZED);
 }
+
+#[test]
+fn the_api_document_describes_the_promotion_route() {
+    let document = vauban_registry::infrastructure::http::openapi();
+    assert!(document.paths.paths.contains_key("/api/promotions"));
+}
