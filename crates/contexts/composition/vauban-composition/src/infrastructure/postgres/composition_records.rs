@@ -6,9 +6,9 @@ use vauban_storage::contract::Digest;
 
 use crate::application::port::{CompositionRecords, RecordsError};
 use crate::contract::{
-    ArtefactCompositions, COMPONENTS_EXTRACTED, COMPOSITION_UNDETERMINED, Component,
-    ComponentsExtracted, CompositionQuality, CompositionUndetermined, Licence, Occurrence,
-    ReadModelError,
+    ArtefactCompositions, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED, COMPOSITION_UNDETERMINED,
+    Component, ComponentsExtracted, CompositionQuality, CompositionRecorded,
+    CompositionUndetermined, Licence, Occurrence, ReadModelError,
 };
 use crate::domain::{self, Composition};
 
@@ -143,7 +143,8 @@ async fn bump_facts_version(
     .map_err(unavailable)
 }
 
-/// Complete or partial: its components are extracted. Partial or unknown: it is undetermined.
+/// Recorded, always. Complete or partial: its components are extracted. Partial or unknown: it is
+/// undetermined.
 async fn publish(
     transaction: &mut PgConnection,
     repository: &str,
@@ -161,6 +162,14 @@ async fn publish(
             .await
             .map_err(unavailable)?;
     }
+    let recorded = CompositionRecorded {
+        repository: repository.to_owned(),
+        digest: digest.to_owned(),
+        facts_version,
+    };
+    vauban_outbox::enqueue(&mut *transaction, COMPOSITION_RECORDED, &recorded)
+        .await
+        .map_err(unavailable)?;
     if quality != &CompositionQuality::Complete {
         let undetermined = CompositionUndetermined {
             repository: repository.to_owned(),
