@@ -159,8 +159,14 @@ candidates:
     tree="tree-$(git rev-parse --short=12 'HEAD^{tree}')"
     for image in vauban:. vauban-web:web; do
       name="${image%%:*}"
-      docker buildx build --push --tag "{{ REGISTRY }}/$name-ci:$tree" --build-context contract=contract/ts \
-        --cache-from "type=registry,ref={{ REGISTRY }}/$name:buildcache" "${image#*:}"
+      candidate="{{ REGISTRY }}/$name-ci:$tree"
+      if docker buildx imagetools inspect "$candidate" >/dev/null 2>&1; then
+        echo "→ $candidate already built"
+        continue
+      fi
+      cache="type=registry,ref={{ REGISTRY }}/$name:buildcache"
+      docker buildx build --push --tag "$candidate" --build-context contract=contract/ts \
+        --cache-from "$cache" --cache-to "$cache,mode=max" "${image#*:}"
     done
 
 # Deletes candidate images nobody has pushed to for `days`; released images live in other packages.
