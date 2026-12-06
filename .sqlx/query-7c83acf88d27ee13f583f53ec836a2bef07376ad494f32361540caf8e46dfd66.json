@@ -1,0 +1,57 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT state, reason, denial_ref FROM verdict\n             WHERE repository = $1 AND artefact_digest = $2 AND artefact_facts_version = $3\n               AND policy_version = $4 AND advisory_set_version = $5 AND waiver_set_version = $6",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "denial_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "denial_ref"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "7c83acf88d27ee13f583f53ec836a2bef07376ad494f32361540caf8e46dfd66"
+}
