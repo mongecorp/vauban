@@ -13,7 +13,7 @@ pub trait Authorisation: Send + Sync {
 }
 
 /// The repositories whose grants let the actor take the action: what to show, never what to
-/// decide on.
+/// decide on, and blind to what a rule permits without a grant.
 pub trait Reach: Send + Sync {
     fn reached(
         &self,
