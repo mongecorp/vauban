@@ -30,6 +30,9 @@ pub trait Policies: Send + Sync {
     /// The policy in force and its version: the default, at version 0, until one is kept.
     fn current(&self) -> impl Future<Output = Result<(i64, Policy), PoliciesError>> + Send;
 
+    /// The version of the policy in force, without reading the policy: 0 until one is kept.
+    fn current_version(&self) -> impl Future<Output = Result<i64, PoliciesError>> + Send;
+
     /// Keeps `policy` as the version after `superseded`, unless another took its place first.
     fn supersede(
         &self,

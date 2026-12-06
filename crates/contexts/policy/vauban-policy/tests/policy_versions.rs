@@ -78,3 +78,13 @@ async fn a_refusal_other_than_a_version_taken_meanwhile_reads_as_unavailable() {
     let refused = policies.supersede(-1, &Policy::default()).await;
     assert!(matches!(refused, Err(PoliciesError::Unavailable(_))));
 }
+
+#[tokio::test]
+async fn the_current_policy_version_is_read_without_the_policy() {
+    let _turn = THE_POLICY.lock().await;
+    let policies = policies().await;
+    let imported = import_policy(&policies, &text_of_a_new_policy(), "bob", NOW)
+        .await
+        .unwrap();
+    assert_eq!(policies.current_version().await.unwrap(), imported);
+}
