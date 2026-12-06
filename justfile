@@ -149,7 +149,7 @@ web-check image:
     ./tests/web/run.sh "http://127.0.0.1:$port"
 
 # ── release ───────────────────────────────────────────────────────────
-# Signs a published artefact keyless as this workflow, with its SBOM and provenance.
+# Signs a published artefact keyless as this workflow, with its CycloneDX SBOM.
 sign artefact source=("registry:" + artefact):
     #!/usr/bin/env bash
     set -euo pipefail
@@ -162,9 +162,27 @@ sign artefact source=("registry:" + artefact):
         ${RELEASE_PLAIN_HTTP:+-e SYFT_REGISTRY_INSECURE_USE_HTTP=true} "$@"
     }
     artefact="{{ artefact }}"
-    digest="$(run "$ORAS_IMAGE" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "$artefact")"
-    subject="${artefact%:*}@$digest"
+    subject="${artefact%:*}@$(run "$ORAS_IMAGE" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "$artefact")"
     run "$SYFT_IMAGE" scan "{{ source }}" -q -o cyclonedx-json=/work/sbom.json
+    signed=(--yes ${SIGNING_KEY:+--key signing.key --tlog-upload=false --use-signing-config=false})
+    signed+=(${RELEASE_PLAIN_HTTP:+--allow-http-registry})
+    [[ -z "${SIGNING_KEY:-}" ]] || cp "$SIGNING_KEY" "$work/signing.key"
+    run "$COSIGN_IMAGE" sign "${signed[@]}" "$subject"
+    run "$COSIGN_IMAGE" attest "${signed[@]}" --type cyclonedx --predicate sbom.json "$subject"
+
+# Attests the SLSA provenance of this run for a published artefact, signed as this workflow.
+attest-provenance artefact:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    run() {
+      docker run --rm -u 0 --network host -v "$work:/work" -w /work \
+        -v "${DOCKER_CONFIG:-$HOME/.docker}:/docker:ro" -e DOCKER_CONFIG=/docker \
+        -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN -e COSIGN_PASSWORD "$@"
+    }
+    artefact="{{ artefact }}"
+    subject="${artefact%:*}@$(run "$ORAS_IMAGE" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "$artefact")"
     jq -n --arg server "$GITHUB_SERVER_URL" --arg repository "$GITHUB_REPOSITORY" \
       --arg ref "$GITHUB_REF" --arg sha "$GITHUB_SHA" --arg event "$GITHUB_EVENT_NAME" \
       --arg workflow "${GITHUB_WORKFLOW_REF#"$GITHUB_REPOSITORY"/}" \
@@ -182,16 +200,10 @@ sign artefact source=("registry:" + artefact):
           metadata: { invocationId: "\($server)/\($repository)/actions/runs/\($run)/attempts/\($attempt)" }
         }
       }' > "$work/provenance.json"
-    signer=()
-    if [[ -n "${SIGNING_KEY:-}" ]]; then
-      cp "$SIGNING_KEY" "$work/signing.key"
-      signer=(--key signing.key --tlog-upload=false --use-signing-config=false)
-    fi
-    signed=(--yes "${signer[@]}" ${RELEASE_PLAIN_HTTP:+--allow-http-registry})
-    run "$COSIGN_IMAGE" sign "${signed[@]}" "$subject"
-    run "$COSIGN_IMAGE" attest "${signed[@]}" --type cyclonedx --predicate sbom.json "$subject"
+    signed=(--yes ${SIGNING_KEY:+--key signing.key --tlog-upload=false --use-signing-config=false})
+    signed+=(${RELEASE_PLAIN_HTTP:+--allow-http-registry})
+    [[ -z "${SIGNING_KEY:-}" ]] || cp "$SIGNING_KEY" "$work/signing.key"
     run "$COSIGN_IMAGE" attest "${signed[@]}" --type slsaprovenance1 --predicate provenance.json "$subject"
-    echo "$subject"
 
 # Verifies a published artefact with egress blocked, as an air-gapped operator would.
 release-verify artefact:
@@ -260,12 +272,14 @@ promote tag chart_version: release-test
       image="{{ REGISTRY }}/$name:{{ tag }}"
       docker buildx imagetools create --tag "$image" "{{ REGISTRY }}/$name-ci:$tree"
       {{ just_executable() }} sign "$image"
+      {{ just_executable() }} attest-provenance "$image"
       {{ just_executable() }} release-verify "$image"
     done
     helm package deploy/chart/vauban --version "{{ chart_version }}" --app-version "{{ tag }}" --destination dist
     helm push "dist/vauban-{{ chart_version }}.tgz" "oci://{{ REGISTRY }}/charts"
     chart="{{ REGISTRY }}/charts/vauban:{{ chart_version }}"
     {{ just_executable() }} sign "$chart" "file:/source/dist/vauban-{{ chart_version }}.tgz"
+    {{ just_executable() }} attest-provenance "$chart"
     {{ just_executable() }} release-verify "$chart"
 
 ci: lint licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey conformance enforcement airgap-test
