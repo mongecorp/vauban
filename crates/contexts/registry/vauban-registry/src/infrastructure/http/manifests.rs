@@ -122,7 +122,11 @@ where
     G: RepositoryAccess,
     E: Enforcement,
 {
-    let (digest, media_type, blob) = locate(oci, who, name, reference).await?;
+    let repository = oci.readable(name, who).await?;
+    let (digest, media_type, blob) = locate(oci, who, &repository, reference).await?;
+    if repository.is_enforcement_enabled() {
+        judged(oci, &repository, &digest).await?;
+    }
     let mut bytes = Vec::new();
     let mut content = blob.content;
     tokio::io::AsyncReadExt::read_to_end(&mut content, &mut bytes)
@@ -180,14 +184,15 @@ where
     G: RepositoryAccess,
     E: Enforcement,
 {
-    let (digest, media_type, blob) = locate(oci, who, name, reference).await?;
+    let repository = oci.readable(name, who).await?;
+    let (digest, media_type, blob) = locate(oci, who, &repository, reference).await?;
     Ok((described(&digest, media_type, blob.size), Body::empty()).into_response())
 }
 
 async fn locate<R, M, S, T, G, E>(
     oci: &Oci<R, M, S, T, G, E>,
     who: &Who,
-    name: &str,
+    repository: &Repository,
     reference: &str,
 ) -> Result<(Digest, String, Blob), OciError>
 where
@@ -198,20 +203,15 @@ where
     G: RepositoryAccess,
     E: Enforcement,
 {
-    let repository = oci.readable(name, who).await?;
-    let located = if repository.kind() == RepositoryKind::Virtual {
-        locate_through(oci, who, &repository, reference).await?
-    } else {
-        locate_in(oci, &repository, reference).await?
-    };
-    if repository.is_enforcement_enabled() {
-        judged(oci, &repository, &located.0).await?;
+    if repository.kind() == RepositoryKind::Virtual {
+        return locate_through(oci, who, repository, reference).await;
     }
-    Ok(located)
+    locate_in(oci, repository, reference).await
 }
 
-/// Asks policy whether a pull from a repository that enforces it may be served; it fails open
-/// (VFR-18).
+/// Asks policy whether a manifest read from a repository that enforces it may be served; it fails
+/// open (VFR-18). A HEAD is never asked: its answer carries no body, so a refusal there would reach
+/// the client without its reason.
 async fn judged<R, M, S, T, G, E: Enforcement>(
     oci: &Oci<R, M, S, T, G, E>,
     repository: &Repository,
