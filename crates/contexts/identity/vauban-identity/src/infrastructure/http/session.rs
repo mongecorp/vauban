@@ -14,6 +14,7 @@ use super::provider_sign_in::PATH as PROVIDER_SIGN_IN;
 use super::recovery_code::PATH as RECOVERY_CODE;
 use super::second_factors::{SECOND_FACTORS, TotpCode};
 use super::sign_up::REQUESTS as SIGN_UP_REQUESTS;
+use super::tokens::TOKENS;
 use super::{SessionApi, cookie};
 use crate::application::{
     self, HeldFactorKinds, Passkeys, Passwords, PendingSessions, Principals, ReEnrolment,
@@ -79,6 +80,8 @@ pub struct SessionPrincipal {
 #[serde(rename_all = "camelCase")]
 pub struct SessionAffordances {
     pub second_factors: Affordance,
+    /// The principal's registry tokens, and where a client logs in with one.
+    pub tokens: Affordance,
     pub sign_out: Affordance,
 }
 
@@ -267,6 +270,7 @@ pub(super) fn view(principal: SignedInPrincipal) -> SessionView {
         re_enrolment: None,
         affordances: SessionAffordances {
             second_factors: Affordance::get(SECOND_FACTORS),
+            tokens: Affordance::get(TOKENS),
             sign_out: Affordance::delete(PATH),
         },
     }

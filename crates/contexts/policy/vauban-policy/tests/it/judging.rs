@@ -1,0 +1,661 @@
+use time::macros::datetime;
+use time::{Duration, OffsetDateTime};
+use vauban_composition::contract::{
+    Component, CompositionQuality, Licence, Occurrence, UnknownReason,
+};
+use vauban_policy::domain::{
+    ArtefactFacts, AuthoredRule, Finding, Policy, Provenance, Rule, Severity, UnevaluableReason,
+    Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
+};
+
+const NOW: OffsetDateTime = datetime!(2026-12-05 12:00 UTC);
+const AUTHORITY: uuid::Uuid = uuid::Uuid::from_u128(42);
+const CI: &str = "https://github.com/actions/runner";
+const SOURCE: &str = "https://github.com/example/app";
+
+fn key() -> VerdictKey {
+    VerdictKey {
+        repository: "team/app".to_owned(),
+        artefact_digest: format!("sha256:{}", "ab".repeat(32)),
+        artefact_facts_version: 1,
+        policy_version: 1,
+        advisory_set_version: 1,
+        waiver_set_version: 1,
+    }
+}
+
+fn authored(id: &str, rule: Rule) -> AuthoredRule {
+    AuthoredRule {
+        id: id.to_owned(),
+        author: "alice".to_owned(),
+        modified_at: datetime!(2026-12-01 09:00 UTC),
+        disabled_for: vec![],
+        rule,
+    }
+}
+
+fn policy_of(rules: Vec<AuthoredRule>) -> Policy {
+    Policy::new(rules).expect("distinct rule identifiers")
+}
+
+fn only(rule: Rule) -> Policy {
+    policy_of(vec![authored("the-rule", rule)])
+}
+
+fn finding(component: &str, severity: Severity) -> Finding {
+    Finding {
+        advisory: "CVE-2026-1234".to_owned(),
+        component: component.to_owned(),
+        path: "/var/lib/dpkg/status".to_owned(),
+        severity,
+        score: Some(7.5),
+        fixed_version: None,
+    }
+}
+
+fn clean_facts() -> ArtefactFacts {
+    ArtefactFacts {
+        artefact: "sha256:aaaa".to_owned(),
+        repository: "team/app".to_owned(),
+        authority: AUTHORITY,
+        waivers: vec![],
+        composition: CompositionQuality::Complete,
+        findings: vec![],
+        occurrences: vec![],
+        is_signature_verified: true,
+        provenance: Some(Provenance {
+            builder: CI.to_owned(),
+            source: SOURCE.to_owned(),
+        }),
+        pushed_at: NOW - Duration::days(1),
+        advisories_refreshed_at: NOW - Duration::hours(1),
+    }
+}
+
+fn licensed(licence: Licence) -> ArtefactFacts {
+    ArtefactFacts {
+        occurrences: vec![Occurrence {
+            component: Component {
+                purl: "pkg:npm/left-pad@1.3.0".to_owned(),
+                purl_type: "npm".to_owned(),
+                namespace: None,
+                name: "left-pad".to_owned(),
+                version: "1.3.0".to_owned(),
+                licence,
+                source: None,
+            },
+            path: "/app/node_modules/left-pad/package.json".to_owned(),
+            layer: "sha256:0000".to_owned(),
+        }],
+        ..clean_facts()
+    }
+}
+
+fn expression(text: &str) -> Licence {
+    Licence::Expression(text.to_owned())
+}
+
+fn licences(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| name.to_string()).collect()
+}
+
+fn with_finding(finding: Finding) -> ArtefactFacts {
+    ArtefactFacts {
+        findings: vec![finding],
+        ..clean_facts()
+    }
+}
+
+fn refusing_rule(verdict: Verdict) -> Option<String> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => Some(denial.rule),
+        _ => None,
+    }
+}
+
+fn is_compliant(verdict: Verdict) -> bool {
+    matches!(verdict, Verdict::Compliant { .. })
+}
+
+#[test]
+fn facts_every_rule_accepts_are_compliant() {
+    let policy = policy_of(vec![
+        authored(
+            "worst",
+            Rule::SeverityThreshold {
+                minimum: Severity::Critical,
+            },
+        ),
+        authored("signed", Rule::SignatureRequired),
+        authored(
+            "composition",
+            Rule::CompositionQuality {
+                refuses_partial: true,
+            },
+        ),
+    ]);
+    assert_eq!(
+        policy.judge(key(), &clean_facts(), NOW),
+        Verdict::Compliant { key: key() }
+    );
+}
+
+#[test]
+fn refuses_a_finding_at_the_severity_threshold() {
+    let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::High));
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn accepts_a_finding_below_the_severity_threshold() {
+    let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium));
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn refuses_a_finding_at_the_score_threshold() {
+    let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium));
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.5 }).judge(key(), &facts, NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn accepts_a_finding_below_the_score_threshold() {
+    let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium));
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.6 }).judge(key(), &facts, NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn refuses_a_fixable_finding_at_the_minimum_severity() {
+    let facts = with_finding(Finding {
+        fixed_version: Some("3.0.2".to_owned()),
+        ..finding("pkg:deb/debian/openssl@3.0.1", Severity::High)
+    });
+    let verdict = only(Rule::FixAvailable {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn accepts_a_finding_no_fix_exists_for() {
+    let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical));
+    let verdict = only(Rule::FixAvailable {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn accepts_a_fixable_finding_below_the_minimum_severity() {
+    let facts = with_finding(Finding {
+        fixed_version: Some("3.0.2".to_owned()),
+        ..finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium)
+    });
+    let verdict = only(Rule::FixAvailable {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn refuses_unknown_composition_under_the_composition_rule() {
+    let facts = ArtefactFacts {
+        composition: CompositionQuality::Unknown {
+            reason: UnknownReason::NoPackageDatabase,
+        },
+        ..clean_facts()
+    };
+    let verdict = only(Rule::CompositionQuality {
+        refuses_partial: false,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn refuses_partial_composition_when_the_rule_says_so() {
+    let facts = ArtefactFacts {
+        composition: CompositionQuality::Partial { reasons: vec![] },
+        ..clean_facts()
+    };
+    let verdict = only(Rule::CompositionQuality {
+        refuses_partial: true,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn judges_partial_composition_on_what_is_known_otherwise() {
+    let facts = ArtefactFacts {
+        composition: CompositionQuality::Partial { reasons: vec![] },
+        ..clean_facts()
+    };
+    let verdict = only(Rule::CompositionQuality {
+        refuses_partial: false,
+    })
+    .judge(key(), &facts, NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn unknown_composition_no_rule_refuses_is_unevaluable_rather_than_compliant() {
+    let facts = ArtefactFacts {
+        composition: CompositionQuality::Unknown {
+            reason: UnknownReason::NoPackageDatabase,
+        },
+        ..clean_facts()
+    };
+    let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
+    assert_eq!(
+        verdict,
+        Verdict::Unevaluable {
+            key: key(),
+            reason: UnevaluableReason::CompositionUnknown,
+        }
+    );
+}
+
+#[test]
+fn refuses_an_unsigned_artefact_when_a_signature_is_required() {
+    let facts = ArtefactFacts {
+        is_signature_verified: false,
+        ..clean_facts()
+    };
+    let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn refuses_an_artefact_without_provenance_when_provenance_is_required() {
+    let facts = ArtefactFacts {
+        provenance: None,
+        ..clean_facts()
+    };
+    let rule = Rule::ProvenanceRequired {
+        builder: None,
+        source: None,
+    };
+    assert_eq!(
+        refusing_rule(only(rule).judge(key(), &facts, NOW)),
+        Some("the-rule".to_owned())
+    );
+}
+
+#[test]
+fn accepts_provenance_from_the_required_builder_and_source() {
+    let rule = Rule::ProvenanceRequired {
+        builder: Some(CI.to_owned()),
+        source: Some(SOURCE.to_owned()),
+    };
+    assert!(is_compliant(only(rule).judge(key(), &clean_facts(), NOW)));
+}
+
+#[test]
+fn refuses_provenance_from_another_builder() {
+    let rule = Rule::ProvenanceRequired {
+        builder: Some("https://ci.example/elsewhere".to_owned()),
+        source: None,
+    };
+    assert_eq!(
+        refusing_rule(only(rule).judge(key(), &clean_facts(), NOW)),
+        Some("the-rule".to_owned())
+    );
+}
+
+#[test]
+fn refuses_provenance_from_another_source() {
+    let rule = Rule::ProvenanceRequired {
+        builder: None,
+        source: Some("https://github.com/example/fork".to_owned()),
+    };
+    assert_eq!(
+        refusing_rule(only(rule).judge(key(), &clean_facts(), NOW)),
+        Some("the-rule".to_owned())
+    );
+}
+
+#[test]
+fn refuses_an_artefact_older_than_the_staleness_limit() {
+    let facts = ArtefactFacts {
+        pushed_at: NOW - Duration::days(31),
+        ..clean_facts()
+    };
+    let verdict = only(Rule::ArtefactStaleness {
+        maximum_age_days: 30,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn accepts_an_artefact_exactly_at_the_staleness_limit() {
+    let facts = ArtefactFacts {
+        pushed_at: NOW - Duration::days(30),
+        ..clean_facts()
+    };
+    let verdict = only(Rule::ArtefactStaleness {
+        maximum_age_days: 30,
+    })
+    .judge(key(), &facts, NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn refuses_when_advisory_data_is_older_than_its_limit() {
+    let facts = ArtefactFacts {
+        advisories_refreshed_at: NOW - Duration::hours(25),
+        ..clean_facts()
+    };
+    let verdict = only(Rule::AdvisoryDataStaleness {
+        maximum_age_hours: 24,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn accepts_advisory_data_exactly_at_its_limit() {
+    let facts = ArtefactFacts {
+        advisories_refreshed_at: NOW - Duration::hours(24),
+        ..clean_facts()
+    };
+    let verdict = only(Rule::AdvisoryDataStaleness {
+        maximum_age_hours: 24,
+    })
+    .judge(key(), &facts, NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn the_denial_names_the_first_rule_that_fires_in_policy_order() {
+    let policy = policy_of(vec![
+        authored("signed", Rule::SignatureRequired),
+        authored(
+            "worst",
+            Rule::SeverityThreshold {
+                minimum: Severity::Low,
+            },
+        ),
+        authored(
+            "fixable",
+            Rule::FixAvailable {
+                minimum: Severity::Low,
+            },
+        ),
+    ]);
+    let facts = with_finding(Finding {
+        fixed_version: Some("3.0.2".to_owned()),
+        ..finding("pkg:deb/debian/openssl@3.0.1", Severity::High)
+    });
+    assert_eq!(
+        refusing_rule(policy.judge(key(), &facts, NOW)),
+        Some("worst".to_owned())
+    );
+}
+
+#[test]
+fn the_denial_names_the_author_and_last_change_of_the_rule() {
+    let facts = ArtefactFacts {
+        is_signature_verified: false,
+        ..clean_facts()
+    };
+    let Verdict::NonCompliant { denial, .. } =
+        only(Rule::SignatureRequired).judge(key(), &facts, NOW)
+    else {
+        panic!("an unsigned artefact is refused");
+    };
+    assert_eq!(
+        (denial.rule_author, denial.rule_modified_at),
+        ("alice".to_owned(), datetime!(2026-12-01 09:00 UTC))
+    );
+}
+
+#[test]
+fn the_same_policy_refuses_the_same_finding_in_every_ecosystem() {
+    let policy = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    });
+    let refused: Vec<_> = [
+        "pkg:deb/debian/openssl@3.0.1",
+        "pkg:npm/lodash@4.17.20",
+        "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1",
+    ]
+    .map(|component| {
+        refusing_rule(policy.judge(
+            key(),
+            &with_finding(finding(component, Severity::High)),
+            NOW,
+        ))
+    })
+    .into();
+    assert_eq!(refused, vec![Some("the-rule".to_owned()); 3]);
+}
+
+#[test]
+fn refuses_a_licence_outside_the_allow_list() {
+    let rule = Rule::LicenceAllow {
+        licences: licences(&["MIT"]),
+    };
+    let verdict = only(rule).judge(key(), &licensed(expression("GPL-3.0-only")), NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn accepts_a_choice_of_licences_when_one_is_allowed() {
+    let rule = Rule::LicenceAllow {
+        licences: licences(&["MIT"]),
+    };
+    let verdict = only(rule).judge(key(), &licensed(expression("MIT OR GPL-3.0-only")), NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn refuses_licences_required_together_when_one_is_not_allowed() {
+    let rule = Rule::LicenceAllow {
+        licences: licences(&["MIT"]),
+    };
+    let verdict = only(rule).judge(key(), &licensed(expression("MIT AND GPL-3.0-only")), NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn refuses_a_denied_licence() {
+    let rule = Rule::LicenceDeny {
+        licences: licences(&["GPL-3.0-only"]),
+    };
+    let verdict = only(rule).judge(key(), &licensed(expression("GPL-3.0-only")), NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn accepts_a_choice_of_licences_that_avoids_the_denied_one() {
+    let rule = Rule::LicenceDeny {
+        licences: licences(&["GPL-3.0-only"]),
+    };
+    let verdict = only(rule).judge(key(), &licensed(expression("MIT OR GPL-3.0-only")), NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn refuses_an_undetermined_licence_under_the_undetermined_licence_rule() {
+    let verdict =
+        only(Rule::UndeterminedLicence).judge(key(), &licensed(Licence::Undetermined), NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn an_undetermined_licence_is_for_the_undetermined_rule_alone_to_judge() {
+    let rule = Rule::LicenceAllow {
+        licences: licences(&["MIT"]),
+    };
+    let verdict = only(rule).judge(key(), &licensed(Licence::Undetermined), NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn an_expression_no_rule_can_read_counts_as_undetermined() {
+    let verdict =
+        only(Rule::UndeterminedLicence).judge(key(), &licensed(expression("MIT OR (")), NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+fn waived_until(expires_at: OffsetDateTime) -> Waiver {
+    Waiver::grant(
+        WaiverRequest {
+            advisory: "CVE-2026-1234".to_owned(),
+            scope: WaiverScope::Artefact {
+                artefact: "sha256:aaaa".to_owned(),
+            },
+            authority: uuid::Uuid::nil(),
+            justification: "Not reachable from the service".to_owned(),
+            expires_at,
+        },
+        NOW - Duration::days(1),
+    )
+    .expect("a justified waiver within the cap")
+}
+
+#[test]
+fn a_waived_finding_no_longer_refuses() {
+    let facts = ArtefactFacts {
+        waivers: vec![waived_until(NOW + Duration::days(7))],
+        ..with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical))
+    };
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn a_finding_whose_waiver_lapsed_refuses_again() {
+    let facts = ArtefactFacts {
+        waivers: vec![waived_until(NOW)],
+        ..with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical))
+    };
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn a_waiver_suppresses_its_advisory_only() {
+    let facts = ArtefactFacts {
+        waivers: vec![waived_until(NOW + Duration::days(7))],
+        ..with_finding(Finding {
+            advisory: "CVE-2026-9999".to_owned(),
+            ..finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical)
+        })
+    };
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+/// The advisory, component and path the refusal names.
+fn refused_finding(verdict: Verdict) -> Option<(Option<String>, Option<String>, Option<String>)> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => {
+            Some((denial.advisory, denial.component, denial.path))
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn a_severity_refusal_names_the_finding_that_fired() {
+    let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical));
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(
+        refused_finding(verdict),
+        Some((
+            Some("CVE-2026-1234".to_owned()),
+            Some("pkg:deb/debian/openssl@3.0.1".to_owned()),
+            Some("/var/lib/dpkg/status".to_owned())
+        ))
+    );
+}
+
+#[test]
+fn a_refusal_names_the_unwaived_finding_rather_than_a_waived_one() {
+    let facts = ArtefactFacts {
+        waivers: vec![waived_until(NOW + Duration::days(7))],
+        findings: vec![
+            finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical),
+            Finding {
+                advisory: "CVE-2026-9999".to_owned(),
+                ..finding("pkg:deb/debian/zlib@1.2.13", Severity::Critical)
+            },
+        ],
+        ..clean_facts()
+    };
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(
+        refused_finding(verdict).and_then(|(advisory, _, _)| advisory),
+        Some("CVE-2026-9999".to_owned())
+    );
+}
+
+#[test]
+fn a_licence_refusal_names_the_component_and_its_path_without_an_advisory() {
+    let verdict = only(Rule::LicenceDeny {
+        licences: licences(&["GPL-3.0-only"]),
+    })
+    .judge(key(), &licensed(expression("GPL-3.0-only")), NOW);
+    assert_eq!(
+        refused_finding(verdict),
+        Some((
+            None,
+            Some("pkg:npm/left-pad@1.3.0".to_owned()),
+            Some("/app/node_modules/left-pad/package.json".to_owned())
+        ))
+    );
+}
+
+#[test]
+fn a_signature_refusal_names_no_finding() {
+    let facts = ArtefactFacts {
+        is_signature_verified: false,
+        ..clean_facts()
+    };
+    let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
+    assert_eq!(refused_finding(verdict), Some((None, None, None)));
+}
+
+#[test]
+fn a_denial_names_the_authority_of_the_repository_it_was_made_in() {
+    let facts = ArtefactFacts {
+        is_signature_verified: false,
+        ..clean_facts()
+    };
+    let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        panic!("an unsigned artefact is refused by a rule requiring a signature");
+    };
+    assert_eq!(denial.authority, Some(AUTHORITY));
+}

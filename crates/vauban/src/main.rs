@@ -26,7 +26,7 @@ use vauban_identity::application::{
     forget_quiet_attempts, require_second_factors_from_install, reseal_totp_secrets,
 };
 use vauban_identity::domain::{
-    PasskeyRelyingParty, Password, PrincipalName, SessionLifetime, TotpKeyring,
+    PasskeyRelyingParty, Password, PrincipalName, RegistryHost, SessionLifetime, TotpKeyring,
 };
 use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
 use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
@@ -59,8 +59,10 @@ use vauban_outbox::Worker;
 use vauban_policy::application::{
     CurrentVerdictKeys, PullEnforcement, expiring_waivers, lapse_waivers,
 };
+use vauban_policy::infrastructure::AuthorisedDenialAccess;
+use vauban_policy::infrastructure::http::{self as policy_http, DenialsApi, denials_router};
 use vauban_policy::infrastructure::postgres::{
-    PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
+    PostgresDenials, PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
@@ -863,6 +865,13 @@ async fn web_session(
         authorisation(),
         audit.clone(),
         DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+    )
+    .serving_registry(
+        settings
+            .public_url
+            .as_deref()
+            .map(str::parse::<RegistryHost>)
+            .transpose()?,
     );
     let session_proof = SessionProofApi::new(
         PostgresSessions::new(pool.clone()),
@@ -1003,7 +1012,12 @@ async fn web_session(
         .merge(session::recovery_router(recovery))
         .merge(session::passkey_sign_in_router(passkey_sign_in))
         .merge(session::second_factor_reset_router(reset))
-        .merge(session::second_factor_policy_router(policy));
+        .merge(session::second_factor_policy_router(policy))
+        .merge(denials_router(DenialsApi::new(
+            PostgresDenials::new(pool.clone()),
+            AuthorisedDenialAccess::new(authorisation()),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )));
     Ok(match provider_sign_in {
         Some(api) => routes.merge(session::provider_sign_in_router(api)),
         None => routes,
@@ -1031,6 +1045,14 @@ impl RepositoryDirectory for DeclaredRepositories {
             .await
             .map_err(directory_error)?;
         Ok(name.map(|name| name.to_string()))
+    }
+
+    async fn declared(&self) -> Result<Vec<(uuid::Uuid, String)>, IdentityStoreError> {
+        let declared = self.0.declared().await.map_err(directory_error)?;
+        Ok(declared
+            .into_iter()
+            .map(|(id, name)| (id.as_uuid(), name.to_string()))
+            .collect())
     }
 }
 
@@ -1288,6 +1310,7 @@ fn dump_openapi() -> Result<(), Box<dyn std::error::Error>> {
 fn contexts_openapi() -> utoipa::openapi::OpenApi {
     let mut contexts = session::openapi();
     contexts.merge(composition_http::openapi());
+    contexts.merge(policy_http::openapi());
     contexts
 }
 

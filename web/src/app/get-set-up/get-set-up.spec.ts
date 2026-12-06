@@ -1,0 +1,250 @@
+import { Clipboard } from '@angular/cdk/clipboard';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Session } from '@core/session/session';
+import { GetSetUp } from './get-set-up';
+
+const TOKENS = { method: 'GET', href: '/api/tokens/offered' };
+const MINT = { method: 'POST', href: '/api/tokens/offered/mint' };
+
+const SIGNED_IN = {
+  principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'jordan' },
+  affordances: {
+    secondFactors: { method: 'GET', href: '/api/second-factors' },
+    tokens: TOKENS,
+    signOut: { method: 'DELETE', href: '/api/session' },
+  },
+};
+
+const LAPTOP = {
+  id: '0190c8f0-0000-7000-8000-0000000000c1',
+  name: 'jordan-laptop',
+  kind: 'personal',
+  scope: null,
+  expiresAt: '2027-03-01T09:30:00Z',
+  revokedAt: null,
+  affordances: { revoke: { method: 'DELETE', href: '/api/tokens/offered/c1' } },
+};
+
+const OLD_CI = {
+  id: '0190c8f0-0000-7000-8000-0000000000c2',
+  name: 'old-ci-token',
+  kind: 'personal',
+  scope: [{ repository: 'team-a/api', action: 'read' }],
+  expiresAt: '2026-09-01T09:30:00Z',
+  revokedAt: '2026-06-01T10:00:00Z',
+  affordances: { revoke: null },
+};
+
+function tokens(overrides: object = {}) {
+  return {
+    tokens: [LAPTOP, OLD_CI],
+    registry: 'vauban.example',
+    reachable: [{ repository: 'team-a/api', actions: ['read', 'write'] }],
+    affordances: { mint: MINT },
+    ...overrides,
+  };
+}
+
+const MINTED = {
+  token: { ...LAPTOP, id: '0190c8f0-0000-7000-8000-0000000000c3', name: 'build-box' },
+  secret: 'vbt_3q2l7Vx9mZJ0aQh8sYw1kR5nT6uE4oPd',
+};
+
+const OK = { status: 200, statusText: 'OK' };
+const CREATED = { status: 201, statusText: 'Created' };
+const NO_CONTENT = { status: 204, statusText: 'No Content' };
+const FORBIDDEN = { status: 403, statusText: 'Forbidden' };
+
+describe('GetSetUp', () => {
+  let clipboard: { copy: ReturnType<typeof vi.fn> };
+  let server: HttpTestingController;
+
+  beforeEach(async () => {
+    clipboard = { copy: vi.fn().mockReturnValue(true) };
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: Clipboard, useValue: clipboard },
+      ],
+    });
+    server = TestBed.inject(HttpTestingController);
+    const loading = TestBed.inject(Session).load();
+    server.expectOne('/api/session').flush(SIGNED_IN);
+    await loading;
+  });
+
+  afterEach(() => server.verify());
+
+  async function opened(answer: object = tokens()) {
+    const fixture = TestBed.createComponent(GetSetUp);
+    fixture.detectChanges();
+    server.expectOne({ method: 'GET', url: TOKENS.href }).flush(answer, OK);
+    await settled(fixture);
+    return fixture;
+  }
+
+  async function settled(fixture: ComponentFixture<GetSetUp>) {
+    await new Promise((answered) => setTimeout(answered));
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  function text(fixture: ComponentFixture<GetSetUp>) {
+    return (fixture.nativeElement as HTMLElement).textContent ?? '';
+  }
+
+  function control(name: string) {
+    return Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.getAttribute('aria-label') === name || button.textContent?.trim() === name,
+    );
+  }
+
+  function field(label: string) {
+    const labelled = Array.from(document.querySelectorAll('label')).find(
+      (candidate) => candidate.textContent?.trim() === label,
+    );
+    return document.getElementById(labelled!.htmlFor) as HTMLInputElement & HTMLSelectElement;
+  }
+
+  function type(label: string, value: string) {
+    const typed = field(label);
+    typed.value = value;
+    typed.dispatchEvent(new Event('input'));
+  }
+
+  function choose(label: string, value: string) {
+    const chosen = field(label);
+    chosen.value = value;
+    chosen.dispatchEvent(new Event('input'));
+    chosen.dispatchEvent(new Event('change'));
+  }
+
+  async function minted(fixture: ComponentFixture<GetSetUp>) {
+    type('Name (required)', 'build-box');
+    control('Create token')!.click();
+    await settled(fixture);
+    const sent = server.expectOne({ method: 'POST', url: MINT.href });
+    sent.flush(MINTED, CREATED);
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: TOKENS.href }).flush(tokens(), OK);
+    await settled(fixture);
+    return sent.request.body;
+  }
+
+  it('says the token is shown once before it is created', async () => {
+    const fixture = await opened();
+
+    expect(text(fixture)).toContain('This token is shown once and never again.');
+  });
+
+  it('mints a token as offered, with its name and the expiry it must have', async () => {
+    const fixture = await opened();
+    choose('Expires (required)', '30');
+
+    const body = await minted(fixture);
+
+    expect(body).toEqual({ name: 'build-box', expiresInDays: 30 });
+  });
+
+  it('narrows a token to the reach the person ticks', async () => {
+    const fixture = await opened();
+    field('read on team-a/api').click();
+
+    const body = await minted(fixture);
+
+    expect(body).toEqual({
+      name: 'build-box',
+      expiresInDays: 90,
+      scope: [{ repository: 'team-a/api', action: 'read' }],
+    });
+  });
+
+  it('shows the minted secret once, with a copy button that names what it copies', async () => {
+    const fixture = await opened();
+    await minted(fixture);
+
+    expect(text(fixture)).toContain(MINTED.secret);
+    control('Copy the token build-box')!.click();
+    expect(clipboard.copy).toHaveBeenCalledWith(MINTED.secret);
+  });
+
+  it('fills docker login with the registry and the person’s own name', async () => {
+    const fixture = await opened();
+
+    expect(text(fixture)).toContain('docker login vauban.example -u jordan');
+    control('Copy the docker login command')!.click();
+    expect(clipboard.copy).toHaveBeenCalledWith('docker login vauban.example -u jordan');
+  });
+
+  it('without a registry, says the operator has not named where clients log in', async () => {
+    const fixture = await opened(tokens({ registry: null }));
+
+    expect(text(fixture)).toContain('docker login <registry> -u jordan');
+    expect(text(fixture)).toContain('The operator has not named where registry clients log in.');
+  });
+
+  it('lists what the person can reach', async () => {
+    const fixture = await opened();
+
+    const reach = document.querySelector('[aria-labelledby="reach"]')?.textContent ?? '';
+    expect(reach).toContain('team-a/api');
+    expect(reach).toContain('read');
+    expect(reach).toContain('write');
+  });
+
+  it('lists the tokens, a revoked one kept for audit', async () => {
+    const fixture = await opened();
+
+    expect(text(fixture)).toContain('jordan-laptop');
+    expect(text(fixture)).toContain('expires 2027-03-01');
+    expect(text(fixture)).toContain('old-ci-token');
+    expect(text(fixture)).toContain('revoked 2026-06-01 · kept for audit');
+    expect(control('Revoke old-ci-token')).toBeUndefined();
+  });
+
+  it('revokes a token as offered', async () => {
+    const fixture = await opened();
+
+    control('Revoke jordan-laptop')!.click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'DELETE', url: LAPTOP.affordances.revoke.href })
+      .flush(null, NO_CONTENT);
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: TOKENS.href }).flush(
+      tokens({
+        tokens: [{ ...LAPTOP, revokedAt: '2026-12-06T13:00:00Z', affordances: { revoke: null } }],
+      }),
+      OK,
+    );
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('revoked 2026-12-06 · kept for audit');
+  });
+
+  it('shows a refused mint in place, with the server’s detail', async () => {
+    const fixture = await opened();
+    type('Name (required)', 'build-box');
+
+    control('Create token')!.click();
+    await settled(fixture);
+    server.expectOne({ method: 'POST', url: MINT.href }).flush(
+      {
+        type: 'urn:vauban:problem:second-factor-proof-required',
+        detail: 'Confirm your password to change your credentials.',
+        status: 403,
+        affordances: {},
+      },
+      FORBIDDEN,
+    );
+    await settled(fixture);
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'Confirm your password to change your credentials.',
+    );
+    expect(text(fixture)).not.toContain('vbt_');
+  });
+});

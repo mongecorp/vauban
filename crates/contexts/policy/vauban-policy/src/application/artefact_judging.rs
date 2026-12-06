@@ -1,4 +1,5 @@
 use time::OffsetDateTime;
+use uuid::Uuid;
 use vauban_composition::contract::ArtefactCompositions;
 use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, PublishedFinding};
 use vauban_storage::contract::Digest;
@@ -39,6 +40,7 @@ where
     pub async fn judge(
         &self,
         repository: &str,
+        authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
@@ -51,7 +53,9 @@ where
         if let Some(cached) = self.cache.find(&key).await.map_err(failed)? {
             return Ok(cached);
         }
-        let verdict = self.judged(key, repository, digest, pushed_at, now).await?;
+        let verdict = self
+            .judged(key, repository, authority, digest, pushed_at, now)
+            .await?;
         self.cache.keep(&verdict).await.map_err(failed)?;
         Ok(verdict)
     }
@@ -60,6 +64,7 @@ where
         &self,
         key: VerdictKey,
         repository: &str,
+        authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
@@ -75,6 +80,7 @@ where
         let evidence = self.provenance.of(digest).await.map_err(failed)?;
         let facts = ArtefactFacts {
             repository: repository.to_owned(),
+            authority,
             waivers: self.waivers.live(now).await.map_err(failed)?,
             composition,
             findings: self

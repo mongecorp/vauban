@@ -17,7 +17,10 @@ impl Policy {
         {
             return Verdict::NonCompliant {
                 key,
-                denial: denial_naming(fired, cause),
+                denial: Denial {
+                    authority: Some(facts.authority),
+                    ..denial_naming(fired, cause)
+                },
             };
         }
         if matches!(facts.composition, CompositionQuality::Unknown { .. }) {
