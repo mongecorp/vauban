@@ -84,7 +84,7 @@ impl VerdictCache for Current {
     }
 
     async fn keep(&self, _: &Verdict) -> Result<(), VerdictCacheError> {
-        Ok(())
+        panic!("reading a denial judges nothing, so it keeps no verdict");
     }
 }
 
@@ -291,17 +291,11 @@ async fn a_denial_superseded_by_another_refusal_links_the_one_now_in_force() {
 }
 
 #[tokio::test]
-async fn a_denial_not_yet_judged_again_is_superseded_by_no_verdict() {
+async fn without_a_cached_verdict_for_its_artefact_a_denial_s_standing_is_unknown() {
     let denial = judged();
     let reference = denial.reference.as_str().to_owned();
     let (_, body) = judged_now(denial, unjudged(), readers(true), &reference, Some(SESSION)).await;
-    assert_eq!(
-        body["standing"],
-        serde_json::json!({
-            "state": "superseded",
-            "current": { "verdict": "unjudged", "advisorySet": 7 },
-        })
-    );
+    assert_eq!(body["standing"], serde_json::json!({ "state": "unknown" }));
 }
 
 #[tokio::test]

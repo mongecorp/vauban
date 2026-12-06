@@ -97,11 +97,13 @@ pub struct DenialView {
 }
 
 /// Whether the refusal still stands, or the artefact's verdict has since changed (UX §5.5).
+/// `unknown`: no verdict is cached for the artefact now.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum StandingView {
     Stands,
     Superseded { current: CurrentVerdictView },
+    Unknown,
 }
 
 /// The artefact's verdict in the same repository as it stands now.
@@ -115,14 +117,12 @@ pub struct CurrentVerdictView {
     denial: Option<Affordance>,
 }
 
-/// `unjudged`: not judged again since its inputs changed, so a pull is served unevaluated.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum CurrentOutcomeView {
     Compliant,
     NonCompliant,
     Unevaluable,
-    Unjudged,
 }
 
 impl From<Standing> for StandingView {
@@ -132,6 +132,7 @@ impl From<Standing> for StandingView {
             Standing::Superseded(current) => Self::Superseded {
                 current: current.into(),
             },
+            Standing::Unknown => Self::Unknown,
         }
     }
 }
@@ -144,7 +145,6 @@ impl From<CurrentVerdict> for CurrentVerdictView {
                 (CurrentOutcomeView::NonCompliant, Some(link_to(&reference)))
             }
             CurrentOutcome::Unevaluable => (CurrentOutcomeView::Unevaluable, None),
-            CurrentOutcome::Unjudged => (CurrentOutcomeView::Unjudged, None),
         };
         Self {
             verdict,
