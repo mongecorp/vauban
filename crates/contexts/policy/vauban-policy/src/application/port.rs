@@ -5,7 +5,7 @@ use uuid::Uuid;
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::Digest;
 
-use crate::domain::{Policy, Verdict, VerdictKey, Waiver};
+use crate::domain::{Policy, Provenance, Verdict, VerdictKey, Waiver};
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
 pub trait VerdictCache: Send + Sync {
@@ -118,5 +118,26 @@ pub enum WaiversError {
     #[error("no waiver in force has that id")]
     NotLive,
     #[error("the waivers are unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// What is verified about where an artefact came from: its signature and its provenance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Evidence {
+    pub is_signature_verified: bool,
+    pub provenance: Option<Provenance>,
+}
+
+/// Where the signature and provenance verified for an artefact are read (VFR-8).
+pub trait ProvenanceEvidence: Send + Sync {
+    fn of(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProvenanceEvidenceError {
+    #[error("the provenance evidence is unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }

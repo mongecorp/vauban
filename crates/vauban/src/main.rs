@@ -584,19 +584,24 @@ async fn work(
             COMPOSITION,
             CompositionRecordedHandler::new(sbom_attachment(custody, pool.clone())),
         );
+    let worker = Arc::new(worker);
     let subscribers = worker.subscribers();
     let backlog = Arc::new(Mutex::new(observed_samples(&pool, &subscribers).await?));
     let listener = tokio::net::TcpListener::bind(listen).await?;
     let stopping = termination();
     println!("vauban work listening on {}", listener.local_addr()?);
-    let observed = backlog.clone();
+    let (observed, delivering) = (backlog.clone(), worker.clone());
     let metrics = axum::serve(
         listener,
-        vauban_api::metrics(move || observed.lock().expect(BACKLOG_UNPOISONED).clone()),
+        vauban_api::metrics(move || {
+            let mut samples = observed.lock().expect(BACKLOG_UNPOISONED).clone();
+            samples.extend(delivering.samples());
+            samples
+        }),
     );
     tokio::select! {
-        delivered = worker.run() => delivered?,
-        observed = observe_backlog(pool, subscribers, backlog) => observed?,
+        () = worker.run() => {}
+        () = observe_backlog(pool, subscribers, backlog) => {}
         served = metrics => served?,
         () = stopping => {}
     }
@@ -636,15 +641,18 @@ fn sbom_attachment(
     )
 }
 
+/// Refreshes the backlog it exports; while the database is unreachable, the last reading stands.
 async fn observe_backlog(
     pool: PgPool,
     subscribers: Vec<(&'static str, Vec<String>)>,
     latest: Arc<Mutex<Vec<Sample>>>,
-) -> Result<(), Box<dyn std::error::Error>> {
+) {
     loop {
         tokio::time::sleep(BACKLOG_PERIOD).await;
-        let samples = observed_samples(&pool, &subscribers).await?;
-        *latest.lock().expect(BACKLOG_UNPOISONED) = samples;
+        match observed_samples(&pool, &subscribers).await {
+            Ok(samples) => *latest.lock().expect(BACKLOG_UNPOISONED) = samples,
+            Err(error) => tracing::warn!(%error, "the outbox backlog cannot be read"),
+        }
     }
 }
 
