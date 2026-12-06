@@ -1,9 +1,11 @@
 mod advisory_feeds;
 mod audited_registry;
 mod composition;
+mod denial_access;
 mod garbage_collection_is_safe;
 mod guarded_reads;
 mod hybrid_key_exchange;
+mod lineage_reading;
 mod matching;
 mod preflight;
 mod telemetry;

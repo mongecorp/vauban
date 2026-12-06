@@ -5,6 +5,8 @@ mod golden_corpus;
 mod language_manifests;
 mod layer_traversal;
 mod licences;
+mod lineage;
+mod lineage_api;
 mod purl;
 mod reconciliation;
 mod sbom_referrer;
