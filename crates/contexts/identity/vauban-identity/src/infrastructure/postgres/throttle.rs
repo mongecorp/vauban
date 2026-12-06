@@ -33,8 +33,8 @@ impl SignInThrottle for PostgresSignInThrottle {
             r#"INSERT INTO sign_in_throttle (key, attempts) VALUES ($1, 0)
                ON CONFLICT (key) DO UPDATE SET attempts = sign_in_throttle.attempts
                RETURNING attempts,
-                         last_attempt_at < now() - make_interval(secs => $2::bigint / 1000000.0) AS "is_quiet!",
-                         (EXTRACT(EPOCH FROM GREATEST(waits_until - now(), interval '0')) * 1000000)::bigint
+                         last_attempt_at < clock_timestamp() - make_interval(secs => $2::bigint / 1000000.0) AS "is_quiet!",
+                         (EXTRACT(EPOCH FROM GREATEST(waits_until - clock_timestamp(), interval '0')) * 1000000)::bigint
                              AS "waiting_micros!""#,
             &key.0[..],
             microseconds(policy.quiet_period)
