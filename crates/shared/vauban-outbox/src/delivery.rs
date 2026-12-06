@@ -1,4 +1,5 @@
-//! The consumer side: due events are claimed under a lease and handed to their topic's handler.
+//! The consumer side: each subscriber of a topic claims its own delivery of an event under a
+//! lease, and the event leaves the outbox once every subscriber has it.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -44,22 +45,24 @@ pub enum Delivered {
     Parked,
 }
 
-/// Delivers due events one at a time; replicas share the outbox without sharing an event.
+/// Delivers due events one at a time, once to each subscriber of their topic; replicas share the
+/// outbox without sharing a delivery.
 pub struct Worker {
     pool: PgPool,
     lease: Duration,
-    handlers: HashMap<String, Arc<dyn Handler>>,
+    handlers: HashMap<(String, &'static str), Arc<dyn Handler>>,
 }
 
 struct Claimed {
-    id: Uuid,
+    event_id: Uuid,
+    subscriber: String,
     topic: String,
     payload: Value,
     attempts: i32,
 }
 
 impl Worker {
-    /// A worker whose claim on an event lasts `lease`, after which another may take it.
+    /// A worker whose claim on a delivery lasts `lease`, after which another may take it.
     pub fn new(pool: PgPool, lease: Duration) -> Self {
         Self {
             pool,
@@ -68,10 +71,21 @@ impl Worker {
         }
     }
 
-    /// A topic has one consumer: registering a second is a wiring mistake, refused at startup.
-    pub fn handle(mut self, topic: &str, handler: impl Handler + 'static) -> Self {
-        let previous = self.handlers.insert(topic.to_owned(), Arc::new(handler));
-        assert!(previous.is_none(), "topic `{topic}` already has a handler");
+    /// A subscriber takes one handler per topic: registering a second is a wiring mistake, refused
+    /// at startup.
+    pub fn subscribe(
+        mut self,
+        topic: &str,
+        subscriber: &'static str,
+        handler: impl Handler + 'static,
+    ) -> Self {
+        let previous = self
+            .handlers
+            .insert((topic.to_owned(), subscriber), Arc::new(handler));
+        assert!(
+            previous.is_none(),
+            "`{subscriber}` already handles `{topic}`"
+        );
         self
     }
 
@@ -84,18 +98,23 @@ impl Worker {
         }
     }
 
-    /// Delivers the next due event of a handled topic, if there is one.
+    /// Delivers the next due event to one of its subscribers, if there is one.
     pub async fn deliver_next(&self) -> Result<Option<Delivered>, OutboxError> {
+        self.open_deliveries().await?;
         let Some(claimed) = self.claim().await? else {
             return Ok(None);
         };
         let handler = self
             .handlers
-            .get(&claimed.topic)
-            .expect("only the topics of registered handlers are claimed");
+            .iter()
+            .find(|((topic, subscriber), _)| {
+                *topic == claimed.topic && *subscriber == claimed.subscriber
+            })
+            .map(|(_, handler)| handler)
+            .expect("only the deliveries of registered subscribers are claimed");
         let handled = tokio::time::timeout(self.deadline(), handler.handle(&claimed.payload)).await;
         let delivered = match handled {
-            Ok(Ok(())) => self.forget(&claimed).await?,
+            Ok(Ok(())) => self.complete(&claimed).await?,
             Ok(Err(failure)) => self.retry_or_park(&claimed, &failure.to_string()).await?,
             Err(_) => {
                 self.retry_or_park(&claimed, "the handler outlasted its lease")
@@ -110,21 +129,61 @@ impl Worker {
         self.lease * 9 / 10
     }
 
+    /// The topics and subscribers this worker delivers to, as two parallel lists.
+    fn subscriptions(&self) -> (Vec<String>, Vec<String>) {
+        self.handlers
+            .keys()
+            .map(|(topic, subscriber)| (topic.clone(), (*subscriber).to_owned()))
+            .unzip()
+    }
+
+    /// Opens a delivery for each subscriber of an event that has none yet, carrying over what a
+    /// worker of the previous release already attempted. An event another worker removed
+    /// meanwhile needs none, and the next poll opens what is still missing.
+    async fn open_deliveries(&self) -> Result<(), OutboxError> {
+        let (topics, subscribers) = self.subscriptions();
+        let opened = sqlx::query!(
+            "INSERT INTO outbox_delivery
+                 (event_id, subscriber, topic, attempts, available_at, parked_at, failure)
+             SELECT o.id, s.subscriber, o.topic, o.attempts, o.available_at, o.parked_at, o.failure
+             FROM outbox o
+             JOIN unnest($1::text[], $2::text[]) AS s(topic, subscriber) ON s.topic = o.topic
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM outbox_delivery d
+                 WHERE d.event_id = o.id AND d.subscriber = s.subscriber
+             )
+             ON CONFLICT (event_id, subscriber) DO NOTHING",
+            &topics,
+            &subscribers,
+        )
+        .execute(&self.pool)
+        .await;
+        match opened {
+            Err(sqlx::Error::Database(error)) if error.is_foreign_key_violation() => Ok(()),
+            opened => opened.map(|_| ()).map_err(OutboxError::from),
+        }
+    }
+
     async fn claim(&self) -> Result<Option<Claimed>, OutboxError> {
-        let topics: Vec<String> = self.handlers.keys().cloned().collect();
+        let (topics, subscribers) = self.subscriptions();
         let claimed = sqlx::query_as!(
             Claimed,
-            "UPDATE outbox
-             SET attempts = attempts + 1, available_at = now() + make_interval(secs => $2)
-             WHERE id = (
-                 SELECT id FROM outbox
-                 WHERE parked_at IS NULL AND available_at <= now() AND topic = ANY($1)
+            r#"UPDATE outbox_delivery d
+             SET attempts = d.attempts + 1, available_at = now() + make_interval(secs => $3)
+             FROM outbox o
+             WHERE o.id = d.event_id AND (d.event_id, d.subscriber) = (
+                 SELECT event_id, subscriber FROM outbox_delivery
+                 WHERE delivered_at IS NULL AND parked_at IS NULL AND available_at <= now()
+                   AND (topic, subscriber) IN (
+                       SELECT * FROM unnest($1::text[], $2::text[])
+                   )
                  ORDER BY available_at
                  FOR UPDATE SKIP LOCKED
                  LIMIT 1
              )
-             RETURNING id, topic, payload, attempts",
+             RETURNING d.event_id, d.subscriber, o.topic, o.payload, d.attempts"#,
             &topics,
+            &subscribers,
             self.lease.as_secs_f64(),
         )
         .fetch_optional(&self.pool)
@@ -132,14 +191,41 @@ impl Worker {
         Ok(claimed)
     }
 
-    async fn forget(&self, claimed: &Claimed) -> Result<Delivered, OutboxError> {
+    /// Marks the delivery done, and removes the event once every subscriber of its topic has it.
+    async fn complete(&self, claimed: &Claimed) -> Result<Delivered, OutboxError> {
+        let (topics, subscribers) = self.subscriptions();
+        let mut transaction = self.pool.begin().await?;
         sqlx::query!(
-            "DELETE FROM outbox WHERE id = $1 AND attempts = $2",
-            claimed.id,
+            "SELECT id FROM outbox WHERE id = $1 FOR UPDATE",
+            claimed.event_id
+        )
+        .fetch_optional(&mut *transaction)
+        .await?;
+        sqlx::query!(
+            "UPDATE outbox_delivery SET delivered_at = now()
+             WHERE event_id = $1 AND subscriber = $2 AND attempts = $3",
+            claimed.event_id,
+            claimed.subscriber,
             claimed.attempts,
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
+        sqlx::query!(
+            "DELETE FROM outbox o WHERE o.id = $1 AND NOT EXISTS (
+                 SELECT 1 FROM unnest($2::text[], $3::text[]) AS s(topic, subscriber)
+                 WHERE s.topic = o.topic AND NOT EXISTS (
+                     SELECT 1 FROM outbox_delivery d
+                     WHERE d.event_id = o.id AND d.subscriber = s.subscriber
+                       AND d.delivered_at IS NOT NULL
+                 )
+             )",
+            claimed.event_id,
+            &topics,
+            &subscribers,
+        )
+        .execute(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
         Ok(Delivered::Handled)
     }
 
@@ -150,8 +236,10 @@ impl Worker {
     ) -> Result<Delivered, OutboxError> {
         if claimed.attempts >= PARKED_AFTER {
             sqlx::query!(
-                "UPDATE outbox SET parked_at = now(), failure = $3 WHERE id = $1 AND attempts = $2",
-                claimed.id,
+                "UPDATE outbox_delivery SET parked_at = now(), failure = $4
+                 WHERE event_id = $1 AND subscriber = $2 AND attempts = $3",
+                claimed.event_id,
+                claimed.subscriber,
                 claimed.attempts,
                 failure,
             )
@@ -160,9 +248,10 @@ impl Worker {
             return Ok(Delivered::Parked);
         }
         sqlx::query!(
-            "UPDATE outbox SET available_at = now() + make_interval(secs => $3), failure = $4
-             WHERE id = $1 AND attempts = $2",
-            claimed.id,
+            "UPDATE outbox_delivery SET available_at = now() + make_interval(secs => $4), failure = $5
+             WHERE event_id = $1 AND subscriber = $2 AND attempts = $3",
+            claimed.event_id,
+            claimed.subscriber,
             claimed.attempts,
             retry_wait(claimed.attempts).as_secs_f64(),
             failure,
