@@ -1,10 +1,11 @@
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{MatchedPath, Request, State};
 use axum::http::header;
 use axum::response::IntoResponse;
 use serde::Serialize;
+use tower_http::trace::TraceLayer;
 use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 use vauban_telemetry::Sample;
@@ -90,6 +91,19 @@ pub fn api(contexts: utoipa::openapi::OpenApi) -> (Router, utoipa::openapi::Open
     (
         router.with_state(Bytes::from(document)).merge(reference()),
         spec,
+    )
+}
+
+/// One span per request, named by its method and the route it matched, never the path it asked for.
+pub fn request_spans(router: Router) -> Router {
+    router.layer(
+        TraceLayer::new_for_http().make_span_with(|request: &Request<_>| {
+            let route = request
+                .extensions()
+                .get::<MatchedPath>()
+                .map_or("unmatched", MatchedPath::as_str);
+            tracing::info_span!("request", method = %request.method(), route)
+        }),
     )
 }
 
@@ -256,5 +270,52 @@ mod tests {
             spec.paths.paths.contains_key("/health"),
             "handlers registered through OpenApiRouter must appear in the spec"
         );
+    }
+
+    /// Every field of every span opened, as `name=value`.
+    #[derive(Clone, Default)]
+    struct SpanFields(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+    impl tracing::field::Visit for SpanFields {
+        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+            self.0
+                .lock()
+                .expect("no test thread panics holding the fields")
+                .push(format!("{}={value:?}", field.name()));
+        }
+    }
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for SpanFields {
+        fn on_new_span(
+            &self,
+            attributes: &tracing::span::Attributes<'_>,
+            _: &tracing::Id,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            attributes.record(&mut self.clone());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_request_span_names_the_route_never_the_path_asked_for() {
+        use tracing_subscriber::layer::SubscriberExt;
+        let fields = SpanFields::default();
+        let _subscriber =
+            tracing::subscriber::set_default(tracing_subscriber::registry().with(fields.clone()));
+        let routes = Router::new().route("/things/{name}", axum::routing::get(|| async { "" }));
+
+        request_spans(routes)
+            .oneshot(
+                Request::builder()
+                    .uri("/things/alice-secret")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        let recorded = fields.0.lock().expect("fields").join(" ");
+        assert!(recorded.contains("route=\"/things/{name}\""), "{recorded}");
+        assert!(!recorded.contains("alice-secret"), "{recorded}");
     }
 }

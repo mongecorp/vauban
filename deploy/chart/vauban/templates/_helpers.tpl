@@ -114,3 +114,19 @@ capabilities: { drop: [ALL] }
 {{- else if .Values.gateway.enabled }}{{ .Values.gateway.host }}
 {{- end }}
 {{- end }}
+
+{{- define "vauban.telemetryEnv" -}}
+{{- with .Values.telemetry.otlp -}}
+{{- with .endpoint }}
+- name: OTEL_EXPORTER_OTLP_ENDPOINT
+  value: {{ . | quote }}
+{{- end }}
+{{- with .headersSecret.name }}
+- name: OTEL_EXPORTER_OTLP_HEADERS
+  valueFrom:
+    secretKeyRef:
+      name: {{ . }}
+      key: {{ $.Values.telemetry.otlp.headersSecret.key }}
+{{- end }}
+{{- end }}
+{{- end }}
