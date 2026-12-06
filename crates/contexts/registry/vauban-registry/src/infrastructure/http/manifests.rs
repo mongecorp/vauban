@@ -7,6 +7,8 @@ use sha2::{Digest as _, Sha256};
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, BlobUploads, Digest};
 
+use vauban_policy_contract::{Enforcement, PullDecision};
+
 use super::error::OciError;
 use super::{Oci, Use, Who, remote};
 use crate::application::port::{
@@ -19,8 +21,8 @@ use crate::domain::{
 /// The size registries commonly accept for one manifest.
 const LARGEST_MANIFEST: usize = 4 * 1024 * 1024;
 
-pub(super) async fn put<R, M, S, T, G>(
-    oci: &Oci<R, M, S, T, G>,
+pub(super) async fn put<R, M, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
     who: &Who,
     name: &str,
     reference: &str,
@@ -33,6 +35,7 @@ where
     S: BlobStore + BlobUploads,
     T: AuditTrail,
     G: RepositoryAccess,
+    E: Enforcement,
 {
     let repository = oci.writable(name, who).await?;
     let bytes = to_bytes(body, LARGEST_MANIFEST)
@@ -105,8 +108,8 @@ fn subject_of(
 }
 
 /// A manifest read back by tag or digest.
-pub(super) async fn get<R, M, S, T, G>(
-    oci: &Oci<R, M, S, T, G>,
+pub(super) async fn get<R, M, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
     who: &Who,
     name: &str,
     reference: &str,
@@ -117,6 +120,7 @@ where
     S: BlobStore + BlobUploads,
     T: AuditTrail,
     G: RepositoryAccess,
+    E: Enforcement,
 {
     let (digest, media_type, blob) = locate(oci, who, name, reference).await?;
     let mut bytes = Vec::new();
@@ -128,8 +132,8 @@ where
 }
 
 /// Deletes a manifest by digest; a tag is not deleted through this URL.
-pub(super) async fn delete<R, M, S, T, G>(
-    oci: &Oci<R, M, S, T, G>,
+pub(super) async fn delete<R, M, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
     who: &Who,
     name: &str,
     reference: &str,
@@ -139,6 +143,7 @@ where
     M: Manifests,
     T: AuditTrail,
     G: RepositoryAccess,
+    E: Enforcement,
 {
     let repository = oci.declared(name).await?;
     oci.may(&repository, Use::Write, who).await?;
@@ -161,8 +166,8 @@ where
 }
 
 /// What a manifest read would answer, without its bytes.
-pub(super) async fn head<R, M, S, T, G>(
-    oci: &Oci<R, M, S, T, G>,
+pub(super) async fn head<R, M, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
     who: &Who,
     name: &str,
     reference: &str,
@@ -173,13 +178,14 @@ where
     S: BlobStore + BlobUploads,
     T: AuditTrail,
     G: RepositoryAccess,
+    E: Enforcement,
 {
     let (digest, media_type, blob) = locate(oci, who, name, reference).await?;
     Ok((described(&digest, media_type, blob.size), Body::empty()).into_response())
 }
 
-async fn locate<R, M, S, T, G>(
-    oci: &Oci<R, M, S, T, G>,
+async fn locate<R, M, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
     who: &Who,
     name: &str,
     reference: &str,
@@ -190,18 +196,44 @@ where
     S: BlobStore + BlobUploads,
     T: AuditTrail,
     G: RepositoryAccess,
+    E: Enforcement,
 {
     let repository = oci.readable(name, who).await?;
-    if repository.kind() == RepositoryKind::Virtual {
-        return locate_through(oci, who, &repository, reference).await;
+    let located = if repository.kind() == RepositoryKind::Virtual {
+        locate_through(oci, who, &repository, reference).await?
+    } else {
+        locate_in(oci, &repository, reference).await?
+    };
+    if repository.is_enforcement_enabled() {
+        judged(oci, &repository, &located.0).await?;
     }
-    locate_in(oci, &repository, reference).await
+    Ok(located)
+}
+
+/// Asks policy whether a pull from a repository that enforces it may be served; it fails open.
+async fn judged<R, M, S, T, G, E: Enforcement>(
+    oci: &Oci<R, M, S, T, G, E>,
+    repository: &Repository,
+    digest: &Digest,
+) -> Result<(), OciError> {
+    match oci
+        .enforcement
+        .on_pull(&repository.name().to_string(), digest)
+        .await
+    {
+        PullDecision::Serve => Ok(()),
+        PullDecision::Refuse(refusal) => Err(OciError::RefusedByPolicy(Box::new(refusal))),
+        PullDecision::ServeUnevaluated => {
+            tracing::warn!(repository = %repository.name(), %digest, "pull served unevaluated");
+            Ok(())
+        }
+    }
 }
 
 /// The first member the reader may read, locals before remotes, that holds what `reference`
 /// names.
-async fn locate_through<R, M, S, T, G>(
-    oci: &Oci<R, M, S, T, G>,
+async fn locate_through<R, M, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
     who: &Who,
     group: &Repository,
     reference: &str,
@@ -212,6 +244,7 @@ where
     S: BlobStore + BlobUploads,
     T: AuditTrail,
     G: RepositoryAccess,
+    E: Enforcement,
 {
     let order = oci.resolution_order(group).await?;
     for member in order.repositories() {
@@ -234,8 +267,8 @@ where
     Err(OciError::ManifestUnknown)
 }
 
-async fn locate_in<R, M, S, T, G>(
-    oci: &Oci<R, M, S, T, G>,
+async fn locate_in<R, M, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
     repository: &Repository,
     reference: &str,
 ) -> Result<(Digest, String, Blob), OciError>
@@ -245,6 +278,7 @@ where
     S: BlobStore + BlobUploads,
     T: AuditTrail,
     G: RepositoryAccess,
+    E: Enforcement,
 {
     let held = recorded(oci, repository.name(), reference).await?;
     let (digest, media_type) = match (held, repository.upstream()) {
@@ -274,8 +308,8 @@ fn described(digest: &Digest, media_type: String, size: u64) -> [(header::Header
 }
 
 /// The digest and media type of the manifest `reference` names in `repository`, if it was recorded there.
-async fn recorded<R, M: Manifests, S, T, G>(
-    oci: &Oci<R, M, S, T, G>,
+async fn recorded<R, M: Manifests, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
     repository: &RepositoryName,
     reference: &str,
 ) -> Result<Option<(Digest, String)>, OciError> {
@@ -295,8 +329,8 @@ async fn recorded<R, M: Manifests, S, T, G>(
     Ok(media_type.map(|media_type| (digest, media_type)))
 }
 
-async fn resolve<R, M: Manifests, S, T, G>(
-    oci: &Oci<R, M, S, T, G>,
+async fn resolve<R, M: Manifests, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
     repository: &RepositoryName,
     reference: &str,
 ) -> Result<Digest, OciError> {
@@ -348,8 +382,8 @@ fn media_type_of(declared: Option<&str>, document: &serde_json::Value) -> Result
 }
 
 /// Records a manifest under `repository` once everything it references is held there.
-pub(super) async fn store<R, M, S, T, G>(
-    oci: &Oci<R, M, S, T, G>,
+pub(super) async fn store<R, M, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
     repository: &RepositoryName,
     reference: &str,
     bytes: &[u8],
@@ -362,6 +396,7 @@ where
     S: BlobStore + BlobUploads,
     T: AuditTrail,
     G: RepositoryAccess,
+    E: Enforcement,
 {
     let digest = digest_of(bytes);
     let tag = tag_of(reference, &digest)?;
