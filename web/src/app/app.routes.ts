@@ -85,6 +85,12 @@ export const routes: Routes = [
               import('./second-factors/second-factors').then((m) => m.SecondFactors),
             data: { trail: 'Second factors' },
           },
+          {
+            path: 'tokens',
+            title: 'Get set up',
+            loadComponent: () => import('./get-set-up/get-set-up').then((m) => m.GetSetUp),
+            data: { trail: 'Get set up' },
+          },
         ],
       },
     ],
