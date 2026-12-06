@@ -234,3 +234,12 @@ async fn delivers_again_the_event_of_a_worker_that_died_once_its_lease_ends() {
     );
     assert_eq!(recording.received(), vec![json!({ "digest": "sha256:3" })]);
 }
+
+#[tokio::test]
+#[should_panic(expected = "already has a handler")]
+async fn a_topic_takes_one_handler_and_a_second_registration_fails_at_startup() {
+    let topic = unique_topic();
+    let _ = Worker::new(pool().await, LEASE)
+        .handle(&topic, Recording::default())
+        .handle(&topic, Recording::default());
+}
