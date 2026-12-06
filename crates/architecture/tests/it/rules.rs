@@ -652,7 +652,7 @@ fn integration_tests_outside_one_binary(root: &Path) -> Vec<String> {
         })
         .map(|entry| {
             format!(
-                "{}: an integration test lives under tests/it/, one binary per crate",
+                "{}: an integration test lives under tests/it/, a latency budget under tests/budget/",
                 entry
                     .path()
                     .strip_prefix(root)

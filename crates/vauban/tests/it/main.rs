@@ -6,7 +6,6 @@ mod guarded_reads;
 mod hybrid_key_exchange;
 mod matching;
 mod preflight;
-mod pull_enforcement;
 mod telemetry;
 mod termination;
 mod waiver_lapse;
