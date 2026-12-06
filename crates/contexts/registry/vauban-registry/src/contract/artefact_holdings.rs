@@ -14,8 +14,10 @@ pub trait ArtefactHoldings: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Holding {
     pub digest: Digest,
-    pub repository_id: uuid::Uuid,
     pub repository: String,
+    /// The declared repository whose grants decide who may read it: itself, unless it was reached
+    /// below a declared remote or virtual repository.
+    pub authority: uuid::Uuid,
     /// Held by a repository declared `immutable`.
     pub is_released: bool,
 }
