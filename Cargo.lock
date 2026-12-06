@@ -4860,6 +4860,7 @@ dependencies = [
  "vauban-intel",
  "vauban-outbox",
  "vauban-policy",
+ "vauban-policy-contract",
  "vauban-preflight",
  "vauban-registry",
  "vauban-storage",
