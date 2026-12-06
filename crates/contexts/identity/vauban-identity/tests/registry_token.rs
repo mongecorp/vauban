@@ -13,10 +13,8 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 use sqlx::PgPool;
 use tower::ServiceExt;
-use vauban_identity::application::{
-    TokenRequest, bootstrap_principal, mint_personal_token, revoke_token,
-};
-use vauban_identity::domain::{Password, TokenScope};
+use vauban_identity::application::{Tokens, bootstrap_principal, revoke_token};
+use vauban_identity::domain::{Password, TokenKind, TokenScope, TokenSecret, TokenTerms};
 use vauban_identity::infrastructure::http::{self, RegistryTokenApi, TrustedProxies};
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
@@ -104,18 +102,21 @@ async fn holder(install: &Install, scope: TokenScope) -> (String, PrincipalId, S
             .unwrap()
             .principal
     };
-    let minted = mint_personal_token(
-        &PostgresTokens::new(install.pool.clone()),
+    let terms = TokenTerms::new(
         principal,
-        TokenRequest {
-            name: "pipeline".parse().unwrap(),
-            scope,
-            lifetime: Duration::from_secs(30 * 24 * 60 * 60),
-        },
+        "pipeline".parse().unwrap(),
+        TokenKind::Personal,
+        scope,
+        Duration::from_secs(30 * 24 * 60 * 60),
     )
-    .await
     .unwrap();
-    (name, principal, minted.secret.to_text(), minted.token.id)
+    let secret = TokenSecret::generate();
+    let token = PostgresTokens::new(install.pool.clone())
+        .mint(&terms, &secret.hash())
+        .await
+        .unwrap()
+        .unwrap();
+    (name, principal, secret.to_text(), token.id)
 }
 
 struct Answer {

@@ -1,9 +1,11 @@
 use vauban_identity_contract::{
-    Action, Audit, AuditCode, AuditEvent, Authorisation, AuthorisationError, Outcome, PrincipalId,
-    Resource,
+    Action, Audit, AuditCode, AuditEvent, Authorisation, AuthorisationError, Outcome, Resource,
 };
 
-use super::{IdentityStoreError, Principals, SecondFactorReset};
+use super::{
+    FreshProofRequired, HeldSession, IdentityStoreError, Principals, SecondFactorReset,
+    fresh_session::refuse_unless_fresh,
+};
 use crate::domain::PrincipalName;
 
 #[derive(Debug, thiserror::Error)]
@@ -12,6 +14,8 @@ pub enum ResetError {
     NotAdministrator,
     #[error("no principal of that name")]
     NoSuchPrincipal,
+    #[error(transparent)]
+    FreshProofRequired(#[from] FreshProofRequired),
     #[error(transparent)]
     Store(#[from] IdentityStoreError),
     #[error(transparent)]
@@ -24,15 +28,20 @@ pub async fn reset_second_factors(
     resets: &impl SecondFactorReset,
     authorisation: &impl Authorisation,
     audit: &impl Audit,
-    caller: PrincipalId,
+    session: &HeldSession,
     name: &str,
 ) -> Result<(), ResetError> {
     let decision = authorisation
-        .check(caller, Action::Administer, Resource::install())
+        .check(
+            session.principal.id,
+            Action::Administer,
+            Resource::install(),
+        )
         .await?;
     if decision.outcome() != Outcome::Permitted {
         return Err(ResetError::NotAdministrator);
     }
+    refuse_unless_fresh(session, &decision, audit).await?;
     let name: PrincipalName = name.parse().map_err(|_| ResetError::NoSuchPrincipal)?;
     let principal = principals
         .named(&name)
