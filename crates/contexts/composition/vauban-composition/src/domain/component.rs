@@ -11,6 +11,8 @@ pub enum PackageType {
     Rpm,
     Golang,
     Cargo,
+    Npm,
+    Maven,
 }
 
 impl PackageType {
@@ -21,6 +23,8 @@ impl PackageType {
             Self::Rpm => "rpm",
             Self::Golang => "golang",
             Self::Cargo => "cargo",
+            Self::Npm => "npm",
+            Self::Maven => "maven",
         }
     }
 
@@ -51,6 +55,7 @@ pub struct Package {
     pub name: String,
     pub version: String,
     pub architecture: Option<String>,
+    pub licence: Licence,
 }
 
 impl Component {
@@ -65,7 +70,7 @@ impl Component {
             version: package.version,
             architecture: package.architecture,
             distro: distribution.and_then(Distribution::release),
-            licence: Licence::Undetermined,
+            licence: package.licence,
         }
     }
 

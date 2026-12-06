@@ -1,6 +1,7 @@
 //! `/lib/apk/db/installed`, or `/usr/lib/apk/db/installed` on a usr-merged image such as Wolfi:
 //! blank-line-separated records of one-letter keys.
 
+use super::licence;
 use super::{Package, PackageDatabases, PackageType, Reading};
 
 const INSTALLED: [&str; 2] = ["lib/apk/db/installed", "usr/lib/apk/db/installed"];
@@ -40,5 +41,6 @@ fn read_record(record: &str) -> Result<Package, &'static str> {
         name: field("P:").ok_or("no P: line")?,
         version: field("V:").ok_or("no V: line")?,
         architecture: field("A:"),
+        licence: licence::declared(field("L:").as_deref()),
     })
 }

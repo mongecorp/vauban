@@ -98,7 +98,10 @@ async fn record_occurrence(
     let component_id = sqlx::query_scalar!(
         "INSERT INTO component (purl, purl_type, namespace, name, version, licence)
          VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (purl) DO UPDATE SET purl = EXCLUDED.purl
+         ON CONFLICT (purl) DO UPDATE SET licence = CASE
+             WHEN component.licence->>'state' = 'undetermined' THEN EXCLUDED.licence
+             ELSE component.licence
+         END
          RETURNING id",
         component.purl(),
         component.package_type.as_str(),
