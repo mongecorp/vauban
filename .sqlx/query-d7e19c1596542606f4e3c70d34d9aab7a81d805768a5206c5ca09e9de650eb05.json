@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path\n             FROM denial WHERE ref = $1",
+  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority\n             FROM denial WHERE ref = $1",
   "describe": {
     "columns": [
       {
@@ -68,6 +68,17 @@
             "name": "path"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "authority",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "authority"
+          }
+        }
       }
     ],
     "parameters": {
@@ -81,8 +92,9 @@
       false,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "ac895bb72b0d8c19998a60fc9bb9bbb3ee2ab8709df1da0d284c5d54d5d64755"
+  "hash": "d7e19c1596542606f4e3c70d34d9aab7a81d805768a5206c5ca09e9de650eb05"
 }
