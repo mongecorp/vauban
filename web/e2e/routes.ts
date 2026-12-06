@@ -12,4 +12,5 @@ export const ROUTES = [
   '/supply/audit',
   '/supply/settings',
   '/supply/settings/second-factors',
+  '/supply/settings/tokens',
 ] as const;
