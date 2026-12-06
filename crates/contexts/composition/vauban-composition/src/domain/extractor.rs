@@ -3,12 +3,12 @@
 use vauban_storage::contract::Digest;
 
 use super::{
-    Component, Composition, Distribution, Occurrence, PackageDatabases, Quality, Reading, apk,
-    dpkg, rpm,
+    Component, Composition, Distribution, Occurrence, PackageDatabases, Reading, apk, dpkg, rpm,
 };
 use crate::application::port::{
     ExtractComposition, ExtractionError, LayerTraversal, RpmSqlite, TraversalError,
 };
+use crate::contract::{CompositionQuality, UnknownReason};
 
 pub struct Extractor<T, S> {
     traversal: T,
@@ -23,15 +23,31 @@ impl<T, S> Extractor<T, S> {
 
 impl<T: LayerTraversal, S: RpmSqlite> ExtractComposition for Extractor<T, S> {
     async fn extract(&self, layers: &[Digest]) -> Result<Composition, ExtractionError> {
-        match self.traversal.traverse(layers).await {
-            Ok(databases) => Ok(compose(&databases, &self.sqlite, layers)),
-            Err(
-                refusal @ (TraversalError::LimitCrossed { .. }
-                | TraversalError::EscapesRoot { .. }
-                | TraversalError::UnreadableLayer { .. }),
-            ) => Ok(Composition::unknown(refusal.to_string())),
-            Err(failure) => Err(ExtractionError(failure)),
-        }
+        let databases = match self.traversal.traverse(layers).await {
+            Ok(databases) => databases,
+            Err(error) => return refused(error, layers).map(Composition::unknown),
+        };
+        Ok(compose(&databases, &self.sqlite, layers))
+    }
+}
+
+/// A traversal the layers refused is a composition; one the store failed is retried.
+fn refused(error: TraversalError, layers: &[Digest]) -> Result<UnknownReason, ExtractionError> {
+    let digest = |index: usize| layers[index].to_string();
+    match error {
+        TraversalError::LimitCrossed { layer, limit } => Ok(UnknownReason::LimitCrossed {
+            layer: digest(layer),
+            limit,
+        }),
+        TraversalError::EscapesRoot { layer, path } => Ok(UnknownReason::EscapesRoot {
+            layer: digest(layer),
+            path,
+        }),
+        TraversalError::UnreadableLayer { layer, source } => Ok(UnknownReason::UnreadableLayer {
+            layer: digest(layer),
+            detail: source.to_string(),
+        }),
+        failure => Err(ExtractionError(failure)),
     }
 }
 
@@ -40,8 +56,8 @@ fn compose(
     sqlite: &impl RpmSqlite,
     layers: &[Digest],
 ) -> Composition {
-    if let Some(reason) = rpm::unsupported(databases) {
-        return Composition::unknown(reason);
+    if let Some(path) = rpm::unsupported(databases) {
+        return Composition::unknown(UnknownReason::UnsupportedDatabase { path });
     }
     let readings: Vec<Reading> = [
         dpkg::read(databases),
@@ -51,21 +67,19 @@ fn compose(
     .into_iter()
     .flatten()
     .collect();
-    if readings.is_empty() {
-        return Composition::unknown("no package database found");
+    if readings.is_empty() && databases.executables().next().is_none() {
+        return Composition::unknown(UnknownReason::NoPackageDatabase);
     }
     let distribution = databases
         .os_release()
         .and_then(Distribution::from_os_release);
     let mut occurrences = Vec::new();
     let mut reasons = Vec::new();
-    for reading in readings {
-        if reading.packages.is_empty() && !reading.unreadable.is_empty() {
-            return Composition::unknown(format!(
-                "no readable record: {}",
-                reading.unreadable.join("; ")
-            ));
-        }
+    if let Some(reason) = readings.iter().find_map(unreadable_database) {
+        return Composition::unknown(reason);
+    }
+    let executables = databases.executables().cloned();
+    for reading in readings.into_iter().chain(executables) {
         reasons.extend(reading.unreadable);
         occurrences.extend(reading.packages.into_iter().map(|(path, package)| {
             let layer = databases
@@ -79,11 +93,28 @@ fn compose(
         }));
     }
     let quality = match reasons.is_empty() {
-        true => Quality::Complete,
-        false => Quality::Partial { reasons },
+        true => CompositionQuality::Complete,
+        false => CompositionQuality::Partial { reasons },
     };
     Composition {
         quality,
         occurrences,
     }
+}
+
+/// A database with no readable record at all is not evidence of an empty image.
+fn unreadable_database(reading: &Reading) -> Option<UnknownReason> {
+    let first = reading.unreadable.first()?;
+    if !reading.packages.is_empty() {
+        return None;
+    }
+    let details: Vec<&str> = reading
+        .unreadable
+        .iter()
+        .map(|reason| reason.detail.as_str())
+        .collect();
+    Some(UnknownReason::UnreadableDatabase {
+        path: first.path.clone(),
+        detail: details.join("; "),
+    })
 }

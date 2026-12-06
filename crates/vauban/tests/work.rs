@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -22,13 +22,38 @@ fn free_address() -> String {
         .to_string()
 }
 
-fn start_work(listen: &str) -> Running {
+/// Garage from `just up`, as the justfile configures it.
+const LOCAL_STORE: [(&str, &str); 5] = [
+    ("VAUBAN_S3_ENDPOINT", "http://localhost:9000"),
+    ("VAUBAN_S3_REGION", "garage"),
+    ("VAUBAN_S3_BUCKET", "vauban"),
+    ("VAUBAN_S3_ACCESS_KEY_ID", "GK00000000000000000000000a"),
+    (
+        "VAUBAN_S3_SECRET_ACCESS_KEY",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+    ),
+];
+
+fn work_command(listen: &str) -> Command {
     let database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    let mut command = Command::new(env!("CARGO_BIN_EXE_vauban"));
+    command
+        .arg("work")
+        .env("VAUBAN_LISTEN", listen)
+        .env("DATABASE_URL", database_url);
+    command
+}
+
+fn start_work(listen: &str) -> Running {
+    let store = LOCAL_STORE.map(|(name, local)| {
+        (
+            name,
+            std::env::var(name).unwrap_or_else(|_| local.to_owned()),
+        )
+    });
     Running(
-        Command::new(env!("CARGO_BIN_EXE_vauban"))
-            .arg("work")
-            .env("VAUBAN_LISTEN", listen)
-            .env("DATABASE_URL", database_url)
+        work_command(listen)
+            .envs(store)
             .spawn()
             .expect("the vauban binary starts"),
     )
@@ -72,4 +97,37 @@ fn work_exports_the_outbox_depth_and_oldest_age_to_prometheus() {
         metrics.contains("\n# TYPE vauban_outbox_oldest_age_seconds gauge\n"),
         "{metrics}"
     );
+}
+
+#[test]
+fn work_refuses_to_start_without_a_durable_store_and_names_what_is_missing() {
+    let mut command = work_command(&free_address());
+    for (name, _) in LOCAL_STORE {
+        command.env_remove(name);
+    }
+
+    let mut work = command
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the vauban binary starts");
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = work.try_wait().expect("the process can be waited on") {
+            break status;
+        }
+        if started.elapsed() > STARTUP {
+            let _ = work.kill();
+            panic!("vauban work kept running without a durable store");
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let mut stderr = String::new();
+    work.stderr
+        .take()
+        .expect("stderr is piped")
+        .read_to_string(&mut stderr)
+        .expect("stderr is readable");
+
+    assert!(!status.success());
+    assert!(stderr.contains("VAUBAN_S3_ENDPOINT"), "{stderr}");
 }

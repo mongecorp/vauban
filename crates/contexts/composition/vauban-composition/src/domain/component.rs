@@ -1,6 +1,7 @@
 use std::fmt::Write;
 
 use super::Distribution;
+use crate::contract::Licence;
 
 /// The purl type of an operating-system package.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -8,6 +9,8 @@ pub enum PackageType {
     Deb,
     Apk,
     Rpm,
+    Golang,
+    Cargo,
 }
 
 impl PackageType {
@@ -16,12 +19,19 @@ impl PackageType {
             Self::Deb => "deb",
             Self::Apk => "apk",
             Self::Rpm => "rpm",
+            Self::Golang => "golang",
+            Self::Cargo => "cargo",
         }
+    }
+
+    /// An operating-system package is named by the distribution that ships it.
+    pub fn is_distributed(self) -> bool {
+        matches!(self, Self::Deb | Self::Apk | Self::Rpm)
     }
 }
 
 /// A package, identified by its purl: the same package in two images is the same component.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Component {
     pub package_type: PackageType,
     pub namespace: Option<String>,
@@ -30,12 +40,14 @@ pub struct Component {
     pub version: String,
     pub architecture: Option<String>,
     pub distro: Option<String>,
+    pub licence: Licence,
 }
 
 /// A package as its database records it, before the image's distribution is known.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Package {
     pub package_type: PackageType,
+    pub namespace: Option<String>,
     pub name: String,
     pub version: String,
     pub architecture: Option<String>,
@@ -43,13 +55,17 @@ pub struct Package {
 
 impl Component {
     pub fn of(package: Package, distribution: Option<&Distribution>) -> Self {
+        let distribution = distribution.filter(|_| package.package_type.is_distributed());
         Self {
             package_type: package.package_type,
-            namespace: distribution.map(|distribution| distribution.id.clone()),
+            namespace: package
+                .namespace
+                .or_else(|| distribution.map(|distribution| distribution.id.clone())),
             name: package.name,
             version: package.version,
             architecture: package.architecture,
             distro: distribution.and_then(Distribution::release),
+            licence: Licence::Undetermined,
         }
     }
 
@@ -58,7 +74,9 @@ impl Component {
         let (epoch, version) = self.split_rpm_epoch();
         let mut purl = format!("pkg:{}/", self.package_type.as_str());
         if let Some(namespace) = &self.namespace {
-            write!(purl, "{}/", encode(namespace)).expect("writing to a string");
+            for segment in namespace.split('/') {
+                write!(purl, "{}/", encode(segment)).expect("writing to a string");
+            }
         }
         write!(purl, "{}@{}", encode(&self.name), encode(version)).expect("writing to a string");
         let qualifiers: Vec<String> = [

@@ -4,7 +4,10 @@ use std::io::{self, Cursor, Read};
 use std::time::Instant;
 
 use crate::application::port::TraversalError;
-use crate::domain::{EscapesRoot, LayerEntry, Limit, PackageDatabases, TraversalLimits};
+use crate::contract::Limit;
+use crate::domain::{
+    EscapesRoot, LayerEntry, PackageDatabases, Reading, TraversalLimits, is_elf, read_embedded_list,
+};
 
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
@@ -86,7 +89,14 @@ impl Traversal {
         let LayerEntry::Writes(path) = change else {
             return Ok(());
         };
-        if !kind.is_file() || !PackageDatabases::is_kept(&path) {
+        if !kind.is_file() {
+            return Ok(());
+        }
+        if !PackageDatabases::is_kept(&path) {
+            let is_executable = entry.header().mode().is_ok_and(|mode| mode & 0o111 != 0);
+            if is_executable {
+                return self.apply_executable(layer, path, entry);
+            }
             return Ok(());
         }
         if entry.size() > self.limits.package_database_bytes {
@@ -97,6 +107,41 @@ impl Traversal {
             .read_to_end(&mut contents)
             .map_err(|source| unreadable(layer, source))?;
         self.databases.record(layer, path, contents);
+        Ok(())
+    }
+}
+
+impl Traversal {
+    /// An ELF executable is read whole, within the size limit, for the list it may embed.
+    fn apply_executable(
+        &mut self,
+        layer: usize,
+        path: String,
+        mut entry: tar::Entry<impl Read>,
+    ) -> Result<(), TraversalError> {
+        let mut magic = [0u8; 4];
+        let read =
+            read_up_to(&mut entry, &mut magic).map_err(|source| unreadable(layer, source))?;
+        if !is_elf(&magic[..read]) {
+            return Ok(());
+        }
+        let limit = self.limits.package_database_bytes;
+        if entry.size() > limit {
+            let reading = Reading::unreadable(
+                &path,
+                "an executable larger than the package database size limit is not read",
+            );
+            self.databases.record_executable(layer, path, reading);
+            return Ok(());
+        }
+        let mut executable = Vec::with_capacity(entry.size() as usize);
+        executable.extend_from_slice(&magic);
+        entry
+            .read_to_end(&mut executable)
+            .map_err(|source| unreadable(layer, source))?;
+        if let Some(reading) = read_embedded_list(&path, &executable, limit) {
+            self.databases.record_executable(layer, path, reading);
+        }
         Ok(())
     }
 }

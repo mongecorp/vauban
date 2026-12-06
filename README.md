@@ -58,10 +58,10 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `conformance` · `airgap-test` | the OCI suite, and serve with egress blocked |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, or one near its `ephemeral-storage` limit. Outside `ci` |
-| `web-check` | the SPA's image: its cache rules, and no shell for an unknown asset |
+| `web-check <image>` | a vauban-web image: its cache rules, and no shell for an unknown asset. Run by `candidates` |
 | `build` · `sbom` · `sign` | release: binary, bundle, image — then CycloneDX and cosign |
-| `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>` |
-| `publish` | CI on `main`: re-tag the candidate built from the same tree, or build one if there is none, then push the image and the chart to GHCR, for Argo CD to roll out |
+| `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then `web-check` the SPA's |
+| `publish` | CI on `main`: `candidates` for this tree, then re-tag them and push the chart to GHCR, for Argo CD to roll out |
 | `prune-candidates` | nightly: delete candidate images nobody has pushed to for 14 days |
 | `pg-floor` | the oldest PostgreSQL major supported; CI runs the gates against it |
 
@@ -75,8 +75,10 @@ The devcontainer at `../.devcontainer/` serves both repositories.
 ## Installing
 
 The chart ships no database. Before its first install, the PostgreSQL that `vauban` is pointed at
-needs three login roles and one schema, set up once by whoever administers the database — the
-migrate hook fails at its first migration otherwise, naming the role it cannot find:
+needs three login roles and one schema, set up once by whoever administers the database. The
+migrate hook's preflight refuses to migrate until they are there, naming every gap at once — the
+PostgreSQL floor, the schema, the right to create in it, each missing role and, with the registry
+on, the store's settings and bucket:
 
 | Role | Holds | Its URL goes in |
 | --- | --- | --- |

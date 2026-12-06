@@ -1,5 +1,6 @@
 //! A component's purl follows the package-url specification for its type.
 
+use vauban_composition::contract::Licence;
 use vauban_composition::domain::{Component, PackageType};
 
 fn rpm(version: &str) -> Component {
@@ -10,6 +11,7 @@ fn rpm(version: &str) -> Component {
         version: version.to_owned(),
         architecture: Some("x86_64".to_owned()),
         distro: Some("fedora-42".to_owned()),
+        licence: Licence::Undetermined,
     }
 }
 

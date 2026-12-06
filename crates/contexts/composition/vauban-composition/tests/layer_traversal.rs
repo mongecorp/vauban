@@ -3,11 +3,14 @@
 
 mod support;
 
+use std::sync::Arc;
+
 use std::time::{Duration, Instant};
 
 use support::{DPKG_STATUS, Entry, MemoryStore, bomb, layer, position_digest};
 use vauban_composition::application::port::{LayerTraversal, TraversalError};
-use vauban_composition::domain::{Limit, PackageDatabases, TraversalLimits};
+use vauban_composition::contract::Limit;
+use vauban_composition::domain::{PackageDatabases, TraversalLimits};
 use vauban_composition::infrastructure::StoredLayerTraversal;
 
 const ONE_PACKAGE: &[u8] = b"Package: zlib1g\nStatus: install ok installed\nVersion: 1.3\n";
@@ -18,7 +21,7 @@ async fn traverse(
     limits: TraversalLimits,
 ) -> Result<PackageDatabases, TraversalError> {
     let (store, digests) = MemoryStore::of(layers);
-    StoredLayerTraversal::new(store, limits)
+    StoredLayerTraversal::new(Arc::new(store), limits)
         .traverse(&digests)
         .await
 }
@@ -148,7 +151,7 @@ async fn a_layer_is_streamed_from_the_store_never_loaded_whole() {
         inflated_bytes_per_layer: 16 << 20,
         ..TraversalLimits::default()
     };
-    let traversed = StoredLayerTraversal::new(store, limits)
+    let traversed = StoredLayerTraversal::new(Arc::new(store), limits)
         .traverse(&digests)
         .await;
     assert!(matches!(
@@ -248,7 +251,7 @@ async fn an_archive_that_is_not_a_tar_is_unreadable() {
 async fn a_layer_missing_from_the_store_is_named() {
     let (store, _) = MemoryStore::of(&[]);
     let missing = position_digest(7);
-    let traversed = StoredLayerTraversal::new(store, TraversalLimits::default())
+    let traversed = StoredLayerTraversal::new(Arc::new(store), TraversalLimits::default())
         .traverse(std::slice::from_ref(&missing))
         .await;
     assert!(matches!(

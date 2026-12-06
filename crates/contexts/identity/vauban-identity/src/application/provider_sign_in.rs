@@ -51,9 +51,12 @@ pub enum ProviderSignInError {
 pub async fn begin_provider_sign_in(
     provider: &impl IdentityProvider,
     sign_ins: &impl ProviderSignIns,
+    is_reauthentication: bool,
 ) -> Result<(ProviderSignIn, String), ProviderSignInError> {
     let sign_in = ProviderSignIn::begin();
-    let authorisation_url = provider.authorisation_url(&sign_in).await?;
+    let authorisation_url = provider
+        .authorisation_url(&sign_in, is_reauthentication)
+        .await?;
     sign_ins.begin(&sign_in).await?;
     Ok((sign_in, authorisation_url))
 }

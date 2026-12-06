@@ -21,6 +21,7 @@ vauban-federation.workspace = true
 vauban-intel.workspace = true
 vauban-outbox.workspace = true
 vauban-policy.workspace = true
+vauban-preflight.workspace = true
 vauban-identity-contract.workspace = true
 vauban-identity.workspace = true
 vauban-registry.workspace = true
@@ -33,6 +34,7 @@ rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "
 rustls = "0.23"
 serde_json.workspace = true
 sha2 = "0.11"
+tar = "0.4"
 tempfile = "3"
 tokio-rustls = "0.26"
 tower = { version = "0.5.2", features = ["util"] }

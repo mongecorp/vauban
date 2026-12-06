@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO artefact_facts (digest, facts_version) VALUES ($1, 1)\n         ON CONFLICT (digest) DO UPDATE SET facts_version = artefact_facts.facts_version + 1\n         RETURNING facts_version",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "facts_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "artefact_facts",
+            "name": "facts_version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "495573f0d32489ff74cffe495d3de100f7019d3f908bf844bf02c684e01a7322"
+}
