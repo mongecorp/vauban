@@ -6,6 +6,7 @@ pub struct TraversalLimits {
     pub inflated_bytes_per_layer: u64,
     pub entries: usize,
     pub path_depth: usize,
+    /// The largest file read whole: a package database, or an executable read for its list.
     pub package_database_bytes: u64,
     pub duration: Duration,
 }
