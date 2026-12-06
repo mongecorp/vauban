@@ -113,6 +113,12 @@ export async function operator(playwright: Playwright, baseURL: string): Promise
   return caller;
 }
 
+/** Proves the operator's resumed session afresh with its password, as a gated change asks. */
+export async function proveOperator(caller: Caller): Promise<void> {
+  const proven = await caller.send('POST', '/api/session/proof', { password: OPERATOR_PASSWORD });
+  expect(proven.status()).toBe(204);
+}
+
 /** Invites a principal of the journey's own and joins as it; the answer is the joined session's. */
 export async function invited(
   playwright: Playwright,

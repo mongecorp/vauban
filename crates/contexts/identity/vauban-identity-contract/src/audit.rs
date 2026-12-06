@@ -7,6 +7,7 @@ use crate::{Decision, PrincipalId};
 /// What happened, from an enumerated set: never free text (VFR-23).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AuditCode {
+    FreshProofRequired,
     InvitationAccepted,
     InvitationIssued,
     InvitationWithdrawn,
@@ -23,6 +24,9 @@ pub enum AuditCode {
     SecondFactorsLeftToEach,
     SecondFactorsRequired,
     SecondFactorsReset,
+    SessionProofRefused,
+    SessionProvenByPassword,
+    SessionProvenByTotp,
     SignUpApproved,
     SignUpDeclined,
     SignUpRequested,
@@ -35,6 +39,7 @@ pub enum AuditCode {
 impl AuditCode {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::FreshProofRequired => "fresh_proof_required",
             Self::InvitationAccepted => "invitation_accepted",
             Self::InvitationIssued => "invitation_issued",
             Self::InvitationWithdrawn => "invitation_withdrawn",
@@ -51,6 +56,9 @@ impl AuditCode {
             Self::SecondFactorsLeftToEach => "second_factors_left_to_each",
             Self::SecondFactorsRequired => "second_factors_required",
             Self::SecondFactorsReset => "second_factors_reset",
+            Self::SessionProofRefused => "session_proof_refused",
+            Self::SessionProvenByPassword => "session_proven_by_password",
+            Self::SessionProvenByTotp => "session_proven_by_totp",
             Self::SignUpApproved => "sign_up_approved",
             Self::SignUpDeclined => "sign_up_declined",
             Self::SignUpRequested => "sign_up_requested",
