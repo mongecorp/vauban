@@ -4,7 +4,8 @@ use std::io::{self, Cursor, Read};
 use std::time::Instant;
 
 use crate::application::port::TraversalError;
-use crate::domain::{EscapesRoot, LayerEntry, Limit, PackageDatabases, TraversalLimits};
+use crate::contract::Limit;
+use crate::domain::{EscapesRoot, LayerEntry, PackageDatabases, TraversalLimits};
 
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];

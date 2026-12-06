@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT quality, reasons FROM artefact_composition WHERE artefact_digest = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "quality",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact_composition",
+            "name": "quality"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reasons",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "artefact_composition",
+            "name": "reasons"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "5066188ce28d764992bf669ce53c8caea0c538cdccd4b653c0bcd7d127b33677"
+}

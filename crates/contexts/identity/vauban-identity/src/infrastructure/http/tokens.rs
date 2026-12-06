@@ -9,12 +9,14 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use vauban_identity_contract::{Action, Authorisation, PrincipalId, Resource};
+use vauban_identity_contract::{Action, Audit, Authorisation, PrincipalId, Resource};
 
+use super::second_factors::{ChangeRefusedView, fresh_proof_required};
 use super::session::{Affordance, Problem};
 use super::{TokensApi, cookie};
 use crate::application::{
-    self, HeldToken, Principals, RepositoryDirectory, Sessions, TokenError, TokenRequest, Tokens,
+    self, FreshProofRequired, HeldSession, HeldToken, Principals, RepositoryDirectory, Sessions,
+    TokenError, TokenRequest, Tokens,
 };
 use crate::domain::{PrincipalName, TokenKind, TokenScope};
 
@@ -25,7 +27,7 @@ pub const SERVICE_TOKENS: &str = "/api/service-accounts/{name}/tokens";
 pub const SERVICE_TOKEN: &str = "/api/service-accounts/{name}/tokens/{id}";
 
 /// The token routes' state, as every request shares it.
-type Shared<S, P, K, Z, D> = Arc<TokensApi<S, P, K, Z, D>>;
+type Shared<S, P, K, Z, A, D> = Arc<TokensApi<S, P, K, Z, A, D>>;
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -186,7 +188,7 @@ fn unavailable() -> Problem {
     )
 }
 
-fn refused(error: TokenError) -> Problem {
+fn refused(error: TokenError) -> Response {
     let (status, kind, detail) = match error {
         TokenError::Invalid(_) => (
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -208,27 +210,41 @@ fn refused(error: TokenError) -> Problem {
             "no-such-service-account",
             "No service account has that name.",
         ),
-        TokenError::Store(_) | TokenError::Authorisation(_) => return unavailable(),
+        TokenError::FreshProofRequired(FreshProofRequired(proofs)) => {
+            return fresh_proof_required(proofs);
+        }
+        TokenError::Refused | TokenError::Store(_) | TokenError::Authorisation(_) => {
+            return unavailable().into_response();
+        }
     };
-    Problem::new(status, kind, detail)
+    Problem::new(status, kind, detail).into_response()
 }
 
 fn invalid() -> Problem {
-    refused(TokenError::Invalid(crate::domain::InvalidToken::Scope))
+    Problem::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "token-invalid",
+        "A token expires within a year, and its scope names declared repositories.",
+    )
 }
 
-impl<S, P, K, Z, D> TokensApi<S, P, K, Z, D>
+impl<S, P, K, Z, A, D> TokensApi<S, P, K, Z, A, D>
 where
     S: Sessions,
     D: RepositoryDirectory,
 {
     /// The principal the request's session belongs to.
     async fn caller(&self, headers: &HeaderMap) -> Result<PrincipalId, Problem> {
+        Ok(self.held_session(headers).await?.principal.id)
+    }
+
+    /// The request's live session.
+    async fn held_session(&self, headers: &HeaderMap) -> Result<HeldSession, Problem> {
         let Some(secret) = cookie::secret_of(headers) else {
             return Err(session_required());
         };
-        match application::read_session(&self.sessions, self.lifetime, &secret).await {
-            Ok(Some(principal)) => Ok(principal.id),
+        match application::read_live_session(&self.sessions, self.lifetime, &secret).await {
+            Ok(Some(held)) => Ok(held),
             Ok(None) => Err(session_required()),
             Err(_) => Err(unavailable()),
         }
@@ -311,8 +327,8 @@ where
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn list<S: Sessions, P, K: Tokens, Z, D: RepositoryDirectory>(
-    State(api): State<Shared<S, P, K, Z, D>>,
+pub async fn list<S: Sessions, P, K: Tokens, Z, A, D: RepositoryDirectory>(
+    State(api): State<Shared<S, P, K, Z, A, D>>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match api.caller(&headers).await {
@@ -348,24 +364,34 @@ pub async fn list<S: Sessions, P, K: Tokens, Z, D: RepositoryDirectory>(
     responses(
         (status = 201, description = "Minted; the secret is shown this once", body = MintedTokenView),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Sent from another origin, or the session must be proven afresh",
+         body = ChangeRefusedView, content_type = "application/problem+json"),
         (status = 409, description = "A token of that name is held, or was", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "No expiry within a year, or a scope naming no declared repository", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn mint<S: Sessions, P, K: Tokens, Z, D: RepositoryDirectory>(
-    State(api): State<Shared<S, P, K, Z, D>>,
+pub async fn mint<S: Sessions, P, K: Tokens, Z: Authorisation, A: Audit, D: RepositoryDirectory>(
+    State(api): State<Shared<S, P, K, Z, A, D>>,
     headers: HeaderMap,
     Json(asked): Json<MintToken>,
 ) -> Response {
-    let caller = match api.caller(&headers).await {
-        Ok(caller) => caller,
+    let session = match api.held_session(&headers).await {
+        Ok(session) => session,
         Err(problem) => return problem.into_response(),
     };
     let request = match api.request(asked).await {
         Ok(request) => request,
         Err(problem) => return problem.into_response(),
     };
-    match application::mint_personal_token(&api.tokens, caller, request).await {
+    let minted = application::mint_personal_token(
+        &api.tokens,
+        &api.authorisation,
+        &api.audit,
+        &session,
+        request,
+    )
+    .await;
+    match minted {
         Ok(minted) => {
             let href = TOKEN.replace("{id}", &minted.token.id.to_string());
             answer_minted(&api, minted, Some(href)).await
@@ -374,8 +400,8 @@ pub async fn mint<S: Sessions, P, K: Tokens, Z, D: RepositoryDirectory>(
     }
 }
 
-async fn answer_minted<S: Sessions, P, K, Z, D: RepositoryDirectory>(
-    api: &TokensApi<S, P, K, Z, D>,
+async fn answer_minted<S: Sessions, P, K, Z, A, D: RepositoryDirectory>(
+    api: &TokensApi<S, P, K, Z, A, D>,
     minted: application::MintedToken,
     revoke_href: Option<String>,
 ) -> Response {
@@ -404,8 +430,8 @@ async fn answer_minted<S: Sessions, P, K, Z, D: RepositoryDirectory>(
         (status = 404, description = "No live token of the caller's has that id", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn revoke<S: Sessions, P, K: Tokens, Z, D: RepositoryDirectory>(
-    State(api): State<Shared<S, P, K, Z, D>>,
+pub async fn revoke<S: Sessions, P, K: Tokens, Z, A, D: RepositoryDirectory>(
+    State(api): State<Shared<S, P, K, Z, A, D>>,
     headers: HeaderMap,
     Path(id): Path<uuid::Uuid>,
 ) -> Response {
@@ -441,9 +467,10 @@ pub async fn list_service_accounts<
     P: Principals,
     K,
     Z: Authorisation,
+    A,
     D: RepositoryDirectory,
 >(
-    State(api): State<Shared<S, P, K, Z, D>>,
+    State(api): State<Shared<S, P, K, Z, A, D>>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match api.caller(&headers).await {
@@ -481,7 +508,8 @@ pub async fn list_service_accounts<
     responses(
         (status = 201, description = "Created"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "Not an install administrator", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Not an install administrator, or the session must be proven afresh",
+         body = ChangeRefusedView, content_type = "application/problem+json"),
         (status = 409, description = "The name is taken", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Not a valid name", body = Problem, content_type = "application/problem+json")
     )
@@ -491,14 +519,15 @@ pub async fn create_service_account<
     P: Principals,
     K,
     Z: Authorisation,
+    A: Audit,
     D: RepositoryDirectory,
 >(
-    State(api): State<Shared<S, P, K, Z, D>>,
+    State(api): State<Shared<S, P, K, Z, A, D>>,
     headers: HeaderMap,
     Json(asked): Json<CreateServiceAccount>,
 ) -> Response {
-    let caller = match api.caller(&headers).await {
-        Ok(caller) => caller,
+    let session = match api.held_session(&headers).await {
+        Ok(session) => session,
         Err(problem) => return problem.into_response(),
     };
     let Ok(name) = asked.name.parse::<PrincipalName>() else {
@@ -509,9 +538,15 @@ pub async fn create_service_account<
         )
         .into_response();
     };
-    match application::create_service_account(&api.principals, &api.authorisation, caller, &name)
-        .await
-    {
+    let created = application::create_service_account(
+        &api.principals,
+        &api.authorisation,
+        &api.audit,
+        &session,
+        &name,
+    )
+    .await;
+    match created {
         Ok(true) => StatusCode::CREATED.into_response(),
         Ok(false) => {
             Problem::new(StatusCode::CONFLICT, "name-taken", "That name is taken.").into_response()
@@ -529,7 +564,8 @@ pub async fn create_service_account<
     request_body = MintToken,
     responses(
         (status = 201, description = "Minted; the secret is shown this once", body = MintedTokenView),
-        (status = 403, description = "Not an install administrator", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Not an install administrator, or the session must be proven afresh",
+         body = ChangeRefusedView, content_type = "application/problem+json"),
         (status = 404, description = "No such service account", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "A token of that name is held, or was", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "No expiry within a year, or a scope naming no declared repository", body = Problem, content_type = "application/problem+json")
@@ -540,15 +576,16 @@ pub async fn mint_service_token<
     P: Principals,
     K: Tokens,
     Z: Authorisation,
+    A: Audit,
     D: RepositoryDirectory,
 >(
-    State(api): State<Shared<S, P, K, Z, D>>,
+    State(api): State<Shared<S, P, K, Z, A, D>>,
     headers: HeaderMap,
     Path(account): Path<String>,
     Json(asked): Json<MintToken>,
 ) -> Response {
-    let caller = match api.caller(&headers).await {
-        Ok(caller) => caller,
+    let session = match api.held_session(&headers).await {
+        Ok(session) => session,
         Err(problem) => return problem.into_response(),
     };
     let Some(account) = service_account(&account) else {
@@ -562,7 +599,8 @@ pub async fn mint_service_token<
         &api.principals,
         &api.tokens,
         &api.authorisation,
-        caller,
+        &api.audit,
+        &session,
         &account,
         request,
     )
@@ -612,9 +650,10 @@ pub async fn list_service_tokens<
     P: Principals,
     K: Tokens,
     Z: Authorisation,
+    A,
     D: RepositoryDirectory,
 >(
-    State(api): State<Shared<S, P, K, Z, D>>,
+    State(api): State<Shared<S, P, K, Z, A, D>>,
     headers: HeaderMap,
     Path(account): Path<String>,
 ) -> Response {
@@ -674,9 +713,10 @@ pub async fn revoke_service_token<
     P: Principals,
     K: Tokens,
     Z: Authorisation,
+    A,
     D: RepositoryDirectory,
 >(
-    State(api): State<Shared<S, P, K, Z, D>>,
+    State(api): State<Shared<S, P, K, Z, A, D>>,
     headers: HeaderMap,
     Path((account, id)): Path<(String, uuid::Uuid)>,
 ) -> Response {

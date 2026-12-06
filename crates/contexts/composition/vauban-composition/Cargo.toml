@@ -10,6 +10,9 @@ publish.workspace = true
 
 [dependencies]
 flate2 = "1"
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
 rusqlite = { version = "0.41", features = ["bundled"] }
 tar = "0.4"
 tempfile = "3"
@@ -17,10 +20,12 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util"] }
 tokio-util = { version = "0.7", features = ["io-util"] }
 vauban-ecosystem.workspace = true
+vauban-outbox.workspace = true
+vauban-registry.workspace = true
 vauban-storage.workspace = true
 vauban-telemetry.workspace = true
 zstd = "0.13"
 
 [dev-dependencies]
-serde_json.workspace = true
+uuid.workspace = true
 tokio = { workspace = true }
