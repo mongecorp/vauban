@@ -112,7 +112,7 @@ crate-rules:
 # SAD §10.4: OS package databases match their distribution's own tooling, image by image.
 golden-corpus corpus="target/golden-corpus":
     crates/contexts/composition/vauban-composition/tests/golden/fetch-corpus.sh {{ corpus }}
-    EXTRACTION_CORPUS={{ absolute_path(corpus) }} cargo test -p vauban-composition --test golden_corpus -- --ignored
+    EXTRACTION_CORPUS={{ absolute_path(corpus) }} cargo test -p vauban-composition --test it golden_corpus:: -- --ignored
 
 conformance:
     ./tests/conformance/run.sh
