@@ -1,4 +1,4 @@
-use vauban_composition::contract::Component;
+use vauban_composition::contract::{Component, PackageName};
 
 use super::{AdvisoryRange, PackageEcosystem, UpperBound};
 
@@ -92,6 +92,29 @@ fn major_minor(version: &str) -> String {
 
 /// The package's name as OSV writes it: `group:artifact` for Maven, `@scope/name` for npm, and a
 /// distribution binary's source package where composition knows it.
+/// The package an advisory's `(ecosystem, package)` key names, as purls name it; none for an
+/// ecosystem no comparator orders.
+pub fn package_named(ecosystem: &str, package: &str) -> Option<PackageName> {
+    let family = ecosystem.split(':').next().unwrap_or_default();
+    let (_, ordering, purl_type) = ECOSYSTEMS
+        .into_iter()
+        .find(|(name, _, _)| *name == family)?;
+    let (namespace, name) = match ordering {
+        PackageEcosystem::Npm if package.starts_with('@') => package
+            .split_once('/')
+            .map_or((None, package), |(scope, name)| (Some(scope), name)),
+        PackageEcosystem::Maven => package
+            .split_once(':')
+            .map_or((None, package), |(group, artifact)| (Some(group), artifact)),
+        _ => (None, package),
+    };
+    Some(PackageName {
+        purl_type: purl_type.to_owned(),
+        namespace: namespace.map(str::to_owned),
+        name: name.to_owned(),
+    })
+}
+
 fn package_name(ordering: PackageEcosystem, candidate: &Candidate) -> String {
     match (ordering, &candidate.namespace) {
         (PackageEcosystem::Maven, Some(group)) => format!("{group}:{}", candidate.name),

@@ -43,13 +43,18 @@ impl RangesByKey for PostgresAdvisoryRanges {
                     ecosystem: ecosystem.to_owned(),
                     package: package.to_owned(),
                     introduced: row.introduced,
-                    upper: match (row.fixed, row.last_affected) {
-                        (Some(fixed), _) => UpperBound::Fixed(fixed),
-                        (None, Some(last)) => UpperBound::LastAffected(last),
-                        (None, None) => UpperBound::Open,
-                    },
+                    upper: upper_bound(row.fixed, row.last_affected),
                 },
             })
             .collect())
+    }
+}
+
+/// A kept range's end: `fixed` where a fix is known, else the last version affected, else none.
+pub(super) fn upper_bound(fixed: Option<String>, last_affected: Option<String>) -> UpperBound {
+    match (fixed, last_affected) {
+        (Some(fixed), _) => UpperBound::Fixed(fixed),
+        (None, Some(last)) => UpperBound::LastAffected(last),
+        (None, None) => UpperBound::Open,
     }
 }
