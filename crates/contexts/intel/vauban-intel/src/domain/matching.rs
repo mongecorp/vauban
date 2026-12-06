@@ -100,7 +100,7 @@ pub fn package_named(ecosystem: &str, package: &str) -> Option<PackageName> {
         .into_iter()
         .find(|(name, _, _)| *name == family)?;
     let (namespace, name) = match ordering {
-        PackageEcosystem::Npm if package.starts_with('@') => package
+        PackageEcosystem::Npm => package
             .split_once('/')
             .map_or((None, package), |(scope, name)| (Some(scope), name)),
         PackageEcosystem::Maven => package
