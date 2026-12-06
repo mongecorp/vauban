@@ -272,9 +272,18 @@ mod tests {
         );
     }
 
-    /// Every field of every span opened, as `name=value`.
+    /// One `request` span's fields, as `name=value`.
     #[derive(Clone, Default)]
     struct SpanFields(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+    impl SpanFields {
+        fn joined(&self) -> String {
+            self.0
+                .lock()
+                .expect("no test thread panics holding the fields")
+                .join(" ")
+        }
+    }
 
     impl tracing::field::Visit for SpanFields {
         fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
@@ -285,24 +294,60 @@ mod tests {
         }
     }
 
-    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for SpanFields {
+    /// Every `request` span this test binary opens, captured by its one global subscriber.
+    #[derive(Clone, Default)]
+    struct RequestSpans(std::sync::Arc<std::sync::Mutex<Vec<SpanFields>>>);
+
+    impl RequestSpans {
+        fn installed() -> &'static Self {
+            use tracing_subscriber::layer::SubscriberExt;
+            static INSTALLED: std::sync::OnceLock<RequestSpans> = std::sync::OnceLock::new();
+            INSTALLED.get_or_init(|| {
+                let spans = Self::default();
+                tracing::subscriber::set_global_default(
+                    tracing_subscriber::registry().with(spans.clone()),
+                )
+                .expect("no other test of this binary sets the global subscriber");
+                spans
+            })
+        }
+
+        fn of_route(&self, route: &str) -> String {
+            let field = format!("route={route:?}");
+            self.0
+                .lock()
+                .expect("no test thread panics holding the spans")
+                .iter()
+                .map(SpanFields::joined)
+                .find(|fields| fields.split(' ').any(|recorded| recorded == field))
+                .unwrap_or_default()
+        }
+    }
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for RequestSpans {
         fn on_new_span(
             &self,
             attributes: &tracing::span::Attributes<'_>,
             _: &tracing::Id,
             _: tracing_subscriber::layer::Context<'_, S>,
         ) {
-            attributes.record(&mut self.clone());
+            if attributes.metadata().name() != "request" {
+                return;
+            }
+            let fields = SpanFields::default();
+            attributes.record(&mut fields.clone());
+            self.0
+                .lock()
+                .expect("no test thread panics holding the spans")
+                .push(fields);
         }
     }
 
     #[tokio::test]
     async fn a_request_span_names_the_route_never_the_path_asked_for() {
-        use tracing_subscriber::layer::SubscriberExt;
-        let fields = SpanFields::default();
-        let _subscriber =
-            tracing::subscriber::set_default(tracing_subscriber::registry().with(fields.clone()));
+        let spans = RequestSpans::installed();
         let routes = Router::new().route("/things/{name}", axum::routing::get(|| async { "" }));
+        tracing::callsite::rebuild_interest_cache();
 
         request_spans(routes)
             .oneshot(
@@ -314,7 +359,7 @@ mod tests {
             .await
             .expect("response");
 
-        let recorded = fields.0.lock().expect("fields").join(" ");
+        let recorded = spans.of_route("/things/{name}");
         assert!(recorded.contains("route=\"/things/{name}\""), "{recorded}");
         assert!(!recorded.contains("alice-secret"), "{recorded}");
     }
