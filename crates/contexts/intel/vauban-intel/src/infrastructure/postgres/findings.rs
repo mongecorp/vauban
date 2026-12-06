@@ -3,6 +3,7 @@
 use sqlx::PgPool;
 
 use crate::application::port::{Findings, MatchingError};
+use crate::contract::{ArtefactFindings, FindingsUnavailable, PublishedFinding};
 use crate::domain::Finding;
 
 pub struct PostgresFindings {
@@ -46,4 +47,20 @@ impl Findings for PostgresFindings {
 
 fn unavailable(error: sqlx::Error) -> MatchingError {
     MatchingError::Unavailable(Box::new(error))
+}
+
+impl ArtefactFindings for PostgresFindings {
+    async fn of(&self, digest: &str) -> Result<Vec<PublishedFinding>, FindingsUnavailable> {
+        sqlx::query_as!(
+            PublishedFinding,
+            r#"SELECT advisory_id AS advisory, feed, component_purl AS component, path,
+                      severity, fixed_version
+               FROM finding WHERE artefact_digest = $1
+               ORDER BY component_purl, path, feed, advisory_id"#,
+            digest,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| FindingsUnavailable(Box::new(error)))
+    }
 }
