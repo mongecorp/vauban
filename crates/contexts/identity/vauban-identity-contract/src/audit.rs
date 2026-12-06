@@ -34,6 +34,10 @@ pub enum AuditCode {
     TotpEnrolled,
     TotpRemoved,
     TotpRenamed,
+    WaiverExpired,
+    WaiverGranted,
+    WaiverRefused,
+    WaiverRevoked,
 }
 
 impl AuditCode {
@@ -66,6 +70,10 @@ impl AuditCode {
             Self::TotpEnrolled => "totp_enrolled",
             Self::TotpRemoved => "totp_removed",
             Self::TotpRenamed => "totp_renamed",
+            Self::WaiverExpired => "waiver_expired",
+            Self::WaiverGranted => "waiver_granted",
+            Self::WaiverRefused => "waiver_refused",
+            Self::WaiverRevoked => "waiver_revoked",
         }
     }
 }
@@ -77,6 +85,8 @@ pub struct AuditEvent {
     pub artefact: Option<Digest>,
     /// The principal acted on, for an event about one.
     pub principal: Option<PrincipalId>,
+    /// The waiver acted on, for an event about one.
+    pub waiver: Option<uuid::Uuid>,
 }
 
 /// The append-only record of who did what, on whose authority, and how it ended (VFR-23).
