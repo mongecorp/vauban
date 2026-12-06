@@ -60,7 +60,10 @@ use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, PullEnforcement, ReleasedArtefact, expiring_waivers,
     lapse_waivers, reevaluate_released,
 };
-use vauban_policy::infrastructure::http::{self as policy_http, DenialsApi, denials_router};
+use vauban_policy::infrastructure::http::{
+    self as policy_http, AdvisorySetChangesApi, DenialsApi, advisory_set_changes_router,
+    denials_router,
+};
 use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresPolicies, PostgresReevaluations, PostgresVerdictCache, PostgresWaivers,
 };
@@ -1069,6 +1072,13 @@ async fn web_session(
         .merge(session::second_factor_reset_router(reset))
         .merge(session::second_factor_policy_router(policy))
         .merge(denials_router(DenialsApi::new(
+            PostgresDenials::new(pool.clone()),
+            AuthorisedDenialAccess::new(authorisation()),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
+        .merge(advisory_set_changes_router(AdvisorySetChangesApi::new(
+            PostgresAdvisorySets::new(pool.clone()),
+            PostgresReevaluations::new(pool.clone()),
             PostgresDenials::new(pool.clone()),
             AuthorisedDenialAccess::new(authorisation()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),

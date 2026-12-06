@@ -4,6 +4,22 @@
  */
 
 export interface paths {
+    "/api/advisory-sets/{version}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["changes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/denials/{reference}": {
         parameters: {
             query?: never;
@@ -783,6 +799,19 @@ export interface components {
             password: string;
             secret: string;
         };
+        /** @description What an advisory set changed, and the released artefacts that became non-compliant under it. */
+        AdvisorySetChangesView: {
+            /** Format: int64 */
+            advisorySet: number;
+            /** @description Released artefacts only: every other verdict is judged when it is asked for. */
+            becameNonCompliant: components["schemas"]["BecameNonCompliantView"][];
+            changedAdvisories: components["schemas"]["ChangedAdvisoryView"][];
+            /**
+             * Format: int64
+             * @description The set committed before it: 0 before the first.
+             */
+            previous: number;
+        };
         /** @description A transition the server offers: the request that takes it. */
         Affordance: {
             /** @example /api/session */
@@ -790,10 +819,29 @@ export interface components {
             /** @example DELETE */
             method: string;
         };
+        BecameNonCompliantLinks: {
+            /** @description The refusal's permanent address. */
+            denial: components["schemas"]["Affordance"];
+        };
+        /** @description A released artefact refused under this set, where its latest earlier verdict did not refuse it. */
+        BecameNonCompliantView: {
+            artefactDigest: string;
+            links: components["schemas"]["BecameNonCompliantLinks"];
+            /** @example releases/app */
+            repository: string;
+            /** @example no-critical */
+            rule: string;
+        };
         /** @description Why a change to the caller's second factors was refused. */
         ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
         ChangeSecondFactorPolicy: {
             isRequired: boolean;
+        };
+        ChangedAdvisoryView: {
+            /** @example npm */
+            feed: string;
+            /** @example GHSA-0000-0000-0001 */
+            id: string;
         };
         CreateServiceAccount: {
             /** @example ci-releases */
@@ -1277,6 +1325,47 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    changes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The advisory set's version */
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the set changed, and what it did to released artefacts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvisorySetChangesView"];
+                };
+            };
+            /** @description No advisory set was committed under this version */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Advisory sets cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     read: {
         parameters: {
             query?: never;

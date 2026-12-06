@@ -1,3 +1,4 @@
+mod advisory_set_changes_api;
 mod artefact_judging;
 mod denial_reading;
 mod denials_api;

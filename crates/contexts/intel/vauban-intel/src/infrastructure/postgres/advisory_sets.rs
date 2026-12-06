@@ -8,7 +8,9 @@ use crate::application::port::{
     AdvisoryReference, AdvisorySetDeltas, AdvisorySets, AdvisorySetsError, ChangedAdvisories,
     FiledRange, MatchingError,
 };
-use crate::contract::{AdvisorySetUnavailable, CurrentAdvisorySet};
+use crate::contract::{
+    AdvisorySetChanges, AdvisorySetUnavailable, ChangedAdvisory, CurrentAdvisorySet, SetChanges,
+};
 use crate::domain::{Advisory, AdvisoryRange, UpperBound};
 
 pub struct PostgresAdvisorySets {
@@ -190,6 +192,35 @@ async fn insert_range(
     .await
     .map_err(unavailable)?;
     Ok(())
+}
+
+impl AdvisorySetChanges for PostgresAdvisorySets {
+    async fn of(&self, version: i64) -> Result<Option<SetChanges>, AdvisorySetUnavailable> {
+        let unreadable = |error: sqlx::Error| AdvisorySetUnavailable(Box::new(error));
+        let Some(previous) = sqlx::query_scalar!(
+            r#"SELECT (SELECT coalesce(max(earlier.version), 0) FROM advisory_set AS earlier
+                       WHERE earlier.committed_at IS NOT NULL AND earlier.version < set.version)
+                      AS "previous!"
+               FROM advisory_set AS set
+               WHERE set.version = $1 AND set.committed_at IS NOT NULL"#,
+            version,
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unreadable)?
+        else {
+            return Ok(None);
+        };
+        let changed = sqlx::query_as!(
+            ChangedAdvisory,
+            "SELECT feed, id FROM advisory WHERE changed_in_set = $1 ORDER BY feed, id",
+            version,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        Ok(Some(SetChanges { previous, changed }))
+    }
 }
 
 impl AdvisorySetDeltas for PostgresAdvisorySets {

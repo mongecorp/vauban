@@ -13,6 +13,58 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/advisory-sets/{version}/changes": {
+      "get": {
+        "tags": [
+          "advisory-sets"
+        ],
+        "operationId": "changes",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "description": "The advisory set's version",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the set changed, and what it did to released artefacts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdvisorySetChangesView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No advisory set was committed under this version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Advisory sets cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/denials/{reference}": {
       "get": {
         "tags": [
@@ -3331,6 +3383,40 @@
           }
         }
       },
+      "AdvisorySetChangesView": {
+        "type": "object",
+        "description": "What an advisory set changed, and the released artefacts that became non-compliant under it.",
+        "required": [
+          "advisorySet",
+          "previous",
+          "changedAdvisories",
+          "becameNonCompliant"
+        ],
+        "properties": {
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "becameNonCompliant": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BecameNonCompliantView"
+            },
+            "description": "Released artefacts only: every other verdict is judged when it is asked for."
+          },
+          "changedAdvisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChangedAdvisoryView"
+            }
+          },
+          "previous": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The set committed before it: 0 before the first."
+          }
+        }
+      },
       "Affordance": {
         "type": "object",
         "description": "A transition the server offers: the request that takes it.",
@@ -3346,6 +3432,44 @@
           "method": {
             "type": "string",
             "example": "DELETE"
+          }
+        }
+      },
+      "BecameNonCompliantLinks": {
+        "type": "object",
+        "required": [
+          "denial"
+        ],
+        "properties": {
+          "denial": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "The refusal's permanent address."
+          }
+        }
+      },
+      "BecameNonCompliantView": {
+        "type": "object",
+        "description": "A released artefact refused under this set, where its latest earlier verdict did not refuse it.",
+        "required": [
+          "repository",
+          "artefactDigest",
+          "rule",
+          "links"
+        ],
+        "properties": {
+          "artefactDigest": {
+            "type": "string"
+          },
+          "links": {
+            "$ref": "#/components/schemas/BecameNonCompliantLinks"
+          },
+          "repository": {
+            "type": "string",
+            "example": "releases/app"
+          },
+          "rule": {
+            "type": "string",
+            "example": "no-critical"
           }
         }
       },
@@ -3368,6 +3492,23 @@
         "properties": {
           "isRequired": {
             "type": "boolean"
+          }
+        }
+      },
+      "ChangedAdvisoryView": {
+        "type": "object",
+        "required": [
+          "feed",
+          "id"
+        ],
+        "properties": {
+          "feed": {
+            "type": "string",
+            "example": "npm"
+          },
+          "id": {
+            "type": "string",
+            "example": "GHSA-0000-0000-0001"
           }
         }
       },
@@ -4873,6 +5014,10 @@
     {
       "name": "denials",
       "description": "A refusal's permanent address: the rule, the finding and who set the rule."
+    },
+    {
+      "name": "advisory-sets",
+      "description": "What an advisory set changed, and what it did to released artefacts."
     },
     {
       "name": "promotions",

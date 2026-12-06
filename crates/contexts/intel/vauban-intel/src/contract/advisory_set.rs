@@ -13,6 +13,29 @@ pub trait CurrentAdvisorySet: Send + Sync {
     ) -> impl Future<Output = Result<Option<OffsetDateTime>, AdvisorySetUnavailable>> + Send;
 }
 
+/// What a committed advisory set changed, as other contexts read it.
+pub trait AdvisorySetChanges: Send + Sync {
+    /// `None` for a set never committed.
+    fn of(
+        &self,
+        version: i64,
+    ) -> impl Future<Output = Result<Option<SetChanges>, AdvisorySetUnavailable>> + Send;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetChanges {
+    /// The set committed before it: 0 before the first.
+    pub previous: i64,
+    /// The advisories it added or changed that no later set changed again.
+    pub changed: Vec<ChangedAdvisory>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangedAdvisory {
+    pub feed: String,
+    pub id: String,
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("the advisory set is unavailable: {0}")]
 pub struct AdvisorySetUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);

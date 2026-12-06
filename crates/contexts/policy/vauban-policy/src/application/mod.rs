@@ -1,3 +1,4 @@
+mod advisory_set_report;
 mod artefact_judging;
 mod denial_reading;
 mod policy_text;
@@ -7,6 +8,9 @@ mod released_reevaluation;
 mod verdict_keys;
 mod waivers;
 
+pub use advisory_set_report::{
+    AdvisorySetReport, AdvisorySetReportError, BecameNonCompliantArtefact, report_advisory_set,
+};
 pub use artefact_judging::{ArtefactJudging, JudgingError};
 pub use denial_reading::{ReadDenialError, read_denial};
 pub use policy_text::{ImportError, export_policy, import_policy};
