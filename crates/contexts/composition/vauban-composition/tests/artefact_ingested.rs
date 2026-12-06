@@ -15,7 +15,7 @@ use support::{
 use vauban_composition::application::port::{CompositionRecords, ExtractComposition};
 use vauban_composition::contract::{
     ArtefactCompositions, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED, COMPOSITION_UNDETERMINED,
-    CompositionQuality, UnknownReason,
+    CompositionQuality, Licence, UnknownReason,
 };
 use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
 use vauban_composition::infrastructure::{
@@ -371,5 +371,31 @@ async fn a_composition_recorded_after_another_fact_bumps_the_facts_version_past_
             .await
             .expect("readable"),
         4
+    );
+}
+
+#[tokio::test]
+async fn a_component_first_recorded_undetermined_takes_the_licence_a_later_artefact_declares() {
+    let pool = pool().await;
+    let package = format!("zlib-{}", uuid::Uuid::now_v7().simple());
+    let undeclared = format!("P:{package}\nV:1.3.1-r2\n");
+    let declared = format!("P:{package}\nV:1.3.1-r2\nL:Zlib\n");
+    let first = pushed_image(&[layer(&[Entry::File(
+        "lib/apk/db/installed",
+        undeclared.as_bytes(),
+    )])]);
+    let later = pushed_image(&[layer(&[Entry::File(
+        "lib/apk/db/installed",
+        declared.as_bytes(),
+    )])]);
+    deliver(&first, &pool).await;
+    deliver(&later, &pool).await;
+    let occurrences = compositions(&pool)
+        .occurrences(&first.digest)
+        .await
+        .expect("readable");
+    assert_eq!(
+        occurrences[0].component.licence,
+        Licence::Expression("Zlib".to_owned())
     );
 }

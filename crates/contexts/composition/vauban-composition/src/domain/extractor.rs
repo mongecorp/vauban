@@ -67,7 +67,7 @@ fn compose(
     .into_iter()
     .flatten()
     .collect();
-    if readings.is_empty() && databases.executables().next().is_none() {
+    if readings.is_empty() && databases.readings().next().is_none() {
         return Composition::unknown(UnknownReason::NoPackageDatabase);
     }
     let distribution = databases
@@ -78,13 +78,16 @@ fn compose(
     if let Some(reason) = readings.iter().find_map(unreadable_database) {
         return Composition::unknown(reason);
     }
-    let executables = databases.executables().cloned();
-    for reading in readings.into_iter().chain(executables) {
+    let from_databases = readings.into_iter().map(|reading| (None, reading));
+    let from_files = databases
+        .readings()
+        .map(|(layer, reading)| (Some(layer), reading.clone()));
+    for (file_layer, reading) in from_databases.chain(from_files) {
         reasons.extend(reading.unreadable);
         occurrences.extend(reading.packages.into_iter().map(|(path, package)| {
-            let layer = databases
-                .layer_of(&path)
-                .expect("a package is read from a database file a layer wrote");
+            let layer = file_layer
+                .or_else(|| databases.layer_of(&path))
+                .expect("a package is read from a file a layer wrote");
             Occurrence {
                 component: Component::of(package, distribution.as_ref()),
                 layer: layers[layer].clone(),
