@@ -9,6 +9,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use tokio::signal::unix::{SignalKind, signal};
+use vauban_composition::contract::COMPONENTS_EXTRACTED;
 use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
 use vauban_composition::infrastructure::{
     ArtefactIngestedHandler, PostgresCompositionRecords, StoredImageManifests,
@@ -43,10 +44,13 @@ use vauban_identity::infrastructure::postgres::{
 };
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
-use vauban_intel::application::{feed_age, sync_advisories};
+use vauban_intel::application::{ArtefactMatching, feed_age, sync_advisories};
+use vauban_intel::infrastructure::components_extracted::ComponentsExtractedHandler;
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
-use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
+use vauban_intel::infrastructure::postgres::{
+    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings,
+};
 use vauban_outbox::Worker;
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
@@ -526,8 +530,17 @@ async fn work(
         pool.clone(),
         extraction.limits(),
     );
+    let matching = ArtefactMatching {
+        compositions: PostgresCompositionRecords::new(pool.clone()),
+        ranges: PostgresAdvisoryRanges::new(pool.clone()),
+        findings: PostgresFindings::new(pool.clone()),
+    };
     let worker = Worker::new(pool.clone(), DELIVERY_LEASE)
-        .handle(ARTEFACT_INGESTED, ArtefactIngestedHandler::new(composer));
+        .handle(ARTEFACT_INGESTED, ArtefactIngestedHandler::new(composer))
+        .handle(
+            COMPONENTS_EXTRACTED,
+            ComponentsExtractedHandler::new(matching),
+        );
     let backlog = Arc::new(Mutex::new(observed_samples(&pool).await?));
     let listener = tokio::net::TcpListener::bind(listen).await?;
     let stopping = termination();

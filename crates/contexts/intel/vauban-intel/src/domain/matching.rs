@@ -1,0 +1,105 @@
+use vauban_composition::contract::Component;
+
+use super::{AdvisoryRange, PackageEcosystem, UpperBound};
+
+/// A component as candidate selection returns it: its purl's parts, the release from `distro`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Candidate {
+    pub purl_type: String,
+    pub namespace: Option<String>,
+    pub name: String,
+    /// As the ecosystem compares it, epoch included.
+    pub version: String,
+    /// `<distribution>-<VERSION_ID>`, as the purl's `distro` qualifier reads.
+    pub distro: Option<String>,
+}
+
+/// The ecosystems a comparator orders: OSV's family name, its ordering, the purl type.
+const ECOSYSTEMS: [(&str, PackageEcosystem, &str); 4] = [
+    ("Debian", PackageEcosystem::Debian, "deb"),
+    ("Alpine", PackageEcosystem::Alpine, "apk"),
+    ("npm", PackageEcosystem::Npm, "npm"),
+    ("Maven", PackageEcosystem::Maven, "maven"),
+];
+
+impl From<&Component> for Candidate {
+    fn from(component: &Component) -> Self {
+        Self {
+            purl_type: component.purl_type.clone(),
+            namespace: component.namespace.clone(),
+            name: component.name.clone(),
+            version: component.version.clone(),
+            distro: qualifier(&component.purl, "distro"),
+        }
+    }
+}
+
+impl Candidate {
+    /// The `(ecosystem, package)` its advisory ranges are filed under, as OSV names them.
+    pub fn advisory_key(&self) -> Option<(String, String)> {
+        let (family, ordering, _) = ECOSYSTEMS
+            .into_iter()
+            .find(|(_, _, purl_type)| *purl_type == self.purl_type)?;
+        let ecosystem = match ordering {
+            PackageEcosystem::Debian => format!("{family}:{}", self.release()?),
+            PackageEcosystem::Alpine => format!("{family}:v{}", major_minor(self.release()?)),
+            _ => family.to_owned(),
+        };
+        Some((ecosystem, package_name(ordering, self)))
+    }
+
+    fn release(&self) -> Option<&str> {
+        let (_, version) = self.distro.as_deref()?.split_once('-')?;
+        Some(version)
+    }
+}
+
+impl AdvisoryRange {
+    /// Range containment, per ecosystem: never decided on the characters alone.
+    pub fn affects(&self, candidate: &Candidate) -> bool {
+        let family = self.ecosystem.split(':').next().unwrap_or_default();
+        let Some((_, ordering, _)) = ECOSYSTEMS.into_iter().find(|(name, _, _)| *name == family)
+        else {
+            return false;
+        };
+        candidate
+            .advisory_key()
+            .is_some_and(|(ecosystem, package)| {
+                ecosystem == self.ecosystem && package == self.package
+            })
+            && self.contains(ordering, &candidate.version)
+    }
+
+    fn contains(&self, ordering: PackageEcosystem, version: &str) -> bool {
+        let is_introduced =
+            self.introduced == "0" || ordering.compare_versions(version, &self.introduced).is_ge();
+        let is_before_the_end = match &self.upper {
+            UpperBound::Fixed(fixed) => ordering.compare_versions(version, fixed).is_lt(),
+            UpperBound::LastAffected(last) => ordering.compare_versions(version, last).is_le(),
+            UpperBound::Open => true,
+        };
+        is_introduced && is_before_the_end
+    }
+}
+
+/// Alpine names a release `v<major>.<minor>`; its os-release says `3.19.1`.
+fn major_minor(version: &str) -> String {
+    version.splitn(3, '.').take(2).collect::<Vec<_>>().join(".")
+}
+
+/// The package's name as OSV writes it: `group:artifact` for Maven, `@scope/name` for npm.
+fn package_name(ordering: PackageEcosystem, candidate: &Candidate) -> String {
+    match (ordering, &candidate.namespace) {
+        (PackageEcosystem::Maven, Some(group)) => format!("{group}:{}", candidate.name),
+        (PackageEcosystem::Npm, Some(scope)) => format!("{scope}/{}", candidate.name),
+        _ => candidate.name.clone(),
+    }
+}
+
+fn qualifier(purl: &str, key: &str) -> Option<String> {
+    let (_, qualifiers) = purl.split_once('?')?;
+    qualifiers
+        .split('&')
+        .find_map(|pair| pair.strip_prefix(key)?.strip_prefix('='))
+        .map(str::to_owned)
+}
