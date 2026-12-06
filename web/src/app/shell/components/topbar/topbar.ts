@@ -69,12 +69,15 @@ import { Trail } from '../trail/trail';
         </button>
         <ng-template #principalMenu>
           <hlm-dropdown-menu class="min-w-40">
+            @if (signedIn.affordances.tokens) {
+              <a hlmDropdownMenuItem routerLink="/supply/settings/tokens">Get set up</a>
+            }
             @if (signedIn.affordances.secondFactors) {
               <a hlmDropdownMenuItem routerLink="/supply/settings/second-factors">
                 Your second factors
               </a>
-              <hlm-dropdown-menu-separator />
             }
+            <hlm-dropdown-menu-separator />
             <button hlmDropdownMenuItem type="button" (click)="signOut()">Sign out</button>
           </hlm-dropdown-menu>
         </ng-template>
