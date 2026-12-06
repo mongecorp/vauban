@@ -137,7 +137,8 @@ traced() {
 }
 
 configured "$DATABASE_URL" "$VAUBAN_MIGRATION_DATABASE_URL" "$VAUBAN_AUDIT_DATABASE_URL" \
-  "$VAUBAN_S3_ENDPOINT" "http://127.0.0.1:${EGRESS_PORT}" >"$traces/configured"
+  "$VAUBAN_S3_ENDPOINT" "http://127.0.0.1:${EGRESS_PORT}" ${VAUBAN_ADVISORY_SOURCE:+"$VAUBAN_ADVISORY_SOURCE"} \
+  >"$traces/configured"
 nameservers >"$traces/nameservers"
 
 traced migrate ./target/debug/vauban migrate >/dev/null
