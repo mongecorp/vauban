@@ -68,12 +68,10 @@ impl Worker {
         }
     }
 
+    /// A topic has one consumer: registering a second is a wiring mistake, refused at startup.
     pub fn handle(mut self, topic: &str, handler: impl Handler + 'static) -> Self {
-        let replaced = self.handlers.insert(topic.to_owned(), Arc::new(handler));
-        assert!(
-            replaced.is_none(),
-            "one handler per topic: `{topic}` already has one"
-        );
+        let previous = self.handlers.insert(topic.to_owned(), Arc::new(handler));
+        assert!(previous.is_none(), "topic `{topic}` already has a handler");
         self
     }
 

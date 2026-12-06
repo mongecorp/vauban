@@ -236,10 +236,10 @@ async fn delivers_again_the_event_of_a_worker_that_died_once_its_lease_ends() {
 }
 
 #[tokio::test]
-#[should_panic(expected = "one handler per topic")]
-async fn refuses_a_second_handler_for_a_topic_it_already_delivers() {
+#[should_panic(expected = "already has a handler")]
+async fn a_topic_takes_one_handler_and_a_second_registration_fails_at_startup() {
     let topic = unique_topic();
-    Worker::new(pool().await, LEASE)
+    let _ = Worker::new(pool().await, LEASE)
         .handle(&topic, Recording::default())
         .handle(&topic, Recording::default());
 }
