@@ -35,13 +35,13 @@ impl<D, A, S> DenialsApi<D, A, S> {
     }
 }
 
-/// A transition the client may follow, as the server declares it.
+/// A transition the server offers: the request that takes it.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Affordance {
-    #[schema(example = "GET")]
-    method: &'static str,
-    #[schema(example = "/api/denials/dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6")]
-    href: String,
+    #[schema(example = "DELETE")]
+    pub method: &'static str,
+    #[schema(example = "/api/session")]
+    pub href: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -96,19 +96,19 @@ impl From<Denial> for DenialView {
     }
 }
 
-/// RFC 9457 problem details.
+/// An RFC 9457 problem: a stable `type`, and a `detail` a person can read.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Problem {
     #[serde(rename = "type")]
-    #[schema(example = "urn:vauban:problem:denial-unknown")]
-    kind: &'static str,
-    detail: &'static str,
-    status: u16,
+    #[schema(example = "urn:vauban:problem:session-required")]
+    pub kind: String,
+    pub detail: &'static str,
+    pub status: u16,
 }
 
 fn problem(status: StatusCode, kind: &'static str, detail: &'static str) -> Response {
     let body = Problem {
-        kind,
+        kind: kind.to_owned(),
         detail,
         status: status.as_u16(),
     };
