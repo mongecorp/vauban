@@ -14,8 +14,11 @@ serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["time"] }
+tracing.workspace = true
 uuid.workspace = true
 vauban-telemetry.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true }
+tracing.workspace = true
+tracing-subscriber.workspace = true
