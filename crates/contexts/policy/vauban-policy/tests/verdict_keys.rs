@@ -47,6 +47,9 @@ impl CurrentAdvisorySet for AdvisorySet {
             Err(AdvisorySetUnavailable("down".into()))
         }
     }
+    async fn refreshed_at(&self) -> Result<Option<OffsetDateTime>, AdvisorySetUnavailable> {
+        unreachable!("{NEVER}")
+    }
 }
 
 struct Versions;
