@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE outbox_delivery SET available_at = now() + make_interval(secs => $4), failure = $5\n             WHERE event_id = $1 AND subscriber = $2 AND attempts = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int4",
+        "Float8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a6029d13b34d3873f8d43a1e70f666a335d125f3d5b5d864aa0d58d6a4780ccb"
+}
