@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.quality,\n                    (SELECT s.supplier FROM supplied_sbom s WHERE s.artefact_digest = c.artefact_digest\n                     ORDER BY s.recorded_at, s.sbom_digest LIMIT 1) AS supplier\n             FROM artefact_composition c WHERE c.artefact_digest = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "quality",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact_composition",
+            "name": "quality"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "supplier",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "282b722609d4242e64f52b4d7e8ab69be874f9c103036bd4532fa9a3a32996a4"
+}

@@ -120,7 +120,7 @@ provider-journey:
 airgap-test:
     ./tests/airgap/run.sh
 
-# The durable store's suite against one S3 implementation: rustfs, or external (VAUBAN_TEST_S3_*).
+# The durable store's suite against one S3 implementation: rustfs, ceph, or external (VAUBAN_TEST_S3_*).
 s3-compat implementation:
     ./tests/s3-compat/run.sh {{ implementation }}
 
