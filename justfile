@@ -282,7 +282,11 @@ promote tag chart_version: release-test
     {{ just_executable() }} attest-provenance "$chart"
     {{ just_executable() }} release-verify "$chart"
 
-ci: lint licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey conformance enforcement airgap-test
+ci: (disk "before") lint licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after")
+
+# The disk in use and the build output's share of it, for reading CI's peak from its log (#153).
+disk moment:
+    @echo "── disk {{ moment }}: $(df -h --output=used,avail / | tail -1 | xargs) used/free; target $(du -sh target 2>/dev/null | cut -f1 || echo 0)"
 
 # ── development ──────────────────────────────────────────────────────────────
 hooks:
