@@ -631,3 +631,39 @@ fn an_instrument_with_skip_all_records_none() {
         .expect("parsable source");
     assert!(instrumentation_recording_arguments(&parsed).is_empty());
 }
+
+/// Each `.rs` file directly under a crate's `tests/` links a test binary of its own.
+fn integration_tests_outside_one_binary(root: &Path) -> Vec<String> {
+    WalkDir::new(root.join("crates"))
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry.file_type().is_file())
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|extension| extension == "rs")
+        })
+        .filter(|entry| {
+            entry
+                .path()
+                .parent()
+                .is_some_and(|directory| directory.ends_with("tests"))
+        })
+        .map(|entry| {
+            format!(
+                "{}: an integration test lives under tests/it/, one binary per crate",
+                entry
+                    .path()
+                    .strip_prefix(root)
+                    .unwrap_or(entry.path())
+                    .display()
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn integration_tests_link_one_binary_per_crate() {
+    report(integration_tests_outside_one_binary(&workspace_root()));
+}
