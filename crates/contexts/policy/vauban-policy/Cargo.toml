@@ -12,14 +12,14 @@ publish.workspace = true
 serde.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
-time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
+time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
 toml = "0.9"
 uuid.workspace = true
 vauban-composition.workspace = true
 vauban-intel.workspace = true
 vauban-identity-contract.workspace = true
 vauban-telemetry.workspace = true
+spdx = "0.13"
 
 [dev-dependencies]
-time = { version = "0.3", features = ["macros"] }
 tokio = { workspace = true }

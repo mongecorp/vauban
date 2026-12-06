@@ -11,6 +11,7 @@ fn rule(id: &str, rule: Rule) -> AuthoredRule {
         rule,
         author: "alice".to_owned(),
         modified_at: ALICE_AT,
+        disabled_for: vec![],
     }
 }
 
@@ -63,6 +64,7 @@ fn importing_a_changed_rule_makes_the_importer_its_author() {
             },
             author: "bob".to_owned(),
             modified_at: BOB_AT,
+            disabled_for: vec![],
         }
     );
 }
@@ -120,4 +122,20 @@ fn refuses_two_rules_under_one_identifier() {
         imported_by_bob(&text),
         Err(InvalidPolicy::DuplicateRule(id)) if id == "worst-findings"
     ));
+}
+
+#[test]
+fn disabling_a_rule_for_a_repository_is_a_change_signed_by_the_importer() {
+    let text = policy().to_text().replace(
+        "id = \"signed\"",
+        "id = \"signed\"\ndisabled_for = [\"team/sandbox\"]",
+    );
+    let imported = imported_by_bob(&text).unwrap();
+    assert_eq!(
+        (
+            imported.rules()[1].author.as_str(),
+            &imported.rules()[1].disabled_for
+        ),
+        ("bob", &vec!["team/sandbox".to_owned()])
+    );
 }

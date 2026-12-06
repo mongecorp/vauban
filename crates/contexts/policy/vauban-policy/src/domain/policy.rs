@@ -13,6 +13,9 @@ pub struct AuthoredRule {
     pub author: String,
     #[serde(with = "time::serde::rfc3339")]
     pub modified_at: OffsetDateTime,
+    /// Repositories that do not inherit the rule.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_for: Vec<String>,
     pub rule: Rule,
 }
 
@@ -21,6 +24,25 @@ pub struct AuthoredRule {
 pub struct Policy {
     rules: Vec<AuthoredRule>,
 }
+
+/// Unknown composition is refused until an operator decides otherwise.
+impl Default for Policy {
+    fn default() -> Self {
+        Self {
+            rules: vec![AuthoredRule {
+                id: "known-composition".to_owned(),
+                author: "vauban".to_owned(),
+                modified_at: DEFAULT_POLICY_WRITTEN_AT,
+                disabled_for: vec![],
+                rule: Rule::CompositionQuality {
+                    refuses_partial: false,
+                },
+            }],
+        }
+    }
+}
+
+const DEFAULT_POLICY_WRITTEN_AT: OffsetDateTime = time::macros::datetime!(2026-12-05 00:00 UTC);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum InvalidPolicy {
@@ -49,6 +71,22 @@ impl Policy {
         &self.rules
     }
 
+    /// The rules `repository` inherits.
+    pub fn for_repository(&self, repository: &str) -> Self {
+        let rules = self
+            .rules
+            .iter()
+            .filter(|rule| {
+                !rule
+                    .disabled_for
+                    .iter()
+                    .any(|disabled| disabled == repository)
+            })
+            .cloned()
+            .collect();
+        Self { rules }
+    }
+
     pub fn to_text(&self) -> String {
         let text = PolicyText {
             rules: self.rules.clone(),
@@ -63,10 +101,7 @@ impl Policy {
         importer: &str,
         at: OffsetDateTime,
     ) -> Result<Self, InvalidPolicy> {
-        let text: PolicyText =
-            toml::from_str(text).map_err(|error| InvalidPolicy::Unreadable(error.to_string()))?;
-        let rules = text
-            .rules
+        let rules = rules_of(text)?
             .into_iter()
             .map(|imported| self.authored(imported, importer, at))
             .collect();
@@ -75,7 +110,12 @@ impl Policy {
 
     fn authored(&self, imported: AuthoredRule, importer: &str, at: OffsetDateTime) -> AuthoredRule {
         match self.rules.iter().find(|rule| rule.id == imported.id) {
-            Some(current) if current.rule == imported.rule => current.clone(),
+            Some(current)
+                if current.rule == imported.rule
+                    && current.disabled_for == imported.disabled_for =>
+            {
+                current.clone()
+            }
             _ => AuthoredRule {
                 author: importer.to_owned(),
                 modified_at: at,
@@ -83,4 +123,10 @@ impl Policy {
             },
         }
     }
+}
+
+fn rules_of(text: &str) -> Result<Vec<AuthoredRule>, InvalidPolicy> {
+    let text: PolicyText =
+        toml::from_str(text).map_err(|error| InvalidPolicy::Unreadable(error.to_string()))?;
+    Ok(text.rules)
 }
