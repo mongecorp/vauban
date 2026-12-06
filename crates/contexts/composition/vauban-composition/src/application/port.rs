@@ -1,10 +1,10 @@
 use std::future::Future;
 use std::io;
 
-use vauban_registry::contract::ArtefactIngested;
+use vauban_registry::contract::{ArtefactIngested, AttachError};
 use vauban_storage::contract::{Digest, DigestError};
 
-use crate::contract::Limit;
+use crate::contract::{Limit, ReadModelError};
 use crate::domain::{Composition, PackageDatabases};
 
 /// Composes an ingested artefact and records the outcome, once however often it is delivered.
@@ -26,6 +26,28 @@ pub enum CompositionFailure {
     Extraction(#[from] ExtractionError),
     #[error(transparent)]
     Records(#[from] RecordsError),
+}
+
+/// Attaches an artefact's canonical SBOM to it as a referrer in `repository` (VFR-7, D-18).
+pub trait AttachSbom: Send + Sync {
+    fn attach(
+        &self,
+        repository: &str,
+        digest: &str,
+    ) -> impl Future<Output = Result<(), SbomFailure>> + Send;
+}
+
+/// The SBOM could not be attached now; the delivery is retried.
+#[derive(Debug, thiserror::Error)]
+pub enum SbomFailure {
+    #[error("the recorded digest is not one: {0}")]
+    NotADigest(#[from] DigestError),
+    #[error("{0} has no recorded composition")]
+    NotRecorded(String),
+    #[error(transparent)]
+    ReadModel(#[from] ReadModelError),
+    #[error(transparent)]
+    Attach(#[from] AttachError),
 }
 
 /// Reads a pushed manifest for the layers of the image it describes.

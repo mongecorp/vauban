@@ -9,11 +9,11 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use tokio::signal::unix::{SignalKind, signal};
-use vauban_composition::contract::COMPONENTS_EXTRACTED;
-use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
+use vauban_composition::contract::{COMPONENTS_EXTRACTED, COMPOSITION_RECORDED};
+use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
 use vauban_composition::infrastructure::{
-    ArtefactIngestedHandler, PostgresCompositionRecords, StoredImageManifests,
-    StoredLayerTraversal, TemporaryRpmSqlite,
+    ArtefactIngestedHandler, CompositionRecordedHandler, PostgresCompositionRecords,
+    StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
 };
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
@@ -54,7 +54,7 @@ use vauban_intel::infrastructure::postgres::{
 use vauban_outbox::Worker;
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
-use vauban_registry::application::{apply_retention, declare_repositories};
+use vauban_registry::application::{ReferrerAttachment, apply_retention, declare_repositories};
 use vauban_registry::contract::ARTEFACT_INGESTED;
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
@@ -525,11 +525,8 @@ async fn work(
     extraction: ExtractionSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
-    let composer = composer(
-        Arc::new(durable.store()?),
-        pool.clone(),
-        extraction.limits(),
-    );
+    let custody = Arc::new(Custody::new(durable.store()?, pool.clone()));
+    let composer = composer(custody.clone(), pool.clone(), extraction.limits());
     let matching = ArtefactMatching {
         compositions: PostgresCompositionRecords::new(pool.clone()),
         ranges: PostgresAdvisoryRanges::new(pool.clone()),
@@ -540,6 +537,10 @@ async fn work(
         .handle(
             COMPONENTS_EXTRACTED,
             ComponentsExtractedHandler::new(matching),
+        )
+        .handle(
+            COMPOSITION_RECORDED,
+            CompositionRecordedHandler::new(sbom_attachment(custody, pool.clone())),
         );
     let backlog = Arc::new(Mutex::new(observed_samples(&pool).await?));
     let listener = tokio::net::TcpListener::bind(listen).await?;
@@ -559,14 +560,17 @@ async fn work(
     Ok(())
 }
 
+/// The S3 durable store, with every blob it holds recorded for reference counting.
+type DurableStore = Custody<S3BlobStore>;
+
 /// Composition's reaction to an ingested artefact: its layers, read from the durable store.
 fn composer(
-    store: Arc<S3BlobStore>,
+    store: Arc<DurableStore>,
     pool: PgPool,
     limits: TraversalLimits,
 ) -> Composer<
-    StoredImageManifests<S3BlobStore>,
-    Extractor<StoredLayerTraversal<S3BlobStore>, TemporaryRpmSqlite>,
+    StoredImageManifests<DurableStore>,
+    Extractor<StoredLayerTraversal<DurableStore>, TemporaryRpmSqlite>,
     PostgresCompositionRecords,
 > {
     let traversal = StoredLayerTraversal::new(store.clone(), limits);
@@ -574,6 +578,18 @@ fn composer(
         StoredImageManifests::new(store),
         Extractor::new(traversal, TemporaryRpmSqlite),
         PostgresCompositionRecords::new(pool),
+    )
+}
+
+/// Composition's reaction to its own outcome: the canonical SBOM, attached through the registry.
+fn sbom_attachment(
+    custody: Arc<DurableStore>,
+    pool: PgPool,
+) -> SbomAttachment<PostgresCompositionRecords, ReferrerAttachment<PostgresManifests, DurableStore>>
+{
+    SbomAttachment::new(
+        PostgresCompositionRecords::new(pool.clone()),
+        ReferrerAttachment::new(PostgresManifests::new(pool), custody),
     )
 }
 
