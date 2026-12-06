@@ -14,6 +14,7 @@ mod reading;
 mod rpm;
 mod rust_audit;
 mod sbom;
+mod sbom_attachment;
 mod traversal_limits;
 
 pub use component::{Component, Package, PackageType};
@@ -26,4 +27,5 @@ pub use layer_entry::{EscapesRoot, LayerEntry};
 pub use package_databases::PackageDatabases;
 pub use reading::Reading;
 pub use sbom::Sbom;
+pub use sbom_attachment::SbomAttachment;
 pub use traversal_limits::TraversalLimits;
