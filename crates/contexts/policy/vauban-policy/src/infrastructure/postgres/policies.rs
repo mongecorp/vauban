@@ -30,6 +30,14 @@ impl Policies for PostgresPolicies {
         Ok((kept.version, policy))
     }
 
+    async fn current_version(&self) -> Result<i64, PoliciesError> {
+        let version = sqlx::query_scalar!("SELECT max(version) FROM policy")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(version.unwrap_or(0))
+    }
+
     async fn supersede(&self, superseded: i64, policy: &Policy) -> Result<i64, PoliciesError> {
         let version = superseded + 1;
         let inserted = sqlx::query!(

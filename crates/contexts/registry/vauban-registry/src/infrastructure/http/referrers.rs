@@ -7,6 +7,8 @@ use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use vauban_storage::contract::Digest;
 
+use vauban_policy_contract::Enforcement;
+
 use super::error::OciError;
 use super::{Oci, Who};
 use crate::application::port::{Manifests, Repositories, RepositoryAccess};
@@ -14,8 +16,15 @@ use crate::domain::Referrer;
 
 const OCI_INDEX: &str = "application/vnd.oci.image.index.v1+json";
 
-pub(super) async fn list<R: Repositories, M: Manifests, S, T, G: RepositoryAccess>(
-    oci: &Oci<R, M, S, T, G>,
+pub(super) async fn list<
+    R: Repositories,
+    M: Manifests,
+    S,
+    T,
+    G: RepositoryAccess,
+    E: Enforcement,
+>(
+    oci: &Oci<R, M, S, T, G, E>,
     who: &Who,
     name: &str,
     subject: &str,

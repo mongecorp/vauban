@@ -19,13 +19,17 @@ impl DenialRef {
     }
 }
 
-/// Why something may not pass: the rule that fired, and who set it when.
+/// Why something may not pass: the rule that fired, who set it when, and the finding behind it
+/// where there is one (VFR-18, SAD §8.6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Denial {
     pub reference: DenialRef,
     pub rule: String,
     pub rule_author: String,
     pub rule_modified_at: OffsetDateTime,
+    pub advisory: Option<String>,
+    pub component: Option<String>,
+    pub path: Option<String>,
 }
 
 impl Denial {
@@ -35,6 +39,9 @@ impl Denial {
             rule,
             rule_author,
             rule_modified_at,
+            advisory: None,
+            component: None,
+            path: None,
         }
     }
 }
