@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use super::LayerEntry;
+use super::{LayerEntry, Reading};
 
 const DATABASE_FILES: [&str; 3] = [
     "var/lib/dpkg/status",
@@ -24,7 +24,14 @@ pub struct PackageDatabases {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Written {
     layer: usize,
-    contents: Vec<u8>,
+    kept: Kept,
+}
+
+/// A package database is kept whole; an executable, as the reading of the list it embeds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Kept {
+    Database(Vec<u8>),
+    Executable(Reading),
 }
 
 impl PackageDatabases {
@@ -52,13 +59,17 @@ impl PackageDatabases {
         self.files
             .range(directory.to_owned()..)
             .take_while(move |(path, _)| path.starts_with(directory))
-            .map(|(path, written)| (path.as_str(), written.contents.as_slice()))
+            .filter_map(|(path, written)| match &written.kept {
+                Kept::Database(contents) => Some((path.as_str(), contents.as_slice())),
+                Kept::Executable(_) => None,
+            })
     }
 
     pub fn get(&self, path: &str) -> Option<&[u8]> {
-        self.files
-            .get(path)
-            .map(|written| written.contents.as_slice())
+        match &self.files.get(path)?.kept {
+            Kept::Database(contents) => Some(contents.as_slice()),
+            Kept::Executable(_) => None,
+        }
     }
 
     pub fn paths(&self) -> impl Iterator<Item = &str> {
@@ -77,7 +88,24 @@ impl PackageDatabases {
 
     /// Keeps a package database file `layer` wrote; the entry was applied first.
     pub fn record(&mut self, layer: usize, path: String, contents: Vec<u8>) {
-        self.files.insert(path, Written { layer, contents });
+        let kept = Kept::Database(contents);
+        self.files.insert(path, Written { layer, kept });
+    }
+
+    /// Keeps the reading of an executable's embedded list; the entry was applied first.
+    pub fn record_executable(&mut self, layer: usize, path: String, reading: Reading) {
+        let kept = Kept::Executable(reading);
+        self.files.insert(path, Written { layer, kept });
+    }
+
+    /// The readings of the executables the layers leave, by path.
+    pub fn executables(&self) -> impl Iterator<Item = &Reading> {
+        self.files
+            .values()
+            .filter_map(|written| match &written.kept {
+                Kept::Executable(reading) => Some(reading),
+                Kept::Database(_) => None,
+            })
     }
 
     fn remove_from_lower(&mut self, layer: usize, path: &str, is_path_itself_removed: bool) {

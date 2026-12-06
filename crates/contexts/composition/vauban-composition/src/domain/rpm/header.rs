@@ -77,6 +77,7 @@ pub fn package(blob: &[u8]) -> Result<Package, String> {
     let release = string(RELEASE)?.ok_or("no release")?;
     Ok(Package {
         package_type: PackageType::Rpm,
+        namespace: None,
         name,
         version: format!("{epoch}:{version}-{release}"),
         architecture: string(ARCH)?,
