@@ -147,3 +147,21 @@ fn spares_a_package_of_an_ecosystem_no_comparator_orders() {
     let range = range("PyPI", "requests", "0", UpperBound::Open);
     assert!(!range.affects(&candidate("pypi", None, "requests", "2.0.0", None)));
 }
+
+#[test]
+fn affects_the_introduced_version_itself() {
+    let range = range("npm", "left-pad", "1.2.0", fixed("1.4.7"));
+    assert!(range.affects(&candidate("npm", None, "left-pad", "1.2.0", None)));
+}
+
+#[test]
+fn spares_a_version_before_the_introduced_one() {
+    let range = range("npm", "left-pad", "1.2.0", fixed("1.4.7"));
+    assert!(!range.affects(&candidate("npm", None, "left-pad", "1.1.9", None)));
+}
+
+#[test]
+fn a_range_never_fixed_affects_every_later_version() {
+    let range = range("npm", "left-pad", "1.2.0", UpperBound::Open);
+    assert!(range.affects(&candidate("npm", None, "left-pad", "99.0.0", None)));
+}
