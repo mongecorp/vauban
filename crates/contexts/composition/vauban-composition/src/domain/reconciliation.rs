@@ -1,26 +1,11 @@
 use std::collections::BTreeMap;
 
-use super::SuppliedSbom;
-
-/// Where a supplied SBOM and extraction disagree, by purl: recorded, never resolved (T10).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Divergence {
-    None,
-    SuppliedSubset {
-        only_extracted: Vec<String>,
-    },
-    SuppliedSuperset {
-        only_supplied: Vec<String>,
-    },
-    Different {
-        only_extracted: Vec<String>,
-        only_supplied: Vec<String>,
-    },
-}
+use super::SuppliedClaims;
+use crate::contract::Divergence;
 
 /// Compares packages by purl without qualifiers or subpath: a `distro=` or `arch=` written
 /// differently is the same package.
-pub fn reconcile(supplied: &SuppliedSbom, extracted: &[String]) -> Divergence {
+pub fn reconcile(supplied: &SuppliedClaims, extracted: &[String]) -> Divergence {
     let supplied = by_package(supplied.purls());
     let extracted = by_package(extracted.iter().map(String::as_str));
     let only_extracted = absent_from(&extracted, &supplied);

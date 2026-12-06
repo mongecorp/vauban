@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO supplied_sbom (artefact_digest, sbom_digest, supplier, claimed)\n             VALUES ($1, $2, $3, $4)\n             ON CONFLICT (artefact_digest, sbom_digest) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "44559d87d6e071cb95445ffb3c88d57b219fecf715ee0ac7e3aafdc4b0611ce2"
+}

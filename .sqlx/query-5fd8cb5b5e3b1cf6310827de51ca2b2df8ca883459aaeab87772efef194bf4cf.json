@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT sbom_digest, claimed FROM supplied_sbom\n         WHERE artefact_digest = $1 AND divergence IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sbom_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "supplied_sbom",
+            "name": "sbom_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "claimed",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "supplied_sbom",
+            "name": "claimed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "5fd8cb5b5e3b1cf6310827de51ca2b2df8ca883459aaeab87772efef194bf4cf"
+}
