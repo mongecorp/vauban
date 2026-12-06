@@ -7,6 +7,8 @@ pub struct Advisory {
     pub id: String,
     pub aliases: Vec<String>,
     pub modified: OffsetDateTime,
+    /// As the feed states it, e.g. `HIGH`; many distribution records state none.
+    pub severity: Option<String>,
     pub ranges: Vec<AdvisoryRange>,
     /// The record as the feed published it.
     pub document: Vec<u8>,
@@ -52,6 +54,12 @@ struct OsvRecord {
     aliases: Vec<String>,
     #[serde(default)]
     affected: Vec<OsvAffected>,
+    database_specific: Option<OsvDatabaseSpecific>,
+}
+
+#[derive(Deserialize)]
+struct OsvDatabaseSpecific {
+    severity: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +100,9 @@ impl Advisory {
             id: record.id,
             aliases: record.aliases,
             modified: record.modified,
+            severity: record
+                .database_specific
+                .and_then(|specific| specific.severity),
             ranges,
             document: document.to_vec(),
         })

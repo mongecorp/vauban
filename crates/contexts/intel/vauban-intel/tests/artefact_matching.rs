@@ -73,6 +73,7 @@ fn filed(advisory_id: &str, fixed: &str) -> FiledRange {
     FiledRange {
         feed: "Debian".to_owned(),
         advisory_id: advisory_id.to_owned(),
+        severity: Some("HIGH".to_owned()),
         range: AdvisoryRange {
             ecosystem: "Debian:12".to_owned(),
             package: "openssl".to_owned(),
@@ -91,7 +92,7 @@ async fn findings_of(occurrences: Vec<Occurrence>, ranges: Vec<FiledRange>) -> V
 }
 
 #[tokio::test]
-async fn a_finding_names_the_advisory_component_path_feed_and_fix() {
+async fn a_finding_names_the_advisory_component_path_feed_severity_and_fix() {
     let findings = findings_of(
         vec![openssl_at("/var/lib/dpkg/status", "3.0.9-1")],
         vec![filed("DSA-5532-1", "3.0.11-1~deb12u1")],
@@ -105,6 +106,7 @@ async fn a_finding_names_the_advisory_component_path_feed_and_fix() {
             path: "/var/lib/dpkg/status".to_owned(),
             feed: "Debian".to_owned(),
             advisory_id: "DSA-5532-1".to_owned(),
+            severity: Some("HIGH".to_owned()),
             fixed_version: Some("3.0.11-1~deb12u1".to_owned()),
         }]
     );

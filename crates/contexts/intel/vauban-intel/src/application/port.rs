@@ -66,6 +66,7 @@ pub enum FeedError {
 pub struct FiledRange {
     pub feed: String,
     pub advisory_id: String,
+    pub severity: Option<String>,
     pub range: AdvisoryRange,
 }
 
