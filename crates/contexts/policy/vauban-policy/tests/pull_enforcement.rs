@@ -28,18 +28,16 @@ fn key() -> VerdictKey {
     }
 }
 
-/// Resolves every artefact to [`key`], or to nothing, or fails.
+/// Resolves every artefact to [`key`], or fails.
 enum Keys {
     Resolved,
-    Unknown,
     Unavailable,
 }
 
 impl VerdictKeys for Keys {
-    async fn current(&self, _: &str, _: &Digest) -> Result<Option<VerdictKey>, VerdictKeysError> {
+    async fn current(&self, _: &str, _: &Digest) -> Result<VerdictKey, VerdictKeysError> {
         match self {
-            Keys::Resolved => Ok(Some(key())),
-            Keys::Unknown => Ok(None),
+            Keys::Resolved => Ok(key()),
             Keys::Unavailable => Err(VerdictKeysError::Unavailable("down".into())),
         }
     }
@@ -174,14 +172,6 @@ async fn serves_a_pull_unevaluated_when_the_verdict_cache_is_unavailable() {
 }
 
 #[tokio::test]
-async fn serves_a_pull_unevaluated_when_the_artefact_has_no_verdict_key_yet() {
-    assert_eq!(
-        pull(Keys::Unknown, &Cache::default()).await,
-        PullDecision::ServeUnevaluated
-    );
-}
-
-#[tokio::test]
 async fn serves_a_pull_unevaluated_when_the_verdict_key_cannot_be_read() {
     assert_eq!(
         pull(Keys::Unavailable, &Cache::default()).await,
@@ -205,7 +195,7 @@ async fn a_pull_never_computes_a_verdict() {
 #[tokio::test]
 async fn every_unevaluated_pull_is_counted() {
     let cache = Cache::default();
-    let enforcement = PullEnforcement::new(Keys::Unknown, &cache);
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache);
     enforcement.on_pull(REPOSITORY, &digest()).await;
     enforcement.on_pull(REPOSITORY, &digest()).await;
     let counted = enforcement

@@ -35,7 +35,7 @@ impl<K, C> PullEnforcement<K, C> {
 
 impl<K: VerdictKeys, C: VerdictCache> PullEnforcement<K, C> {
     async fn cached_verdict(&self, repository: &str, digest: &Digest) -> Option<Verdict> {
-        let key = self.keys.current(repository, digest).await.ok()??;
+        let key = self.keys.current(repository, digest).await.ok()?;
         self.cache.find(&key).await.ok()?
     }
 }
