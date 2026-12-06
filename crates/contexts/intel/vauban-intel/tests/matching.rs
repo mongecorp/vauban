@@ -165,3 +165,79 @@ fn a_range_never_fixed_affects_every_later_version() {
     let range = range("npm", "left-pad", "1.2.0", UpperBound::Open);
     assert!(range.affects(&candidate("npm", None, "left-pad", "99.0.0", None)));
 }
+
+fn key_of(candidate: &Candidate) -> Option<(String, String)> {
+    candidate.advisory_key()
+}
+
+fn key(ecosystem: &str, package: &str) -> Option<(String, String)> {
+    Some((ecosystem.to_owned(), package.to_owned()))
+}
+
+#[test]
+fn files_a_debian_package_under_its_release() {
+    assert_eq!(
+        key_of(&openssl("3.0.9-1", "debian-12")),
+        key("Debian:12", "openssl")
+    );
+}
+
+#[test]
+fn files_an_alpine_package_under_its_major_and_minor_release() {
+    let busybox = candidate(
+        "apk",
+        Some("alpine"),
+        "busybox",
+        "1.36.1-r15",
+        Some("alpine-3.19.1"),
+    );
+    assert_eq!(key_of(&busybox), key("Alpine:v3.19", "busybox"));
+}
+
+#[test]
+fn files_a_scoped_npm_package_under_its_scoped_name() {
+    let core = candidate("npm", Some("@angular"), "core", "16.2.0", None);
+    assert_eq!(key_of(&core), key("npm", "@angular/core"));
+}
+
+#[test]
+fn files_a_maven_artefact_under_group_and_artifact() {
+    let log4j = candidate(
+        "maven",
+        Some("org.apache.logging.log4j"),
+        "log4j-core",
+        "2.14.1",
+        None,
+    );
+    assert_eq!(
+        key_of(&log4j),
+        key("Maven", "org.apache.logging.log4j:log4j-core")
+    );
+}
+
+#[test]
+fn files_nothing_for_a_distribution_package_of_no_known_release() {
+    let unknown = candidate("deb", Some("debian"), "openssl", "3.0.9-1", None);
+    assert_eq!(key_of(&unknown), None);
+}
+
+#[test]
+fn files_nothing_for_an_ecosystem_no_comparator_orders() {
+    assert_eq!(
+        key_of(&candidate("pypi", None, "requests", "2.0.0", None)),
+        None
+    );
+}
+
+#[test]
+fn a_range_filed_under_a_components_key_judges_it_by_version_alone() {
+    let log4j = candidate(
+        "maven",
+        Some("org.apache.logging.log4j"),
+        "log4j-core",
+        "2.14.1",
+        None,
+    );
+    let (ecosystem, package) = log4j.advisory_key().expect("a Maven artefact has a key");
+    assert!(range(&ecosystem, &package, "2.0", fixed("2.15.0")).affects(&log4j));
+}
