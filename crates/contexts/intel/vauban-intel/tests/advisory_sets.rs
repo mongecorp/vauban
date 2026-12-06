@@ -139,3 +139,13 @@ async fn records_when_a_feed_was_last_refreshed() {
         Some(REFRESHED_AT)
     );
 }
+
+#[tokio::test]
+async fn the_least_recent_refresh_is_the_stalest_feeds() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let sets = PostgresAdvisorySets::new(pool().await);
+    let stalest = datetime!(1970-01-02 00:00 UTC);
+    sets.refreshed(&new_feed(), stalest).await.unwrap();
+    sets.refreshed(&new_feed(), REFRESHED_AT).await.unwrap();
+    assert_eq!(sets.least_recent_refresh().await.unwrap(), Some(stalest));
+}
