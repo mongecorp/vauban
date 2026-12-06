@@ -5323,6 +5323,7 @@ name = "vauban-policy-contract"
 version = "0.1.0"
 dependencies = [
  "time",
+ "uuid",
  "vauban-storage",
 ]
 
