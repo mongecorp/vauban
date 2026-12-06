@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT rolname AS \"name!\" FROM pg_roles WHERE rolname = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Name",
+        "origin": {
+          "Table": {
+            "table": "pg_roles",
+            "name": "rolname"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "NameArray"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "1cbaa357ee8feefaf8e0634c1fbca9241c1bf35f3f86ea6a5b1c2d61889ec682"
+}

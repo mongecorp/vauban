@@ -4,7 +4,7 @@ mod support;
 mod upload_support;
 
 use vauban_storage::contract::BlobStore;
-use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings};
+use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings, Unreachable};
 
 fn setting(name: &str, development_default: &str) -> String {
     std::env::var(format!("VAUBAN_TEST_S3_{name}"))
@@ -49,4 +49,39 @@ async fn a_stored_blob_is_read_back_by_a_store_connected_afterwards() {
 fn settings_never_show_the_secret_access_key() {
     let shown = format!("{:?}", settings());
     assert!(!shown.contains(&settings().secret_access_key));
+}
+
+#[tokio::test]
+async fn reaches_a_store_whose_bucket_exists() {
+    assert!(S3BlobStore::connect(settings()).reach().await.is_ok());
+}
+
+#[tokio::test]
+async fn names_a_missing_bucket_as_missing() {
+    let missing = S3Settings {
+        bucket: format!("missing-{}", std::process::id()),
+        ..settings()
+    };
+
+    let reached = S3BlobStore::connect(missing).reach().await;
+
+    assert!(
+        matches!(reached, Err(Unreachable::BucketMissing)),
+        "{reached:?}"
+    );
+}
+
+#[tokio::test]
+async fn names_an_endpoint_nothing_answers_at_as_unavailable() {
+    let silent = S3Settings {
+        endpoint: "http://127.0.0.1:1".to_owned(),
+        ..settings()
+    };
+
+    let reached = S3BlobStore::connect(silent).reach().await;
+
+    assert!(
+        matches!(reached, Err(Unreachable::Unavailable(_))),
+        "{reached:?}"
+    );
 }

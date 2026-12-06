@@ -139,5 +139,10 @@ refuses "routes through one edge even without a database" "ingress.enabled and g
   "${gateway[@]}" --set ingress.enabled=true --set serve.databaseSecret.name= --set registry.enabled=false \
   --set serve.oidc.issuer=
 refuses "a Gateway of its own needs a class" "gateway.className" "${gateway[@]}" --set gateway.className=
+migrate='select(.kind == "Job" and .metadata.name == "vauban-migrate") | .spec.template.spec'
+expect "the migrate hook's preflight reaches the durable store" \
+  "$(env "$migrate" VAUBAN_S3_BUCKET) | .value" vauban
+expect "the migrate hook checks no store while the registry is off" \
+  "$(env "$migrate" VAUBAN_S3_BUCKET) | .value" "" --set registry.enabled=false
 
 exit $((failures > 0))
