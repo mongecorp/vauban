@@ -32,6 +32,10 @@ spec:
             {{- if .Values.registry.enabled }}
             {{- include "vauban.durableStoreEnv" . | nindent 12 }}
             {{- end }}
+            {{- with .Values.migrate.databaseStorageBytes }}
+            - name: VAUBAN_DATABASE_STORAGE_BYTES
+              value: {{ . | int64 | quote }}
+            {{- end }}
             {{- include "vauban.telemetryEnv" . | nindent 12 }}
           securityContext:
             {{- include "vauban.containerSecurityContext" . | nindent 12 }}

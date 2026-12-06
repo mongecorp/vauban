@@ -5124,6 +5124,7 @@ dependencies = [
  "vauban-intel",
  "vauban-outbox",
  "vauban-policy",
+ "vauban-policy-contract",
  "vauban-preflight",
  "vauban-registry",
  "vauban-storage",
@@ -5299,7 +5300,17 @@ dependencies = [
  "vauban-composition",
  "vauban-identity-contract",
  "vauban-intel",
+ "vauban-policy-contract",
+ "vauban-storage",
  "vauban-telemetry",
+]
+
+[[package]]
+name = "vauban-policy-contract"
+version = "0.1.0"
+dependencies = [
+ "time",
+ "vauban-storage",
 ]
 
 [[package]]
@@ -5324,6 +5335,7 @@ dependencies = [
  "sha2 0.11.3",
  "sqlx",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tokio-util",
  "tower",
@@ -5332,6 +5344,7 @@ dependencies = [
  "vauban-ecosystem",
  "vauban-identity-contract",
  "vauban-outbox",
+ "vauban-policy-contract",
  "vauban-storage",
  "vauban-telemetry",
  "vauban-tls",

@@ -1,12 +1,12 @@
-use uuid::Uuid;
-
 use super::Denial;
 
-/// The version of every input a verdict is computed from: a changed input makes the old verdict
-/// unreachable rather than stale (VADR-003).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// The repository whose policy judges the artefact, and the version of every input the verdict is
+/// computed from: a changed input makes the old verdict unreachable rather than stale (VADR-003,
+/// D-25).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct VerdictKey {
-    pub artefact_id: Uuid,
+    pub repository: String,
+    pub artefact_digest: String,
     pub artefact_facts_version: i64,
     pub policy_version: i64,
     pub advisory_set_version: i64,
