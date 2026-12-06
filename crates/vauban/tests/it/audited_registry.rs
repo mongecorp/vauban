@@ -43,6 +43,17 @@ async fn writer(grants: &PostgresGrants, repository: &Repository) -> PrincipalId
     actor
 }
 
+/// A principal of its own, granted promote on `repository`.
+async fn promoter(grants: &PostgresGrants, repository: &Repository) -> PrincipalId {
+    let actor = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+    let resource = Resource::repository(repository.authority().as_uuid());
+    grants
+        .give(&Grant::new(actor, Action::Promote, resource).expect("promote can be granted"))
+        .await
+        .expect("the grant is kept");
+    actor
+}
+
 fn released() -> Repository {
     let name = format!("released/{}", uuid::Uuid::now_v7().simple());
     Repository::local(name.parse().unwrap(), Ecosystem::Oci)
@@ -137,4 +148,50 @@ async fn an_event_by_someone_who_may_not_write_is_audited_as_denied() {
         .await;
     let recorded = recorded_for(&pool, &repository).await;
     assert_eq!(recorded[0].4, "denied");
+}
+
+#[tokio::test]
+async fn a_promotion_is_audited_against_the_promoter_s_promote_decision() {
+    let pool = audit_writer().await;
+    let grants = grants().await;
+    let target = released();
+    let actor = promoter(&grants, &target).await;
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(grants),
+        PostgresAudit::new(pool.clone()),
+    );
+    trail.promoted(actor, &target, &digest()).await;
+    assert_eq!(
+        recorded_for(&pool, &target).await,
+        [(
+            actor.as_uuid(),
+            "promote".to_owned(),
+            "promoted".to_owned(),
+            Some(digest().to_string()),
+            "permitted".to_owned(),
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_refused_promotion_is_audited_against_the_promoter_s_promote_decision() {
+    let pool = audit_writer().await;
+    let grants = grants().await;
+    let target = released();
+    let actor = promoter(&grants, &target).await;
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(grants),
+        PostgresAudit::new(pool.clone()),
+    );
+    trail.promotion_refused(actor, &target, &digest()).await;
+    assert_eq!(
+        recorded_for(&pool, &target).await,
+        [(
+            actor.as_uuid(),
+            "promote".to_owned(),
+            "promotion_refused".to_owned(),
+            Some(digest().to_string()),
+            "permitted".to_owned(),
+        )]
+    );
 }

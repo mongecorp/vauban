@@ -129,6 +129,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/promotions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["promote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/second-factor-policy": {
         parameters: {
             query?: never;
@@ -967,6 +983,45 @@ export interface components {
             /** @example urn:vauban:problem:session-required */
             type: string;
         };
+        PromotedLinks: {
+            /** @description The artefact as its target serves it. */
+            manifest: components["schemas"]["Affordance"];
+        };
+        PromotedView: {
+            links: components["schemas"]["PromotedLinks"];
+        };
+        /** @description An artefact to move from `source` into `target`, tagged `tag` there. */
+        PromotionBody: {
+            /** @example sha256:0d5f… */
+            digest: string;
+            /** @example team/app */
+            source: string;
+            /** @example 1.4.2 */
+            tag: string;
+            /** @example releases/app */
+            target: string;
+        };
+        /**
+         * @description A promotion policy refused: the rule that fired, the finding behind it, who set the rule and
+         *     when.
+         */
+        PromotionRefusedProblem: {
+            advisory?: string | null;
+            component?: string | null;
+            detail: string;
+            links: components["schemas"]["RefusalLinks"];
+            path?: string | null;
+            /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
+            reference: string;
+            rule: string;
+            ruleAuthor: string;
+            /** @description RFC 3339. */
+            ruleModifiedAt: string;
+            /** Format: int32 */
+            status: number;
+            /** @example urn:vauban:problem:promotion-refused */
+            type: string;
+        };
         ProofAffordances: {
             proveWithPasskey?: components["schemas"]["Affordance"] | null;
             proveWithPassword?: components["schemas"]["Affordance"] | null;
@@ -992,6 +1047,10 @@ export interface components {
             actions: components["schemas"]["ScopeAction"][];
             /** @example team-a/api */
             repository: string;
+        };
+        RefusalLinks: {
+            /** @description The refusal's permanent address. */
+            denial: components["schemas"]["Affordance"];
         };
         /** @enum {string} */
         ReleaseState: "released" | "quarantined";
@@ -1587,6 +1646,84 @@ export interface operations {
             };
             /** @description No principal of that name */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    promote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromotionBody"];
+            };
+        };
+        responses: {
+            /** @description The artefact is in its target, under its tag */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotedView"];
+                };
+            };
+            /** @description A name, digest or tag that is not well formed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A bearer token that names nobody */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Policy refused the artefact for its target */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PromotionRefusedProblem"];
+                };
+            };
+            /** @description No artefact the caller may promote is known there */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The tag is held on another artefact in an immutable target, or the target is full */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Policy or access could not be asked, so nothing is promoted */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
