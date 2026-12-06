@@ -4705,6 +4705,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "spdx",
  "sqlx",
  "tar",
  "tempfile",

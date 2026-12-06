@@ -1,6 +1,7 @@
 //! Go 1.18+'s `.go.buildinfo`: the toolchain and the modules a binary was built from.
 
 use super::{Package, PackageType, Reading};
+use crate::contract::Licence;
 
 pub const SECTION: &str = ".go.buildinfo";
 
@@ -100,5 +101,6 @@ fn module(module_path: &str, version: &str) -> Package {
         name: name.to_owned(),
         version: version.to_owned(),
         architecture: None,
+        licence: Licence::Undetermined,
     }
 }
