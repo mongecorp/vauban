@@ -5,11 +5,14 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde_json::Value;
 use sqlx::PgPool;
+use tracing::Instrument;
 use uuid::Uuid;
+use vauban_telemetry::{Kind, Sample};
 
 use crate::OutboxError;
 
@@ -19,6 +22,8 @@ pub const PARKED_AFTER: i32 = 10;
 const FIRST_RETRY_AFTER: Duration = Duration::from_secs(10);
 const LONGEST_RETRY_WAIT: Duration = Duration::from_secs(60 * 60);
 const IDLE_POLL: Duration = Duration::from_secs(1);
+const FIRST_BACKOFF: Duration = Duration::from_secs(1);
+const LONGEST_BACKOFF: Duration = Duration::from_secs(30);
 
 pub type Handling<'a> = Pin<Box<dyn Future<Output = Result<(), Failure>> + Send + 'a>>;
 
@@ -51,6 +56,7 @@ pub struct Worker {
     pool: PgPool,
     lease: Duration,
     handlers: HashMap<(String, &'static str), Arc<dyn Handler>>,
+    unreachable: AtomicU64,
 }
 
 struct Claimed {
@@ -68,6 +74,7 @@ impl Worker {
             pool,
             lease,
             handlers: HashMap::new(),
+            unreachable: AtomicU64::new(0),
         }
     }
 
@@ -89,21 +96,107 @@ impl Worker {
         self
     }
 
-    /// Delivers events until the outbox cannot be reached.
-    pub async fn run(&self) -> Result<(), OutboxError> {
+    /// Delivers events until `stopping` completes, backing off while the outbox is unreachable. A
+    /// delivery stopped mid-handler is released, so another worker takes it at once.
+    pub async fn run_until(&self, stopping: impl Future<Output = ()>) {
+        tokio::pin!(stopping);
+        let mut backoff = FIRST_BACKOFF;
         loop {
-            if self.deliver_next().await?.is_none() {
-                tokio::time::sleep(IDLE_POLL).await;
+            let next = tokio::select! {
+                () = &mut stopping => return,
+                next = self.claim_next() => next,
+            };
+            let pause = match next {
+                Ok(None) => {
+                    backoff = FIRST_BACKOFF;
+                    IDLE_POLL
+                }
+                Ok(Some(claimed)) => {
+                    let delivered = tokio::select! {
+                        () = &mut stopping => return self.release(&claimed).await,
+                        delivered = self.deliver_traced(&claimed) => delivered,
+                    };
+                    match delivered {
+                        Ok(_) => {
+                            backoff = FIRST_BACKOFF;
+                            continue;
+                        }
+                        Err(error) => self.back_off(error, &mut backoff),
+                    }
+                }
+                Err(error) => self.back_off(error, &mut backoff),
+            };
+            tokio::select! {
+                () = &mut stopping => return,
+                () = tokio::time::sleep(pause) => {}
             }
         }
     }
 
+    /// Counts and logs an unreachable outbox, and returns how long to wait before trying again.
+    fn back_off(&self, error: OutboxError, backoff: &mut Duration) -> Duration {
+        self.unreachable.fetch_add(1, Ordering::Relaxed);
+        tracing::warn!(%error, retry_in = ?*backoff, "the outbox cannot be reached");
+        let pause = *backoff;
+        *backoff = (*backoff * 2).min(LONGEST_BACKOFF);
+        pause
+    }
+
+    /// How often delivery found the outbox unreachable, for Prometheus.
+    pub fn samples(&self) -> Vec<Sample> {
+        vec![Sample {
+            name: "vauban_outbox_unreachable_total",
+            help: "Times work could not reach the outbox and backed off before trying again.",
+            kind: Kind::Counter,
+            value: self.unreachable.load(Ordering::Relaxed) as f64,
+            labels: Vec::new(),
+        }]
+    }
+
     /// Delivers the next due event to one of its subscribers, if there is one.
     pub async fn deliver_next(&self) -> Result<Option<Delivered>, OutboxError> {
-        self.open_deliveries().await?;
-        let Some(claimed) = self.claim().await? else {
+        let Some(claimed) = self.claim_next().await? else {
             return Ok(None);
         };
+        self.deliver_traced(&claimed).await.map(Some)
+    }
+
+    async fn claim_next(&self) -> Result<Option<Claimed>, OutboxError> {
+        self.open_deliveries().await?;
+        self.claim().await
+    }
+
+    async fn deliver_traced(&self, claimed: &Claimed) -> Result<Delivered, OutboxError> {
+        let span = tracing::info_span!(
+            "delivery",
+            topic = %claimed.topic,
+            subscriber = %claimed.subscriber,
+            event_id = %claimed.event_id,
+            attempt = claimed.attempts,
+            outcome = tracing::field::Empty,
+        );
+        let delivered = self.deliver(claimed).instrument(span.clone()).await?;
+        span.record("outcome", tracing::field::debug(delivered));
+        Ok(delivered)
+    }
+
+    /// Gives a claimed delivery back, its attempt uncounted and due now: consumers are idempotent.
+    async fn release(&self, claimed: &Claimed) {
+        let released = sqlx::query!(
+            "UPDATE outbox_delivery SET attempts = attempts - 1, available_at = now()
+             WHERE event_id = $1 AND subscriber = $2 AND attempts = $3",
+            claimed.event_id,
+            claimed.subscriber,
+            claimed.attempts,
+        )
+        .execute(&self.pool)
+        .await;
+        if let Err(error) = released {
+            tracing::warn!(%error, "a stopped delivery could not be released; it waits out its lease");
+        }
+    }
+
+    async fn deliver(&self, claimed: &Claimed) -> Result<Delivered, OutboxError> {
         let handler = self
             .handlers
             .iter()
@@ -113,15 +206,14 @@ impl Worker {
             .map(|(_, handler)| handler)
             .expect("only the deliveries of registered subscribers are claimed");
         let handled = tokio::time::timeout(self.deadline(), handler.handle(&claimed.payload)).await;
-        let delivered = match handled {
-            Ok(Ok(())) => self.complete(&claimed).await?,
-            Ok(Err(failure)) => self.retry_or_park(&claimed, &failure.to_string()).await?,
+        match handled {
+            Ok(Ok(())) => self.complete(claimed).await,
+            Ok(Err(failure)) => self.retry_or_park(claimed, &failure.to_string()).await,
             Err(_) => {
-                self.retry_or_park(&claimed, "the handler outlasted its lease")
-                    .await?
+                self.retry_or_park(claimed, "the handler outlasted its lease")
+                    .await
             }
-        };
-        Ok(Some(delivered))
+        }
     }
 
     /// The time a handler has, short of the lease so that its outcome is recorded inside it.
