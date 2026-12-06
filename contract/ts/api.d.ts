@@ -59,6 +59,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which artefacts contain a component, or any version of a package. */
+        get: operations["lookup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/openapi.json": {
         parameters: {
             query?: never;
@@ -778,6 +795,11 @@ export interface components {
             /** @example 0.1.0 */
             version: string;
         };
+        HoldingView: {
+            /** @example releases/api */
+            name: string;
+            state: components["schemas"]["ReleaseState"];
+        };
         /** @description A pending invitation, never with its secret. */
         InvitationView: {
             /**
@@ -817,6 +839,11 @@ export interface components {
              *     ]
              */
             codes: string[];
+        };
+        /** @description A page of the artefacts that contain a component, and how to read the next. */
+        LineageView: {
+            next?: components["schemas"]["Affordance"] | null;
+            placements: components["schemas"]["PlacementView"][];
         };
         /** @description A token to mint: it must expire, and may be narrowed to some repositories and actions. */
         MintToken: {
@@ -872,6 +899,17 @@ export interface components {
         };
         /** @description What a right password leads to when the session is not yet complete. */
         PendingSessionView: components["schemas"]["SecondFactorDueView"] | components["schemas"]["SecondFactorEnrolmentDueView"];
+        /** @description Where in an artefact the component sits; one per path, never merged. */
+        PlacementView: {
+            /** @example sha256:8f2a91… */
+            artefact: string;
+            /** @example pkg:npm/rxjs@7.8.1 */
+            component: string;
+            /** @example app/node_modules/rxjs/package.json */
+            path: string;
+            /** @description The repositories holding the artefact that the caller may read. */
+            repositories: components["schemas"]["HoldingView"][];
+        };
         /** @description An RFC 9457 problem: a stable `type`, and a `detail` a person can read. */
         Problem: {
             detail: string;
@@ -901,6 +939,8 @@ export interface components {
             recoveryCodesLeft: number;
             secondFactors: components["schemas"]["Affordance"];
         };
+        /** @enum {string} */
+        ReleaseState: "released" | "quarantined";
         RequestSignUp: {
             /** @example sam */
             name: string;
@@ -1345,6 +1385,52 @@ export interface operations {
             };
             /** @description No invitation is pending for that name */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    lookup: {
+        parameters: {
+            query: {
+                /**
+                 * @description A package url: with a version, that component; without one, every version of its package.
+                 * @example pkg:npm/rxjs@7.8.1
+                 */
+                purl: string;
+                /** @description The page to answer, as a previous answer's `next` names it. */
+                after?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the placements the caller may read */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineageView"];
+                };
+            };
+            /** @description Not a package url, or not a page this answered */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
