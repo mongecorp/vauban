@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.purl, c.purl_type, c.namespace, c.name, c.version, c.licence,\n                    ac.path, ac.layer_digest\n             FROM artefact_component ac JOIN component c ON c.id = ac.component_id\n             WHERE ac.artefact_digest = $1\n             ORDER BY c.purl, ac.path",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "purl",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "component",
+            "name": "purl"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "purl_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "component",
+            "name": "purl_type"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "namespace",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "component",
+            "name": "namespace"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "component",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "component",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "licence",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "component",
+            "name": "licence"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact_component",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "layer_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact_component",
+            "name": "layer_digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0e7b65fce200ceb725838a33013994f6987d5217b0d9acc9bfb25815037d74c2"
+}

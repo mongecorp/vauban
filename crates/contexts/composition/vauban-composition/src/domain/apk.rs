@@ -10,7 +10,7 @@ pub fn read(databases: &PackageDatabases) -> Option<Reading> {
         .iter()
         .find_map(|path| databases.get(path).map(|contents| (*path, contents)))?;
     let Ok(text) = std::str::from_utf8(contents) else {
-        return Some(Reading::unreadable(format!("{path}: not UTF-8 text")));
+        return Some(Reading::unreadable(path, "not UTF-8 text"));
     };
     let mut reading = Reading::default();
     let records = text
@@ -20,9 +20,7 @@ pub fn read(databases: &PackageDatabases) -> Option<Reading> {
     for (index, record) in records.enumerate() {
         match read_record(record) {
             Ok(package) => reading.packages.push((path.to_owned(), package)),
-            Err(reason) => reading
-                .unreadable
-                .push(format!("{path}: record {index}: {reason}")),
+            Err(reason) => reading.push_unreadable(path, format!("record {index}: {reason}")),
         }
     }
     Some(reading)

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT facts_version FROM artefact_facts WHERE digest = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "facts_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "artefact_facts",
+            "name": "facts_version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8bfc7bc2d83b9dad7f2c7153c10a60b4c38a15ff0b5e243ae9876116065ef5a0"
+}
