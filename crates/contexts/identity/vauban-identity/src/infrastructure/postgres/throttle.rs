@@ -29,19 +29,13 @@ impl SignInThrottle for PostgresSignInThrottle {
         policy: &ThrottlePolicy,
     ) -> Result<Option<Duration>, IdentityStoreError> {
         let mut transaction = self.pool.begin().await.map_err(store_error)?;
-        sqlx::query!(
-            "INSERT INTO sign_in_throttle (key, attempts) VALUES ($1, 0) ON CONFLICT (key) DO NOTHING",
-            &key.0[..]
-        )
-        .execute(&mut *transaction)
-        .await
-        .map_err(store_error)?;
         let held = sqlx::query!(
-            r#"SELECT attempts,
-                      last_attempt_at < now() - make_interval(secs => $2::bigint / 1000000.0) AS "is_quiet!",
-                      (EXTRACT(EPOCH FROM GREATEST(waits_until - now(), interval '0')) * 1000000)::bigint
-                          AS "waiting_micros!"
-               FROM sign_in_throttle WHERE key = $1 FOR UPDATE"#,
+            r#"INSERT INTO sign_in_throttle (key, attempts) VALUES ($1, 0)
+               ON CONFLICT (key) DO UPDATE SET attempts = sign_in_throttle.attempts
+               RETURNING attempts,
+                         last_attempt_at < clock_timestamp() - make_interval(secs => $2::bigint / 1000000.0) AS "is_quiet!",
+                         (EXTRACT(EPOCH FROM GREATEST(waits_until - clock_timestamp(), interval '0')) * 1000000)::bigint
+                             AS "waiting_micros!""#,
             &key.0[..],
             microseconds(policy.quiet_period)
         )

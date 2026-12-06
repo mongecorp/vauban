@@ -483,6 +483,130 @@ async fn guesses_sent_all_at_once_get_no_more_tries_than_guesses_sent_one_by_one
 }
 
 #[tokio::test]
+async fn a_sign_in_waiting_on_its_name_signs_in_when_another_sign_in_of_it_succeeds_meanwhile() {
+    let install = install().await;
+    let name = principal(&install).await;
+    send(&install, sign_in_request(&name, "wrong")).await;
+    let meanwhile = hold_the_attempts_of(&install.pool, &name).await;
+
+    let (answer, ()) = tokio::join!(
+        send(&install, sign_in_request(&name, PASSWORD)),
+        forgive_once_waited_on(&install.pool, meanwhile, &name),
+    );
+
+    assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.text);
+}
+
+/// A transaction holding the name's throttle row, as a concurrent sign-in of it does.
+async fn hold_the_attempts_of(
+    pool: &PgPool,
+    name: &str,
+) -> sqlx::Transaction<'static, sqlx::Postgres> {
+    let key = vauban_identity::domain::ThrottleKey::for_name(name).0;
+    let mut transaction = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM sign_in_throttle WHERE key = $1 FOR UPDATE")
+        .bind(&key[..])
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
+    transaction
+}
+
+/// Forgives the name, as a sign-in of it that succeeds does, once another attempt waits on it.
+async fn forgive_once_waited_on(
+    pool: &PgPool,
+    mut transaction: sqlx::Transaction<'static, sqlx::Postgres>,
+    name: &str,
+) {
+    let holder: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *transaction)
+        .await
+        .unwrap();
+    let waiting = "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))";
+    while sqlx::query_scalar::<_, i64>(waiting)
+        .bind(holder)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+        == 0
+    {
+        tokio::task::yield_now().await;
+    }
+    let key = vauban_identity::domain::ThrottleKey::for_name(name).0;
+    sqlx::query("DELETE FROM sign_in_throttle WHERE key = $1")
+        .bind(&key[..])
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_sign_in_waiting_on_its_client_behind_a_later_attempt_is_not_told_to_wait() {
+    let install = install().await;
+    let name = principal(&install).await;
+    send(&install, sign_in_request(&name, "wrong")).await;
+    let meanwhile = hold_the_attempts_of_the_client(&install).await;
+
+    let (answer, ()) = tokio::join!(
+        send(&install, sign_in_request(&name, PASSWORD)),
+        attempt_later_once_waited_on(&install, meanwhile),
+    );
+
+    assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.text);
+}
+
+fn client_key(install: &Install) -> [u8; 32] {
+    vauban_identity::domain::ThrottleKey::for_address(install.client.ip()).0
+}
+
+/// A transaction holding the client's throttle row, as a concurrent attempt from it does.
+async fn hold_the_attempts_of_the_client(
+    install: &Install,
+) -> sqlx::Transaction<'static, sqlx::Postgres> {
+    let mut transaction = install.pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM sign_in_throttle WHERE key = $1 FOR UPDATE")
+        .bind(&client_key(install)[..])
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
+    transaction
+}
+
+/// Leaves the client's row as an attempt begun after the waiting one leaves it when it is
+/// allowed: counted, with no wait beyond its own moment.
+async fn attempt_later_once_waited_on(
+    install: &Install,
+    mut transaction: sqlx::Transaction<'static, sqlx::Postgres>,
+) {
+    let holder: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *transaction)
+        .await
+        .unwrap();
+    let waiting = "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))";
+    while sqlx::query_scalar::<_, i64>(waiting)
+        .bind(holder)
+        .fetch_one(&install.pool)
+        .await
+        .unwrap()
+        == 0
+    {
+        tokio::task::yield_now().await;
+    }
+    sqlx::query(
+        "UPDATE sign_in_throttle
+         SET attempts = attempts + 1, last_attempt_at = clock_timestamp(),
+             waits_until = clock_timestamp()
+         WHERE key = $1",
+    )
+    .bind(&client_key(install)[..])
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    transaction.commit().await.unwrap();
+}
+
+#[tokio::test]
 async fn an_unknown_name_waits_exactly_as_a_known_one_does() {
     let install = install().await;
     let unknown = format!("nobody-{}", uuid::Uuid::now_v7().simple());
