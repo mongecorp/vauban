@@ -7,6 +7,7 @@ mod password;
 mod principal_name;
 mod provider_identity;
 mod recovery_code;
+mod registry_host;
 mod session_lifetime;
 mod session_secret;
 mod sign_up;
@@ -31,6 +32,7 @@ pub use password::{Password, PasswordHash};
 pub use principal_name::{InvalidPrincipalName, PrincipalName};
 pub use provider_identity::{ExternalIdentity, ProviderClaims, ProviderSignIn, ProviderStateHash};
 pub use recovery_code::{RECOVERY_CODES_ISSUED, RecoveryCode, RecoveryCodeHash};
+pub use registry_host::RegistryHost;
 pub use session_lifetime::{
     PASSKEY_CEREMONY_LIFETIME, PENDING_SESSION_LIFETIME, PROVIDER_SIGN_IN_LIFETIME,
     SECOND_STEP_FRESHNESS, SessionLifetime,
