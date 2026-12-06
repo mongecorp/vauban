@@ -9,4 +9,14 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+async-trait = "0.1"
+opentelemetry.workspace = true
+opentelemetry-http.workspace = true
+opentelemetry-otlp.workspace = true
+opentelemetry_sdk.workspace = true
+reqwest = { version = "0.12", default-features = false }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt"] }
+tracing-opentelemetry.workspace = true
 tracing-subscriber.workspace = true
+vauban-tls.workspace = true

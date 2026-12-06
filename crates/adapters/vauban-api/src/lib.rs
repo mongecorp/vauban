@@ -1,10 +1,11 @@
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{MatchedPath, Request, State};
 use axum::http::header;
 use axum::response::IntoResponse;
 use serde::Serialize;
+use tower_http::trace::TraceLayer;
 use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 use vauban_telemetry::Sample;
@@ -90,6 +91,19 @@ pub fn api(contexts: utoipa::openapi::OpenApi) -> (Router, utoipa::openapi::Open
     (
         router.with_state(Bytes::from(document)).merge(reference()),
         spec,
+    )
+}
+
+/// One span per request, named by its method and the route it matched, never the path it asked for.
+pub fn request_spans(router: Router) -> Router {
+    router.layer(
+        TraceLayer::new_for_http().make_span_with(|request: &Request<_>| {
+            let route = request
+                .extensions()
+                .get::<MatchedPath>()
+                .map_or("unmatched", MatchedPath::as_str);
+            tracing::info_span!("request", method = %request.method(), route)
+        }),
     )
 }
 

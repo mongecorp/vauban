@@ -441,9 +441,10 @@ impl StoreSettings {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let command = Cmd::parse();
-    if !matches!(command, Cmd::DumpOpenapi) {
-        vauban_telemetry::install();
-    }
+    let _telemetry = match service_of(&command) {
+        Some(service) => Some(vauban_telemetry::install(service)?),
+        None => None,
+    };
     match command {
         Cmd::Serve {
             listen,
@@ -479,6 +480,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
+/// The name a process's spans are exported under; none for a command whose stdout is its answer.
+fn service_of(command: &Cmd) -> Option<&'static str> {
+    match command {
+        Cmd::Serve { .. } => Some("vauban-serve"),
+        Cmd::Work { .. } => Some("vauban-work"),
+        Cmd::Maintain { .. } => Some("vauban-maintain"),
+        Cmd::Migrate { .. } => Some("vauban-migrate"),
+        Cmd::DumpOpenapi => None,
+    }
+}
+
 async fn serve(
     listen: SocketAddr,
     registry: RegistrySettings,
@@ -504,7 +516,7 @@ async fn serve(
 
     axum::serve(
         listener,
-        app.into_make_service_with_connect_info::<SocketAddr>(),
+        vauban_api::request_spans(app).into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(stopping)
     .await?;
