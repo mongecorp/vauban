@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE advisory_set SET committed_at = now()\n             WHERE version = $1 AND committed_at IS NULL\n               AND EXISTS (SELECT 1 FROM advisory WHERE changed_in_set = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "91318d7c8ce0bc7d80e5a376ae10cbd02d2fe6002bf5d92edd20ba02d11509ef"
+}
