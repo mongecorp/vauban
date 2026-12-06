@@ -143,7 +143,9 @@ kubectl -n vauban create secret generic vauban-s3 \
 
 With the registry on, `maintain` runs on `maintain.schedule` as every role it needs: the three
 database Secrets, the store's, and the TOTP keys if named. A failed run is not retried, so it can
-page. `registry.cacheDiskSize` gives `serve` a disk cache of that many bytes, and sizes its volume
+page, and a run never overlaps the last (`concurrencyPolicy: Forbid`). `maintain.advisories.feeds`
+syncs those feeds each run, from the bundle on `maintain.advisories.mirrorClaim`, mounted
+read-only, or from `maintain.advisories.source`, downloaded into scratch space. `registry.cacheDiskSize` gives `serve` a disk cache of that many bytes, and sizes its volume
 and its `ephemeral-storage` request and limit to fit. `serve.autoscaling` scales `serve` on the
 bytes each pod sends, never on CPU, from a per-pod metric the cluster's custom metrics API must
 serve. `work` runs once `serve.databaseSecret` is named; `work.autoscaling` scales it on
@@ -231,6 +233,9 @@ lists them. The ones an operator sets:
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with |
 | `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, a day by default |
+| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is |
+| `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
+| `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
 
 A repository is declared as its name, then what it is, then its rules:
 
