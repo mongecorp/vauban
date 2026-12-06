@@ -21,7 +21,9 @@ use vauban_registry::application::port::{
 use vauban_registry::application::{ReferrerAttachment, apply_retention, declare_repositories};
 use vauban_registry::domain::{Repository, RepositoryDeclaration, RepositoryId, RepositoryName};
 use vauban_registry::infrastructure::http::{Oci, router};
-use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
+use vauban_registry::infrastructure::postgres::{
+    PostgresArtefactHoldings, PostgresManifests, PostgresRepositories,
+};
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::contract::{BlobStore, Digest};
 
@@ -727,6 +729,10 @@ impl Registry {
     }
 
     /// The manifests port over the registry's database.
+    pub fn holdings(&self) -> PostgresArtefactHoldings {
+        PostgresArtefactHoldings::new(self.pool.clone())
+    }
+
     pub fn manifests(&self) -> PostgresManifests {
         PostgresManifests::new(self.pool.clone())
     }
