@@ -29,6 +29,7 @@ struct DenialRow {
     advisory: Option<String>,
     component: Option<String>,
     path: Option<String>,
+    authority: Option<uuid::Uuid>,
 }
 
 impl VerdictCache for PostgresVerdictCache {
@@ -62,8 +63,9 @@ impl VerdictCache for PostgresVerdictCache {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         if let Verdict::NonCompliant { denial, .. } = verdict {
             sqlx::query!(
-                "INSERT INTO denial (ref, rule, rule_author, rule_modified_at, advisory, component, path)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (ref) DO NOTHING",
+                "INSERT INTO denial
+                   (ref, rule, rule_author, rule_modified_at, advisory, component, path, authority)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (ref) DO NOTHING",
                 denial.reference.as_str(),
                 denial.rule,
                 denial.rule_author,
@@ -71,6 +73,7 @@ impl VerdictCache for PostgresVerdictCache {
                 denial.advisory,
                 denial.component,
                 denial.path,
+                denial.authority,
             )
             .execute(&mut *transaction)
             .await
@@ -103,7 +106,7 @@ impl PostgresVerdictCache {
     async fn denial(&self, reference: &str) -> Result<Denial, VerdictCacheError> {
         let row = sqlx::query_as!(
             DenialRow,
-            "SELECT rule, rule_author, rule_modified_at, advisory, component, path
+            "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority
              FROM denial WHERE ref = $1",
             reference,
         )
@@ -118,6 +121,7 @@ impl PostgresVerdictCache {
             advisory: row.advisory,
             component: row.component,
             path: row.path,
+            authority: row.authority,
         })
     }
 }

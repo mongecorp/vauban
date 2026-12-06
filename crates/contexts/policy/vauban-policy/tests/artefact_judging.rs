@@ -25,6 +25,7 @@ use vauban_storage::contract::Digest;
 const NOW: OffsetDateTime = datetime!(2026-12-06 12:00 UTC);
 const PUSHED_AT: OffsetDateTime = datetime!(2026-12-05 12:00 UTC);
 const REPOSITORY: &str = "team/app";
+const AUTHORITY: Uuid = Uuid::from_u128(42);
 const NEVER: &str = "judging reads its inputs, never writes them";
 
 fn digest() -> Digest {
@@ -221,7 +222,7 @@ fn above_high() -> Policy {
 
 async fn judged(judging: &Judging<'_>) -> Verdict {
     judging
-        .judge(REPOSITORY, &digest(), PUSHED_AT, NOW)
+        .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
         .await
         .expect("every input is readable")
 }
@@ -353,7 +354,7 @@ async fn an_input_that_cannot_be_read_fails_the_judgement() {
     };
     assert!(
         judging
-            .judge(REPOSITORY, &digest(), PUSHED_AT, NOW)
+            .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
             .await
             .is_err()
     );
@@ -385,4 +386,14 @@ async fn a_low_finding_counts_as_low() {
     });
     let verdict = judged(&judging(&cache, from_medium, vec![low])).await;
     assert_eq!(verdict, Verdict::Compliant { key: key() });
+}
+
+#[tokio::test]
+async fn a_refusal_is_made_under_the_authority_of_the_repository_judged() {
+    let cache = Cache::default();
+    let verdict = judged(&judging(&cache, above_high(), vec![critical_finding()])).await;
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        panic!("a critical finding is refused above high");
+    };
+    assert_eq!(denial.authority, Some(AUTHORITY));
 }

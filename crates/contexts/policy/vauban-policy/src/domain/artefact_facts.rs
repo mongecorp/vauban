@@ -1,4 +1,5 @@
 use time::OffsetDateTime;
+use uuid::Uuid;
 use vauban_composition::contract::{CompositionQuality, Occurrence};
 
 use super::{Severity, Waiver};
@@ -9,6 +10,8 @@ pub struct ArtefactFacts {
     /// The artefact's digest, and the repository it is judged for.
     pub artefact: String,
     pub repository: String,
+    /// The authority grants on that repository hang on: its own, or the declared one above it.
+    pub authority: Uuid,
     /// Waivers that may cover its findings; each says which.
     pub waivers: Vec<Waiver>,
     pub composition: CompositionQuality,

@@ -9,6 +9,7 @@ use vauban_policy::domain::{
 };
 
 const NOW: OffsetDateTime = datetime!(2026-12-05 12:00 UTC);
+const AUTHORITY: uuid::Uuid = uuid::Uuid::from_u128(42);
 const CI: &str = "https://github.com/actions/runner";
 const SOURCE: &str = "https://github.com/example/app";
 
@@ -56,6 +57,7 @@ fn clean_facts() -> ArtefactFacts {
     ArtefactFacts {
         artefact: "sha256:aaaa".to_owned(),
         repository: "team/app".to_owned(),
+        authority: AUTHORITY,
         waivers: vec![],
         composition: CompositionQuality::Complete,
         findings: vec![],
@@ -643,4 +645,17 @@ fn a_signature_refusal_names_no_finding() {
     };
     let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
     assert_eq!(refused_finding(verdict), Some((None, None, None)));
+}
+
+#[test]
+fn a_denial_names_the_authority_of_the_repository_it_was_made_in() {
+    let facts = ArtefactFacts {
+        is_signature_verified: false,
+        ..clean_facts()
+    };
+    let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        panic!("an unsigned artefact is refused by a rule requiring a signature");
+    };
+    assert_eq!(denial.authority, Some(AUTHORITY));
 }
