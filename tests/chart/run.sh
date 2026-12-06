@@ -182,4 +182,19 @@ expect "the migrate hook's preflight reaches the durable store" \
 expect "the migrate hook checks no store while the registry is off" \
   "$(env "$migrate" VAUBAN_S3_BUCKET) | .value" "" --set registry.enabled=false
 
+for process in serve work maintain migrate; do
+  case $process in
+    serve) spec="$serve" ;;
+    work) spec="$work" ;;
+    maintain) spec="$maintain" ;;
+    migrate) spec="$migrate" ;;
+  esac
+  expect "$process sends its spans to the collector the operator names" \
+    "$(env "$spec" OTEL_EXPORTER_OTLP_ENDPOINT) | .value" https://otel.example:4318
+  expect "$process authenticates to the collector with the headers in a Secret" \
+    "$(env "$spec" OTEL_EXPORTER_OTLP_HEADERS) | .valueFrom.secretKeyRef.name" vauban-otlp
+done
+expect "nothing is exported unless a collector is named" \
+  "$(env "$serve" OTEL_EXPORTER_OTLP_ENDPOINT) | .value" "" --set telemetry.otlp.endpoint=
+
 exit $((failures > 0))
