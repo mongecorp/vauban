@@ -26,6 +26,15 @@ fn candidate(
         name: name.to_owned(),
         version: version.to_owned(),
         distro: distro.map(str::to_owned),
+        source: None,
+    }
+}
+
+/// A binary package composition says was built from `source`.
+fn built_from(source: &str, candidate: Candidate) -> Candidate {
+    Candidate {
+        source: Some(source.to_owned()),
+        ..candidate
     }
 }
 
@@ -246,4 +255,45 @@ fn a_range_filed_under_a_components_key_judges_it_by_version_alone() {
 fn orders_an_npm_prerelease_before_its_release() {
     let range = range("npm", "left-pad", "0", fixed("1.0.0"));
     assert!(range.affects(&candidate("npm", None, "left-pad", "1.0.0-alpha", None)));
+}
+
+#[test]
+fn judges_a_debian_binary_by_the_advisories_of_its_source_package() {
+    let range = range("Debian:12", "openssl", "0", fixed("3.0.11-1~deb12u1"));
+    let libssl = candidate(
+        "deb",
+        Some("debian"),
+        "libssl3",
+        "3.0.9-1",
+        Some("debian-12"),
+    );
+    assert!(range.affects(&built_from("openssl", libssl)));
+}
+
+#[test]
+fn judges_an_alpine_binary_by_the_advisories_of_its_source_package() {
+    let range = range("Alpine:v3.19", "openssl", "0", fixed("3.1.4-r5"));
+    let libcrypto = candidate(
+        "apk",
+        Some("alpine"),
+        "libcrypto3",
+        "3.1.4-r1",
+        Some("alpine-3.19.1"),
+    );
+    assert!(range.affects(&built_from("openssl", libcrypto)));
+}
+
+#[test]
+fn files_a_binary_with_no_known_source_under_its_own_name() {
+    let libssl = candidate(
+        "deb",
+        Some("debian"),
+        "libssl3",
+        "3.0.9-1",
+        Some("debian-12"),
+    );
+    assert_eq!(
+        libssl.advisory_key(),
+        Some(("Debian:12".to_owned(), "libssl3".to_owned()))
+    );
 }
