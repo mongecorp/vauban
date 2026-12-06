@@ -115,6 +115,16 @@ web:
     requests: { cpu: 10m, memory: 16Mi }
     limits: { memory: 64Mi }
 
+# What Prometheus scrapes and alerts on; both need the Prometheus Operator's CRDs (README,
+# Signals and alerts). The maintain alert also needs kube-state-metrics.
+monitoring:
+  # A PodMonitor for serve's and work's /metrics.
+  podMonitor:
+    enabled: false
+  # The recommended alert rules. Nothing alerts on a full read cache: that is a healthy one.
+  alerts:
+    enabled: false
+
 # Delivers the outbox to the contexts that react to it; runs once serve.databaseSecret is named.
 work:
   # Ignored while autoscaling is enabled: the autoscaler sets them.
