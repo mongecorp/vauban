@@ -96,3 +96,20 @@ pub enum MatchingError {
     #[error("the advisories or findings are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
+
+/// Matching's in-port: an artefact's findings brought up to its composition.
+pub trait MatchArtefact: Send + Sync {
+    fn match_artefact(
+        &self,
+        digest: &str,
+    ) -> impl Future<Output = Result<(), MatchingError>> + Send;
+}
+
+impl<M: MatchArtefact> MatchArtefact for &M {
+    fn match_artefact(
+        &self,
+        digest: &str,
+    ) -> impl Future<Output = Result<(), MatchingError>> + Send {
+        (**self).match_artefact(digest)
+    }
+}
