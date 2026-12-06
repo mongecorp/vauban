@@ -15,6 +15,7 @@ serde_json.workspace = true
 sqlx = { workspace = true, features = ["migrate", "runtime-tokio", "postgres"] }
 time = "0.3"
 tokio = { workspace = true, features = ["net", "time"] }
+tracing.workspace = true
 vauban-api.workspace = true
 vauban-composition.workspace = true
 vauban-ecosystem.workspace = true
