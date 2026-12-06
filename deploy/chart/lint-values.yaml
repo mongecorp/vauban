@@ -67,3 +67,8 @@ ingress:
   tlsSecret: vauban-tls
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt
+
+maintain:
+  advisories:
+    feeds: [Debian, Alpine, npm, Maven]
+    mirrorClaim: vauban-advisory-mirror
