@@ -1,0 +1,92 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT verdict.state, verdict.reason, verdict.denial_ref,\n                      denial.rule AS \"rule?\", denial.rule_author AS \"rule_author?\",\n                      denial.rule_modified_at AS \"rule_modified_at?\"\n               FROM verdict LEFT JOIN denial ON denial.ref = verdict.denial_ref\n               WHERE verdict.artefact_id = $1 AND verdict.artefact_facts_version = $2\n                 AND verdict.policy_version = $3 AND verdict.advisory_set_version = $4\n                 AND verdict.waiver_set_version = $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "denial_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "denial_ref"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "rule?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "rule"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "rule_author?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "rule_author"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "rule_modified_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "rule_modified_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "8e8564b77a215fa78d8f384d50e7ab8975c2acd099684e41a2b429a231a3d28d"
+}

@@ -1,0 +1,41 @@
+{{- with .Values.gateway }}
+{{- if .enabled }}
+{{- if $.Values.ingress.enabled }}
+{{- fail "ingress.enabled and gateway.enabled exclude each other: route through one edge" }}
+{{- end }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $.Release.Name }}
+  labels:
+    {{- include "vauban.labels" $ | nindent 4 }}
+spec:
+  parentRefs:
+    {{- if .parentRef.name }}
+    - name: {{ .parentRef.name }}
+      {{- with .parentRef.namespace }}
+      namespace: {{ . }}
+      {{- end }}
+      {{- with .parentRef.sectionName }}
+      sectionName: {{ . }}
+      {{- end }}
+    {{- else }}
+    - name: {{ $.Release.Name }}
+    {{- end }}
+  hostnames:
+    - {{ required "gateway.host is required when the gateway is enabled" .host | quote }}
+  rules:
+    {{- range $.Values.serve.pathPrefixes }}
+    - matches:
+        - path: { type: PathPrefix, value: {{ . }} }
+      backendRefs:
+        - name: {{ $.Release.Name }}-serve
+          port: 80
+    {{- end }}
+    - matches:
+        - path: { type: PathPrefix, value: / }
+      backendRefs:
+        - name: {{ $.Release.Name }}-web
+          port: 80
+{{- end }}
+{{- end }}

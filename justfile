@@ -59,6 +59,8 @@ api-check: api-spec
 
 chart-check:
     helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml
+    helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml \
+      --values deploy/chart/lint-values-gateway.yaml
     ./tests/chart/run.sh
 
 # ── the architecture checks ────────────────────────────────────────────
@@ -115,13 +117,15 @@ airgap-test:
 s3-compat implementation:
     ./tests/s3-compat/run.sh {{ implementation }}
 
-# The SPA's server — cache rules and no shell for an unknown asset.
-web-check:
+# The read cache under sustained push and pull; given a namespace, no serve pod evicted.
+soak url seconds namespace="":
+    ./tests/soak/run.sh {{ url }} {{ seconds }} {{ namespace }}
+
+# The SPA's server — cache rules and no shell for an unknown asset — in a vauban-web image.
+web-check image:
     #!/usr/bin/env bash
     set -euo pipefail
-    docker buildx build --load --tag vauban-web:check --build-context contract=contract/ts \
-      --cache-from "type=registry,ref={{ REGISTRY }}/vauban-web:buildcache" web
-    container=$(docker run -d --rm -p 127.0.0.1::8080 vauban-web:check)
+    container=$(docker run -d --rm -p 127.0.0.1::8080 "{{ image }}")
     trap 'docker stop "$container" >/dev/null' EXIT
     port=$(docker port "$container" 8080/tcp | head -1 | cut -d: -f2)
     for _ in $(seq 30); do curl -fs "http://127.0.0.1:$port/" >/dev/null && break; sleep 0.5; done
@@ -153,9 +157,16 @@ candidates:
     tree="tree-$(git rev-parse --short=12 'HEAD^{tree}')"
     for image in vauban:. vauban-web:web; do
       name="${image%%:*}"
-      docker buildx build --push --tag "{{ REGISTRY }}/$name-ci:$tree" --build-context contract=contract/ts \
-        --cache-from "type=registry,ref={{ REGISTRY }}/$name:buildcache" "${image#*:}"
+      candidate="{{ REGISTRY }}/$name-ci:$tree"
+      if docker buildx imagetools inspect "$candidate" >/dev/null 2>&1; then
+        echo "→ $candidate already built"
+        continue
+      fi
+      cache="type=registry,ref={{ REGISTRY }}/$name:buildcache"
+      docker buildx build --push --tag "$candidate" --build-context contract=contract/ts \
+        --cache-from "$cache" --cache-to "$cache,mode=max" "${image#*:}"
     done
+    {{ just_executable() }} web-check "{{ REGISTRY }}/vauban-web-ci:$tree"
 
 # Deletes candidate images nobody has pushed to for `days`; released images live in other packages.
 prune-candidates days="14":
@@ -182,30 +193,20 @@ prune-candidates days="14":
       echo "→ $package: pruned ${#expired[@]}"
     done
 
-# Re-tags the candidate CI built for this exact tree; builds only when there is none.
-publish build_number:
+# Re-tags the candidate built and checked for this exact tree.
+publish build_number: candidates
     #!/usr/bin/env bash
     set -euo pipefail
     tag="sha-$(git rev-parse --short=12 HEAD)"
     tree="tree-$(git rev-parse --short=12 'HEAD^{tree}')"
     chart_version="$(helm show chart deploy/chart/vauban | sed -n 's/^version: //p')-main.{{ build_number }}"
-    for image in vauban:. vauban-web:web; do
-      name="${image%%:*}"
-      candidate="{{ REGISTRY }}/$name-ci:$tree"
-      if docker buildx imagetools inspect "$candidate" >/dev/null 2>&1; then
-        echo "→ $name: reusing $candidate"
-        docker buildx imagetools create --tag "{{ REGISTRY }}/$name:$tag" "$candidate"
-        continue
-      fi
-      echo "→ $name: no candidate for $tree, building"
-      docker buildx build --push --tag "{{ REGISTRY }}/$name:$tag" --build-context contract=contract/ts \
-        --cache-from "type=registry,ref={{ REGISTRY }}/$name:buildcache" \
-        --cache-to "type=registry,ref={{ REGISTRY }}/$name:buildcache,mode=max" "${image#*:}"
+    for name in vauban vauban-web; do
+      docker buildx imagetools create --tag "{{ REGISTRY }}/$name:$tag" "{{ REGISTRY }}/$name-ci:$tree"
     done
     helm package deploy/chart/vauban --version "$chart_version" --app-version "$tag" --destination dist
     helm push "dist/vauban-$chart_version.tgz" "oci://{{ REGISTRY }}/charts"
 
-ci: lint licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey web-check conformance airgap-test
+ci: lint licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey conformance airgap-test
 
 # ── development ──────────────────────────────────────────────────────────────
 hooks:
