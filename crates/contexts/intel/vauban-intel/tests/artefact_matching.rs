@@ -4,8 +4,10 @@ use std::sync::Mutex;
 use vauban_composition::contract::{
     ArtefactCompositions, Component, CompositionQuality, Licence, Occurrence, ReadModelError,
 };
-use vauban_intel::application::match_artefact;
-use vauban_intel::application::port::{FiledRange, Findings, MatchingError, RangesByKey};
+use vauban_intel::application::port::{
+    FiledRange, Findings, MatchArtefact, MatchingError, RangesByKey,
+};
+use vauban_intel::application::{ArtefactMatching, match_artefact};
 use vauban_intel::domain::{AdvisoryRange, Finding, UpperBound};
 
 const DIGEST: &str = "sha256:aaaa";
@@ -161,4 +163,15 @@ async fn a_distribution_package_whose_purl_names_no_release_has_no_finding() {
     without_release.component.purl = "pkg:deb/debian/openssl@3.0.9-1?arch=amd64".to_owned();
     let findings = findings_of(vec![without_release], vec![filed("DSA-1", "3.0.11-1")]).await;
     assert_eq!(findings, vec![]);
+}
+
+#[tokio::test]
+async fn matching_composed_over_its_ports_answers_the_in_port() {
+    let matching = ArtefactMatching {
+        compositions: Composition(vec![openssl_at("/var/lib/dpkg/status", "3.0.9-1")]),
+        ranges: Ranges(vec![filed("DSA-1", "3.0.11-1")]),
+        findings: Kept::default(),
+    };
+    matching.match_artefact(DIGEST).await.unwrap();
+    assert_eq!(matching.findings.0.lock().unwrap()[DIGEST].len(), 1);
 }
