@@ -13,11 +13,13 @@ use utoipa::ToSchema;
 use vauban_identity_contract::{Audit, Authorisation, PrincipalId};
 
 use super::invitations::{WeakPasswordProblem, weak_password};
+use super::second_factors::{ChangeRefusedView, fresh_proof_required};
 use super::session::{Affordance, Problem, come_back_after};
 use super::{SignUpApi, cookie};
 use crate::application::{
-    self, BreachedPasswords, PasswordChoice, Passwords, PendingRequest, Sessions, SignInThrottle,
-    SignUpAdministrationError, SignUpError, SignUpRequest, SignUps,
+    self, BreachedPasswords, FreshProofRequired, HeldSession, PasswordChoice, Passwords,
+    PendingRequest, Sessions, SignInThrottle, SignUpAdministrationError, SignUpError,
+    SignUpRequest, SignUps,
 };
 use crate::domain::{Password, PrincipalName};
 
@@ -68,11 +70,16 @@ pub struct SignUpRequestView {
 impl<S: Sessions, U, H, T, Z, A, B> SignUpApi<S, U, H, T, Z, A, B> {
     /// The principal the request's session belongs to.
     async fn caller(&self, headers: &HeaderMap) -> Result<PrincipalId, Problem> {
+        Ok(self.held_session(headers).await?.principal.id)
+    }
+
+    /// The request's live session.
+    async fn held_session(&self, headers: &HeaderMap) -> Result<HeldSession, Problem> {
         let Some(secret) = cookie::secret_of(headers) else {
             return Err(Problem::session_required());
         };
-        match application::read_session(&self.sessions, self.lifetime, &secret).await {
-            Ok(Some(principal)) => Ok(principal.id),
+        match application::read_live_session(&self.sessions, self.lifetime, &secret).await {
+            Ok(Some(held)) => Ok(held),
             Ok(None) => Err(Problem::session_required()),
             Err(_) => Err(unavailable()),
         }
@@ -87,7 +94,7 @@ fn unavailable() -> Problem {
     )
 }
 
-fn refused(error: SignUpAdministrationError) -> Problem {
+fn refused(error: SignUpAdministrationError) -> Response {
     let (status, kind, detail) = match error {
         SignUpAdministrationError::NotAdministrator => (
             StatusCode::FORBIDDEN,
@@ -99,11 +106,14 @@ fn refused(error: SignUpAdministrationError) -> Problem {
             "no-such-sign-up-request",
             "No sign-up request is pending for that name.",
         ),
+        SignUpAdministrationError::FreshProofRequired(FreshProofRequired(proofs)) => {
+            return fresh_proof_required(proofs);
+        }
         SignUpAdministrationError::Store(_) | SignUpAdministrationError::Authorisation(_) => {
-            return unavailable();
+            return unavailable().into_response();
         }
     };
-    Problem::new(status, kind, detail)
+    Problem::new(status, kind, detail).into_response()
 }
 
 fn epoch_seconds(at: SystemTime) -> u64 {
@@ -191,8 +201,8 @@ fn listed(request: PendingRequest) -> SignUpRequestView {
     responses(
         (status = 204, description = "Approved: the principal may sign in"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "Not an install administrator, or sent from another origin",
-         body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Not an install administrator, sent from another origin, or the session \
+         must be proven afresh", body = ChangeRefusedView, content_type = "application/problem+json"),
         (status = 404, description = "No request is pending for that name", body = Problem,
          content_type = "application/problem+json")
     )
@@ -202,16 +212,21 @@ pub async fn approve<S: Sessions, U: SignUps, H, T, Z: Authorisation, A: Audit, 
     headers: HeaderMap,
     Path(name): Path<String>,
 ) -> Response {
-    let caller = match api.caller(&headers).await {
-        Ok(caller) => caller,
+    let session = match api.held_session(&headers).await {
+        Ok(session) => session,
         Err(problem) => return problem.into_response(),
     };
     let Ok(name) = name.parse::<PrincipalName>() else {
         return refused(SignUpAdministrationError::NoSuchRequest).into_response();
     };
-    let approved =
-        application::approve_sign_up(&api.sign_ups, &api.authorisation, &api.audit, caller, &name)
-            .await;
+    let approved = application::approve_sign_up(
+        &api.sign_ups,
+        &api.authorisation,
+        &api.audit,
+        &session,
+        &name,
+    )
+    .await;
     match approved {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => refused(error).into_response(),
