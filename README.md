@@ -225,6 +225,7 @@ Vauban reaches nothing its settings do not name. Every destination, and what nam
 | Upstream registries | a remote repository's registry in `VAUBAN_REPOSITORIES` | `serve`, when a remote repository is read |
 | The OpenID provider | `VAUBAN_OIDC_ISSUER` | `serve`, when someone signs in through it |
 | A Pwned Passwords range endpoint | `VAUBAN_BREACHED_PASSWORDS_URL` | `serve`, when someone chooses a password |
+| Where OSV serves its data | `VAUBAN_ADVISORY_SOURCE` | `maintain`, to download the feeds before importing them |
 | The nameservers in `/etc/resolv.conf` | any of the above given as a host name | every process |
 
 `just airgap-test` runs `migrate`, `serve`, `work` and `maintain` with only the database and the
