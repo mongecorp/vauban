@@ -20,9 +20,12 @@ struct VerdictRow {
     state: String,
     reason: Option<String>,
     denial_ref: Option<String>,
-    rule: Option<String>,
-    rule_author: Option<String>,
-    rule_modified_at: Option<OffsetDateTime>,
+}
+
+struct DenialRow {
+    rule: String,
+    rule_author: String,
+    rule_modified_at: OffsetDateTime,
     advisory: Option<String>,
     component: Option<String>,
     path: Option<String>,
@@ -32,14 +35,9 @@ impl VerdictCache for PostgresVerdictCache {
     async fn find(&self, key: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         let row = sqlx::query_as!(
             VerdictRow,
-            r#"SELECT verdict.state, verdict.reason, verdict.denial_ref,
-                      denial.rule AS "rule?", denial.rule_author AS "rule_author?",
-                      denial.rule_modified_at AS "rule_modified_at?",
-                      denial.advisory, denial.component, denial.path
-               FROM verdict LEFT JOIN denial ON denial.ref = verdict.denial_ref
-               WHERE verdict.repository = $1 AND verdict.artefact_digest = $2
-                 AND verdict.artefact_facts_version = $3 AND verdict.policy_version = $4
-                 AND verdict.advisory_set_version = $5 AND verdict.waiver_set_version = $6"#,
+            "SELECT state, reason, denial_ref FROM verdict
+             WHERE repository = $1 AND artefact_digest = $2 AND artefact_facts_version = $3
+               AND policy_version = $4 AND advisory_set_version = $5 AND waiver_set_version = $6",
             key.repository,
             key.artefact_digest,
             key.artefact_facts_version,
@@ -50,7 +48,14 @@ impl VerdictCache for PostgresVerdictCache {
         .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;
-        row.map(|row| verdict_of(key.clone(), row)).transpose()
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let denial = match &row.denial_ref {
+            Some(reference) => Some(self.denial(reference).await?),
+            None => None,
+        };
+        verdict_of(key.clone(), row, denial).map(Some)
     }
 
     async fn keep(&self, verdict: &Verdict) -> Result<(), VerdictCacheError> {
@@ -94,27 +99,37 @@ impl VerdictCache for PostgresVerdictCache {
     }
 }
 
-fn verdict_of(key: VerdictKey, row: VerdictRow) -> Result<Verdict, VerdictCacheError> {
-    match (row.state.as_str(), row.reason, row.denial_ref) {
+impl PostgresVerdictCache {
+    async fn denial(&self, reference: &str) -> Result<Denial, VerdictCacheError> {
+        let row = sqlx::query_as!(
+            DenialRow,
+            "SELECT rule, rule_author, rule_modified_at, advisory, component, path
+             FROM denial WHERE ref = $1",
+            reference,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(Denial {
+            reference: DenialRef::from_kept(reference.to_owned()),
+            rule: row.rule,
+            rule_author: row.rule_author,
+            rule_modified_at: row.rule_modified_at,
+            advisory: row.advisory,
+            component: row.component,
+            path: row.path,
+        })
+    }
+}
+
+fn verdict_of(
+    key: VerdictKey,
+    row: VerdictRow,
+    denial: Option<Denial>,
+) -> Result<Verdict, VerdictCacheError> {
+    match (row.state.as_str(), row.reason, denial) {
         ("compliant", None, None) => Ok(Verdict::Compliant { key }),
-        ("non_compliant", None, Some(reference)) => Ok(Verdict::NonCompliant {
-            key,
-            denial: Denial {
-                reference: DenialRef::from_kept(reference),
-                rule: row
-                    .rule
-                    .ok_or_else(|| malformed("a denial without its rule"))?,
-                rule_author: row
-                    .rule_author
-                    .ok_or_else(|| malformed("a denial without its rule's author"))?,
-                rule_modified_at: row
-                    .rule_modified_at
-                    .ok_or_else(|| malformed("a denial without its rule's last change"))?,
-                advisory: row.advisory,
-                component: row.component,
-                path: row.path,
-            },
-        }),
+        ("non_compliant", None, Some(denial)) => Ok(Verdict::NonCompliant { key, denial }),
         ("unevaluable", Some(reason), None) => Ok(Verdict::Unevaluable {
             key,
             reason: reason_of(&reason)?,
