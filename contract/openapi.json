@@ -338,7 +338,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A page of the placements the caller may read",
+            "description": "A page of the placements the caller may read; without a session, what anonymous read reaches",
             "content": {
               "application/json": {
                 "schema": {
@@ -349,16 +349,6 @@
           },
           "400": {
             "description": "Not a package url, or not a page this answered",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No session",
             "content": {
               "application/problem+json": {
                 "schema": {
