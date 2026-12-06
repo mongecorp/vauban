@@ -40,6 +40,7 @@ spec:
                 {{- include "vauban.durableStoreEnv" . | nindent 16 }}
                 {{- include "vauban.totpKeysEnv" . | nindent 16 }}
                 {{- include "vauban.sessionEnv" . | nindent 16 }}
+                {{- include "vauban.telemetryEnv" . | nindent 16 }}
                 {{- with .Values.maintain.advisories.feeds }}
                 - name: VAUBAN_ADVISORY_FEEDS
                   value: {{ join "," . | quote }}

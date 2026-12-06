@@ -34,6 +34,7 @@ spec:
                   name: {{ . }}
                   key: {{ $.Values.serve.databaseSecret.key }}
             {{- include "vauban.durableStoreEnv" $ | nindent 12 }}
+            {{- include "vauban.telemetryEnv" $ | nindent 12 }}
           ports:
             - name: metrics
               containerPort: 8080
