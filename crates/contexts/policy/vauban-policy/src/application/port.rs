@@ -1,6 +1,10 @@
 use std::future::Future;
 
-use crate::domain::{Policy, Verdict, VerdictKey};
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
+use vauban_identity_contract::PrincipalId;
+
+use crate::domain::{Policy, Verdict, VerdictKey, Waiver};
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
 pub trait VerdictCache: Send + Sync {
@@ -38,5 +42,52 @@ pub enum PoliciesError {
     #[error("the policy changed meanwhile")]
     Superseded,
     #[error("the policy is unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// The waiver register: every grant, revocation and lapse is a new waiver-set version, so a
+/// verdict computed before it is unreachable.
+pub trait Waivers: Send + Sync {
+    /// The current waiver-set version: 0 before the first change.
+    fn current_version(&self) -> impl Future<Output = Result<i64, WaiversError>> + Send;
+
+    fn keep(
+        &self,
+        waiver: &Waiver,
+        granted_by: PrincipalId,
+    ) -> impl Future<Output = Result<i64, WaiversError>> + Send;
+
+    fn revoke(
+        &self,
+        waiver: Uuid,
+        revoked_by: PrincipalId,
+        at: OffsetDateTime,
+    ) -> impl Future<Output = Result<i64, WaiversError>> + Send;
+
+    /// The waivers in force at `now`: neither revoked nor lapsed nor expired.
+    fn live(
+        &self,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Vec<Waiver>, WaiversError>> + Send;
+
+    /// Takes out every waiver expired by `now`, as one version; the waivers it took out.
+    fn lapse(
+        &self,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Vec<Waiver>, WaiversError>> + Send;
+
+    /// The live waivers that lapse within `window` of `now`, to surface before they do.
+    fn expiring_within(
+        &self,
+        now: OffsetDateTime,
+        window: Duration,
+    ) -> impl Future<Output = Result<Vec<Waiver>, WaiversError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum WaiversError {
+    #[error("no waiver in force has that id")]
+    NotLive,
+    #[error("the waivers are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }

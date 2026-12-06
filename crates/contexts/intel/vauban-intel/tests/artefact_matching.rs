@@ -65,6 +65,7 @@ fn openssl_at(path: &str, version: &str) -> Occurrence {
             name: "openssl".to_owned(),
             version: version.to_owned(),
             licence: Licence::Undetermined,
+            source: None,
         },
         path: path.to_owned(),
         layer: "sha256:1111".to_owned(),
