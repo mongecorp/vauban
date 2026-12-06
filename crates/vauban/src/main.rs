@@ -440,7 +440,11 @@ impl StoreSettings {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    match Cmd::parse() {
+    let command = Cmd::parse();
+    if !matches!(command, Cmd::DumpOpenapi) {
+        vauban_telemetry::install();
+    }
+    match command {
         Cmd::Serve {
             listen,
             registry,

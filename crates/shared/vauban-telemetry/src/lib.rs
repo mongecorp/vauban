@@ -1,4 +1,8 @@
-//! Signals Vauban exports: for now, metrics in the Prometheus text format.
+//! Signals Vauban exports: metrics in the Prometheus text format, and its events.
+
+use tracing_subscriber::EnvFilter;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 
 /// One metric at the moment it is scraped.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,6 +36,15 @@ pub fn prometheus_text(samples: &[Sample]) -> String {
             )
         })
         .collect()
+}
+
+/// Tells the process's `tracing` events on stdout, at the level `RUST_LOG` names, `info` unless set.
+pub fn install() {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer())
+        .init();
 }
 
 #[cfg(test)]
