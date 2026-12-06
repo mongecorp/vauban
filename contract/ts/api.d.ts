@@ -783,11 +783,8 @@ export interface components {
             /** @example ci-releases */
             name: string;
         };
-        /**
-         * @description `unjudged`: not judged again since its inputs changed, so a pull is served unevaluated.
-         * @enum {string}
-         */
-        CurrentOutcomeView: "compliant" | "non-compliant" | "unevaluable" | "unjudged";
+        /** @enum {string} */
+        CurrentOutcomeView: "compliant" | "non-compliant" | "unevaluable";
         /** @description The artefact's verdict in the same repository as it stands now. */
         CurrentVerdictView: {
             /** Format: int64 */
@@ -1172,7 +1169,10 @@ export interface components {
             /** @example urn:vauban:problem:session-required */
             type: string;
         };
-        /** @description Whether the refusal still stands, or the artefact's verdict has since changed. */
+        /**
+         * @description Whether the refusal still stands, or the artefact's verdict has since changed.
+         *     `unknown`: no verdict is cached for the artefact now.
+         */
         StandingView: {
             /** @enum {string} */
             state: "stands";
@@ -1180,6 +1180,9 @@ export interface components {
             current: components["schemas"]["CurrentVerdictView"];
             /** @enum {string} */
             state: "superseded";
+        } | {
+            /** @enum {string} */
+            state: "unknown";
         };
         SwitchSignUp: {
             isOpen: boolean;

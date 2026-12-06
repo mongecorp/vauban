@@ -32,6 +32,8 @@ pub struct ReadDenial {
 pub enum Standing {
     Stands,
     Superseded(CurrentVerdict),
+    /// No verdict is cached for the artefact now, and reading never judges one.
+    Unknown,
 }
 
 /// The artefact's verdict in the denial's repository as it stands now, and the advisory set it
@@ -47,8 +49,6 @@ pub enum CurrentOutcome {
     Compliant,
     NonCompliant(DenialRef),
     Unevaluable,
-    /// Not judged again since its inputs changed, so a pull is served unevaluated.
-    Unjudged,
 }
 
 /// The denial under `reference`, for a caller who may read it; nothing otherwise, exactly as for a
@@ -85,16 +85,16 @@ async fn standing(
     };
     let key = keys.current(&judged.repository, &digest).await?;
     let advisory_set = key.advisory_set_version;
-    let outcome = match cache.find(&key).await? {
-        Some(Verdict::NonCompliant { denial, .. }) if denial.reference == *reference => {
+    let Some(current) = cache.find(&key).await? else {
+        return Ok(Some(Standing::Unknown));
+    };
+    let outcome = match current {
+        Verdict::NonCompliant { denial, .. } if denial.reference == *reference => {
             return Ok(Some(Standing::Stands));
         }
-        Some(Verdict::NonCompliant { denial, .. }) => {
-            CurrentOutcome::NonCompliant(denial.reference)
-        }
-        Some(Verdict::Compliant { .. }) => CurrentOutcome::Compliant,
-        Some(Verdict::Unevaluable { .. }) => CurrentOutcome::Unevaluable,
-        None => CurrentOutcome::Unjudged,
+        Verdict::NonCompliant { denial, .. } => CurrentOutcome::NonCompliant(denial.reference),
+        Verdict::Compliant { .. } => CurrentOutcome::Compliant,
+        Verdict::Unevaluable { .. } => CurrentOutcome::Unevaluable,
     };
     Ok(Some(Standing::Superseded(CurrentVerdict {
         outcome,

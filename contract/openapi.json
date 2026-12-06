@@ -3295,12 +3295,10 @@
       },
       "CurrentOutcomeView": {
         "type": "string",
-        "description": "`unjudged`: not judged again since its inputs changed, so a pull is served unevaluated.",
         "enum": [
           "compliant",
           "non-compliant",
-          "unevaluable",
-          "unjudged"
+          "unevaluable"
         ]
       },
       "CurrentVerdictView": {
@@ -4523,9 +4521,23 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unknown"
+                ]
+              }
+            }
           }
         ],
-        "description": "Whether the refusal still stands, or the artefact's verdict has since changed."
+        "description": "Whether the refusal still stands, or the artefact's verdict has since changed.\n`unknown`: no verdict is cached for the artefact now."
       },
       "SwitchSignUp": {
         "type": "object",
