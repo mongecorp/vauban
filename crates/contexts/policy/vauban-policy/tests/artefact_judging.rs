@@ -358,3 +358,31 @@ async fn an_input_that_cannot_be_read_fails_the_judgement() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn a_high_finding_counts_as_high() {
+    let cache = Cache::default();
+    let high = PublishedFinding {
+        severity: Some("HIGH".to_owned()),
+        ..critical_finding()
+    };
+    let only_critical = only(Rule::SeverityThreshold {
+        minimum: Severity::Critical,
+    });
+    let verdict = judged(&judging(&cache, only_critical, vec![high])).await;
+    assert_eq!(verdict, Verdict::Compliant { key: key() });
+}
+
+#[tokio::test]
+async fn a_low_finding_counts_as_low() {
+    let cache = Cache::default();
+    let low = PublishedFinding {
+        severity: Some("LOW".to_owned()),
+        ..critical_finding()
+    };
+    let from_medium = only(Rule::SeverityThreshold {
+        minimum: Severity::Medium,
+    });
+    let verdict = judged(&judging(&cache, from_medium, vec![low])).await;
+    assert_eq!(verdict, Verdict::Compliant { key: key() });
+}
