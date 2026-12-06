@@ -1,0 +1,628 @@
+//! Tokens registry clients sign in with, and the service accounts that hold them.
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::extract::ConnectInfo;
+use axum::http::{Method, Request, StatusCode, header};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+use vauban_identity::application::{
+    Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
+    appoint_install_administrator, bootstrap_principal, declare_repository_grants,
+};
+use vauban_identity::domain::{Password, RegistryHost, SessionLifetime};
+use vauban_identity::infrastructure::audit::PostgresAudit;
+use vauban_identity::infrastructure::http::{self, SessionApi, TokensApi, TrustedProxies};
+use vauban_identity::infrastructure::passwords::Argon2Passwords;
+use vauban_identity::infrastructure::postgres::{
+    PostgresGrants, PostgresPrincipals, PostgresSessions, PostgresSignInThrottle, PostgresTokens,
+};
+use vauban_identity_contract::{Action, Resource};
+
+const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+const AUDIT_WRITER: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
+const PASSWORD: &str = "correct horse battery staple";
+const REPOSITORY: &str = "team-a/api";
+const REGISTRY: &str = "https://vauban.example/";
+
+async fn pool() -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| APP.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+async fn audit() -> PgPool {
+    let url =
+        std::env::var("VAUBAN_AUDIT_DATABASE_URL").unwrap_or_else(|_| AUDIT_WRITER.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+/// The registry's declared repositories, as the composition root would answer for them.
+#[derive(Clone)]
+struct Declared(HashMap<String, uuid::Uuid>);
+
+impl RepositoryDirectory for Declared {
+    async fn id_of(&self, name: &str) -> Result<Option<uuid::Uuid>, IdentityStoreError> {
+        Ok(self.0.get(name).copied())
+    }
+
+    async fn name_of(&self, id: uuid::Uuid) -> Result<Option<String>, IdentityStoreError> {
+        Ok(self
+            .0
+            .iter()
+            .find(|(_, known)| **known == id)
+            .map(|(name, _)| name.clone()))
+    }
+
+    async fn declared(&self) -> Result<Vec<(uuid::Uuid, String)>, IdentityStoreError> {
+        Ok(self
+            .0
+            .iter()
+            .map(|(name, id)| (*id, name.clone()))
+            .collect())
+    }
+}
+
+struct Install {
+    app: Router,
+    pool: PgPool,
+    repository: uuid::Uuid,
+}
+
+async fn install() -> Install {
+    install_serving(Some(REGISTRY.parse().expect("a public URL"))).await
+}
+
+async fn install_serving(registry: Option<RegistryHost>) -> Install {
+    let pool = pool().await;
+    let repository = uuid::Uuid::now_v7();
+    let session = SessionApi::new(
+        PostgresPrincipals::new(pool.clone()),
+        PostgresSessions::new(pool.clone()),
+        Argon2Passwords::new(4),
+        PostgresSignInThrottle::new(pool.clone()),
+        SessionLifetime::default(),
+        TrustedProxies::default(),
+    );
+    let tokens = TokensApi::new(
+        PostgresSessions::new(pool.clone()),
+        SessionLifetime::default(),
+        PostgresPrincipals::new(pool.clone()),
+        PostgresTokens::new(pool.clone()),
+        LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+        PostgresAudit::new(audit().await),
+        Declared(HashMap::from([(REPOSITORY.to_owned(), repository)])),
+    )
+    .serving_registry(registry);
+    Install {
+        app: http::router(session).merge(http::tokens_router(tokens)),
+        pool,
+        repository,
+    }
+}
+
+struct Answer {
+    status: StatusCode,
+    body: Value,
+    text: String,
+}
+
+impl Install {
+    async fn send(&self, method: Method, path: &str, cookie: &str, body: Option<Value>) -> Answer {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::COOKIE, cookie)
+            .header("sec-fetch-site", "same-origin");
+        if body.is_some() {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+        }
+        let mut request = request
+            .body(body.map_or_else(Body::empty, |json| Body::from(json.to_string())))
+            .unwrap();
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(a_client_of_its_own()));
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        Answer {
+            status,
+            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            text: String::from_utf8_lossy(&bytes).into_owned(),
+        }
+    }
+
+    /// A principal of its own, signed in; answers its name and session cookie.
+    async fn signed_in(&self) -> (String, String) {
+        let name = format!("jordan-{}", uuid::Uuid::now_v7().simple());
+        bootstrap_principal(
+            &PostgresPrincipals::new(self.pool.clone()),
+            &Argon2Passwords::new(1),
+            &name.parse().unwrap(),
+            &Password::new(PASSWORD.to_owned()),
+        )
+        .await
+        .unwrap();
+        let mut request = Request::post("/api/session")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("sec-fetch-site", "same-origin")
+            .body(Body::from(
+                json!({ "name": name, "password": PASSWORD }).to_string(),
+            ))
+            .unwrap();
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(a_client_of_its_own()));
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let cookie = response.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned();
+        (name, cookie)
+    }
+
+    /// Grants `name` each of `actions` on the declared repository.
+    async fn grant(&self, name: &str, actions: &[Action]) {
+        let holders: Vec<(Action, Holder)> = actions
+            .iter()
+            .map(|action| (*action, Holder::Named(name.to_owned())))
+            .collect();
+        declare_repository_grants(
+            &PostgresPrincipals::new(self.pool.clone()),
+            &PostgresGrants::new(self.pool.clone()),
+            Resource::repository(self.repository),
+            &holders,
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn administrator(&self) -> String {
+        let (name, cookie) = self.signed_in().await;
+        appoint_install_administrator(
+            &PostgresPrincipals::new(self.pool.clone()),
+            &PostgresGrants::new(self.pool.clone()),
+            &name.parse().unwrap(),
+        )
+        .await
+        .unwrap();
+        cookie
+    }
+}
+
+/// A unique local IPv6 /64, which the sign-in throttle counts as one client.
+fn a_client_of_its_own() -> SocketAddr {
+    let [.., a, b, c, d] = uuid::Uuid::now_v7().as_u128().to_be_bytes();
+    let network = std::net::Ipv6Addr::new(
+        0xfd00,
+        u16::from_be_bytes([a, b]),
+        u16::from_be_bytes([c, d]),
+        0,
+        0,
+        0,
+        0,
+        1,
+    );
+    SocketAddr::new(network.into(), 40000)
+}
+
+fn token(name: &str) -> Value {
+    json!({ "name": name, "expiresInDays": 90 })
+}
+
+#[tokio::test]
+async fn a_minted_token_is_shown_once_and_never_listed_with_its_secret() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+
+    let minted = install
+        .send(Method::POST, "/api/tokens", &cookie, Some(token("laptop")))
+        .await;
+    let listed = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await;
+
+    assert_eq!(minted.status, StatusCode::CREATED);
+    let secret = minted.body["secret"].as_str().expect("the secret, once");
+    assert!(secret.len() >= 32);
+    assert_eq!(listed.body["tokens"][0]["name"], "laptop");
+    assert!(!listed.text.contains(secret));
+}
+
+#[tokio::test]
+async fn a_token_must_expire_within_a_year() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+
+    let forever = install
+        .send(
+            Method::POST,
+            "/api/tokens",
+            &cookie,
+            Some(json!({ "name": "forever", "expiresInDays": 400 })),
+        )
+        .await;
+    let unsaid = install
+        .send(
+            Method::POST,
+            "/api/tokens",
+            &cookie,
+            Some(json!({ "name": "unsaid" })),
+        )
+        .await;
+
+    assert_eq!(forever.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(unsaid.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn a_token_name_is_never_used_twice_by_one_owner_even_once_revoked() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+    let minted = install
+        .send(Method::POST, "/api/tokens", &cookie, Some(token("ci")))
+        .await;
+    let id = minted.body["token"]["id"].as_str().unwrap();
+    install
+        .send(Method::DELETE, &format!("/api/tokens/{id}"), &cookie, None)
+        .await;
+
+    let again = install
+        .send(Method::POST, "/api/tokens", &cookie, Some(token("ci")))
+        .await;
+
+    assert_eq!(again.status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn a_revoked_token_stays_listed_as_revoked_and_can_no_longer_be_revoked() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+    let minted = install
+        .send(Method::POST, "/api/tokens", &cookie, Some(token("old")))
+        .await;
+    let id = minted.body["token"]["id"].as_str().unwrap();
+
+    let revoked = install
+        .send(Method::DELETE, &format!("/api/tokens/{id}"), &cookie, None)
+        .await;
+    let listed = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await;
+
+    assert_eq!(revoked.status, StatusCode::NO_CONTENT);
+    let kept = &listed.body["tokens"][0];
+    assert!(kept["revokedAt"].is_string());
+    assert!(kept["affordances"]["revoke"].is_null());
+}
+
+#[tokio::test]
+async fn a_live_token_offers_its_revocation() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+    let minted = install
+        .send(Method::POST, "/api/tokens", &cookie, Some(token("live")))
+        .await;
+    let id = minted.body["token"]["id"].as_str().unwrap();
+
+    let listed = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await;
+
+    assert_eq!(
+        listed.body["tokens"][0]["affordances"]["revoke"],
+        json!({ "method": "DELETE", "href": format!("/api/tokens/{id}") })
+    );
+    assert_eq!(
+        listed.body["affordances"]["mint"],
+        json!({ "method": "POST", "href": "/api/tokens" })
+    );
+}
+
+#[tokio::test]
+async fn nobody_revokes_a_token_that_is_not_theirs() {
+    let install = install().await;
+    let (_, owner) = install.signed_in().await;
+    let (_, other) = install.signed_in().await;
+    let minted = install
+        .send(Method::POST, "/api/tokens", &owner, Some(token("mine")))
+        .await;
+    let id = minted.body["token"]["id"].as_str().unwrap();
+
+    let answer = install
+        .send(Method::DELETE, &format!("/api/tokens/{id}"), &other, None)
+        .await;
+
+    assert_eq!(answer.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_scope_names_declared_repositories_and_their_actions() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+    let scoped = json!({
+        "name": "pull-only",
+        "expiresInDays": 30,
+        "scope": [{ "repository": REPOSITORY, "action": "read" }]
+    });
+
+    let minted = install
+        .send(Method::POST, "/api/tokens", &cookie, Some(scoped))
+        .await;
+    let listed = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await;
+
+    assert_eq!(minted.status, StatusCode::CREATED);
+    assert_eq!(
+        listed.body["tokens"][0]["scope"],
+        json!([{ "repository": REPOSITORY, "action": "read" }])
+    );
+}
+
+#[tokio::test]
+async fn a_scope_naming_an_undeclared_repository_is_refused() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+    let scoped = json!({
+        "name": "nowhere",
+        "expiresInDays": 30,
+        "scope": [{ "repository": "never/declared", "action": "read" }]
+    });
+
+    let minted = install
+        .send(Method::POST, "/api/tokens", &cookie, Some(scoped))
+        .await;
+
+    assert_eq!(minted.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn without_a_session_no_token_is_minted_or_listed() {
+    let install = install().await;
+
+    let minted = install
+        .send(Method::POST, "/api/tokens", "", Some(token("anon")))
+        .await;
+    let listed = install.send(Method::GET, "/api/tokens", "", None).await;
+
+    assert_eq!(minted.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(listed.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn only_an_install_administrator_creates_a_service_account() {
+    let install = install().await;
+    let (_, person) = install.signed_in().await;
+    let administrator = install.administrator().await;
+    let name = format!("ci-{}", uuid::Uuid::now_v7().simple());
+
+    let refused = install
+        .send(
+            Method::POST,
+            "/api/service-accounts",
+            &person,
+            Some(json!({ "name": name })),
+        )
+        .await;
+    let created = install
+        .send(
+            Method::POST,
+            "/api/service-accounts",
+            &administrator,
+            Some(json!({ "name": name })),
+        )
+        .await;
+
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(created.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn an_install_administrator_mints_a_service_account_s_token() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let name = format!("ci-{}", uuid::Uuid::now_v7().simple());
+    install
+        .send(
+            Method::POST,
+            "/api/service-accounts",
+            &administrator,
+            Some(json!({ "name": name })),
+        )
+        .await;
+
+    let minted = install
+        .send(
+            Method::POST,
+            &format!("/api/service-accounts/{name}/tokens"),
+            &administrator,
+            Some(token("releases")),
+        )
+        .await;
+
+    assert_eq!(minted.status, StatusCode::CREATED);
+    assert_eq!(minted.body["token"]["kind"], "service");
+}
+
+#[tokio::test]
+async fn a_person_mints_no_token_for_a_service_account() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let (_, person) = install.signed_in().await;
+    let name = format!("ci-{}", uuid::Uuid::now_v7().simple());
+    install
+        .send(
+            Method::POST,
+            "/api/service-accounts",
+            &administrator,
+            Some(json!({ "name": name })),
+        )
+        .await;
+
+    let minted = install
+        .send(
+            Method::POST,
+            &format!("/api/service-accounts/{name}/tokens"),
+            &person,
+            Some(token("sneaky")),
+        )
+        .await;
+
+    assert_eq!(minted.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_service_account_cannot_sign_in() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let name = format!("ci-{}", uuid::Uuid::now_v7().simple());
+    install
+        .send(
+            Method::POST,
+            "/api/service-accounts",
+            &administrator,
+            Some(json!({ "name": name })),
+        )
+        .await;
+
+    let mut request = Request::post("/api/session")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("sec-fetch-site", "same-origin")
+        .body(Body::from(
+            json!({ "name": name, "password": "" }).to_string(),
+        ))
+        .unwrap();
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(a_client_of_its_own()));
+    let answer = install.app.clone().oneshot(request).await.unwrap();
+
+    assert_eq!(answer.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_token_s_secret_is_stored_only_as_a_hash() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+    let minted = install
+        .send(Method::POST, "/api/tokens", &cookie, Some(token("hashed")))
+        .await;
+    let secret = minted.body["secret"].as_str().unwrap();
+
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM token
+         WHERE secret_hash = convert_to($1, 'UTF8')
+            OR rtrim(translate(encode(secret_hash, 'base64'), '+/', '-_'), '=') = $1",
+    )
+    .bind(secret)
+    .fetch_one(&install.pool)
+    .await
+    .unwrap();
+
+    assert_eq!(kept, 0);
+}
+
+#[tokio::test]
+async fn an_install_administrator_lists_and_revokes_a_service_account_s_tokens() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let name = format!("ci-{}", uuid::Uuid::now_v7().simple());
+    install
+        .send(
+            Method::POST,
+            "/api/service-accounts",
+            &administrator,
+            Some(json!({ "name": name })),
+        )
+        .await;
+    let tokens = format!("/api/service-accounts/{name}/tokens");
+    install
+        .send(
+            Method::POST,
+            &tokens,
+            &administrator,
+            Some(token("releases")),
+        )
+        .await;
+    let listed = install
+        .send(Method::GET, &tokens, &administrator, None)
+        .await;
+    let revoke = listed.body["tokens"][0]["affordances"]["revoke"]["href"]
+        .as_str()
+        .expect("a live service token offers its revocation")
+        .to_owned();
+
+    let revoked = install
+        .send(Method::DELETE, &revoke, &administrator, None)
+        .await;
+    let after = install
+        .send(Method::GET, &tokens, &administrator, None)
+        .await;
+
+    assert_eq!(revoked.status, StatusCode::NO_CONTENT);
+    assert!(after.body["tokens"][0]["revokedAt"].is_string());
+}
+
+#[tokio::test]
+async fn the_tokens_name_the_registry_a_client_logs_in_to() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+
+    let listed = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await;
+
+    assert_eq!(listed.body["registry"], "vauban.example");
+}
+
+#[tokio::test]
+async fn without_a_public_url_the_tokens_name_no_registry() {
+    let install = install_serving(None).await;
+    let (_, cookie) = install.signed_in().await;
+
+    let listed = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await;
+
+    assert_eq!(listed.body["registry"], Value::Null);
+}
+
+#[tokio::test]
+async fn the_tokens_list_the_repositories_the_caller_may_read_and_write() {
+    let install = install().await;
+    let (name, cookie) = install.signed_in().await;
+    install.grant(&name, &[Action::Read, Action::Write]).await;
+
+    let listed = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await;
+
+    assert_eq!(
+        listed.body["reachable"],
+        json!([{ "repository": REPOSITORY, "actions": ["read", "write"] }])
+    );
+}
+
+#[tokio::test]
+async fn a_repository_the_caller_holds_no_grant_on_is_not_reachable() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+
+    let listed = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await;
+
+    assert_eq!(listed.body["reachable"], json!([]));
+}

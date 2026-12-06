@@ -13,6 +13,7 @@ mod second_factor_policy;
 mod second_factor_reset;
 mod second_factors;
 mod session;
+mod session_caller;
 mod session_proof;
 mod sign_up;
 mod tokens;
@@ -46,11 +47,12 @@ pub use session::{
     SecondFactorEnrolmentDueView, SessionAffordances, SessionPrincipal, SessionView, SignIn,
     SignedOutAffordances, SignedOutView,
 };
+pub use session_caller::SessionCaller;
 pub use session_proof::SessionProofBody;
 pub use sign_up::{RequestSignUp, SignUpRequestView, SignUpRequestsView, SwitchSignUp};
 pub use tokens::{
-    CreateServiceAccount, MintToken, MintedTokenView, ScopeAction, ScopeEntry, ServiceAccountView,
-    ServiceAccountsView, TokenView, TokensView,
+    CreateServiceAccount, MintToken, MintedTokenView, PersonalTokensView, ReachableView,
+    ScopeAction, ScopeEntry, ServiceAccountView, ServiceAccountsView, TokenView, TokensView,
 };
 
 use crate::application::{
@@ -60,7 +62,7 @@ use crate::application::{
     SecondFactorPolicySwitch, SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps,
     Tokens, TotpFactors,
 };
-use crate::domain::{PasskeyRelyingParty, SessionLifetime, TotpKeyring};
+use crate::domain::{PasskeyRelyingParty, RegistryHost, SessionLifetime, TotpKeyring};
 use crate::infrastructure::breached_passwords::NoBreachCheck;
 use crate::infrastructure::registry_token::SigningKeys;
 
@@ -742,6 +744,7 @@ pub struct TokensApi<S, P, K, Z, A, D> {
     authorisation: Z,
     audit: A,
     directory: D,
+    registry: Option<RegistryHost>,
 }
 
 impl<S, P, K, Z, A, D> TokensApi<S, P, K, Z, A, D> {
@@ -762,7 +765,13 @@ impl<S, P, K, Z, A, D> TokensApi<S, P, K, Z, A, D> {
             authorisation,
             audit,
             directory,
+            registry: None,
         }
+    }
+
+    /// Names where registry clients log in, alongside the tokens they log in with.
+    pub fn serving_registry(self, registry: Option<RegistryHost>) -> Self {
+        Self { registry, ..self }
     }
 }
 

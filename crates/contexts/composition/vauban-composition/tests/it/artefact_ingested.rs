@@ -1,0 +1,436 @@
+//! Composition reacts to `artefact.ingested`: it records what the image contains, how much of it
+//! that accounts for, bumps the artefact's facts version, and publishes the outcome — once, however
+//! often the outbox delivers.
+
+use crate::support;
+
+use std::sync::Arc;
+
+use serde_json::Value;
+use sqlx::PgPool;
+use support::{
+    DPKG_STATUS, Entry, IMAGE_INDEX, IMAGE_MANIFEST, MemoryStore, image_manifest, layer, manifest,
+    position_digest,
+};
+use vauban_composition::application::port::{CompositionRecords, ExtractComposition};
+use vauban_composition::contract::{
+    ArtefactCompositions, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED, COMPOSITION_UNDETERMINED,
+    CompositionQuality, Licence, UnknownReason,
+};
+use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
+use vauban_composition::infrastructure::{
+    ArtefactIngestedHandler, PostgresCompositionRecords, StoredImageManifests,
+    StoredLayerTraversal, TemporaryRpmSqlite,
+};
+use vauban_outbox::Handler;
+use vauban_registry::contract::ArtefactIngested;
+
+const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+const ONE_PACKAGE: &[u8] =
+    b"Package: zlib1g\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1.3\n";
+
+async fn pool() -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+struct Pushed {
+    store: Arc<MemoryStore>,
+    payload: Value,
+    digest: String,
+}
+
+fn pushed_image(layers: &[Vec<u8>]) -> Pushed {
+    let (store, layer_digests) = MemoryStore::of(layers);
+    let digest = store.hold_manifest(image_manifest(&layer_digests));
+    ingested(store, digest.to_string(), IMAGE_MANIFEST)
+}
+
+fn ingested(store: MemoryStore, digest: String, media_type: &str) -> Pushed {
+    let payload = serde_json::to_value(ArtefactIngested {
+        repository: "library/debian".to_owned(),
+        digest: digest.clone(),
+        media_type: media_type.to_owned(),
+        pushed_by: None,
+    })
+    .expect("a serialisable event");
+    Pushed {
+        store: Arc::new(store),
+        payload,
+        digest,
+    }
+}
+
+fn handler(store: Arc<MemoryStore>, pool: PgPool) -> impl Handler {
+    let traversal = StoredLayerTraversal::new(store.clone(), TraversalLimits::default());
+    let extractor = Extractor::new(traversal, TemporaryRpmSqlite);
+    let composer = Composer::new(
+        StoredImageManifests::new(store),
+        extractor,
+        PostgresCompositionRecords::new(pool),
+    );
+    ArtefactIngestedHandler::new(composer)
+}
+
+async fn deliver(pushed: &Pushed, pool: &PgPool) {
+    handler(pushed.store.clone(), pool.clone())
+        .handle(&pushed.payload)
+        .await
+        .expect("the delivery is handled");
+}
+
+async fn published(pool: &PgPool, topic: &str, digest: &str) -> Vec<Value> {
+    sqlx::query_scalar("SELECT payload FROM outbox WHERE topic = $1 AND payload->>'digest' = $2")
+        .bind(topic)
+        .bind(digest)
+        .fetch_all(pool)
+        .await
+        .expect("the outbox is readable")
+}
+
+fn compositions(pool: &PgPool) -> PostgresCompositionRecords {
+    PostgresCompositionRecords::new(pool.clone())
+}
+
+#[tokio::test]
+async fn an_ingested_image_has_its_components_recorded_with_purl_path_and_layer() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    deliver(&pushed, &pool).await;
+    let occurrences = compositions(&pool)
+        .occurrences(&pushed.digest)
+        .await
+        .expect("the read model is readable");
+    let found: Vec<(&str, &str, &str)> = occurrences
+        .iter()
+        .map(|occurrence| {
+            (
+                occurrence.component.purl.as_str(),
+                occurrence.path.as_str(),
+                occurrence.layer.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [(
+            "pkg:deb/zlib1g@1.3?arch=amd64",
+            DPKG_STATUS,
+            position_digest(0).to_string().as_str()
+        )]
+    );
+}
+
+#[tokio::test]
+async fn an_ingested_image_has_its_composition_quality_recorded() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    deliver(&pushed, &pool).await;
+    assert_eq!(
+        compositions(&pool)
+            .quality(&pushed.digest)
+            .await
+            .expect("readable"),
+        Some(CompositionQuality::Complete)
+    );
+}
+
+#[tokio::test]
+async fn an_image_without_a_package_database_is_recorded_unknown_with_that_reason() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File("hello", b"\x7fELF")])]);
+    deliver(&pushed, &pool).await;
+    assert_eq!(
+        compositions(&pool)
+            .quality(&pushed.digest)
+            .await
+            .expect("readable"),
+        Some(CompositionQuality::Unknown {
+            reason: UnknownReason::NoPackageDatabase
+        })
+    );
+}
+
+#[tokio::test]
+async fn recording_a_composition_bumps_the_artefact_facts_version() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    deliver(&pushed, &pool).await;
+    assert_eq!(
+        compositions(&pool)
+            .facts_version(&pushed.digest)
+            .await
+            .expect("readable"),
+        1
+    );
+}
+
+#[tokio::test]
+async fn replaying_the_delivery_changes_nothing() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    deliver(&pushed, &pool).await;
+    deliver(&pushed, &pool).await;
+    let records = compositions(&pool);
+    assert_eq!(
+        records
+            .facts_version(&pushed.digest)
+            .await
+            .expect("readable"),
+        1
+    );
+    assert_eq!(
+        records
+            .occurrences(&pushed.digest)
+            .await
+            .expect("readable")
+            .len(),
+        1
+    );
+    assert_eq!(
+        published(&pool, COMPONENTS_EXTRACTED, &pushed.digest)
+            .await
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_complete_composition_publishes_components_extracted_with_its_facts_version() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    deliver(&pushed, &pool).await;
+    let events = published(&pool, COMPONENTS_EXTRACTED, &pushed.digest).await;
+    assert_eq!(
+        events,
+        [serde_json::json!({
+            "repository": "library/debian",
+            "digest": pushed.digest,
+            "facts_version": 1,
+        })]
+    );
+    assert!(
+        published(&pool, COMPOSITION_UNDETERMINED, &pushed.digest)
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_composition_publishes_composition_undetermined_with_its_reason() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File("hello", b"\x7fELF")])]);
+    deliver(&pushed, &pool).await;
+    let events = published(&pool, COMPOSITION_UNDETERMINED, &pushed.digest).await;
+    assert_eq!(
+        events,
+        [serde_json::json!({
+            "repository": "library/debian",
+            "digest": pushed.digest,
+            "facts_version": 1,
+            "quality": {"quality": "unknown", "reason": {"reason": "no_package_database"}},
+        })]
+    );
+    assert!(
+        published(&pool, COMPONENTS_EXTRACTED, &pushed.digest)
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_recorded_component_keeps_the_source_package_it_was_built_from() {
+    let pool = pool().await;
+    let status =
+        b"Package: libssl3\nStatus: install ok installed\nSource: openssl\nVersion: 3.0.11-1\n";
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, status)])]);
+    deliver(&pushed, &pool).await;
+    let occurrences = PostgresCompositionRecords::new(pool)
+        .occurrences(&pushed.digest)
+        .await
+        .expect("the read model is readable");
+    assert_eq!(occurrences[0].component.source.as_deref(), Some("openssl"));
+}
+
+#[tokio::test]
+async fn a_component_recorded_without_its_source_gains_it_when_seen_again_with_one() {
+    let pool = pool().await;
+    let version = uuid::Uuid::now_v7().simple().to_string();
+    let without = format!("Package: libssl3\nStatus: install ok installed\nVersion: {version}\n");
+    let with = format!("{without}Source: openssl\n");
+    let earlier = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, without.as_bytes())])]);
+    deliver(&earlier, &pool).await;
+    deliver(
+        &pushed_image(&[layer(&[Entry::File(DPKG_STATUS, with.as_bytes())])]),
+        &pool,
+    )
+    .await;
+    let occurrences = PostgresCompositionRecords::new(pool)
+        .occurrences(&earlier.digest)
+        .await
+        .expect("the read model is readable");
+    assert_eq!(occurrences[0].component.source.as_deref(), Some("openssl"));
+}
+
+#[tokio::test]
+async fn a_complete_composition_publishes_composition_recorded() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    deliver(&pushed, &pool).await;
+    assert_eq!(
+        published(&pool, COMPOSITION_RECORDED, &pushed.digest).await,
+        [serde_json::json!({
+            "repository": "library/debian",
+            "digest": pushed.digest,
+            "facts_version": 1,
+        })]
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_composition_publishes_composition_recorded_too() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File("hello", b"\x7fELF")])]);
+    deliver(&pushed, &pool).await;
+    assert_eq!(
+        published(&pool, COMPOSITION_RECORDED, &pushed.digest)
+            .await
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn an_image_index_is_not_composed_itself() {
+    let pool = pool().await;
+    let store = MemoryStore::default();
+    let digest = store.hold_manifest(br#"{"schemaVersion":2,"manifests":[]}"#.to_vec());
+    let pushed = ingested(store, digest.to_string(), IMAGE_INDEX);
+    deliver(&pushed, &pool).await;
+    let records = compositions(&pool);
+    assert_eq!(
+        records.quality(&pushed.digest).await.expect("readable"),
+        None
+    );
+    assert_eq!(
+        records
+            .facts_version(&pushed.digest)
+            .await
+            .expect("readable"),
+        0
+    );
+}
+
+#[tokio::test]
+async fn an_artefact_that_is_not_an_image_is_not_composed() {
+    let pool = pool().await;
+    let (store, layers) = MemoryStore::of(&[b"{\"bomFormat\":\"CycloneDX\"}".to_vec()]);
+    let digest = store.hold_manifest(manifest("application/vnd.cyclonedx+json", &layers));
+    let pushed = ingested(store, digest.to_string(), IMAGE_MANIFEST);
+    deliver(&pushed, &pool).await;
+    assert_eq!(
+        compositions(&pool)
+            .quality(&pushed.digest)
+            .await
+            .expect("readable"),
+        None
+    );
+}
+
+#[tokio::test]
+async fn a_layer_missing_from_the_store_fails_the_delivery_and_records_nothing() {
+    let pool = pool().await;
+    let store = MemoryStore::default();
+    let digest = store.hold_manifest(image_manifest(&[position_digest(5)]));
+    let pushed = ingested(store, digest.to_string(), IMAGE_MANIFEST);
+    let handled = handler(pushed.store.clone(), pool.clone())
+        .handle(&pushed.payload)
+        .await;
+    assert!(handled.is_err());
+    assert_eq!(
+        compositions(&pool)
+            .quality(&pushed.digest)
+            .await
+            .expect("readable"),
+        None
+    );
+}
+
+#[tokio::test]
+async fn two_deliveries_that_race_record_the_composition_once() {
+    let pool = pool().await;
+    let (store, layers) = MemoryStore::of(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    let digest = store.hold_manifest(image_manifest(&layers));
+    let traversal = StoredLayerTraversal::new(Arc::new(store), TraversalLimits::default());
+    let composition = Extractor::new(traversal, TemporaryRpmSqlite)
+        .extract(&layers)
+        .await
+        .expect("the layers are in the store");
+    let records = compositions(&pool);
+    for _ in 0..2 {
+        records
+            .record("library/debian", &digest, &composition)
+            .await
+            .expect("the records are writable");
+    }
+    assert_eq!(
+        records
+            .facts_version(&digest.to_string())
+            .await
+            .expect("readable"),
+        1
+    );
+    assert_eq!(
+        published(&pool, COMPONENTS_EXTRACTED, &digest.to_string())
+            .await
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_composition_recorded_after_another_fact_bumps_the_facts_version_past_it() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    sqlx::query("INSERT INTO artefact_facts (digest, facts_version) VALUES ($1, 3)")
+        .bind(&pushed.digest)
+        .execute(&pool)
+        .await
+        .expect("a provenance fact is recorded first");
+    deliver(&pushed, &pool).await;
+    assert_eq!(
+        compositions(&pool)
+            .facts_version(&pushed.digest)
+            .await
+            .expect("readable"),
+        4
+    );
+}
+
+#[tokio::test]
+async fn a_component_first_recorded_undetermined_takes_the_licence_a_later_artefact_declares() {
+    let pool = pool().await;
+    let package = format!("zlib-{}", uuid::Uuid::now_v7().simple());
+    let undeclared = format!("P:{package}\nV:1.3.1-r2\n");
+    let declared = format!("P:{package}\nV:1.3.1-r2\nL:Zlib\n");
+    let first = pushed_image(&[layer(&[Entry::File(
+        "lib/apk/db/installed",
+        undeclared.as_bytes(),
+    )])]);
+    let later = pushed_image(&[layer(&[Entry::File(
+        "lib/apk/db/installed",
+        declared.as_bytes(),
+    )])]);
+    deliver(&first, &pool).await;
+    deliver(&later, &pool).await;
+    let occurrences = compositions(&pool)
+        .occurrences(&first.digest)
+        .await
+        .expect("readable");
+    assert_eq!(
+        occurrences[0].component.licence,
+        Licence::Expression("Zlib".to_owned())
+    );
+}

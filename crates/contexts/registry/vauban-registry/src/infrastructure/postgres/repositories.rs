@@ -31,6 +31,23 @@ impl PostgresRepositories {
         name.map(|name| name.parse().map_err(unavailable))
             .transpose()
     }
+
+    /// Every declared repository, by id and name; none reached below another.
+    pub async fn declared(&self) -> Result<Vec<(RepositoryId, RepositoryName)>, RepositoriesError> {
+        let rows =
+            sqlx::query!("SELECT id, name FROM repository WHERE declared_by IS NULL ORDER BY name")
+                .fetch_all(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok((
+                    RepositoryId::from_uuid(row.id),
+                    row.name.parse().map_err(unavailable)?,
+                ))
+            })
+            .collect()
+    }
 }
 
 impl Repositories for PostgresRepositories {

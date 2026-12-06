@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority\n         FROM denial WHERE ref = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rule",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "rule"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "rule_author",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "rule_author"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "rule_modified_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "rule_modified_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "advisory",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "advisory"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "component",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "component"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "authority",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "authority"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "08d7930f8c91c83e8d4d63ed2217bf5b394c66d904d4411a2de559adcf053ec5"
+}

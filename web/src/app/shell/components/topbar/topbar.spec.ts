@@ -29,6 +29,7 @@ describe('Topbar', () => {
       principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' },
       affordances: {
         secondFactors: { method: 'GET', href: '/api/second-factors' },
+        tokens: { method: 'GET', href: '/api/tokens' },
         signOut: { method: 'DELETE', href: '/api/session/offered-sign-out' },
       },
     });
@@ -77,6 +78,20 @@ describe('Topbar', () => {
     );
 
     expect(entry?.getAttribute('href')).toBe('/supply/settings/second-factors');
+  });
+
+  it('leads to getting set up, as the session offers its tokens', async () => {
+    const fixture = await opened();
+
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>('[aria-label="Signed in as alex"]')!
+      .click();
+    await fixture.whenStable();
+    const entry = Array.from(document.querySelectorAll('[role="menuitem"]')).find(
+      (item) => item.textContent?.trim() === 'Get set up',
+    );
+
+    expect(entry?.getAttribute('href')).toBe('/supply/settings/tokens');
   });
 
   it('signs out through the sign-out the server offered, then goes to sign in', async () => {
