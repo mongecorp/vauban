@@ -3,6 +3,9 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 export DATABASE_URL := env_var_or_default("DATABASE_URL", \
   "postgres://vauban_app:app_pw@localhost:5432/vauban")
 
+# The crane client `enforcement` pulls with, pinned by digest (v0.20.3).
+CRANE_IMAGE := "gcr.io/go-containerregistry/crane@sha256:fc86bcad43a000c2a1ca926a1e167db26c053cebc3fa5d14285c72773fb8c11d"
+
 # Builds read the committed .sqlx metadata, so the binary that migrates compiles before the schema exists.
 export SQLX_OFFLINE := "true"
 
@@ -107,6 +110,10 @@ golden-corpus corpus="target/golden-corpus":
 conformance:
     ./tests/conformance/run.sh
 
+# A refused pull reads as DENIED to docker and crane, an outage as a served pull.
+enforcement:
+    CRANE_IMAGE={{ CRANE_IMAGE }} ./tests/enforcement/run.sh
+
 provider-journey:
     ./tests/provider/run.sh
 
@@ -206,7 +213,7 @@ publish build_number: candidates
     helm package deploy/chart/vauban --version "$chart_version" --app-version "$tag" --destination dist
     helm push "dist/vauban-$chart_version.tgz" "oci://{{ REGISTRY }}/charts"
 
-ci: lint licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey conformance airgap-test
+ci: lint licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey conformance enforcement airgap-test
 
 # ── development ──────────────────────────────────────────────────────────────
 hooks:
