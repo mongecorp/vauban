@@ -18,6 +18,7 @@ fn key() -> VerdictKey {
 
 fn unsigned_facts() -> ArtefactFacts {
     ArtefactFacts {
+        authority: uuid::Uuid::nil(),
         artefact: "sha256:aaaa".to_owned(),
         repository: "team/app".to_owned(),
         waivers: vec![],
