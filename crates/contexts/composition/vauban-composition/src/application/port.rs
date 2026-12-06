@@ -5,7 +5,7 @@ use vauban_registry::contract::{ArtefactIngested, AttachError};
 use vauban_storage::contract::{Digest, DigestError};
 
 use crate::contract::{Limit, ReadModelError};
-use crate::domain::{Composition, PackageDatabases};
+use crate::domain::{Composition, PackageDatabases, SuppliedClaims};
 
 /// Composes an ingested artefact and records the outcome, once however often it is delivered.
 pub trait ComposeArtefact: Send + Sync {
@@ -50,6 +50,13 @@ pub enum SbomFailure {
     Attach(#[from] AttachError),
 }
 
+/// A supplied SBOM's document, and the artefact it was pushed as a referrer of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SuppliedDocument {
+    pub subject: Digest,
+    pub content: Vec<u8>,
+}
+
 /// Reads a pushed manifest for the layers of the image it describes.
 pub trait ImageManifests: Send + Sync {
     /// The layers in order, or `None` when the manifest describes no image.
@@ -58,6 +65,14 @@ pub trait ImageManifests: Send + Sync {
         digest: &Digest,
         media_type: &str,
     ) -> impl Future<Output = Result<Option<Vec<Digest>>, ManifestError>> + Send;
+
+    /// The document and subject of a referrer carrying a CycloneDX or SPDX JSON SBOM, or `None`
+    /// when the manifest is anything else.
+    fn supplied_sbom(
+        &self,
+        digest: &Digest,
+        media_type: &str,
+    ) -> impl Future<Output = Result<Option<SuppliedDocument>, ManifestError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -83,6 +98,16 @@ pub trait CompositionRecords: Send + Sync {
         repository: &str,
         digest: &Digest,
         composition: &Composition,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+
+    /// Records what `sbom` claims of `subject`, once, reconciled with the subject's composition
+    /// if it is already recorded.
+    fn record_supplied(
+        &self,
+        subject: &Digest,
+        sbom: &Digest,
+        supplier: &str,
+        claims: &SuppliedClaims,
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 }
 
