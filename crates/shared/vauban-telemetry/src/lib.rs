@@ -70,4 +70,15 @@ mod tests {
     fn writes_nothing_for_no_samples() {
         assert_eq!(prometheus_text(&[]), "");
     }
+
+    #[test]
+    fn a_sample_carries_no_label_so_no_credential_or_principal_reaches_one() {
+        let text = prometheus_text(&[Sample {
+            name: "vauban_outbox_depth",
+            help: "Undelivered outbox events.",
+            kind: Kind::Gauge,
+            value: 1.0,
+        }]);
+        assert!(text.lines().all(|line| !line.contains('{')), "{text}");
+    }
 }

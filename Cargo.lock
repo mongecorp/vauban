@@ -4612,6 +4612,7 @@ dependencies = [
  "sqlx",
  "tar",
  "tempfile",
+ "time",
  "tokio",
  "tokio-rustls",
  "tower",
@@ -4629,6 +4630,7 @@ dependencies = [
  "vauban-registry",
  "vauban-storage",
  "vauban-telemetry",
+ "zip",
 ]
 
 [[package]]
@@ -4750,8 +4752,18 @@ name = "vauban-intel"
 version = "0.1.0"
 dependencies = [
  "proptest",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "uuid",
  "vauban-ecosystem",
  "vauban-telemetry",
+ "vauban-tls",
+ "zip",
 ]
 
 [[package]]
