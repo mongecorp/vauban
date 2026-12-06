@@ -1,0 +1,112 @@
+use time::OffsetDateTime;
+use uuid::Uuid;
+use vauban_identity_contract::{
+    Action, Audit, AuditCode, AuditError, AuditEvent, Authorisation, AuthorisationError, Decision,
+    Outcome, PrincipalId, Resource,
+};
+
+use super::port::{Waivers, WaiversError};
+use crate::domain::{InvalidWaiver, Waiver, WaiverRequest};
+
+#[derive(Debug, thiserror::Error)]
+pub enum WaiverError {
+    #[error("the principal may not waive in that repository")]
+    Refused,
+    #[error(transparent)]
+    Invalid(#[from] InvalidWaiver),
+    #[error(transparent)]
+    Waivers(#[from] WaiversError),
+    #[error(transparent)]
+    Authorisation(#[from] AuthorisationError),
+    #[error(transparent)]
+    Audit(#[from] AuditError),
+}
+
+/// Grants a waiver on the repository's authority, audited either way (VFR-15, D-22); the
+/// granted waiver's id.
+pub async fn grant_waiver(
+    authorisation: &impl Authorisation,
+    audit: &impl Audit,
+    waivers: &impl Waivers,
+    actor: PrincipalId,
+    request: WaiverRequest,
+    now: OffsetDateTime,
+) -> Result<Uuid, WaiverError> {
+    let decision = decide(authorisation, audit, actor, request.authority).await?;
+    let waiver = Waiver::grant(request, now)?;
+    waivers.keep(&waiver, actor).await?;
+    record(audit, &decision, AuditCode::WaiverGranted, waiver.id).await?;
+    Ok(waiver.id)
+}
+
+/// Revokes a waiver in force on the authority of the repository that granted it.
+pub async fn revoke_waiver(
+    authorisation: &impl Authorisation,
+    audit: &impl Audit,
+    waivers: &impl Waivers,
+    actor: PrincipalId,
+    waiver: Uuid,
+    authority: Uuid,
+    now: OffsetDateTime,
+) -> Result<(), WaiverError> {
+    let decision = decide(authorisation, audit, actor, authority).await?;
+    waivers.revoke(waiver, actor, now).await?;
+    record(audit, &decision, AuditCode::WaiverRevoked, waiver).await?;
+    Ok(())
+}
+
+/// Takes out every waiver expired by `now`, each audited as the system deciding now, on the
+/// authority of the waiver's own expiry (D-22).
+pub async fn lapse_waivers(
+    authorisation: &impl Authorisation,
+    audit: &impl Audit,
+    waivers: &impl Waivers,
+    now: OffsetDateTime,
+) -> Result<Vec<Waiver>, WaiverError> {
+    let lapsed = waivers.lapse(now).await?;
+    for waiver in &lapsed {
+        let resource = Resource::repository(waiver.authority);
+        let decision = authorisation
+            .check(PrincipalId::SYSTEM, Action::Waive, resource)
+            .await?;
+        record(audit, &decision, AuditCode::WaiverExpired, waiver.id).await?;
+    }
+    Ok(lapsed)
+}
+
+async fn decide(
+    authorisation: &impl Authorisation,
+    audit: &impl Audit,
+    actor: PrincipalId,
+    authority: Uuid,
+) -> Result<Decision, WaiverError> {
+    let decision = authorisation
+        .check(actor, Action::Waive, Resource::repository(authority))
+        .await?;
+    if decision.outcome() == Outcome::Denied {
+        let refused = AuditEvent {
+            code: AuditCode::WaiverRefused,
+            artefact: None,
+            principal: None,
+            waiver: None,
+        };
+        audit.record(&decision, refused).await?;
+        return Err(WaiverError::Refused);
+    }
+    Ok(decision)
+}
+
+async fn record(
+    audit: &impl Audit,
+    decision: &Decision,
+    code: AuditCode,
+    waiver: Uuid,
+) -> Result<(), AuditError> {
+    let event = AuditEvent {
+        code,
+        artefact: None,
+        principal: None,
+        waiver: Some(waiver),
+    };
+    audit.record(decision, event).await
+}
