@@ -36,6 +36,20 @@ pub struct Waiver {
     pub expires_at: OffsetDateTime,
 }
 
+/// A waiver as the register keeps it: in force, or ended and kept for the record (VFR-15).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisteredWaiver {
+    pub waiver: Waiver,
+    pub ended: Option<WaiverEnd>,
+}
+
+/// How a waiver stopped suppressing: taken back by someone, or lapsed at its expiry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaiverEnd {
+    Revoked { at: OffsetDateTime },
+    Lapsed { at: OffsetDateTime },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum InvalidWaiver {
     #[error("a waiver needs a justification")]

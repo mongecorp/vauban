@@ -5,7 +5,7 @@ use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_storage::contract::Digest;
 
-use crate::domain::{Denial, Policy, Provenance, Verdict, VerdictKey, Waiver};
+use crate::domain::{Denial, Policy, Provenance, RegisteredWaiver, Verdict, VerdictKey, Waiver};
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
 pub trait VerdictCache: Send + Sync {
@@ -111,6 +111,12 @@ pub trait Waivers: Send + Sync {
         now: OffsetDateTime,
         window: Duration,
     ) -> impl Future<Output = Result<Vec<Waiver>, WaiversError>> + Send;
+}
+
+/// The waiver register as an auditor reads it: every waiver ever granted (VFR-15).
+pub trait WaiverRegister: Send + Sync {
+    /// The ended ones kept with how they ended, newest first.
+    fn register(&self) -> impl Future<Output = Result<Vec<RegisteredWaiver>, WaiversError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
