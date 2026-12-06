@@ -171,6 +171,10 @@ migrate:
   databaseSecret:
     name: ""
     key: uri
+  # Bytes the PostgreSQL volume holds. Declared, the preflight refuses to migrate when the
+  # database leaves no room for a second finding table, which a full rebuild writes beside the
+  # first. Empty, no room is checked.
+  databaseStorageBytes: ""
 
 # The Gateway API in place of the Ingress: the same split, serve.pathPrefixes to serve and every
 # other path to the SPA. Excludes ingress.enabled. Like the Ingress, it must meet the edge's
