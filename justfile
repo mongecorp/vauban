@@ -156,7 +156,7 @@ sign artefact source=("registry:" + artefact):
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
     run() {
-      docker run --rm -u 0 --network host -v "$work:/work" -w /work -v "$PWD:/source:ro" \
+      docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work --network host -v "$work:/work" -w /work -v "$PWD:/source:ro" \
         -v "${DOCKER_CONFIG:-$HOME/.docker}:/docker:ro" -e DOCKER_CONFIG=/docker \
         -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN -e COSIGN_PASSWORD \
         ${RELEASE_PLAIN_HTTP:+-e SYFT_REGISTRY_INSECURE_USE_HTTP=true} "$@"
@@ -177,7 +177,7 @@ attest-provenance artefact:
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
     run() {
-      docker run --rm -u 0 --network host -v "$work:/work" -w /work \
+      docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work --network host -v "$work:/work" -w /work \
         -v "${DOCKER_CONFIG:-$HOME/.docker}:/docker:ro" -e DOCKER_CONFIG=/docker \
         -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN -e COSIGN_PASSWORD "$@"
     }
