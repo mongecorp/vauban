@@ -123,6 +123,25 @@ pub struct TokensView {
     pub affordances: TokensAffordances,
 }
 
+/// The caller's own tokens, where a client logs in with one, and what it may reach there.
+#[derive(Serialize, ToSchema)]
+pub struct PersonalTokensView {
+    pub tokens: Vec<TokenView>,
+    /// Where a registry client logs in, from the install's public URL; null when it names none.
+    #[schema(example = "vauban.example")]
+    pub registry: Option<String>,
+    /// The declared repositories the caller may read or write.
+    pub reachable: Vec<ReachableView>,
+    pub affordances: TokensAffordances,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ReachableView {
+    #[schema(example = "team-a/api")]
+    pub repository: String,
+    pub actions: Vec<ScopeAction>,
+}
+
 #[derive(Serialize, ToSchema)]
 pub struct TokensAffordances {
     pub mint: Affordance,
@@ -323,11 +342,11 @@ where
     path = TOKENS,
     tag = "tokens",
     responses(
-        (status = 200, description = "The caller's tokens, never their secrets", body = TokensView),
+        (status = 200, description = "The caller's tokens, never their secrets", body = PersonalTokensView),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn list<S: Sessions, P, K: Tokens, Z, A, D: RepositoryDirectory>(
+pub async fn list<S: Sessions, P, K: Tokens, Z: Authorisation, A, D: RepositoryDirectory>(
     State(api): State<Shared<S, P, K, Z, A, D>>,
     headers: HeaderMap,
 ) -> Response {
@@ -346,8 +365,25 @@ pub async fn list<S: Sessions, P, K: Tokens, Z, A, D: RepositoryDirectory>(
             Err(problem) => return problem.into_response(),
         }
     }
-    Json(TokensView {
+    let Ok(reachable) =
+        application::reachable_repositories(&api.directory, &api.authorisation, caller).await
+    else {
+        return unavailable().into_response();
+    };
+    Json(PersonalTokensView {
         tokens,
+        registry: api.registry.as_ref().map(ToString::to_string),
+        reachable: reachable
+            .into_iter()
+            .map(|reachable| ReachableView {
+                repository: reachable.repository,
+                actions: reachable
+                    .actions
+                    .into_iter()
+                    .map(ScopeAction::from)
+                    .collect(),
+            })
+            .collect(),
         affordances: TokensAffordances {
             mint: Affordance::post(TOKENS),
         },

@@ -3017,7 +3017,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokensView"
+                  "$ref": "#/components/schemas/PersonalTokensView"
                 }
               }
             }
@@ -3598,6 +3598,41 @@
         ],
         "description": "What a right password leads to when the session is not yet complete."
       },
+      "PersonalTokensView": {
+        "type": "object",
+        "description": "The caller's own tokens, where a client logs in with one, and what it may reach there.",
+        "required": [
+          "tokens",
+          "reachable",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/TokensAffordances"
+          },
+          "reachable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReachableView"
+            },
+            "description": "The declared repositories the caller may read or write."
+          },
+          "registry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where a registry client logs in, from the install's public URL; null when it names none.",
+            "example": "vauban.example"
+          },
+          "tokens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TokenView"
+            }
+          }
+        }
+      },
       "PlacementView": {
         "type": "object",
         "description": "Where in an artefact the component sits; one per path, never merged.",
@@ -3743,6 +3778,25 @@
           },
           "secondFactors": {
             "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "ReachableView": {
+        "type": "object",
+        "required": [
+          "repository",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScopeAction"
+            }
+          },
+          "repository": {
+            "type": "string",
+            "example": "team-a/api"
           }
         }
       },
