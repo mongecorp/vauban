@@ -6,8 +6,8 @@ use vauban_policy::application::PullEnforcement;
 use vauban_policy::application::port::{
     VerdictCache, VerdictCacheError, VerdictKeys, VerdictKeysError,
 };
-use vauban_policy::contract::{Enforcement, PullDecision, RefusalKind};
 use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
+use vauban_policy_contract::{Enforcement, PullDecision, RefusalKind};
 use vauban_storage::contract::Digest;
 
 const REPOSITORY: &str = "team/app";
