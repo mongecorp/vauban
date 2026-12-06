@@ -390,3 +390,98 @@ async fn lists_each_subscriber_with_the_topics_it_subscribes_to() {
         ]
     );
 }
+
+async fn is_claimed(pool: &PgPool, topic: &str) -> bool {
+    sqlx::query_scalar("SELECT count(*) > 0 FROM outbox_delivery WHERE topic = $1 AND attempts > 0")
+        .bind(topic)
+        .fetch_one(pool)
+        .await
+        .expect("the outbox is readable")
+}
+
+#[tokio::test]
+async fn a_delivery_stopped_mid_handler_is_released_to_another_worker_at_once() {
+    let pool = pool().await;
+    let topic = unique_topic();
+    enqueue(&pool, &topic, json!({})).await;
+    let stalled = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Stalling);
+    let (stop, stopping) = tokio::sync::oneshot::channel::<()>();
+    let running = tokio::spawn(async move {
+        stalled
+            .run_until(async {
+                let _ = stopping.await;
+            })
+            .await;
+    });
+    while !is_claimed(&pool, &topic).await {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    stop.send(()).expect("the worker is running");
+    running.await.expect("the worker stops");
+
+    let recording = Recording::default();
+    let other = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, recording.clone());
+    assert_eq!(
+        other.deliver_next().await.unwrap(),
+        Some(Delivered::Handled)
+    );
+}
+
+#[tokio::test]
+async fn a_released_delivery_does_not_count_the_attempt_it_never_finished() {
+    let pool = pool().await;
+    let topic = unique_topic();
+    enqueue(&pool, &topic, json!({})).await;
+    let stalled = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Stalling);
+    let (stop, stopping) = tokio::sync::oneshot::channel::<()>();
+    let running = tokio::spawn(async move {
+        stalled
+            .run_until(async {
+                let _ = stopping.await;
+            })
+            .await;
+    });
+    while !is_claimed(&pool, &topic).await {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    stop.send(()).expect("the worker is running");
+    running.await.expect("the worker stops");
+
+    let attempts: i32 = sqlx::query_scalar("SELECT attempts FROM outbox_delivery WHERE topic = $1")
+        .bind(&topic)
+        .fetch_one(&pool)
+        .await
+        .expect("the outbox is readable");
+    assert_eq!(attempts, 0);
+}
+
+#[tokio::test]
+async fn stopping_interrupts_the_back_off_from_an_unreachable_outbox() {
+    let unreachable = sqlx::postgres::PgPoolOptions::new()
+        .acquire_timeout(Duration::from_millis(200))
+        .connect_lazy("postgres://vauban_app:app_pw@127.0.0.1:1/vauban")
+        .expect("a lazy pool");
+    let worker = Worker::new(unreachable, LEASE).subscribe(
+        &unique_topic(),
+        SUBSCRIBER,
+        Recording::default(),
+    );
+    let (stop, stopping) = tokio::sync::oneshot::channel::<()>();
+    let running = tokio::spawn(async move {
+        worker
+            .run_until(async {
+                let _ = stopping.await;
+            })
+            .await;
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    stop.send(()).expect("the worker is running");
+
+    tokio::time::timeout(Duration::from_millis(300), running)
+        .await
+        .expect("stopping cuts the back-off short")
+        .expect("the worker stops");
+}
