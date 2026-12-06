@@ -57,17 +57,18 @@ use vauban_intel::infrastructure::postgres::{
 };
 use vauban_outbox::Worker;
 use vauban_policy::application::{
-    ArtefactJudging, CurrentVerdictKeys, PullEnforcement, expiring_waivers, lapse_waivers,
+    ArtefactJudging, CurrentVerdictKeys, PullEnforcement, ReleasedArtefact, expiring_waivers,
+    lapse_waivers, reevaluate_released,
 };
 use vauban_policy::infrastructure::http::{self as policy_http, DenialsApi, denials_router};
 use vauban_policy::infrastructure::postgres::{
-    PostgresDenials, PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
+    PostgresDenials, PostgresPolicies, PostgresReevaluations, PostgresVerdictCache, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{AuthorisedDenialAccess, NothingVerified};
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
 use vauban_registry::application::{ReferrerAttachment, apply_retention, declare_repositories};
-use vauban_registry::contract::ARTEFACT_INGESTED;
+use vauban_registry::contract::{ARTEFACT_INGESTED, ArtefactHoldings};
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::http::{self as oci, Oci, Promotions};
@@ -76,6 +77,7 @@ use vauban_registry::infrastructure::postgres::{
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
+use vauban_storage::contract::Digest;
 use vauban_storage::domain::collect_garbage;
 use vauban_storage::infrastructure::blob_ledger::PostgresBlobLedger;
 use vauban_storage::infrastructure::custody::Custody;
@@ -1263,16 +1265,55 @@ async fn sync_advisory_feeds(
     let rematched = rematch_advisories(
         &sets,
         &PostgresCompositionRecords::new(pool.clone()),
-        &PostgresFindings::new(pool),
+        &PostgresFindings::new(pool.clone()),
     )
     .await?;
+    let mut touched = Vec::new();
     for set in rematched {
         println!(
             "vauban maintain: advisory set {} matched, findings changed for {} artefacts",
             set.advisory_set,
             set.touched.len()
         );
+        touched.extend(set.touched);
     }
+    reevaluate_released_artefacts(pool, &touched).await
+}
+
+/// Judges at once the released artefacts among `touched`, keeping those that became
+/// non-compliant.
+async fn reevaluate_released_artefacts(
+    pool: PgPool,
+    touched: &[String],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let digests = touched
+        .iter()
+        .map(|digest| digest.parse())
+        .collect::<Result<Vec<Digest>, _>>()?;
+    let released: Vec<ReleasedArtefact> = PostgresArtefactHoldings::new(pool.clone())
+        .held(&digests)
+        .await?
+        .into_iter()
+        .filter(|holding| holding.is_released)
+        .map(|holding| ReleasedArtefact {
+            repository: holding.repository,
+            authority: holding.authority,
+            digest: holding.digest,
+            pushed_at: holding.pushed_at,
+        })
+        .collect();
+    let reevaluated = reevaluate_released(
+        &artefact_judging(pool.clone()),
+        &PostgresReevaluations::new(pool),
+        &released,
+        OffsetDateTime::now_utc(),
+    )
+    .await?;
+    println!(
+        "vauban maintain: {} released artefacts judged, {} left for on-demand judging",
+        released.len() - reevaluated.unjudged.len(),
+        reevaluated.unjudged.len()
+    );
     Ok(())
 }
 

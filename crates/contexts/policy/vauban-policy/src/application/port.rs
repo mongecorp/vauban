@@ -5,7 +5,8 @@ use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_storage::contract::Digest;
 
-use crate::domain::{Denial, Policy, Provenance, Verdict, VerdictKey, Waiver};
+use super::JudgingError;
+use crate::domain::{Denial, DenialRef, Policy, Provenance, Verdict, VerdictKey, Waiver};
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
 pub trait VerdictCache: Send + Sync {
@@ -171,3 +172,54 @@ pub enum DenialAccessError {
     #[error("who may read the denial cannot be decided: {0}")]
     Undecidable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
+
+/// Judging as the released pass asks it: an artefact against a repository's policy, now.
+pub trait JudgeArtefact: Send + Sync {
+    fn judge(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Verdict, JudgingError>> + Send;
+}
+
+/// What re-evaluation remembers: the verdicts before a set, and the released artefacts that
+/// became non-compliant under it.
+pub trait Reevaluations: Send + Sync {
+    /// Whether the latest verdict on `digest` in `repository` under a set before `advisory_set`
+    /// refused it; none when no earlier verdict is kept.
+    fn was_non_compliant_before(
+        &self,
+        repository: &str,
+        digest: &str,
+        advisory_set: i64,
+    ) -> impl Future<Output = Result<Option<bool>, ReevaluationsError>> + Send;
+
+    /// Keeping one already kept changes nothing.
+    fn became_non_compliant(
+        &self,
+        became: &BecameNonCompliant,
+    ) -> impl Future<Output = Result<(), ReevaluationsError>> + Send;
+
+    fn became_under(
+        &self,
+        advisory_set: i64,
+    ) -> impl Future<Output = Result<Vec<BecameNonCompliant>, ReevaluationsError>> + Send;
+}
+
+/// A released artefact refused under `advisory_set` that an earlier verdict did not refuse.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BecameNonCompliant {
+    pub advisory_set: i64,
+    pub repository: String,
+    pub artefact_digest: String,
+    /// The repository whose read rule decides who may see it.
+    pub authority: Uuid,
+    pub denial: DenialRef,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("re-evaluation's record is unavailable: {0}")]
+pub struct ReevaluationsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
