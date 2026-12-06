@@ -48,7 +48,7 @@ use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
 use vauban_outbox::Worker;
-use vauban_policy::application::lapse_waivers;
+use vauban_policy::application::{expiring_waivers, lapse_waivers};
 use vauban_policy::infrastructure::postgres::PostgresWaivers;
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
@@ -997,7 +997,8 @@ async fn apply_repository_retention(
     Ok(())
 }
 
-/// Takes out the waivers past their expiry, each audited as expired (VFR-15, D-22).
+/// Takes out the waivers past their expiry, each audited as expired, and names those about to
+/// expire (VFR-15, D-22).
 async fn lapse_expired_waivers(
     durable: &DurableSettings,
     audit: &AuditSettings,
@@ -1006,14 +1007,24 @@ async fn lapse_expired_waivers(
     let audit_pool = PgPoolOptions::new()
         .connect(&audit.audit_database_url)
         .await?;
-    let lapsed = lapse_waivers(
-        &LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
-        &PostgresAudit::new(audit_pool),
-        &PostgresWaivers::new(pool),
+    let (waivers, now) = (
+        PostgresWaivers::new(pool.clone()),
         OffsetDateTime::now_utc(),
+    );
+    let lapsed = lapse_waivers(
+        &LocalAuthorisation::new(PostgresGrants::new(pool)),
+        &PostgresAudit::new(audit_pool),
+        &waivers,
+        now,
     )
     .await?;
     println!("vauban maintain: lapsed {} expired waivers", lapsed.len());
+    for waiver in expiring_waivers(&waivers, now).await? {
+        println!(
+            "vauban maintain: waiver {} on {} expires at {}",
+            waiver.id, waiver.advisory, waiver.expires_at
+        );
+    }
     Ok(())
 }
 

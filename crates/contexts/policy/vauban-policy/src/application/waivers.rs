@@ -74,6 +74,14 @@ pub async fn lapse_waivers(
     Ok(lapsed)
 }
 
+/// The waivers in force that lapse within [`Waiver::NOTICE`] of `now` (VFR-15).
+pub async fn expiring_waivers(
+    waivers: &impl Waivers,
+    now: OffsetDateTime,
+) -> Result<Vec<Waiver>, WaiverError> {
+    Ok(waivers.expiring_within(now, Waiver::NOTICE).await?)
+}
+
 async fn decide(
     authorisation: &impl Authorisation,
     audit: &impl Audit,

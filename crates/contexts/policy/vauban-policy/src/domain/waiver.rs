@@ -50,6 +50,9 @@ impl Waiver {
     /// The longest a waiver may last: no document gives a value yet (D-22).
     pub const LONGEST: Duration = Duration::days(90);
 
+    /// How long before its expiry a waiver is surfaced as expiring (UX Waivers register).
+    pub const NOTICE: Duration = Duration::days(7);
+
     /// Refuses a waiver without a justification, or expiring past [`Self::LONGEST`] from `now`.
     pub fn grant(request: WaiverRequest, now: OffsetDateTime) -> Result<Self, InvalidWaiver> {
         if request.justification.trim().is_empty() {
