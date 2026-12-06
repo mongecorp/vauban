@@ -69,7 +69,11 @@ impl Worker {
     }
 
     pub fn handle(mut self, topic: &str, handler: impl Handler + 'static) -> Self {
-        self.handlers.insert(topic.to_owned(), Arc::new(handler));
+        let replaced = self.handlers.insert(topic.to_owned(), Arc::new(handler));
+        assert!(
+            replaced.is_none(),
+            "one handler per topic: `{topic}` already has one"
+        );
         self
     }
 
