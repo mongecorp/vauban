@@ -149,3 +149,32 @@ async fn the_least_recent_refresh_is_the_stalest_feeds() {
     sets.refreshed(&new_feed(), REFRESHED_AT).await.unwrap();
     assert_eq!(sets.least_recent_refresh().await.unwrap(), Some(stalest));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn syncs_that_start_together_share_the_set_they_open() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let sets = PostgresAdvisorySets::new(pool.clone());
+    let left_open = sets.open().await.unwrap();
+    sets.record(
+        left_open,
+        &new_feed(),
+        &[osv("OSV-1", "2026-11-30T10:00:00Z", "1.0.1")],
+    )
+    .await
+    .unwrap();
+    sets.commit(left_open).await.unwrap();
+
+    let opening: Vec<_> = (0..20)
+        .map(|_| {
+            let sets = PostgresAdvisorySets::new(pool.clone());
+            tokio::spawn(async move { sets.open().await.map_err(|error| error.to_string()) })
+        })
+        .collect();
+    let mut opened = Vec::new();
+    for opening in opening {
+        opened.push(opening.await.expect("the task runs"));
+    }
+
+    assert_eq!(opened, vec![Ok(left_open + 1); 20]);
+}
