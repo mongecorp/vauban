@@ -176,3 +176,30 @@ async fn matching_composed_over_its_ports_answers_the_in_port() {
     matching.match_artefact(DIGEST).await.unwrap();
     assert_eq!(matching.findings.0.lock().unwrap()[DIGEST].len(), 1);
 }
+
+#[tokio::test]
+async fn a_binary_package_is_matched_by_the_advisories_of_its_source_package() {
+    let libssl = Occurrence {
+        component: Component {
+            purl: "pkg:deb/debian/libssl3@3.0.9-1?distro=debian-12".to_owned(),
+            name: "libssl3".to_owned(),
+            source: Some("openssl".to_owned()),
+            ..openssl_at("/var/lib/dpkg/status", "3.0.9-1").component
+        },
+        ..openssl_at("/var/lib/dpkg/status", "3.0.9-1")
+    };
+    let findings = findings_of(vec![libssl], vec![filed("DSA-5532-1", "3.0.11-1~deb12u1")]).await;
+    assert_eq!(
+        findings
+            .iter()
+            .map(|finding| (
+                finding.component_purl.as_str(),
+                finding.advisory_id.as_str()
+            ))
+            .collect::<Vec<_>>(),
+        vec![(
+            "pkg:deb/debian/libssl3@3.0.9-1?distro=debian-12",
+            "DSA-5532-1"
+        )]
+    );
+}

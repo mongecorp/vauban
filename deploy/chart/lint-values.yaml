@@ -59,6 +59,7 @@ work:
 migrate:
   databaseSecret:
     name: vauban-db-migration
+  databaseStorageBytes: 107374182400
 
 ingress:
   enabled: true

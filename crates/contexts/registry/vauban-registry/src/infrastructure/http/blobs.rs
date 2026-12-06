@@ -10,6 +10,8 @@ use vauban_storage::contract::{
     BlobStore, BlobStoreError, BlobUploads, Digest, UploadError, UploadId,
 };
 
+use vauban_policy_contract::Enforcement;
+
 use super::error::OciError;
 use super::{Oci, Who, content};
 use crate::application::port::{Manifests, Repositories, RepositoryAccess};
@@ -22,8 +24,9 @@ pub(super) async fn start<
     S: BlobStore + BlobUploads,
     T,
     G: RepositoryAccess,
+    E: Enforcement,
 >(
-    oci: &Oci<R, M, S, T, G>,
+    oci: &Oci<R, M, S, T, G, E>,
     who: &Who,
     name: &str,
     query: &HashMap<String, String>,
@@ -71,8 +74,9 @@ pub(super) async fn append<
     S: BlobStore + BlobUploads,
     T,
     G: RepositoryAccess,
+    E: Enforcement,
 >(
-    oci: &Oci<R, M, S, T, G>,
+    oci: &Oci<R, M, S, T, G, E>,
     who: &Who,
     name: &str,
     upload: &str,
@@ -99,8 +103,9 @@ pub(super) async fn close<
     S: BlobStore + BlobUploads,
     T,
     G: RepositoryAccess,
+    E: Enforcement,
 >(
-    oci: &Oci<R, M, S, T, G>,
+    oci: &Oci<R, M, S, T, G, E>,
     who: &Who,
     name: &str,
     upload: &str,
@@ -124,8 +129,9 @@ pub(super) async fn progress<
     S: BlobStore + BlobUploads,
     T,
     G: RepositoryAccess,
+    E: Enforcement,
 >(
-    oci: &Oci<R, M, S, T, G>,
+    oci: &Oci<R, M, S, T, G, E>,
     who: &Who,
     name: &str,
     upload: &str,
@@ -144,8 +150,9 @@ pub(super) async fn cancel<
     S: BlobStore + BlobUploads,
     T,
     G: RepositoryAccess,
+    E: Enforcement,
 >(
-    oci: &Oci<R, M, S, T, G>,
+    oci: &Oci<R, M, S, T, G, E>,
     who: &Who,
     name: &str,
     upload: &str,
@@ -162,8 +169,9 @@ pub(super) async fn exists<
     S: BlobStore + BlobUploads,
     T,
     G: RepositoryAccess,
+    E: Enforcement,
 >(
-    oci: &Oci<R, M, S, T, G>,
+    oci: &Oci<R, M, S, T, G, E>,
     who: &Who,
     name: &str,
     digest: &str,
@@ -191,8 +199,9 @@ pub(super) async fn fetch<
     S: BlobStore + BlobUploads,
     T,
     G: RepositoryAccess,
+    E: Enforcement,
 >(
-    oci: &Oci<R, M, S, T, G>,
+    oci: &Oci<R, M, S, T, G, E>,
     who: &Who,
     name: &str,
     digest: &str,
@@ -215,8 +224,8 @@ pub(super) async fn fetch<
         .into_response())
 }
 
-async fn finish<R: Repositories, M, S: BlobStore + BlobUploads, T, G>(
-    oci: &Oci<R, M, S, T, G>,
+async fn finish<R: Repositories, M, S: BlobStore + BlobUploads, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
     name: &str,
     upload: UploadId,
     digest: &Digest,

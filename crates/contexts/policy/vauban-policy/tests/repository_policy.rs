@@ -1,6 +1,5 @@
 use time::OffsetDateTime;
 use time::macros::datetime;
-use uuid::Uuid;
 use vauban_composition::contract::{CompositionQuality, UnknownReason};
 use vauban_policy::domain::{ArtefactFacts, AuthoredRule, Policy, Rule, Verdict, VerdictKey};
 
@@ -8,7 +7,8 @@ const NOW: OffsetDateTime = datetime!(2026-12-05 12:00 UTC);
 
 fn key() -> VerdictKey {
     VerdictKey {
-        artefact_id: Uuid::nil(),
+        repository: "team/app".to_owned(),
+        artefact_digest: format!("sha256:{}", "ab".repeat(32)),
         artefact_facts_version: 1,
         policy_version: 1,
         advisory_set_version: 1,

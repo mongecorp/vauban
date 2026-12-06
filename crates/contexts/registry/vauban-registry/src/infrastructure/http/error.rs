@@ -3,6 +3,8 @@
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use time::format_description::well_known::Rfc3339;
+use vauban_policy_contract::Refusal;
 
 #[derive(Debug)]
 pub(super) enum OciError {
@@ -11,6 +13,8 @@ pub(super) enum OciError {
     /// Who is asking must sign in: carries the challenge that says where.
     Unauthorized(String),
     Denied,
+    /// A repository that enforces policy refused the pull: the protocol's `DENIED`, naming why.
+    RefusedByPolicy(Box<Refusal>),
     DigestInvalid,
     BlobUnknown,
     BlobUploadUnknown,
@@ -42,6 +46,11 @@ impl OciError {
                 StatusCode::FORBIDDEN,
                 "DENIED",
                 "requested access to the resource is denied",
+            ),
+            Self::RefusedByPolicy(_) => (
+                StatusCode::FORBIDDEN,
+                "DENIED",
+                "the pull is refused by policy",
             ),
             Self::NameUnknown => (
                 StatusCode::NOT_FOUND,
@@ -115,7 +124,18 @@ impl OciError {
 impl IntoResponse for OciError {
     fn into_response(self) -> Response {
         let (status, code, message) = self.code();
-        let body = serde_json::json!({ "errors": [{ "code": code, "message": message }] });
+        let body = match &self {
+            Self::RefusedByPolicy(refusal) => serde_json::json!({ "errors": [{
+                "code": code,
+                "message": format!(
+                    "{message}: rule `{}`, denial {}",
+                    refusal.rule,
+                    refusal.reference.as_str()
+                ),
+                "detail": detail(refusal),
+            }] }),
+            _ => serde_json::json!({ "errors": [{ "code": code, "message": message }] }),
+        };
         let mut response = (status, Json(body)).into_response();
         if let Self::Unauthorized(challenge) = &self
             && let Ok(value) = axum::http::HeaderValue::from_str(challenge)
@@ -133,4 +153,17 @@ impl IntoResponse for OciError {
         }
         response
     }
+}
+
+/// Why policy refused, for a client to act on.
+fn detail(refusal: &Refusal) -> serde_json::Value {
+    serde_json::json!({
+        "rule": refusal.rule,
+        "denial": refusal.reference.as_str(),
+        "rule_author": refusal.rule_author,
+        "rule_modified_at": refusal.rule_modified_at.format(&Rfc3339).ok(),
+        "advisory": refusal.advisory,
+        "component": refusal.component,
+        "path": refusal.path,
+    })
 }

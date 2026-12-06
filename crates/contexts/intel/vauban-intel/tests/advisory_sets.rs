@@ -4,6 +4,7 @@ use time::macros::datetime;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 use vauban_intel::application::port::AdvisorySets;
+use vauban_intel::contract::CurrentAdvisorySet;
 use vauban_intel::domain::Advisory;
 use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
 
@@ -177,4 +178,20 @@ async fn syncs_that_start_together_share_the_set_they_open() {
     }
 
     assert_eq!(opened, vec![Ok(left_open + 1); 20]);
+}
+
+#[tokio::test]
+async fn the_current_advisory_set_is_published_as_the_one_last_committed() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let sets = PostgresAdvisorySets::new(pool().await);
+    let set = sets.open().await.unwrap();
+    sets.record(
+        set,
+        &new_feed(),
+        &[osv("GHSA-0000-0000-0003", "2026-11-30T10:00:00Z", "1.0.1")],
+    )
+    .await
+    .unwrap();
+    let committed = sets.commit(set).await.unwrap();
+    assert_eq!(CurrentAdvisorySet::version(&sets).await.unwrap(), committed);
 }

@@ -1,6 +1,5 @@
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
-use uuid::Uuid;
 use vauban_composition::contract::{
     Component, CompositionQuality, Licence, Occurrence, UnknownReason,
 };
@@ -15,7 +14,8 @@ const SOURCE: &str = "https://github.com/example/app";
 
 fn key() -> VerdictKey {
     VerdictKey {
-        artefact_id: Uuid::nil(),
+        repository: "team/app".to_owned(),
+        artefact_digest: format!("sha256:{}", "ab".repeat(32)),
         artefact_facts_version: 1,
         policy_version: 1,
         advisory_set_version: 1,
@@ -567,4 +567,80 @@ fn a_waiver_suppresses_its_advisory_only() {
     })
     .judge(key(), &facts, NOW);
     assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+/// The advisory, component and path the refusal names.
+fn refused_finding(verdict: Verdict) -> Option<(Option<String>, Option<String>, Option<String>)> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => {
+            Some((denial.advisory, denial.component, denial.path))
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn a_severity_refusal_names_the_finding_that_fired() {
+    let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical));
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(
+        refused_finding(verdict),
+        Some((
+            Some("CVE-2026-1234".to_owned()),
+            Some("pkg:deb/debian/openssl@3.0.1".to_owned()),
+            Some("/var/lib/dpkg/status".to_owned())
+        ))
+    );
+}
+
+#[test]
+fn a_refusal_names_the_unwaived_finding_rather_than_a_waived_one() {
+    let facts = ArtefactFacts {
+        waivers: vec![waived_until(NOW + Duration::days(7))],
+        findings: vec![
+            finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical),
+            Finding {
+                advisory: "CVE-2026-9999".to_owned(),
+                ..finding("pkg:deb/debian/zlib@1.2.13", Severity::Critical)
+            },
+        ],
+        ..clean_facts()
+    };
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(
+        refused_finding(verdict).and_then(|(advisory, _, _)| advisory),
+        Some("CVE-2026-9999".to_owned())
+    );
+}
+
+#[test]
+fn a_licence_refusal_names_the_component_and_its_path_without_an_advisory() {
+    let verdict = only(Rule::LicenceDeny {
+        licences: licences(&["GPL-3.0-only"]),
+    })
+    .judge(key(), &licensed(expression("GPL-3.0-only")), NOW);
+    assert_eq!(
+        refused_finding(verdict),
+        Some((
+            None,
+            Some("pkg:npm/left-pad@1.3.0".to_owned()),
+            Some("/app/node_modules/left-pad/package.json".to_owned())
+        ))
+    );
+}
+
+#[test]
+fn a_signature_refusal_names_no_finding() {
+    let facts = ArtefactFacts {
+        is_signature_verified: false,
+        ..clean_facts()
+    };
+    let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
+    assert_eq!(refused_finding(verdict), Some((None, None, None)));
 }

@@ -20,7 +20,9 @@ fn prerequisites(gaps: &[vauban_preflight::Gap]) -> Vec<&str> {
 async fn finds_no_gap_in_the_database_just_up_prepares() {
     let mut migration = connected(MIGRATION).await;
 
-    let gaps = database_gaps(&mut migration, REQUIRED_ROLES).await.unwrap();
+    let gaps = database_gaps(&mut migration, REQUIRED_ROLES, None)
+        .await
+        .unwrap();
 
     assert_eq!(prerequisites(&gaps), Vec::<&str>::new());
 }
@@ -29,7 +31,7 @@ async fn finds_no_gap_in_the_database_just_up_prepares() {
 async fn names_a_role_the_migrations_grant_to_that_does_not_exist() {
     let mut migration = connected(MIGRATION).await;
 
-    let gaps = database_gaps(&mut migration, &["vauban_app", "vauban_absent"])
+    let gaps = database_gaps(&mut migration, &["vauban_app", "vauban_absent"], None)
         .await
         .unwrap();
 
@@ -49,7 +51,9 @@ async fn names_a_search_path_that_names_no_schema() {
         .await
         .unwrap();
 
-    let gaps = database_gaps(&mut migration, REQUIRED_ROLES).await.unwrap();
+    let gaps = database_gaps(&mut migration, REQUIRED_ROLES, None)
+        .await
+        .unwrap();
 
     assert_eq!(
         prerequisites(&gaps),
@@ -61,7 +65,7 @@ async fn names_a_search_path_that_names_no_schema() {
 async fn names_a_role_that_may_not_create_in_the_schema() {
     let mut app = connected(APP).await;
 
-    let gaps = database_gaps(&mut app, REQUIRED_ROLES).await.unwrap();
+    let gaps = database_gaps(&mut app, REQUIRED_ROLES, None).await.unwrap();
 
     assert_eq!(prerequisites(&gaps), ["the right to create in the schema"]);
 }
@@ -74,7 +78,7 @@ async fn reports_every_gap_in_one_run_not_the_first() {
         .await
         .unwrap();
 
-    let gaps = database_gaps(&mut migration, &["vauban_absent"])
+    let gaps = database_gaps(&mut migration, &["vauban_absent"], None)
         .await
         .unwrap();
 
@@ -85,4 +89,38 @@ async fn reports_every_gap_in_one_run_not_the_first() {
             "the role vauban_absent"
         ]
     );
+}
+
+#[tokio::test]
+async fn names_declared_storage_too_small_for_a_second_finding_table() {
+    let mut migration = connected(MIGRATION).await;
+
+    let gaps = database_gaps(&mut migration, REQUIRED_ROLES, Some(1))
+        .await
+        .unwrap();
+
+    assert_eq!(prerequisites(&gaps), ["room for a second finding table"]);
+}
+
+#[tokio::test]
+async fn finds_room_in_declared_storage_large_enough() {
+    let mut migration = connected(MIGRATION).await;
+
+    let gaps = database_gaps(&mut migration, REQUIRED_ROLES, Some(u64::MAX))
+        .await
+        .unwrap();
+
+    assert_eq!(prerequisites(&gaps), Vec::<&str>::new());
+}
+
+#[tokio::test]
+async fn measures_the_finding_table_the_migrations_create() {
+    let mut migration = connected(MIGRATION).await;
+
+    let exists: bool = sqlx::query_scalar("SELECT to_regclass('finding') IS NOT NULL")
+        .fetch_one(&mut migration)
+        .await
+        .unwrap();
+
+    assert!(exists, "the headroom check measures a table named finding");
 }

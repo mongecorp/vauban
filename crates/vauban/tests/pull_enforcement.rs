@@ -1,0 +1,105 @@
+//! The pull gate over the real stores: the cached verdict under every input's current version
+//! decides, within the pull path's budget.
+
+use std::time::{Duration, Instant};
+
+use sqlx::PgPool;
+use time::OffsetDateTime;
+use uuid::Uuid;
+use vauban_composition::infrastructure::PostgresCompositionRecords;
+use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
+use vauban_policy::application::port::{VerdictCache, VerdictKeys};
+use vauban_policy::application::{CurrentVerdictKeys, PullEnforcement};
+use vauban_policy::domain::{Denial, Verdict};
+use vauban_policy::infrastructure::postgres::{
+    PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
+};
+use vauban_policy_contract::{Enforcement, PullDecision};
+use vauban_storage::contract::Digest;
+
+const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+const PULL_PATH_BUDGET: Duration = Duration::from_millis(10);
+
+async fn pool() -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| APP.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+fn keys(pool: &PgPool) -> impl VerdictKeys + use<> {
+    CurrentVerdictKeys::new(
+        PostgresCompositionRecords::new(pool.clone()),
+        PostgresAdvisorySets::new(pool.clone()),
+        PostgresPolicies::new(pool.clone()),
+        PostgresWaivers::new(pool.clone()),
+    )
+}
+
+/// An artefact of its own, as the registry keeps one.
+async fn an_artefact(pool: &PgPool) -> Digest {
+    let digest = format!("sha256:{:0>64}", Uuid::now_v7().simple().to_string());
+    sqlx::query("INSERT INTO artefact (id, digest) VALUES ($1, $2)")
+        .bind(Uuid::now_v7())
+        .bind(&digest)
+        .execute(pool)
+        .await
+        .expect("an artefact is kept");
+    digest.parse().expect("a well-formed digest")
+}
+
+/// Judges the artefact non-compliant under the key every input gives it now.
+async fn refused_now(pool: &PgPool, repository: &str, digest: &Digest) {
+    let key = keys(pool)
+        .current(repository, digest)
+        .await
+        .expect("every input is readable");
+    let denial = Denial::mint(
+        "no-critical".to_owned(),
+        "alice".to_owned(),
+        OffsetDateTime::now_utc(),
+    );
+    PostgresVerdictCache::new(pool.clone())
+        .keep(&Verdict::NonCompliant { key, denial })
+        .await
+        .expect("the verdict is kept");
+}
+
+fn enforcement(pool: &PgPool) -> impl Enforcement + use<> {
+    PullEnforcement::new(keys(pool), PostgresVerdictCache::new(pool.clone()))
+}
+
+#[tokio::test]
+async fn a_pull_is_refused_by_the_verdict_cached_under_the_current_key() {
+    let pool = pool().await;
+    let digest = an_artefact(&pool).await;
+    refused_now(&pool, "team/app", &digest).await;
+    let decision = enforcement(&pool).on_pull("team/app", &digest).await;
+    assert!(matches!(decision, PullDecision::Refuse(refusal) if refusal.rule == "no-critical"));
+}
+
+#[tokio::test]
+async fn a_verdict_cached_for_another_repository_does_not_decide_this_one() {
+    let pool = pool().await;
+    let digest = an_artefact(&pool).await;
+    refused_now(&pool, "team/app", &digest).await;
+    let decision = enforcement(&pool).on_pull("team/other", &digest).await;
+    assert_eq!(decision, PullDecision::ServeUnevaluated);
+}
+
+#[tokio::test]
+async fn a_pull_is_decided_within_the_pull_path_budget() {
+    let pool = pool().await;
+    let digest = an_artefact(&pool).await;
+    refused_now(&pool, "team/app", &digest).await;
+    let enforcement = enforcement(&pool);
+    let mut took = Vec::new();
+    for _ in 0..200 {
+        let started = Instant::now();
+        enforcement.on_pull("team/app", &digest).await;
+        took.push(started.elapsed());
+    }
+    took.sort();
+    let p95 = took[took.len() * 95 / 100];
+    assert!(p95 < PULL_PATH_BUDGET, "p95 {p95:?}");
+}

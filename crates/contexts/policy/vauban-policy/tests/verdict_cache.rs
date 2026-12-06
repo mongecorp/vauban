@@ -16,14 +16,16 @@ async fn pool() -> PgPool {
 
 async fn key_of_a_new_artefact(pool: &PgPool) -> VerdictKey {
     let artefact_id = Uuid::now_v7();
+    let digest = format!("sha256:{:0>64}", artefact_id.simple());
     sqlx::query("INSERT INTO artefact (id, digest) VALUES ($1, $2)")
         .bind(artefact_id)
-        .bind(format!("sha256:{:0>64}", artefact_id.simple()))
+        .bind(&digest)
         .execute(pool)
         .await
         .expect("an artefact is kept");
     VerdictKey {
-        artefact_id,
+        repository: "team/app".to_owned(),
+        artefact_digest: digest,
         artefact_facts_version: 3,
         policy_version: 5,
         advisory_set_version: 7,
@@ -50,10 +52,13 @@ async fn finds_a_compliant_verdict_under_its_key() {
     let pool = pool().await;
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
-    cache.keep(&Verdict::Compliant { key }).await.unwrap();
+    cache
+        .keep(&Verdict::Compliant { key: key.clone() })
+        .await
+        .unwrap();
     assert_eq!(
         cache.find(&key).await.unwrap(),
-        Some(Verdict::Compliant { key })
+        Some(Verdict::Compliant { key: key.clone() })
     );
 }
 
@@ -63,7 +68,7 @@ async fn finds_a_non_compliant_verdict_with_its_denial() {
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
     let verdict = Verdict::NonCompliant {
-        key,
+        key: key.clone(),
         denial: denial(),
     };
     cache.keep(&verdict).await.unwrap();
@@ -76,7 +81,7 @@ async fn finds_an_unevaluable_verdict_with_its_reason() {
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
     let verdict = Verdict::Unevaluable {
-        key,
+        key: key.clone(),
         reason: UnevaluableReason::CompositionUnknown,
     };
     cache.keep(&verdict).await.unwrap();
@@ -88,7 +93,10 @@ async fn found_after_keeping(reason: UnevaluableReason) -> Option<Verdict> {
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
     cache
-        .keep(&Verdict::Unevaluable { key, reason })
+        .keep(&Verdict::Unevaluable {
+            key: key.clone(),
+            reason,
+        })
         .await
         .unwrap();
     cache.find(&key).await.unwrap()
@@ -144,7 +152,7 @@ async fn keeping_a_verdict_again_changes_nothing() {
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
     let verdict = Verdict::NonCompliant {
-        key,
+        key: key.clone(),
         denial: denial(),
     };
     cache.keep(&verdict).await.unwrap();
@@ -157,10 +165,13 @@ async fn new_artefact_facts_make_the_old_verdict_unreachable() {
     let pool = pool().await;
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
-    cache.keep(&Verdict::Compliant { key }).await.unwrap();
+    cache
+        .keep(&Verdict::Compliant { key: key.clone() })
+        .await
+        .unwrap();
     let newer = VerdictKey {
         artefact_facts_version: key.artefact_facts_version + 1,
-        ..key
+        ..key.clone()
     };
     assert_eq!(cache.find(&newer).await.unwrap(), None);
 }
@@ -170,10 +181,13 @@ async fn a_new_policy_version_makes_the_old_verdict_unreachable() {
     let pool = pool().await;
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
-    cache.keep(&Verdict::Compliant { key }).await.unwrap();
+    cache
+        .keep(&Verdict::Compliant { key: key.clone() })
+        .await
+        .unwrap();
     let newer = VerdictKey {
         policy_version: key.policy_version + 1,
-        ..key
+        ..key.clone()
     };
     assert_eq!(cache.find(&newer).await.unwrap(), None);
 }
@@ -183,10 +197,13 @@ async fn a_new_advisory_set_makes_the_old_verdict_unreachable() {
     let pool = pool().await;
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
-    cache.keep(&Verdict::Compliant { key }).await.unwrap();
+    cache
+        .keep(&Verdict::Compliant { key: key.clone() })
+        .await
+        .unwrap();
     let newer = VerdictKey {
         advisory_set_version: key.advisory_set_version + 1,
-        ..key
+        ..key.clone()
     };
     assert_eq!(cache.find(&newer).await.unwrap(), None);
 }
@@ -196,10 +213,13 @@ async fn a_new_waiver_set_makes_the_old_verdict_unreachable() {
     let pool = pool().await;
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
-    cache.keep(&Verdict::Compliant { key }).await.unwrap();
+    cache
+        .keep(&Verdict::Compliant { key: key.clone() })
+        .await
+        .unwrap();
     let newer = VerdictKey {
         waiver_set_version: key.waiver_set_version + 1,
-        ..key
+        ..key.clone()
     };
     assert_eq!(cache.find(&newer).await.unwrap(), None);
 }
@@ -209,11 +229,12 @@ async fn the_store_refuses_a_non_compliant_row_without_a_denial() {
     let pool = pool().await;
     let key = key_of_a_new_artefact(&pool).await;
     let refused = sqlx::query(
-        "INSERT INTO verdict (artefact_id, artefact_facts_version, policy_version,
+        "INSERT INTO verdict (repository, artefact_digest, artefact_facts_version, policy_version,
                               advisory_set_version, waiver_set_version, state)
-         VALUES ($1, 3, 5, 7, 11, 'non_compliant')",
+         VALUES ($1, $2, 3, 5, 7, 11, 'non_compliant')",
     )
-    .bind(key.artefact_id)
+    .bind(&key.repository)
+    .bind(&key.artefact_digest)
     .execute(&pool)
     .await;
     assert!(is_check_violation(refused));
@@ -224,12 +245,47 @@ async fn the_store_refuses_an_unevaluable_row_without_a_reason() {
     let pool = pool().await;
     let key = key_of_a_new_artefact(&pool).await;
     let refused = sqlx::query(
-        "INSERT INTO verdict (artefact_id, artefact_facts_version, policy_version,
+        "INSERT INTO verdict (repository, artefact_digest, artefact_facts_version, policy_version,
                               advisory_set_version, waiver_set_version, state)
-         VALUES ($1, 3, 5, 7, 11, 'unevaluable')",
+         VALUES ($1, $2, 3, 5, 7, 11, 'unevaluable')",
     )
-    .bind(key.artefact_id)
+    .bind(&key.repository)
+    .bind(&key.artefact_digest)
     .execute(&pool)
     .await;
     assert!(is_check_violation(refused));
+}
+
+#[tokio::test]
+async fn a_verdict_judged_for_one_repository_is_unreachable_from_another() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    cache
+        .keep(&Verdict::Compliant { key: key.clone() })
+        .await
+        .unwrap();
+    let elsewhere = VerdictKey {
+        repository: "team/other".to_owned(),
+        ..key
+    };
+    assert_eq!(cache.find(&elsewhere).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_denial_keeps_the_finding_behind_it() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let verdict = Verdict::NonCompliant {
+        key: key.clone(),
+        denial: Denial {
+            advisory: Some("CVE-2026-1234".to_owned()),
+            component: Some("pkg:deb/debian/openssl@3.0.1".to_owned()),
+            path: Some("/var/lib/dpkg/status".to_owned()),
+            ..denial()
+        },
+    };
+    cache.keep(&verdict).await.unwrap();
+    assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
 }

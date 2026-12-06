@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -52,8 +53,12 @@ use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings,
 };
 use vauban_outbox::Worker;
-use vauban_policy::application::{expiring_waivers, lapse_waivers};
-use vauban_policy::infrastructure::postgres::PostgresWaivers;
+use vauban_policy::application::{
+    CurrentVerdictKeys, PullEnforcement, expiring_waivers, lapse_waivers,
+};
+use vauban_policy::infrastructure::postgres::{
+    PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
+};
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
 use vauban_registry::application::{ReferrerAttachment, apply_retention, declare_repositories};
@@ -124,6 +129,14 @@ enum Cmd {
         database_url: String,
         #[command(flatten)]
         store: StoreSettings,
+        /// Bytes the PostgreSQL volume holds, as its operator declares them: checked for room for
+        /// a second `finding` table. Unset, no room is checked.
+        #[arg(
+            long,
+            env = "VAUBAN_DATABASE_STORAGE_BYTES",
+            value_name = "VAUBAN_DATABASE_STORAGE_BYTES"
+        )]
+        database_storage_bytes: Option<NonZeroU64>,
     },
     /// Write the OpenAPI document to stdout.
     DumpOpenapi,
@@ -473,7 +486,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Cmd::Migrate {
             database_url,
             store,
-        } => migrate(&database_url, store).await,
+            database_storage_bytes,
+        } => migrate(&database_url, store, database_storage_bytes).await,
         Cmd::DumpOpenapi => dump_openapi(),
     }
 }
@@ -683,6 +697,15 @@ async fn oci_registry(
         Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
         None => HttpUpstream::new(),
     };
+    let enforcement = Arc::new(PullEnforcement::new(
+        CurrentVerdictKeys::new(
+            PostgresCompositionRecords::new(pool.clone()),
+            PostgresAdvisorySets::new(pool.clone()),
+            PostgresPolicies::new(pool.clone()),
+            PostgresWaivers::new(pool.clone()),
+        ),
+        PostgresVerdictCache::new(pool.clone()),
+    ));
     let manifests = PostgresManifests::new(pool);
     let audit_url = required(settings.audit_database_url, "VAUBAN_AUDIT_DATABASE_URL")?;
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
@@ -690,17 +713,14 @@ async fn oci_registry(
         CachedAuthorisation::new(LocalAuthorisation::new(grants), DEFAULT_LIFETIME),
         audit,
     );
-    let observed = cache.clone();
-    Ok(oci::router(Oci::new(
-        repositories,
-        manifests,
-        cache,
-        upstream,
-        trail,
-        access,
-    ))
+    let (observed, counted) = (cache.clone(), enforcement.clone());
+    Ok(oci::router(
+        Oci::new(repositories, manifests, cache, upstream, trail, access).enforcing(enforcement),
+    )
     .merge(token_endpoint)
-    .merge(vauban_api::metrics(move || observed.statistics().samples())))
+    .merge(vauban_api::metrics(move || {
+        [observed.statistics().samples(), counted.samples()].concat()
+    })))
 }
 
 /// Makes a declared repository's grants what its declaration says, naming whom it skipped.
@@ -1175,12 +1195,18 @@ async fn keep_audit_partitions(settings: &AuditSettings) -> Result<(), Box<dyn s
 async fn migrate(
     database_url: &str,
     store: StoreSettings,
+    database_storage_bytes: Option<NonZeroU64>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = PgPoolOptions::new()
         .max_connections(1)
         .connect(database_url)
         .await?;
-    let mut gaps = database_gaps(&mut *pool.acquire().await?, REQUIRED_ROLES).await?;
+    let mut gaps = database_gaps(
+        &mut *pool.acquire().await?,
+        REQUIRED_ROLES,
+        database_storage_bytes.map(NonZeroU64::get),
+    )
+    .await?;
     gaps.extend(store_gap(store).await);
     if !gaps.is_empty() {
         eprint!("vauban migrate: {}", Unmet(gaps));

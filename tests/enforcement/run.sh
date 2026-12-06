@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# A refused pull as docker and crane meet it: a pull a repository's policy refuses answers DENIED with the
+# rule and the denial, and with policy's inputs unreadable the same pull is served and counted, so a
+# client can tell a refusal from an outage. The enforcing flag and the verdict are fixtures.
+
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+
+CRANE_IMAGE="${CRANE_IMAGE:?the pinned crane image, from the justfile}"
+PORT="${VAUBAN_ENFORCEMENT_PORT:-18082}"
+PRINCIPAL="enforcement-$(date +%s)"
+REPOSITORY="enforcement/run-$(date +%s)"
+WORK="$(mktemp -d)"
+started=$(date +%s)
+source tests/support/serve.sh
+
+# psql from the image of the PostgreSQL this build supports, so the runner needs no client.
+psql_as() {
+  docker run --rm --network host -i "postgres:$(just pg-floor)-alpine" \
+    psql "$1" -v ON_ERROR_STOP=1 -qtA "${@:2}"
+}
+
+crane() {
+  docker run --rm --network host -v "${WORK}:/work" -w /work -e DOCKER_CONFIG=/work \
+    "${CRANE_IMAGE}" "$@"
+}
+
+restore() {
+  psql_as "${VAUBAN_MIGRATION_DATABASE_URL}" -c "GRANT SELECT ON verdict TO vauban_app" || true
+  docker image rm -f "${IMAGE}" >/dev/null 2>&1 || true
+  stop_vauban
+  rm -rf "${WORK}"
+}
+trap restore EXIT
+
+echo "→ serving on 127.0.0.1:${PORT}"
+serve_vauban "${PORT}" "${REPOSITORY};anonymous-read;write=${PRINCIPAL}"
+IMAGE="127.0.0.1:${PORT}/${REPOSITORY}:v1"
+
+echo "→ pushing ${IMAGE}"
+auth="$(printf '%s:%s' "${PRINCIPAL}" "$(mint_token)" | base64 -w0)"
+printf '{"auths":{"127.0.0.1:%s":{"auth":"%s"}}}' "${PORT}" "${auth}" > "${WORK}/config.json"
+echo "enforced" > "${WORK}/payload"
+tar -C "${WORK}" -cf "${WORK}/layer.tar" payload
+chmod -R a+rX "${WORK}"
+crane append -f /work/layer.tar -t "${IMAGE}" >/dev/null
+crane mutate --set-platform "linux/$(docker version -f '{{.Server.Arch}}')" "${IMAGE}" >/dev/null
+digest="$(crane digest "${IMAGE}")"
+
+echo "→ enforcing, with a non-compliant verdict under ${digest}'s current key"
+psql_as "${DATABASE_URL}" -v repository="${REPOSITORY}" -v digest="${digest}" <<'SQL'
+UPDATE repository SET is_enforcement_enabled = true WHERE name = :'repository';
+INSERT INTO denial (ref, rule, rule_author, rule_modified_at)
+VALUES ('dn_' || :'digest', 'enforcement-run', 'enforcement', now());
+INSERT INTO verdict (repository, artefact_digest, artefact_facts_version, policy_version,
+                     advisory_set_version, waiver_set_version, state, denial_ref)
+SELECT :'repository', :'digest',
+       coalesce((SELECT facts_version FROM artefact_facts WHERE digest = :'digest'), 0),
+       coalesce((SELECT max(version) FROM policy), 0),
+       coalesce((SELECT max(version) FROM advisory_set WHERE committed_at IS NOT NULL), 0),
+       coalesce((SELECT max(version) FROM waiver_set), 0),
+       'non_compliant', 'dn_' || :'digest';
+SQL
+
+echo "→ a refused pull reads as a refusal"
+if docker pull "${IMAGE}" > "${WORK}/docker.out" 2>&1; then
+  echo "docker pulled an image its repository's policy refuses" >&2; exit 1
+fi
+grep -q "refused by policy: rule \`enforcement-run\`, denial dn_sha256" "${WORK}/docker.out" \
+  || { cat "${WORK}/docker.out" >&2; echo "docker did not report the refusal" >&2; exit 1; }
+if crane manifest "${IMAGE}" > "${WORK}/crane.out" 2>&1; then
+  echo "crane read a manifest its repository's policy refuses" >&2; exit 1
+fi
+grep -q "DENIED" "${WORK}/crane.out" && grep -q "dn_sha256" "${WORK}/crane.out" \
+  || { cat "${WORK}/crane.out" >&2; echo "crane did not report the refusal" >&2; exit 1; }
+
+echo "→ with policy's inputs unreadable, the same pull is served and counted"
+psql_as "${VAUBAN_MIGRATION_DATABASE_URL}" -c "REVOKE SELECT ON verdict FROM vauban_app"
+docker pull -q "${IMAGE}" >/dev/null
+crane manifest "${IMAGE}" >/dev/null
+counted="$(curl -sf "${BASE}/metrics" | sed -n 's/^vauban_pulls_unevaluated_total //p')"
+[[ "${counted%.*}" -ge 2 ]] \
+  || { echo "unevaluated pulls counted: ${counted:-none}" >&2; exit 1; }
+
+echo "enforcement: pass in $(( $(date +%s) - started )) s"
