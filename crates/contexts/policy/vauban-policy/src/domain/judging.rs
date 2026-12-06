@@ -3,7 +3,8 @@ use time::{Duration, OffsetDateTime};
 use vauban_composition::contract::{CompositionQuality, Licence};
 
 use super::{
-    ArtefactFacts, AuthoredRule, Denial, Policy, Rule, UnevaluableReason, Verdict, VerdictKey,
+    ArtefactFacts, AuthoredRule, Denial, Finding, Policy, Rule, UnevaluableReason, Verdict,
+    VerdictKey,
 };
 
 impl Policy {
@@ -35,17 +36,13 @@ fn denial_naming(fired: &AuthoredRule) -> Denial {
 
 fn fires(rule: &Rule, facts: &ArtefactFacts, now: OffsetDateTime) -> bool {
     match rule {
-        Rule::SeverityThreshold { minimum } => facts
-            .findings
-            .iter()
-            .any(|finding| finding.severity >= *minimum),
-        Rule::ScoreThreshold { minimum } => facts
-            .findings
-            .iter()
-            .any(|finding| finding.score.is_some_and(|score| score >= *minimum)),
-        Rule::FixAvailable { minimum } => facts
-            .findings
-            .iter()
+        Rule::SeverityThreshold { minimum } => {
+            unwaived(facts, now).any(|finding| finding.severity >= *minimum)
+        }
+        Rule::ScoreThreshold { minimum } => {
+            unwaived(facts, now).any(|finding| finding.score.is_some_and(|score| score >= *minimum))
+        }
+        Rule::FixAvailable { minimum } => unwaived(facts, now)
             .any(|finding| finding.fixed_version.is_some() && finding.severity >= *minimum),
         Rule::LicenceAllow { licences } => readable_licences(facts)
             .any(|expression| !expression.evaluate(|required| is_listed(licences, required))),
@@ -98,4 +95,14 @@ fn readable(licence: &Licence) -> Option<Expression> {
 
 fn is_listed(licences: &[String], required: &spdx::LicenseReq) -> bool {
     licences.contains(&required.to_string())
+}
+
+/// The findings no live waiver covers: a waiver suppresses a finding's effect, never the finding.
+fn unwaived(facts: &ArtefactFacts, now: OffsetDateTime) -> impl Iterator<Item = &Finding> + '_ {
+    facts.findings.iter().filter(move |finding| {
+        !facts
+            .waivers
+            .iter()
+            .any(|waiver| waiver.covers(&facts.artefact, &facts.repository, finding, now))
+    })
 }
