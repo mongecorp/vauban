@@ -23,6 +23,7 @@ vauban-storage            = { path = "crates/contexts/storage/vauban-storage" }
 vauban-composition        = { path = "crates/contexts/composition/vauban-composition" }
 vauban-intel              = { path = "crates/contexts/intel/vauban-intel" }
 vauban-policy             = { path = "crates/contexts/policy/vauban-policy" }
+vauban-policy-contract    = { path = "crates/contexts/policy/vauban-policy-contract" }
 vauban-ecosystem          = { path = "crates/contexts/ecosystem/vauban-ecosystem" }
 vauban-identity           = { path = "crates/contexts/identity/vauban-identity" }
 vauban-identity-contract  = { path = "crates/contexts/identity/vauban-identity-contract" }

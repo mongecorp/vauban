@@ -20,7 +20,8 @@ use axum::{Json, Router};
 use futures_util::TryStreamExt;
 use tokio::io::AsyncRead;
 use tokio_util::io::StreamReader;
-use vauban_storage::contract::{BlobStore, BlobUploads};
+use vauban_policy_contract::{Enforcement, PullDecision};
+use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
 
 use self::error::OciError;
 use self::route::Endpoint;
@@ -98,17 +99,18 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
 }
 
 /// The protocol's state, as every request shares it.
-type Shared<R, M, S, T, G> = Arc<Oci<R, M, S, T, G>>;
+type Shared<R, M, S, T, G, E> = Arc<Oci<R, M, S, T, G, E>>;
 
 /// What the protocol answers from: the declared repositories, their manifests and the blobs,
-/// the trail it accounts to, and who may read what.
-pub struct Oci<R, M, S, T, G> {
+/// the trail it accounts to, who may read what, and the policy a repository may enforce.
+pub struct Oci<R, M, S, T, G, E = Unenforced> {
     repositories: R,
     manifests: M,
     store: Arc<S>,
     upstream: HttpUpstream,
     trail: T,
     access: G,
+    enforcement: E,
 }
 
 impl<R, M, S, T, G> Oci<R, M, S, T, G> {
@@ -127,11 +129,34 @@ impl<R, M, S, T, G> Oci<R, M, S, T, G> {
             upstream,
             trail,
             access,
+            enforcement: Unenforced,
+        }
+    }
+
+    /// The same protocol, asking `enforcement` about pulls from repositories that enforce policy.
+    pub fn enforcing<E: Enforcement>(self, enforcement: E) -> Oci<R, M, S, T, G, E> {
+        Oci {
+            repositories: self.repositories,
+            manifests: self.manifests,
+            store: self.store,
+            upstream: self.upstream,
+            trail: self.trail,
+            access: self.access,
+            enforcement,
         }
     }
 }
 
-impl<R: Repositories, M, S, T, G> Oci<R, M, S, T, G> {
+/// No policy to ask: every pull is served, as before enforcement is wired.
+pub struct Unenforced;
+
+impl Enforcement for Unenforced {
+    async fn on_pull(&self, _: &str, _: &Digest) -> PullDecision {
+        PullDecision::Serve
+    }
+}
+
+impl<R: Repositories, M, S, T, G, E> Oci<R, M, S, T, G, E> {
     /// The repository a request names, if configuration declared it.
     async fn declared(&self, name: &str) -> Result<Repository, OciError> {
         let name: RepositoryName = name.parse().map_err(|_| OciError::NameInvalid)?;
@@ -217,6 +242,7 @@ impl<R: Repositories, M, S, T, G> Oci<R, M, S, T, G> {
     async fn readable(&self, name: &str, who: &Who) -> Result<Repository, OciError>
     where
         G: RepositoryAccess,
+        E: Enforcement,
     {
         let repository = self.declared(name).await?;
         self.may(&repository, Use::Read, who).await?;
@@ -227,6 +253,7 @@ impl<R: Repositories, M, S, T, G> Oci<R, M, S, T, G> {
     async fn writable(&self, name: &str, who: &Who) -> Result<Repository, OciError>
     where
         G: RepositoryAccess,
+        E: Enforcement,
     {
         let repository = self.declared_local(name).await?;
         self.may(&repository, Use::Write, who).await?;
@@ -239,6 +266,7 @@ impl<R: Repositories, M, S, T, G> Oci<R, M, S, T, G> {
     async fn may(&self, repository: &Repository, intended: Use, who: &Who) -> Result<(), OciError>
     where
         G: RepositoryAccess,
+        E: Enforcement,
     {
         let is_read = matches!(intended, Use::Read);
         let caller = match &who.asking {
@@ -278,24 +306,25 @@ impl<R: Repositories, M, S, T, G> Oci<R, M, S, T, G> {
     }
 }
 
-pub fn router<R, M, S, T, G>(oci: Oci<R, M, S, T, G>) -> Router
+pub fn router<R, M, S, T, G, E>(oci: Oci<R, M, S, T, G, E>) -> Router
 where
     R: Repositories + 'static,
     M: Manifests + 'static,
     S: BlobStore + BlobUploads + 'static,
     T: AuditTrail + 'static,
     G: RepositoryAccess + 'static,
+    E: Enforcement + 'static,
 {
     Router::new()
-        .route("/v2/", get(version_check::<R, M, S, T, G>))
-        .route("/v2/{*path}", any(dispatch::<R, M, S, T, G>))
+        .route("/v2/", get(version_check::<R, M, S, T, G, E>))
+        .route("/v2/{*path}", any(dispatch::<R, M, S, T, G, E>))
         .with_state(Arc::new(oci))
 }
 
 /// The distribution base: answered once the client holds a bearer token, anonymous or not, so a
 /// client that holds none is sent for one.
-async fn version_check<R, M, S, T, G: RepositoryAccess>(
-    State(oci): State<Shared<R, M, S, T, G>>,
+async fn version_check<R, M, S, T, G: RepositoryAccess, E: Enforcement>(
+    State(oci): State<Shared<R, M, S, T, G, E>>,
     headers: HeaderMap,
 ) -> Response {
     let asking = match bearer(&headers) {
@@ -313,8 +342,8 @@ async fn version_check<R, M, S, T, G: RepositoryAccess>(
         .into_response()
 }
 
-async fn dispatch<R, M, S, T, G>(
-    State(oci): State<Shared<R, M, S, T, G>>,
+async fn dispatch<R, M, S, T, G, E>(
+    State(oci): State<Shared<R, M, S, T, G, E>>,
     method: Method,
     Path(path): Path<String>,
     Query(query): Query<HashMap<String, String>>,
@@ -327,6 +356,7 @@ where
     S: BlobStore + BlobUploads + 'static,
     T: AuditTrail + 'static,
     G: RepositoryAccess + 'static,
+    E: Enforcement + 'static,
 {
     let Some(endpoint) = route::endpoint(&path) else {
         return StatusCode::NOT_FOUND.into_response();

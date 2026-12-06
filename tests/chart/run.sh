@@ -181,6 +181,10 @@ expect "the migrate hook's preflight reaches the durable store" \
   "$(env "$migrate" VAUBAN_S3_BUCKET) | .value" vauban
 expect "the migrate hook checks no store while the registry is off" \
   "$(env "$migrate" VAUBAN_S3_BUCKET) | .value" "" --set registry.enabled=false
+expect "the migrate hook checks room for a rebuild in the storage the operator declares" \
+  "$(env "$migrate" VAUBAN_DATABASE_STORAGE_BYTES) | .value" 107374182400
+expect "the migrate hook checks no room without a declared storage" \
+  "$(env "$migrate" VAUBAN_DATABASE_STORAGE_BYTES) | .value" "" --set migrate.databaseStorageBytes=
 
 for process in serve work maintain migrate; do
   case $process in

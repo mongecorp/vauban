@@ -4,6 +4,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
 use crate::application::port::{AdvisorySets, AdvisorySetsError};
+use crate::contract::{AdvisorySetUnavailable, CurrentAdvisorySet};
 use crate::domain::{Advisory, AdvisoryRange, UpperBound};
 
 pub struct PostgresAdvisorySets {
@@ -189,4 +190,12 @@ async fn insert_range(
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> AdvisorySetsError {
     AdvisorySetsError::Unavailable(Box::new(error))
+}
+
+impl CurrentAdvisorySet for PostgresAdvisorySets {
+    async fn version(&self) -> Result<i64, AdvisorySetUnavailable> {
+        self.current()
+            .await
+            .map_err(|error| AdvisorySetUnavailable(Box::new(error)))
+    }
 }

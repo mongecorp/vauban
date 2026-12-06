@@ -55,7 +55,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `chart-check` | `helm lint --strict` on the chart, every optional branch on, then what it renders read back |
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `crate-rules` | the EUPL boundary, and the dependency table below |
-| `conformance` · `airgap-test` | the OCI suite, and serve with egress blocked |
+| `conformance` · `enforcement` · `airgap-test` | the OCI suite; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, or one near its `ephemeral-storage` limit. Outside `ci` |
 | `web-check <image>` | a vauban-web image: its cache rules, and no shell for an unknown asset. Run by `candidates` |
@@ -77,8 +77,8 @@ The devcontainer at `../.devcontainer/` serves both repositories.
 The chart ships no database. Before its first install, the PostgreSQL that `vauban` is pointed at
 needs three login roles and one schema, set up once by whoever administers the database. The
 migrate hook's preflight refuses to migrate until they are there, naming every gap at once — the
-PostgreSQL floor, the schema, the right to create in it, each missing role and, with the registry
-on, the store's settings and bucket:
+PostgreSQL floor, the schema, the right to create in it, each missing role, with the registry on
+the store's settings and bucket, and, given `migrate.databaseStorageBytes`, room for a rebuild:
 
 | Role | Holds | Its URL goes in |
 | --- | --- | --- |
@@ -273,6 +273,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_TOTP_KEYS` | `serve` · `maintain` | The keys TOTP secrets are encrypted under with AES-256-GCM, `id=base64` pairs of 32 bytes comma-separated: the first encrypts, every one decrypts, so a key is rotated by listing a new one first; `maintain` then reseals every secret under it, after which the old key can be dropped. Unset, no one-time code can be enrolled. From a Secret, never in values |
 | `VAUBAN_PUBLIC_URL` | `serve` | The URL people reach Vauban at, such as `https://vauban.example`: its host is the passkeys' relying party, and its origin the only one a passkey may answer from. The chart sets it from `ingress.host`. Unset, no passkey can be enrolled |
 | `VAUBAN_MIGRATION_DATABASE_URL` | `migrate` · `maintain` | PostgreSQL as `vauban_migration`, the only role holding DDL; `maintain` uses it for the audit record's partitions |
+| `VAUBAN_DATABASE_STORAGE_BYTES` | `migrate` | The bytes the PostgreSQL volume holds, as its operator declares them; `migrate.databaseStorageBytes` in the chart. Set, the preflight refuses to migrate when the database leaves no room for a second `finding` table, which a full rebuild writes beside the first; zero or not a number is refused at startup. Unset, no room is checked: free disk cannot be read over SQL |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve` · `work` · `maintain` · `migrate` | The OpenTelemetry collector spans are exported to over OTLP/HTTP, e.g. `https://otel-collector:4318`. Unset, none is exported |
 | `OTEL_EXPORTER_OTLP_HEADERS` · `OTEL_SERVICE_NAME` | `serve` · `work` · `maintain` · `migrate` | The collector's credentials as `key=value` pairs, from a Secret; and the name spans are exported under, `vauban-<command>` by default |
 | `RUST_LOG` | every command but `dump-openapi` | The level of the events told on stdout, `info` by default |
@@ -350,7 +351,9 @@ web/                     the SPA — its own pnpm workspace and its own image
 └─ e2e/                  journeys, and AXE over every route. Mandatory
 tests/
 ├─ airgap/run.sh         serve with egress blocked, in a namespace with loopback only
-└─ conformance/run.sh    the OCI suite. Turns itself on when /v2/ reaches the contract
+├─ conformance/run.sh    the OCI suite. Turns itself on when /v2/ reaches the contract
+├─ enforcement/run.sh    a refused pull and an outage, as docker and crane tell them apart
+└─ support/serve.sh      serves the binary for the suites that drive it from outside
 deploy/
 ├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress or gateway
 └─ local/                compose: PostgreSQL + Garage (S3), and the three database roles
@@ -402,6 +405,7 @@ otherwise decay into a convention:
 | `api-check` | `contract/` is stale against the handlers, or the diff against the last released spec is breaking |
 | `airgap-test` | Anything reaches the network with egress blocked — a font, an icon, a telemetry call |
 | `conformance` | An OCI distribution conformance assertion regresses |
+| `enforcement` | docker or crane cannot tell a pull refused by policy from one served through a policy outage, or the outage goes uncounted |
 
 AXE covers the colour half of WCAG AA as well as focus order, labels and roles, so `e2e` is the
 only gate standing behind the accessibility commitment. A separate contrast check belongs here
