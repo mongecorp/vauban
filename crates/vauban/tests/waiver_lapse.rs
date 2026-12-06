@@ -14,17 +14,18 @@ async fn pool(url: String) -> PgPool {
     PgPool::connect(&url).await.expect("the migrated database")
 }
 
-/// A waiver granted in the past and expired an hour ago, as maintain finds one on its next run.
-async fn an_expired_waiver(pool: &PgPool) -> Uuid {
+/// A waiver granted eight days ago that expires `expiry` from now (negative: already expired).
+async fn a_waiver_expiring(pool: &PgPool, expiry: &str) -> Uuid {
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO waiver (id, advisory, scope, artefact, authority, justification, granted_by,
                              granted_at, expires_at)
          VALUES ($1, 'CVE-2026-1234', 'artefact', 'sha256:lapse', $2, 'Not reachable', $2,
-                 now() - interval '8 days', now() - interval '1 hour')",
+                 now() - interval '8 days', now() + $3::interval)",
     )
     .bind(id)
     .bind(Uuid::now_v7())
+    .bind(expiry)
     .execute(pool)
     .await
     .expect("a waiver is insertable");
@@ -34,7 +35,7 @@ async fn an_expired_waiver(pool: &PgPool) -> Uuid {
 #[tokio::test]
 async fn maintain_lapses_an_expired_waiver_and_audits_it_as_expired() {
     let app = pool(database_url()).await;
-    let waiver = an_expired_waiver(&app).await;
+    let waiver = a_waiver_expiring(&app, "-1 hour").await;
 
     let status = Command::new(env!("CARGO_BIN_EXE_vauban"))
         .arg("maintain")
@@ -58,5 +59,22 @@ async fn maintain_lapses_an_expired_waiver_and_audits_it_as_expired() {
     assert_eq!(
         (status.success(), lapsed, audited),
         (true, true, vec!["waiver_expired".to_owned()])
+    );
+}
+
+#[tokio::test]
+async fn maintain_names_a_waiver_that_expires_within_seven_days() {
+    let app = pool(database_url()).await;
+    let waiver = a_waiver_expiring(&app, "3 days").await;
+
+    let output = Command::new(env!("CARGO_BIN_EXE_vauban"))
+        .arg("maintain")
+        .env("DATABASE_URL", database_url())
+        .output()
+        .expect("vauban maintain runs");
+
+    assert!(
+        String::from_utf8_lossy(&output.stdout)
+            .contains(&format!("waiver {waiver} on CVE-2026-1234 expires"))
     );
 }
