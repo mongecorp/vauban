@@ -53,6 +53,16 @@ pub trait Identity: Send + Sync {
     ) -> impl Future<Output = Result<Option<Caller>, IdentityError>> + Send;
 }
 
+/// *Who is this?*, from the cookies a browser sent with a request to `/api` (D-38).
+pub trait Sessions: Send + Sync {
+    /// The caller a live session names; none without one. Using a session keeps it alive exactly
+    /// as identity's own routes do.
+    fn caller(
+        &self,
+        cookie_header: &str,
+    ) -> impl Future<Output = Result<Option<Caller>, IdentityError>> + Send;
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum IdentityError {
     #[error("identity is unavailable: {0}")]
