@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT attempts,\n                      last_attempt_at < now() - make_interval(secs => $2::bigint / 1000000.0) AS \"is_quiet!\",\n                      (EXTRACT(EPOCH FROM GREATEST(waits_until - now(), interval '0')) * 1000000)::bigint\n                          AS \"waiting_micros!\"\n               FROM sign_in_throttle WHERE key = $1 FOR UPDATE",
+  "query": "INSERT INTO sign_in_throttle (key, attempts) VALUES ($1, 0)\n               ON CONFLICT (key) DO UPDATE SET attempts = sign_in_throttle.attempts\n               RETURNING attempts,\n                         last_attempt_at < clock_timestamp() - make_interval(secs => $2::bigint / 1000000.0) AS \"is_quiet!\",\n                         (EXTRACT(EPOCH FROM GREATEST(waits_until - clock_timestamp(), interval '0')) * 1000000)::bigint\n                             AS \"waiting_micros!\"",
   "describe": {
     "columns": [
       {
@@ -39,5 +39,5 @@
       null
     ]
   },
-  "hash": "2d72a44edb790c2687ca6b4f6ca9cacf53c4da5a2a75a675493e3730de4f1d0f"
+  "hash": "b8ba16299f0df60dba3db579e4f79e6e82f0b0a846b3cf4e9bf69d43059c64b6"
 }

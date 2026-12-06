@@ -1,0 +1,121 @@
+use time::OffsetDateTime;
+use vauban_composition::contract::ArtefactCompositions;
+use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, PublishedFinding};
+use vauban_storage::contract::Digest;
+
+use super::port::{Policies, ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers};
+use crate::domain::{ArtefactFacts, Finding, Severity, UnevaluableReason, Verdict, VerdictKey};
+
+/// An artefact judged against a repository's policy, as every input stands now.
+pub struct ArtefactJudging<K, C, O, F, A, P, W, E> {
+    pub keys: K,
+    pub cache: C,
+    pub compositions: O,
+    pub findings: F,
+    pub advisory_set: A,
+    pub policies: P,
+    pub waivers: W,
+    pub provenance: E,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the artefact could not be judged: {0}")]
+pub struct JudgingError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+impl<K, C, O, F, A, P, W, E> ArtefactJudging<K, C, O, F, A, P, W, E>
+where
+    K: VerdictKeys,
+    C: VerdictCache,
+    O: ArtefactCompositions,
+    F: ArtefactFindings,
+    A: CurrentAdvisorySet,
+    P: Policies,
+    W: Waivers,
+    E: ProvenanceEvidence,
+{
+    /// The verdict cached under the current key, or the one judged now and kept there. The key is
+    /// read before the inputs, so a verdict judged on newer inputs lands under an older key, which
+    /// is already unreachable.
+    pub async fn judge(
+        &self,
+        repository: &str,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        let key = self
+            .keys
+            .current(repository, digest)
+            .await
+            .map_err(failed)?;
+        if let Some(cached) = self.cache.find(&key).await.map_err(failed)? {
+            return Ok(cached);
+        }
+        let verdict = self.judged(key, repository, digest, pushed_at, now).await?;
+        self.cache.keep(&verdict).await.map_err(failed)?;
+        Ok(verdict)
+    }
+
+    async fn judged(
+        &self,
+        key: VerdictKey,
+        repository: &str,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        let artefact = digest.to_string();
+        let Some(composition) = self.compositions.quality(&artefact).await.map_err(failed)? else {
+            return Ok(Verdict::Unevaluable {
+                key,
+                reason: UnevaluableReason::CompositionUnknown,
+            });
+        };
+        let (_, policy) = self.policies.current().await.map_err(failed)?;
+        let evidence = self.provenance.of(digest).await.map_err(failed)?;
+        let facts = ArtefactFacts {
+            repository: repository.to_owned(),
+            waivers: self.waivers.live(now).await.map_err(failed)?,
+            composition,
+            findings: self
+                .findings
+                .of(&artefact)
+                .await
+                .map_err(failed)?
+                .into_iter()
+                .map(judged_finding)
+                .collect(),
+            occurrences: self
+                .compositions
+                .occurrences(&artefact)
+                .await
+                .map_err(failed)?,
+            is_signature_verified: evidence.is_signature_verified,
+            provenance: evidence.provenance,
+            pushed_at,
+            advisories_refreshed_at: self
+                .advisory_set
+                .refreshed_at()
+                .await
+                .map_err(failed)?
+                .unwrap_or(OffsetDateTime::UNIX_EPOCH),
+            artefact,
+        };
+        Ok(policy.for_repository(repository).judge(key, &facts, now))
+    }
+}
+
+fn judged_finding(published: PublishedFinding) -> Finding {
+    Finding {
+        advisory: published.advisory,
+        component: published.component,
+        path: published.path,
+        severity: Severity::as_stated(published.severity.as_deref()),
+        score: None,
+        fixed_version: published.fixed_version,
+    }
+}
+
+fn failed(error: impl std::error::Error + Send + Sync + 'static) -> JudgingError {
+    JudgingError(Box::new(error))
+}
