@@ -83,16 +83,45 @@ fn reference() -> Router {
 pub struct ComponentClash(String);
 
 /// Merges `other` into `document`, refusing a component it names with another schema.
+/// A schema as the wire sees it, without the annotations that only illustrate a context's own
+/// routes.
+fn wire_shape(schema: &impl Serialize) -> serde_json::Value {
+    unannotated(serde_json::to_value(schema).expect("a schema serialises"))
+}
+
+const ANNOTATIONS: [&str; 3] = ["description", "example", "examples"];
+
+fn unannotated(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(fields) => fields
+            .into_iter()
+            .filter(|(key, _)| !ANNOTATIONS.contains(&key.as_str()))
+            .map(|(key, field)| match field {
+                serde_json::Value::Object(properties) if key == "properties" => {
+                    let properties = properties
+                        .into_iter()
+                        .map(|(name, property)| (name, unannotated(property)))
+                        .collect();
+                    (key, serde_json::Value::Object(properties))
+                }
+                field => (key, unannotated(field)),
+            })
+            .collect(),
+        serde_json::Value::Array(items) => items.into_iter().map(unannotated).collect(),
+        other => other,
+    }
+}
+
 fn merge(
     document: &mut utoipa::openapi::OpenApi,
     other: utoipa::openapi::OpenApi,
 ) -> Result<(), ComponentClash> {
     if let (Some(held), Some(offered)) = (&document.components, &other.components) {
         for (name, schema) in &offered.schemas {
-            let is_alike = held.schemas.get(name).is_none_or(|kept| {
-                serde_json::to_value(kept).expect("a schema serialises")
-                    == serde_json::to_value(schema).expect("a schema serialises")
-            });
+            let is_alike = held
+                .schemas
+                .get(name)
+                .is_none_or(|kept| wire_shape(kept) == wire_shape(schema));
             if !is_alike {
                 return Err(ComponentClash(name.clone()));
             }
@@ -368,6 +397,71 @@ mod tests {
                     .build(),
             ))
             .build()
+    }
+
+    fn describing_by_example(
+        component: &str,
+        field: &str,
+        example: &str,
+    ) -> utoipa::openapi::OpenApi {
+        use utoipa::openapi::schema::{ObjectBuilder, Type};
+        let schema = ObjectBuilder::new().property(
+            field,
+            ObjectBuilder::new()
+                .schema_type(Type::String)
+                .examples([serde_json::json!(example)]),
+        );
+        utoipa::openapi::OpenApiBuilder::new()
+            .components(Some(
+                utoipa::openapi::ComponentsBuilder::new()
+                    .schema(component, schema)
+                    .build(),
+            ))
+            .build()
+    }
+
+    fn prose(component: &str, description: &str) -> utoipa::openapi::OpenApi {
+        use utoipa::openapi::schema::{ObjectBuilder, Type};
+        let schema = ObjectBuilder::new()
+            .description(Some(description))
+            .property("detail", ObjectBuilder::new().schema_type(Type::String));
+        utoipa::openapi::OpenApiBuilder::new()
+            .components(Some(
+                utoipa::openapi::ComponentsBuilder::new()
+                    .schema(component, schema)
+                    .build(),
+            ))
+            .build()
+    }
+
+    #[test]
+    fn contexts_describing_a_component_alike_but_for_its_examples_share_it() {
+        let merged = openapi([
+            describing_by_example("Affordance", "href", "/api/session"),
+            describing_by_example("Affordance", "href", "/api/lineage"),
+        ]);
+
+        assert!(merged.is_ok());
+    }
+
+    #[test]
+    fn contexts_describing_a_component_alike_but_for_its_prose_share_it() {
+        let merged = openapi([
+            prose("Problem", "An RFC 9457 problem."),
+            prose("Problem", "What went wrong."),
+        ]);
+
+        assert!(merged.is_ok());
+    }
+
+    #[test]
+    fn a_field_named_description_is_compared_as_any_field() {
+        let merged = openapi([
+            describing("Problem", "description"),
+            describing("Problem", "detail"),
+        ]);
+
+        assert!(merged.is_err());
     }
 
     #[test]
