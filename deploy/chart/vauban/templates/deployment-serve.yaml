@@ -97,6 +97,7 @@ spec:
             {{- end }}
             {{- end }}
             {{- include "vauban.sessionEnv" $ | nindent 12 }}
+            {{- include "vauban.telemetryEnv" $ | nindent 12 }}
             {{- with $.Values.serve.bootstrapSecret.name }}
             - name: VAUBAN_BOOTSTRAP_PRINCIPAL
               valueFrom:

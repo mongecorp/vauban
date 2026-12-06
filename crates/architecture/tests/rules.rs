@@ -566,3 +566,68 @@ fn an_extension_counts_in_any_case() {
         "create extension if not exists pg_trgm;"
     ));
 }
+
+/// The lines of `#[instrument]` attributes that do not `skip_all`: each would record every
+/// argument, a password or a token among them, as a span field.
+fn instrumentation_recording_arguments(parsed: &syn::File) -> Vec<usize> {
+    let mut found = InstrumentationRecordingArguments::default();
+    found.visit_file(parsed);
+    found.lines
+}
+
+#[derive(Default)]
+struct InstrumentationRecordingArguments {
+    lines: Vec<usize>,
+}
+
+impl<'ast> Visit<'ast> for InstrumentationRecordingArguments {
+    fn visit_attribute(&mut self, attribute: &'ast syn::Attribute) {
+        let is_instrument = attribute
+            .path()
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == "instrument");
+        if is_instrument && !attribute.to_token_stream().to_string().contains("skip_all") {
+            self.lines.push(attribute.span().start().line);
+        }
+        visit::visit_attribute(self, attribute);
+    }
+}
+
+/// #112: no principal or credential reaches a span field by being an argument.
+#[test]
+fn no_instrumented_function_records_its_arguments() {
+    let root = workspace_root();
+    let violations = WalkDir::new(root.join("crates"))
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().extension().is_some_and(|x| x == "rs"))
+        .flat_map(|entry| {
+            let text = std::fs::read_to_string(entry.path()).expect("readable source");
+            let parsed = syn::parse_file(&text).expect("parsable source");
+            instrumentation_recording_arguments(&parsed)
+                .into_iter()
+                .map(move |line| {
+                    format!(
+                        "{}:{line} instruments without skip_all",
+                        entry.path().display()
+                    )
+                })
+        })
+        .collect();
+    report(violations);
+}
+
+#[test]
+fn an_instrument_without_skip_all_records_arguments() {
+    let parsed = syn::parse_file("#[tracing::instrument] fn sign_in(password: &str) {}")
+        .expect("parsable source");
+    assert_eq!(instrumentation_recording_arguments(&parsed), [1]);
+}
+
+#[test]
+fn an_instrument_with_skip_all_records_none() {
+    let parsed = syn::parse_file("#[instrument(skip_all, fields(route))] fn serve() {}")
+        .expect("parsable source");
+    assert!(instrumentation_recording_arguments(&parsed).is_empty());
+}
