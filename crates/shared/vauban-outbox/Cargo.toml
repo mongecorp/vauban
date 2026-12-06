@@ -20,3 +20,5 @@ vauban-telemetry.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true }
+tracing.workspace = true
+tracing-subscriber.workspace = true
