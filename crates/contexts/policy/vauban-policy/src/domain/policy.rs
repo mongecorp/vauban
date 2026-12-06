@@ -94,6 +94,11 @@ impl Policy {
         toml::to_string(&text).expect("a policy always reads as TOML")
     }
 
+    /// A policy this install kept, authors included.
+    pub fn from_kept_text(text: &str) -> Result<Self, InvalidPolicy> {
+        Self::new(rules_of(text)?)
+    }
+
     /// The text's rules, in its order; a rule the text changes is signed by `importer`.
     pub fn import(
         &self,
