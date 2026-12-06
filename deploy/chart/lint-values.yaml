@@ -46,6 +46,12 @@ registry:
   cacheMemorySize: 67108864
   cacheDiskSize: 1073741824
 
+monitoring:
+  podMonitor:
+    enabled: true
+  alerts:
+    enabled: true
+
 work:
   autoscaling:
     enabled: true
