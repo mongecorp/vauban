@@ -22,6 +22,7 @@ const SIGNED_IN = {
   principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' },
   affordances: {
     secondFactors: { method: 'GET', href: '/api/second-factors' },
+    tokens: { method: 'GET', href: '/api/tokens' },
     signOut: { method: 'DELETE', href: '/api/session' },
   },
 };

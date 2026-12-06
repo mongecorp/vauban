@@ -13,6 +13,57 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/denials/{reference}": {
+      "get": {
+        "tags": [
+          "denials"
+        ],
+        "operationId": "read",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "description": "The denial's permanent reference, `dn_…`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The denial",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DenialView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No denial the caller may read is known under this reference",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Denials cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/invitation-acceptances": {
       "post": {
         "tags": [
@@ -294,6 +345,61 @@
           },
           "404": {
             "description": "No invitation is pending for that name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lineage": {
+      "get": {
+        "tags": [
+          "lineage"
+        ],
+        "summary": "Which artefacts contain a component, or any version of a package.",
+        "operationId": "lookup",
+        "parameters": [
+          {
+            "name": "purl",
+            "in": "query",
+            "description": "A package url: with a version, that component; without one, every version of its package.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "pkg:npm/rxjs@7.8.1"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page to answer, as a previous answer's `next` names it.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the placements the caller may read; without a session, what anonymous read reaches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineageView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a package url, or not a page this answered",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2962,7 +3068,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokensView"
+                  "$ref": "#/components/schemas/PersonalTokensView"
                 }
               }
             }
@@ -3187,6 +3293,67 @@
           }
         }
       },
+      "DenialLinks": {
+        "type": "object",
+        "required": [
+          "self"
+        ],
+        "properties": {
+          "self": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "DenialView": {
+        "type": "object",
+        "description": "Why something may not pass: the rule that fired, the finding behind it, who set the rule and\nwhen.",
+        "required": [
+          "reference",
+          "rule",
+          "ruleAuthor",
+          "ruleModifiedAt",
+          "links"
+        ],
+        "properties": {
+          "advisory": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent for a rule judging no advisory."
+          },
+          "component": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "links": {
+            "$ref": "#/components/schemas/DenialLinks"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": "string",
+            "example": "dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6"
+          },
+          "rule": {
+            "type": "string",
+            "example": "no-critical"
+          },
+          "ruleAuthor": {
+            "type": "string"
+          },
+          "ruleModifiedAt": {
+            "type": "string",
+            "description": "RFC 3339."
+          }
+        }
+      },
       "EnrolledPasskeyView": {
         "type": "object",
         "description": "The passkey enrolled.",
@@ -3253,6 +3420,22 @@
           "version": {
             "type": "string",
             "example": "0.1.0"
+          }
+        }
+      },
+      "HoldingView": {
+        "type": "object",
+        "required": [
+          "name",
+          "state"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "releases/api"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReleaseState"
           }
         }
       },
@@ -3353,6 +3536,31 @@
             "example": [
               "abcd-efgh-ijkm-npqr"
             ]
+          }
+        }
+      },
+      "LineageView": {
+        "type": "object",
+        "description": "A page of the artefacts that contain a component, and how to read the next.",
+        "required": [
+          "placements"
+        ],
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "placements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlacementView"
+            }
           }
         }
       },
@@ -3502,6 +3710,72 @@
         ],
         "description": "What a right password leads to when the session is not yet complete."
       },
+      "PersonalTokensView": {
+        "type": "object",
+        "description": "The caller's own tokens, where a client logs in with one, and what it may reach there.",
+        "required": [
+          "tokens",
+          "reachable",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/TokensAffordances"
+          },
+          "reachable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReachableView"
+            },
+            "description": "The declared repositories the caller may read or write."
+          },
+          "registry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where a registry client logs in, from the install's public URL; null when it names none.",
+            "example": "vauban.example"
+          },
+          "tokens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TokenView"
+            }
+          }
+        }
+      },
+      "PlacementView": {
+        "type": "object",
+        "description": "Where in an artefact the component sits; one per path, never merged.",
+        "required": [
+          "artefact",
+          "component",
+          "path",
+          "repositories"
+        ],
+        "properties": {
+          "artefact": {
+            "type": "string",
+            "example": "sha256:8f2a91…"
+          },
+          "component": {
+            "type": "string",
+            "example": "pkg:npm/rxjs@7.8.1"
+          },
+          "path": {
+            "type": "string",
+            "example": "app/node_modules/rxjs/package.json"
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HoldingView"
+            },
+            "description": "The repositories holding the artefact that the caller may read."
+          }
+        }
+      },
       "Problem": {
         "type": "object",
         "description": "An RFC 9457 problem: a stable `type`, and a `detail` a person can read.",
@@ -3618,6 +3892,32 @@
             "$ref": "#/components/schemas/Affordance"
           }
         }
+      },
+      "ReachableView": {
+        "type": "object",
+        "required": [
+          "repository",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScopeAction"
+            }
+          },
+          "repository": {
+            "type": "string",
+            "example": "team-a/api"
+          }
+        }
+      },
+      "ReleaseState": {
+        "type": "string",
+        "enum": [
+          "released",
+          "quarantined"
+        ]
       },
       "RequestSignUp": {
         "type": "object",
@@ -3891,6 +4191,7 @@
         "type": "object",
         "required": [
           "secondFactors",
+          "tokens",
           "signOut"
         ],
         "properties": {
@@ -3899,6 +4200,10 @@
           },
           "signOut": {
             "$ref": "#/components/schemas/Affordance"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "The principal's registry tokens, and where a client logs in with one."
           }
         }
       },
@@ -4344,6 +4649,14 @@
     {
       "name": "sign-up",
       "description": "Joining by a request an administrator approves."
+    },
+    {
+      "name": "lineage",
+      "description": "Which artefacts contain a component, and where."
+    },
+    {
+      "name": "denials",
+      "description": "A refusal's permanent address: the rule, the finding and who set the rule."
     }
   ]
 }

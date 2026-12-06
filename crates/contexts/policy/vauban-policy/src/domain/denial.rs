@@ -30,6 +30,9 @@ pub struct Denial {
     pub advisory: Option<String>,
     pub component: Option<String>,
     pub path: Option<String>,
+    /// The authority of the repository the refusal was made in: who may read it. `None`
+    /// for a denial kept before it was recorded.
+    pub authority: Option<Uuid>,
 }
 
 impl Denial {
@@ -42,6 +45,7 @@ impl Denial {
             advisory: None,
             component: None,
             path: None,
+            authority: None,
         }
     }
 }

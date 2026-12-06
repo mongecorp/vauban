@@ -29,6 +29,7 @@ struct DenialRow {
     advisory: Option<String>,
     component: Option<String>,
     path: Option<String>,
+    authority: Option<uuid::Uuid>,
 }
 
 impl VerdictCache for PostgresVerdictCache {
@@ -52,7 +53,11 @@ impl VerdictCache for PostgresVerdictCache {
             return Ok(None);
         };
         let denial = match &row.denial_ref {
-            Some(reference) => Some(self.denial(reference).await?),
+            Some(reference) => Some(
+                denial_under(&self.pool, reference)
+                    .await?
+                    .ok_or_else(|| malformed("a verdict naming a denial never kept"))?,
+            ),
             None => None,
         };
         verdict_of(key.clone(), row, denial).map(Some)
@@ -62,8 +67,9 @@ impl VerdictCache for PostgresVerdictCache {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         if let Verdict::NonCompliant { denial, .. } = verdict {
             sqlx::query!(
-                "INSERT INTO denial (ref, rule, rule_author, rule_modified_at, advisory, component, path)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (ref) DO NOTHING",
+                "INSERT INTO denial
+                   (ref, rule, rule_author, rule_modified_at, advisory, component, path, authority)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (ref) DO NOTHING",
                 denial.reference.as_str(),
                 denial.rule,
                 denial.rule_author,
@@ -71,6 +77,7 @@ impl VerdictCache for PostgresVerdictCache {
                 denial.advisory,
                 denial.component,
                 denial.path,
+                denial.authority,
             )
             .execute(&mut *transaction)
             .await
@@ -96,29 +103,6 @@ impl VerdictCache for PostgresVerdictCache {
         .await
         .map_err(unavailable)?;
         transaction.commit().await.map_err(unavailable)
-    }
-}
-
-impl PostgresVerdictCache {
-    async fn denial(&self, reference: &str) -> Result<Denial, VerdictCacheError> {
-        let row = sqlx::query_as!(
-            DenialRow,
-            "SELECT rule, rule_author, rule_modified_at, advisory, component, path
-             FROM denial WHERE ref = $1",
-            reference,
-        )
-        .fetch_one(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(Denial {
-            reference: DenialRef::from_kept(reference.to_owned()),
-            rule: row.rule,
-            rule_author: row.rule_author,
-            rule_modified_at: row.rule_modified_at,
-            advisory: row.advisory,
-            component: row.component,
-            path: row.path,
-        })
     }
 }
 
@@ -185,4 +169,30 @@ fn malformed(what: &'static str) -> VerdictCacheError {
 
 fn unavailable(error: sqlx::Error) -> VerdictCacheError {
     VerdictCacheError::Unavailable(Box::new(error))
+}
+
+/// The denial kept under `reference`, if any.
+pub(super) async fn denial_under(
+    pool: &PgPool,
+    reference: &str,
+) -> Result<Option<Denial>, VerdictCacheError> {
+    let row = sqlx::query_as!(
+        DenialRow,
+        "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority
+         FROM denial WHERE ref = $1",
+        reference,
+    )
+    .fetch_optional(pool)
+    .await
+    .map_err(unavailable)?;
+    Ok(row.map(|row| Denial {
+        reference: DenialRef::from_kept(reference.to_owned()),
+        rule: row.rule,
+        rule_author: row.rule_author,
+        rule_modified_at: row.rule_modified_at,
+        advisory: row.advisory,
+        component: row.component,
+        path: row.path,
+        authority: row.authority,
+    }))
 }
