@@ -1,5 +1,7 @@
 use std::future::Future;
 
+use vauban_storage::contract::Digest;
+
 use crate::domain::{Policy, Verdict, VerdictKey};
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
@@ -38,5 +40,31 @@ pub enum PoliciesError {
     #[error("the policy changed meanwhile")]
     Superseded,
     #[error("the policy is unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+impl<C: VerdictCache> VerdictCache for &C {
+    async fn find(&self, key: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
+        (**self).find(key).await
+    }
+
+    async fn keep(&self, verdict: &Verdict) -> Result<(), VerdictCacheError> {
+        (**self).keep(verdict).await
+    }
+}
+
+/// Where the key of an artefact's current verdict is read: every input's version as it stands.
+pub trait VerdictKeys: Send + Sync {
+    /// `None` while some input has no version for the artefact yet.
+    fn current(
+        &self,
+        repository: &str,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Option<VerdictKey>, VerdictKeysError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum VerdictKeysError {
+    #[error("the verdict's inputs are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
