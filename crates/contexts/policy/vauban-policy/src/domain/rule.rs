@@ -44,3 +44,16 @@ pub enum Severity {
     High,
     Critical,
 }
+
+impl Severity {
+    /// The severity a feed states, in OSV's words; one it does not state counts as critical,
+    /// since refusing beats guessing.
+    pub fn as_stated(stated: Option<&str>) -> Self {
+        match stated.map(str::to_ascii_uppercase).as_deref() {
+            Some("LOW") => Self::Low,
+            Some("MODERATE" | "MEDIUM") => Self::Medium,
+            Some("HIGH") => Self::High,
+            _ => Self::Critical,
+        }
+    }
+}

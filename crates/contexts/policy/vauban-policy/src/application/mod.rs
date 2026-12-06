@@ -1,9 +1,11 @@
+mod artefact_judging;
 mod policy_text;
 pub mod port;
 mod pull_enforcement;
 mod verdict_keys;
 mod waivers;
 
+pub use artefact_judging::{ArtefactJudging, JudgingError};
 pub use policy_text::{ImportError, export_policy, import_policy};
 pub use pull_enforcement::PullEnforcement;
 pub use verdict_keys::CurrentVerdictKeys;
