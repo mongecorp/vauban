@@ -1016,6 +1016,13 @@ async fn web_session(
         .merge(denials_router(DenialsApi::new(
             PostgresDenials::new(pool.clone()),
             AuthorisedDenialAccess::new(authorisation()),
+            CurrentVerdictKeys::new(
+                PostgresCompositionRecords::new(pool.clone()),
+                PostgresAdvisorySets::new(pool.clone()),
+                PostgresPolicies::new(pool.clone()),
+                PostgresWaivers::new(pool.clone()),
+            ),
+            PostgresVerdictCache::new(pool.clone()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )));
     Ok(match provider_sign_in {
