@@ -7,9 +7,9 @@ use vauban_identity_contract::{
 };
 
 use super::{
-    BreachedPasswords, ChoiceError, IdentityStoreError, Invitations, PasswordChoice, Passwords,
-    PendingInvitation, PendingSessions, SecondFactorPolicy, Sessions, SignInThrottle, SignedIn,
-    SignedInPrincipal,
+    BreachedPasswords, ChoiceError, FreshProofRequired, HeldSession, IdentityStoreError,
+    Invitations, PasswordChoice, Passwords, PendingInvitation, PendingSessions, SecondFactorPolicy,
+    Sessions, SignInThrottle, SignedIn, SignedInPrincipal, fresh_session::refuse_unless_fresh,
 };
 use crate::domain::{
     ADDRESS_POLICY, INVITATION_LIFETIME, InvitationSecret, Password, PrincipalName, SessionSecret,
@@ -32,6 +32,8 @@ pub enum InvitationError {
     #[error("no invitation is pending for that name")]
     NoSuchInvitation,
     #[error(transparent)]
+    FreshProofRequired(#[from] FreshProofRequired),
+    #[error(transparent)]
     Store(#[from] IdentityStoreError),
     #[error(transparent)]
     Authorisation(#[from] AuthorisationError),
@@ -42,10 +44,12 @@ pub async fn invite(
     invitations: &impl Invitations,
     authorisation: &impl Authorisation,
     audit: &impl Audit,
-    caller: PrincipalId,
+    session: &HeldSession,
     name: &PrincipalName,
 ) -> Result<IssuedInvitation, InvitationError> {
+    let caller = session.principal.id;
     let decision = administering(authorisation, caller).await?;
+    refuse_unless_fresh(session, &decision, audit).await?;
     let secret = InvitationSecret::generate();
     let principal = invitations
         .issue(name, caller, &secret.hash(), INVITATION_LIFETIME)

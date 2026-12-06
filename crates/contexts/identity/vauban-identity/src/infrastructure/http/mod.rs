@@ -13,6 +13,7 @@ mod second_factor_policy;
 mod second_factor_reset;
 mod second_factors;
 mod session;
+mod session_proof;
 mod sign_up;
 mod tokens;
 
@@ -45,6 +46,7 @@ pub use session::{
     SecondFactorEnrolmentDueView, SessionAffordances, SessionPrincipal, SessionView, SignIn,
     SignedOutAffordances, SignedOutView,
 };
+pub use session_proof::SessionProofBody;
 pub use sign_up::{RequestSignUp, SignUpRequestView, SignUpRequestsView, SwitchSignUp};
 pub use tokens::{
     CreateServiceAccount, MintToken, MintedTokenView, ScopeAction, ScopeEntry, ServiceAccountView,
@@ -543,6 +545,74 @@ impl<S, X, Z, A> SecondFactorPolicyApi<S, X, Z, A> {
     }
 }
 
+/// What proving a session afresh needs: whose session asks, where principals, passwords, TOTP
+/// factors and attempts are kept, the keyring that opens the factors, where the proof is decided
+/// and recorded, and which proxies name the client.
+pub struct SessionProofApi<S, U, W, F, T, Z, A> {
+    sessions: S,
+    lifetime: SessionLifetime,
+    principals: U,
+    passwords: W,
+    totp: F,
+    keyring: TotpKeyring,
+    throttle: T,
+    authorisation: Z,
+    audit: A,
+    proxies: TrustedProxies,
+}
+
+impl<S, U, W, F, T, Z, A> SessionProofApi<S, U, W, F, T, Z, A> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        sessions: S,
+        lifetime: SessionLifetime,
+        principals: U,
+        passwords: W,
+        totp: F,
+        keyring: TotpKeyring,
+        throttle: T,
+        authorisation: Z,
+        audit: A,
+        proxies: TrustedProxies,
+    ) -> Self {
+        Self {
+            sessions,
+            lifetime,
+            principals,
+            passwords,
+            totp,
+            keyring,
+            throttle,
+            authorisation,
+            audit,
+            proxies,
+        }
+    }
+}
+
+/// The route a signed-in principal proves its session afresh by.
+pub fn session_proof_router<S, U, W, F, T, Z, A>(
+    api: SessionProofApi<S, U, W, F, T, Z, A>,
+) -> Router
+where
+    S: Sessions + 'static,
+    U: Principals + 'static,
+    W: Passwords + 'static,
+    F: TotpFactors + 'static,
+    T: SignInThrottle + 'static,
+    Z: Authorisation + 'static,
+    A: Audit + 'static,
+{
+    Router::new()
+        .route(
+            second_factors::SESSION_PROOF,
+            post(session_proof::prove::<S, U, W, F, T, Z, A>),
+        )
+        .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
+        .layer(middleware::from_fn(same_origin::refuse_another_origin))
+        .with_state(Arc::new(api))
+}
+
 /// The route an administrator reads and changes the second-factor policy by.
 pub fn second_factor_policy_router<S, X, Z, A>(api: SecondFactorPolicyApi<S, X, Z, A>) -> Router
 where
@@ -663,23 +733,25 @@ where
 }
 
 /// What the token routes need: whose session asks, where principals and tokens are kept, who
-/// administers the install, and which repositories a scope may name.
-pub struct TokensApi<S, P, K, Z, D> {
+/// administers the install, where events are recorded, and which repositories a scope may name.
+pub struct TokensApi<S, P, K, Z, A, D> {
     sessions: S,
     lifetime: SessionLifetime,
     principals: P,
     tokens: K,
     authorisation: Z,
+    audit: A,
     directory: D,
 }
 
-impl<S, P, K, Z, D> TokensApi<S, P, K, Z, D> {
+impl<S, P, K, Z, A, D> TokensApi<S, P, K, Z, A, D> {
     pub fn new(
         sessions: S,
         lifetime: SessionLifetime,
         principals: P,
         tokens: K,
         authorisation: Z,
+        audit: A,
         directory: D,
     ) -> Self {
         Self {
@@ -688,39 +760,41 @@ impl<S, P, K, Z, D> TokensApi<S, P, K, Z, D> {
             principals,
             tokens,
             authorisation,
+            audit,
             directory,
         }
     }
 }
 
 /// The token and service account routes, for a signed-in principal.
-pub fn tokens_router<S, P, K, Z, D>(api: TokensApi<S, P, K, Z, D>) -> Router
+pub fn tokens_router<S, P, K, Z, A, D>(api: TokensApi<S, P, K, Z, A, D>) -> Router
 where
     S: Sessions + 'static,
     P: Principals + 'static,
     K: Tokens + 'static,
     Z: Authorisation + 'static,
+    A: Audit + 'static,
     D: RepositoryDirectory + 'static,
 {
     Router::new()
         .route(
             tokens::TOKENS,
-            get(tokens::list::<S, P, K, Z, D>).post(tokens::mint::<S, P, K, Z, D>),
+            get(tokens::list::<S, P, K, Z, A, D>).post(tokens::mint::<S, P, K, Z, A, D>),
         )
-        .route(tokens::TOKEN, delete(tokens::revoke::<S, P, K, Z, D>))
+        .route(tokens::TOKEN, delete(tokens::revoke::<S, P, K, Z, A, D>))
         .route(
             tokens::SERVICE_ACCOUNTS,
-            get(tokens::list_service_accounts::<S, P, K, Z, D>)
-                .post(tokens::create_service_account::<S, P, K, Z, D>),
+            get(tokens::list_service_accounts::<S, P, K, Z, A, D>)
+                .post(tokens::create_service_account::<S, P, K, Z, A, D>),
         )
         .route(
             tokens::SERVICE_TOKENS,
-            get(tokens::list_service_tokens::<S, P, K, Z, D>)
-                .post(tokens::mint_service_token::<S, P, K, Z, D>),
+            get(tokens::list_service_tokens::<S, P, K, Z, A, D>)
+                .post(tokens::mint_service_token::<S, P, K, Z, A, D>),
         )
         .route(
             tokens::SERVICE_TOKEN,
-            delete(tokens::revoke_service_token::<S, P, K, Z, D>),
+            delete(tokens::revoke_service_token::<S, P, K, Z, A, D>),
         )
         .layer(DefaultBodyLimit::max(TOKEN_BODY_LIMIT))
         .layer(middleware::from_fn(same_origin::refuse_another_origin))
@@ -1147,6 +1221,7 @@ where
         second_factors::rename_passkey,
         second_factors::challenge_passkey_proof,
         second_factors::prove_with_passkey,
+        session_proof::prove,
         second_factor_reset::reset,
         second_factor_policy::read,
         second_factor_policy::change,

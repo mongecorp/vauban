@@ -13,15 +13,16 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use vauban_identity_contract::{Audit, Authorisation, PrincipalId};
 
+use super::second_factors::{ChangeRefusedView, fresh_proof_required};
 use super::session::{
     Affordance, Problem, SecondFactorEnrolmentDueView, SessionView, come_back_after,
     second_factor_enrolment_due, view,
 };
 use super::{InvitationsApi, cookie};
 use crate::application::{
-    self, Acceptance, AcceptanceError, Accepted, BreachedPasswords, InvitationError, Invitations,
-    PasswordChoice, Passwords, PendingInvitation, PendingSessions, RequiredEnrolment,
-    SecondFactorPolicy, Sessions, SignInThrottle,
+    self, Acceptance, AcceptanceError, Accepted, BreachedPasswords, FreshProofRequired,
+    HeldSession, InvitationError, Invitations, PasswordChoice, Passwords, PendingInvitation,
+    PendingSessions, RequiredEnrolment, SecondFactorPolicy, Sessions, SignInThrottle,
 };
 use crate::domain::{Password, PrincipalName, WeakPassword};
 
@@ -91,11 +92,16 @@ where
 {
     /// The principal the request's session belongs to.
     async fn caller(&self, headers: &HeaderMap) -> Result<PrincipalId, Problem> {
+        Ok(self.held_session(headers).await?.principal.id)
+    }
+
+    /// The request's live session.
+    async fn held_session(&self, headers: &HeaderMap) -> Result<HeldSession, Problem> {
         let Some(secret) = cookie::secret_of(headers) else {
             return Err(Problem::session_required());
         };
-        match application::read_session(&self.sessions, self.lifetime, &secret).await {
-            Ok(Some(principal)) => Ok(principal.id),
+        match application::read_live_session(&self.sessions, self.lifetime, &secret).await {
+            Ok(Some(held)) => Ok(held),
             Ok(None) => Err(Problem::session_required()),
             Err(_) => Err(unavailable()),
         }
@@ -115,7 +121,7 @@ fn epoch_seconds(at: SystemTime) -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-fn refused(error: InvitationError) -> Problem {
+fn refused(error: InvitationError) -> Response {
     let (status, kind, detail) = match error {
         InvitationError::NotAdministrator => (
             StatusCode::FORBIDDEN,
@@ -128,9 +134,14 @@ fn refused(error: InvitationError) -> Problem {
             "no-such-invitation",
             "No invitation is pending for that name.",
         ),
-        InvitationError::Store(_) | InvitationError::Authorisation(_) => return unavailable(),
+        InvitationError::FreshProofRequired(FreshProofRequired(proofs)) => {
+            return fresh_proof_required(proofs);
+        }
+        InvitationError::Store(_) | InvitationError::Authorisation(_) => {
+            return unavailable().into_response();
+        }
     };
-    Problem::new(status, kind, detail)
+    Problem::new(status, kind, detail).into_response()
 }
 
 fn name_invalid() -> Problem {
@@ -150,8 +161,8 @@ fn name_invalid() -> Problem {
     responses(
         (status = 201, description = "Invited; the secret is shown this once", body = IssuedInvitationView),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "Not an install administrator, or sent from another origin",
-         body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Not an install administrator, sent from another origin, or the session \
+         must be proven afresh", body = ChangeRefusedView, content_type = "application/problem+json"),
         (status = 409, description = "That name is taken", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Not a valid name", body = Problem, content_type = "application/problem+json")
     )
@@ -161,8 +172,8 @@ pub async fn invite<S: Sessions, I: Invitations, H, T, Z: Authorisation, A: Audi
     headers: HeaderMap,
     Json(asked): Json<Invite>,
 ) -> Response {
-    let caller = match api.caller(&headers).await {
-        Ok(caller) => caller,
+    let session = match api.held_session(&headers).await {
+        Ok(session) => session,
         Err(problem) => return problem.into_response(),
     };
     let Ok(name) = asked.name.parse::<PrincipalName>() else {
@@ -172,7 +183,7 @@ pub async fn invite<S: Sessions, I: Invitations, H, T, Z: Authorisation, A: Audi
         &api.invitations,
         &api.authorisation,
         &api.audit,
-        caller,
+        &session,
         &name,
     )
     .await;

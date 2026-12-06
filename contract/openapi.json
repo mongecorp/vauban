@@ -218,11 +218,11 @@
             }
           },
           "403": {
-            "description": "Not an install administrator, or sent from another origin",
+            "description": "Not an install administrator, sent from another origin, or the session must be proven afresh",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ChangeRefusedView"
                 }
               }
             }
@@ -359,11 +359,11 @@
             }
           },
           "403": {
-            "description": "The caller does not administer the install, or sent this from another origin",
+            "description": "The caller does not administer the install, sent this from another origin, or must prove its session afresh",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ChangeRefusedView"
                 }
               }
             }
@@ -452,11 +452,11 @@
             }
           },
           "403": {
-            "description": "Not an install administrator, or sent from another origin",
+            "description": "Not an install administrator, sent from another origin, or the session must be proven afresh",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ChangeRefusedView"
                 }
               }
             }
@@ -1500,11 +1500,11 @@
             }
           },
           "403": {
-            "description": "Not an install administrator",
+            "description": "Not an install administrator, or the session must be proven afresh",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ChangeRefusedView"
                 }
               }
             }
@@ -1622,11 +1622,11 @@
             }
           },
           "403": {
-            "description": "Not an install administrator",
+            "description": "Not an install administrator, or the session must be proven afresh",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ChangeRefusedView"
                 }
               }
             }
@@ -2359,6 +2359,70 @@
         }
       }
     },
+    "/api/session/proof": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Proves the caller's session afresh, so the next five minutes need no further proof.",
+        "operationId": "prove",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionProofBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Proven for the next five minutes"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The proof is not right, or not one the principal may give; or sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts on the name, the client or the second step",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/session/provider": {
       "get": {
         "tags": [
@@ -2366,6 +2430,27 @@
         ],
         "summary": "Sends the browser to the identity provider to sign in.",
         "operationId": "depart",
+        "parameters": [
+          {
+            "name": "prompt",
+            "in": "query",
+            "description": "`login` asks the provider to sign the person in again, to prove the session afresh.",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "login"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
         "responses": {
           "303": {
             "description": "To the provider's authorisation endpoint, with PKCE, a state and a nonce; or, refused, to the login screen with the problem type",
@@ -2842,11 +2927,11 @@
             }
           },
           "403": {
-            "description": "Not an install administrator, or sent from another origin",
+            "description": "Not an install administrator, sent from another origin, or the session must be proven afresh",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ChangeRefusedView"
                 }
               }
             }
@@ -2927,6 +3012,16 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin, or the session must be proven afresh",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRefusedView"
                 }
               }
             }
@@ -3444,6 +3539,28 @@
               }
             ]
           },
+          "proveWithPassword": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The password, posted as proof; offered to a local principal holding no second factor."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proveWithProvider": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "A sign-in at the identity provider, asked again; offered to a provider principal."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "proveWithTotp": {
             "oneOf": [
               {
@@ -3801,6 +3918,33 @@
             "example": "alex"
           }
         }
+      },
+      "SessionProofBody": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "password"
+            ],
+            "properties": {
+              "password": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "What proves the session: the password of a principal holding no second factor, or a current\ncode of a TOTP factor."
       },
       "SessionView": {
         "type": "object",

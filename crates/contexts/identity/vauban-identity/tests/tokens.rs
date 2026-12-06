@@ -15,6 +15,7 @@ use vauban_identity::application::{
     bootstrap_principal,
 };
 use vauban_identity::domain::{Password, SessionLifetime};
+use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::http::{self, SessionApi, TokensApi, TrustedProxies};
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
@@ -22,11 +23,20 @@ use vauban_identity::infrastructure::postgres::{
 };
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+const AUDIT_WRITER: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
 const PASSWORD: &str = "correct horse battery staple";
 const REPOSITORY: &str = "team-a/api";
 
 async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| APP.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+async fn audit() -> PgPool {
+    let url =
+        std::env::var("VAUBAN_AUDIT_DATABASE_URL").unwrap_or_else(|_| AUDIT_WRITER.to_owned());
     PgPool::connect(&url)
         .await
         .expect("the migrated database `just up` starts")
@@ -71,6 +81,7 @@ async fn install() -> Install {
         PostgresPrincipals::new(pool.clone()),
         PostgresTokens::new(pool.clone()),
         LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+        PostgresAudit::new(audit().await),
         Declared(HashMap::from([(
             REPOSITORY.to_owned(),
             uuid::Uuid::now_v7(),
