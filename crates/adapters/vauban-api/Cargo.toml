@@ -21,4 +21,5 @@ vauban-telemetry.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
+tracing-subscriber.workspace = true
 tower = { version = "0.5.2", features = ["util"] }
