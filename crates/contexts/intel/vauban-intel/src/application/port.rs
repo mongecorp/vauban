@@ -33,6 +33,11 @@ pub trait AdvisorySets: Send + Sync {
         &self,
         feed: &str,
     ) -> impl Future<Output = Result<Option<OffsetDateTime>, AdvisorySetsError>> + Send;
+
+    /// When the feed refreshed longest ago was: none before the first sync.
+    fn least_recent_refresh(
+        &self,
+    ) -> impl Future<Output = Result<Option<OffsetDateTime>, AdvisorySetsError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]

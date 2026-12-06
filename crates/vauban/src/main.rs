@@ -38,7 +38,7 @@ use vauban_identity::infrastructure::postgres::{
 };
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
-use vauban_intel::application::sync_advisories;
+use vauban_intel::application::{feed_age, sync_advisories};
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
@@ -441,7 +441,7 @@ async fn work(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
     let worker = Worker::new(pool.clone(), DELIVERY_LEASE);
-    let backlog = Arc::new(Mutex::new(vauban_outbox::backlog(&pool).await?.samples()));
+    let backlog = Arc::new(Mutex::new(observed_samples(&pool).await?));
     let listener = tokio::net::TcpListener::bind(listen).await?;
     let stopping = termination();
     println!("vauban work listening on {}", listener.local_addr()?);
@@ -462,12 +462,20 @@ async fn work(
 async fn observe_backlog(
     pool: PgPool,
     latest: Arc<Mutex<Vec<Sample>>>,
-) -> Result<(), vauban_outbox::OutboxError> {
+) -> Result<(), Box<dyn std::error::Error>> {
     loop {
         tokio::time::sleep(BACKLOG_PERIOD).await;
-        let samples = vauban_outbox::backlog(&pool).await?.samples();
+        let samples = observed_samples(&pool).await?;
         *latest.lock().expect(BACKLOG_UNPOISONED) = samples;
     }
+}
+
+/// The outbox backlog, and how stale the stalest advisory feed is.
+async fn observed_samples(pool: &PgPool) -> Result<Vec<Sample>, Box<dyn std::error::Error>> {
+    let mut samples = vauban_outbox::backlog(pool).await?.samples();
+    let sets = PostgresAdvisorySets::new(pool.clone());
+    samples.extend(feed_age(&sets, OffsetDateTime::now_utc()).await?);
+    Ok(samples)
 }
 
 async fn oci_registry(

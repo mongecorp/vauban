@@ -95,6 +95,13 @@ impl AdvisorySets for PostgresAdvisorySets {
             .await
             .map_err(unavailable)
     }
+
+    async fn least_recent_refresh(&self) -> Result<Option<OffsetDateTime>, AdvisorySetsError> {
+        sqlx::query_scalar!("SELECT min(last_refreshed_at) FROM feed")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(unavailable)
+    }
 }
 
 /// Replaces `advisory` and its ranges if the feed modified it since it was kept.
