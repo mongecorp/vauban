@@ -56,14 +56,17 @@ use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings,
 };
 use vauban_outbox::Worker;
+use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
 use vauban_policy::application::{
     CurrentVerdictKeys, PullEnforcement, expiring_waivers, lapse_waivers,
 };
-use vauban_policy::infrastructure::AuthorisedDenialAccess;
-use vauban_policy::infrastructure::http::{self as policy_http, DenialsApi, denials_router};
+use vauban_policy::infrastructure::http::{
+    self as policy_http, DenialsApi, WaiversApi, denials_router, waivers_router,
+};
 use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
 };
+use vauban_policy::infrastructure::{AuthorisedDenialAccess, AuthorisedWaiverAccess};
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
 use vauban_registry::application::{ReferrerAttachment, apply_retention, declare_repositories};
@@ -998,7 +1001,7 @@ async fn web_session(
         passwords,
         PostgresSignInThrottle::new(pool.clone()),
         authorisation(),
-        audit,
+        audit.clone(),
         settings.trusted_proxies,
     )
     .checking_breaches(corpus());
@@ -1016,6 +1019,15 @@ async fn web_session(
         .merge(denials_router(DenialsApi::new(
             PostgresDenials::new(pool.clone()),
             AuthorisedDenialAccess::new(authorisation()),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
+        .merge(waivers_router(WaiversApi::new(
+            PostgresWaivers::new(pool.clone()),
+            AuthorisedWaiverAccess::new(authorisation()),
+            DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+            PostgresFindings::new(pool.clone()),
+            authorisation(),
+            audit,
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )));
     Ok(match provider_sign_in {
@@ -1049,6 +1061,20 @@ impl RepositoryDirectory for DeclaredRepositories {
 
     async fn declared(&self) -> Result<Vec<(uuid::Uuid, String)>, IdentityStoreError> {
         let declared = self.0.declared().await.map_err(directory_error)?;
+        Ok(declared
+            .into_iter()
+            .map(|(id, name)| (id.as_uuid(), name.to_string()))
+            .collect())
+    }
+}
+
+impl RepositoryNames for DeclaredRepositories {
+    async fn declared(&self) -> Result<Vec<(uuid::Uuid, String)>, RepositoryNamesError> {
+        let declared = self
+            .0
+            .declared()
+            .await
+            .map_err(|error| RepositoryNamesError(Box::new(error)))?;
         Ok(declared
             .into_iter()
             .map(|(id, name)| (id.as_uuid(), name.to_string()))

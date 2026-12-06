@@ -177,3 +177,33 @@ pub enum DenialAccessError {
     #[error("who may read the denial cannot be decided: {0}")]
     Undecidable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
+
+/// Whether a caller may read a repository's waivers, or waive in it, on its authority.
+pub trait WaiverAccess: Send + Sync {
+    fn may_read(
+        &self,
+        caller: &Caller,
+        authority: Uuid,
+    ) -> impl Future<Output = Result<bool, WaiverAccessError>> + Send;
+
+    fn may_waive(
+        &self,
+        caller: &Caller,
+        authority: Uuid,
+    ) -> impl Future<Output = Result<bool, WaiverAccessError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("who may read or waive cannot be decided: {0}")]
+pub struct WaiverAccessError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// The registry's declared repositories, by authority and name: what a waiver is granted in.
+pub trait RepositoryNames: Send + Sync {
+    fn declared(
+        &self,
+    ) -> impl Future<Output = Result<Vec<(Uuid, String)>, RepositoryNamesError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the repositories' names are unavailable: {0}")]
+pub struct RepositoryNamesError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
