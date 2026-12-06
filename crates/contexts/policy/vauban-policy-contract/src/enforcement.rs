@@ -30,6 +30,11 @@ pub struct Refusal {
     pub rule: String,
     pub rule_author: String,
     pub rule_modified_at: OffsetDateTime,
+    /// The finding behind the refusal, where its rule judged one: absent for a rule about the
+    /// artefact as a whole, and `advisory` absent for a licence.
+    pub advisory: Option<String>,
+    pub component: Option<String>,
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
