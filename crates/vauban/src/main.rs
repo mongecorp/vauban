@@ -1177,7 +1177,7 @@ async fn tidy_sign_in(
     Ok(())
 }
 
-/// Reseals every TOTP secret under the newest key, so an older key can leave the ring.
+/// Brings every configured advisory feed up to date, as one advisory set.
 async fn sync_advisory_feeds(
     durable: &DurableSettings,
     settings: &AdvisorySettings,
@@ -1209,6 +1209,7 @@ async fn sync_advisory_feeds(
     Ok(())
 }
 
+/// Reseals every TOTP secret under the newest key, so an older key can leave the ring.
 async fn reseal_totp(
     durable: &DurableSettings,
     totp: &TotpSettings,
