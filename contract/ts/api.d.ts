@@ -899,6 +899,18 @@ export interface components {
         };
         /** @description What a right password leads to when the session is not yet complete. */
         PendingSessionView: components["schemas"]["SecondFactorDueView"] | components["schemas"]["SecondFactorEnrolmentDueView"];
+        /** @description The caller's own tokens, where a client logs in with one, and what it may reach there. */
+        PersonalTokensView: {
+            affordances: components["schemas"]["TokensAffordances"];
+            /** @description The declared repositories the caller may read or write. */
+            reachable: components["schemas"]["ReachableView"][];
+            /**
+             * @description Where a registry client logs in, from the install's public URL; null when it names none.
+             * @example vauban.example
+             */
+            registry?: string | null;
+            tokens: components["schemas"]["TokenView"][];
+        };
         /** @description Where in an artefact the component sits; one per path, never merged. */
         PlacementView: {
             /** @example sha256:8f2a91… */
@@ -938,6 +950,11 @@ export interface components {
             /** Format: int64 */
             recoveryCodesLeft: number;
             secondFactors: components["schemas"]["Affordance"];
+        };
+        ReachableView: {
+            actions: components["schemas"]["ScopeAction"][];
+            /** @example team-a/api */
+            repository: string;
         };
         /** @enum {string} */
         ReleaseState: "released" | "quarantined";
@@ -3533,7 +3550,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokensView"];
+                    "application/json": components["schemas"]["PersonalTokensView"];
                 };
             };
             /** @description No session */
