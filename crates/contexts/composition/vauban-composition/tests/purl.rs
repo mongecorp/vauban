@@ -12,6 +12,7 @@ fn rpm(version: &str) -> Component {
         architecture: Some("x86_64".to_owned()),
         distro: Some("fedora-42".to_owned()),
         licence: Licence::Undetermined,
+        source: None,
     }
 }
 

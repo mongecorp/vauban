@@ -95,5 +95,6 @@ fn coordinates(properties: &[u8]) -> Option<Package> {
         version: property("version")?,
         architecture: None,
         licence: Licence::Undetermined,
+        source: None,
     })
 }
