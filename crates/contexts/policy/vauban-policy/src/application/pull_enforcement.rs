@@ -29,6 +29,7 @@ impl<K, C> PullEnforcement<K, C> {
             help: "Pulls served without a verdict, which bypassed enforcement.",
             kind: Kind::Counter,
             value: self.unevaluated.load(Ordering::Relaxed) as f64,
+            labels: Vec::new(),
         }]
     }
 }
