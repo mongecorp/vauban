@@ -4,8 +4,8 @@ use vauban_storage::contract::Digest;
 use vauban_telemetry::{Kind, Sample};
 
 use super::port::{VerdictCache, VerdictKeys};
-use crate::contract::{DenialReference, Enforcement, PullDecision, Refusal, RefusalKind};
 use crate::domain::{Denial, Verdict};
+use vauban_policy_contract::{DenialReference, Enforcement, PullDecision, Refusal, RefusalKind};
 
 /// The pull gate: judges by the cached verdict alone, and fails open (VFR-18, SAD §4.7).
 pub struct PullEnforcement<K, C> {

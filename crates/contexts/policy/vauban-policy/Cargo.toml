@@ -18,6 +18,7 @@ uuid.workspace = true
 vauban-composition.workspace = true
 vauban-intel.workspace = true
 vauban-identity-contract.workspace = true
+vauban-policy-contract.workspace = true
 vauban-storage.workspace = true
 vauban-telemetry.workspace = true
 spdx = "0.13"

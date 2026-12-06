@@ -5031,8 +5031,17 @@ dependencies = [
  "vauban-composition",
  "vauban-identity-contract",
  "vauban-intel",
+ "vauban-policy-contract",
  "vauban-storage",
  "vauban-telemetry",
+]
+
+[[package]]
+name = "vauban-policy-contract"
+version = "0.1.0"
+dependencies = [
+ "time",
+ "vauban-storage",
 ]
 
 [[package]]
