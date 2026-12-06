@@ -3,8 +3,10 @@
 
 use std::io::Write;
 use std::io::{BufRead, BufReader, Read};
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const AUDIT: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
@@ -16,6 +18,10 @@ struct Serving {
 }
 
 fn serving() -> Serving {
+    serving_with(&[])
+}
+
+fn serving_with(settings: &[(&str, &str)]) -> Serving {
     let database = std::env::var("DATABASE_URL").unwrap_or_else(|_| APP.to_owned());
     let mut process = Command::new(env!("CARGO_BIN_EXE_vauban"))
         .args(["serve", "--listen", "127.0.0.1:0"])
@@ -27,6 +33,7 @@ fn serving() -> Serving {
         .env("VAUBAN_OIDC_CLIENT_SECRET", "telemetry")
         .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
         .env_remove("RUST_LOG")
+        .envs(settings.iter().copied())
         .stdout(Stdio::piped())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
@@ -92,4 +99,40 @@ fn serve_tells_its_events_on_stdout() {
         told.contains("a sign-in through the identity provider was refused"),
         "{told}"
     );
+}
+
+/// A collector that answers every request 200 and hands over each request line it receives.
+fn collector() -> (String, mpsc::Receiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port for the collector");
+    let address = listener.local_addr().expect("its address").to_string();
+    let (received, requests) = mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream);
+            let mut request_line = String::new();
+            if reader.read_line(&mut request_line).is_err() {
+                continue;
+            }
+            let _ = received.send(request_line.trim().to_owned());
+            let mut stream = reader.into_inner();
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+        }
+    });
+    (address, requests)
+}
+
+#[test]
+fn serve_sends_its_spans_to_the_collector_it_is_given() {
+    let (collector, requests) = collector();
+    let endpoint = format!("http://{collector}");
+    let serving = serving_with(&[("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint.as_str())]);
+
+    get(&serving.address, "/health");
+    stopped(serving);
+
+    let request = requests
+        .recv_timeout(Duration::from_secs(10))
+        .expect("serve exports its spans before it stops");
+    assert_eq!(request, "POST /v1/traces HTTP/1.1");
 }
