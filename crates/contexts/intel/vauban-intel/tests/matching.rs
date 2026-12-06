@@ -1,0 +1,149 @@
+use vauban_intel::domain::{AdvisoryRange, Candidate, UpperBound};
+
+fn range(ecosystem: &str, package: &str, introduced: &str, upper: UpperBound) -> AdvisoryRange {
+    AdvisoryRange {
+        ecosystem: ecosystem.to_owned(),
+        package: package.to_owned(),
+        introduced: introduced.to_owned(),
+        upper,
+    }
+}
+
+fn fixed(version: &str) -> UpperBound {
+    UpperBound::Fixed(version.to_owned())
+}
+
+fn candidate(
+    purl_type: &str,
+    namespace: Option<&str>,
+    name: &str,
+    version: &str,
+    distro: Option<&str>,
+) -> Candidate {
+    Candidate {
+        purl_type: purl_type.to_owned(),
+        namespace: namespace.map(str::to_owned),
+        name: name.to_owned(),
+        version: version.to_owned(),
+        distro: distro.map(str::to_owned),
+    }
+}
+
+fn openssl(version: &str, distro: &str) -> Candidate {
+    candidate("deb", Some("debian"), "openssl", version, Some(distro))
+}
+
+#[test]
+fn affects_a_debian_package_of_the_release_the_advisory_names() {
+    let range = range("Debian:12", "openssl", "0", fixed("3.0.11-1~deb12u1"));
+    assert!(range.affects(&openssl("3.0.9-1", "debian-12")));
+}
+
+#[test]
+fn spares_the_same_package_of_another_release() {
+    let range = range("Debian:12", "openssl", "0", fixed("3.0.11-1~deb12u1"));
+    assert!(!range.affects(&openssl("3.0.9-1", "debian-13")));
+}
+
+#[test]
+fn spares_a_package_at_the_fixed_version() {
+    let range = range("Debian:12", "openssl", "0", fixed("3.0.11-1~deb12u1"));
+    assert!(!range.affects(&openssl("3.0.11-1~deb12u1", "debian-12")));
+}
+
+#[test]
+fn compares_debian_versions_with_their_epoch() {
+    let range = range("Debian:12", "openssl", "0", fixed("1:1.0"));
+    assert!(!range.affects(&openssl("2:0.9", "debian-12")));
+}
+
+#[test]
+fn affects_the_last_affected_version_itself() {
+    let range = range(
+        "Alpine:v3.19",
+        "busybox",
+        "0",
+        UpperBound::LastAffected("1.36.1-r15".to_owned()),
+    );
+    let busybox = candidate(
+        "apk",
+        Some("alpine"),
+        "busybox",
+        "1.36.1-r15",
+        Some("alpine-3.19.1"),
+    );
+    assert!(range.affects(&busybox));
+}
+
+#[test]
+fn spares_a_version_after_the_last_affected_one() {
+    let range = range(
+        "Alpine:v3.19",
+        "busybox",
+        "0",
+        UpperBound::LastAffected("1.36.1-r15".to_owned()),
+    );
+    let busybox = candidate(
+        "apk",
+        Some("alpine"),
+        "busybox",
+        "1.36.1-r16",
+        Some("alpine-3.19.1"),
+    );
+    assert!(!range.affects(&busybox));
+}
+
+#[test]
+fn reads_an_alpine_release_from_its_major_and_minor_version() {
+    let range = range("Alpine:v3.19", "busybox", "0", UpperBound::Open);
+    let busybox = candidate(
+        "apk",
+        Some("alpine"),
+        "busybox",
+        "1.36.1-r15",
+        Some("alpine-3.20.0"),
+    );
+    assert!(!range.affects(&busybox));
+}
+
+#[test]
+fn affects_an_npm_package_by_semver_precedence() {
+    let range = range("npm", "left-pad", "1.2.0", fixed("1.10.0"));
+    assert!(range.affects(&candidate("npm", None, "left-pad", "1.9.0", None)));
+}
+
+#[test]
+fn names_a_scoped_npm_package_with_its_scope() {
+    let range = range("npm", "@angular/core", "0", fixed("17.0.0"));
+    assert!(range.affects(&candidate("npm", Some("@angular"), "core", "16.2.0", None)));
+}
+
+#[test]
+fn names_a_maven_artefact_by_group_and_artifact() {
+    let range = range(
+        "Maven",
+        "org.apache.logging.log4j:log4j-core",
+        "2.0",
+        fixed("2.15.0"),
+    );
+    let log4j = candidate(
+        "maven",
+        Some("org.apache.logging.log4j"),
+        "log4j-core",
+        "2.14.1",
+        None,
+    );
+    assert!(range.affects(&log4j));
+}
+
+#[test]
+fn spares_a_package_of_another_ecosystem_with_the_same_name() {
+    let range = range("npm", "openssl", "0", UpperBound::Open);
+    assert!(!range.affects(&openssl("3.0.9-1", "debian-12")));
+}
+
+#[test]
+fn spares_a_package_of_an_ecosystem_no_comparator_orders() {
+    let range = range("PyPI", "requests", "0", UpperBound::Open);
+    assert!(!range.affects(&candidate("pypi", None, "requests", "2.0.0", None)));
+}
