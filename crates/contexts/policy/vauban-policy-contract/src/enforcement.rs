@@ -55,3 +55,9 @@ impl DenialReference {
         &self.0
     }
 }
+
+impl<E: Enforcement> Enforcement for std::sync::Arc<E> {
+    async fn on_pull(&self, repository: &str, digest: &Digest) -> PullDecision {
+        (**self).on_pull(repository, digest).await
+    }
+}
