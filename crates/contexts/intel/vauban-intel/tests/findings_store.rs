@@ -2,6 +2,7 @@ use sqlx::PgPool;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 use vauban_intel::application::port::{AdvisorySets, Findings, RangesByKey};
+use vauban_intel::contract::{ArtefactFindings, PublishedFinding};
 use vauban_intel::domain::{Advisory, Finding};
 use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings,
@@ -112,4 +113,26 @@ async fn replacing_one_artefacts_findings_leaves_anothers() {
         .unwrap();
     findings.replace(&one, &[]).await.unwrap();
     assert_eq!(findings_kept(&pool, &other).await, vec!["KEPT".to_owned()]);
+}
+
+#[tokio::test]
+async fn an_artefacts_findings_are_published_as_matching_kept_them() {
+    let pool = pool().await;
+    let findings = PostgresFindings::new(pool);
+    let digest = unique("sha256:published");
+    findings
+        .replace(&digest, &[finding(&digest, "GHSA-0000-0000-0002")])
+        .await
+        .unwrap();
+    assert_eq!(
+        ArtefactFindings::of(&findings, &digest).await.unwrap(),
+        vec![PublishedFinding {
+            advisory: "GHSA-0000-0000-0002".to_owned(),
+            feed: "npm".to_owned(),
+            component: "pkg:npm/left-pad@1.0.0".to_owned(),
+            path: "/app/node_modules/left-pad/package.json".to_owned(),
+            severity: Some("HIGH".to_owned()),
+            fixed_version: Some("1.0.1".to_owned()),
+        }]
+    );
 }

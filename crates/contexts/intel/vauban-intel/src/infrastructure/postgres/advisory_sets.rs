@@ -198,4 +198,10 @@ impl CurrentAdvisorySet for PostgresAdvisorySets {
             .await
             .map_err(|error| AdvisorySetUnavailable(Box::new(error)))
     }
+
+    async fn refreshed_at(&self) -> Result<Option<OffsetDateTime>, AdvisorySetUnavailable> {
+        self.least_recent_refresh()
+            .await
+            .map_err(|error| AdvisorySetUnavailable(Box::new(error)))
+    }
 }
