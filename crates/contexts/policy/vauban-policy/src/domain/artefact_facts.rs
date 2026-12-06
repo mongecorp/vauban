@@ -1,11 +1,16 @@
 use time::OffsetDateTime;
 use vauban_composition::contract::{CompositionQuality, Occurrence};
 
-use super::Severity;
+use super::{Severity, Waiver};
 
 /// What policy judges an artefact by: facts derived from it, never its bytes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ArtefactFacts {
+    /// The artefact's digest, and the repository it is judged for.
+    pub artefact: String,
+    pub repository: String,
+    /// Waivers that may cover its findings; each says which.
+    pub waivers: Vec<Waiver>,
     pub composition: CompositionQuality,
     pub findings: Vec<Finding>,
     pub occurrences: Vec<Occurrence>,
