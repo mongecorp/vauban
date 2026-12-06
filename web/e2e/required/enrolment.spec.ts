@@ -1,7 +1,7 @@
 import { expect, Page, Playwright, test } from '@playwright/test';
 import { accessibilityViolations } from '../a11y/axe';
 import { signInAs } from '../principal';
-import { Caller, invited, totpCode } from '../second-factors';
+import { Caller, invited, proveOperator, totpCode } from '../second-factors';
 import { OPERATOR_SESSION } from './policy';
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -13,6 +13,7 @@ async function expectNoAccessibilityViolations(page: Page, screen: string) {
 /** A principal the operator invites from the session that required the factor. */
 async function invitedPrincipal(playwright: Playwright, baseURL: string) {
   const inviter = await Caller.resumed(playwright, baseURL, OPERATOR_SESSION);
+  await proveOperator(inviter);
   const { principal, joined, caller } = await invited(playwright, baseURL, inviter);
   await Promise.all([inviter.dispose(), caller.dispose()]);
   expect(joined.status()).toBe(202);
