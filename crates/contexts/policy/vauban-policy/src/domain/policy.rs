@@ -1,0 +1,137 @@
+use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+
+use super::Rule;
+
+/// A rule as a policy holds it: named, and signed by whoever last changed it (VFR-16).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthoredRule {
+    pub id: String,
+    pub author: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub modified_at: OffsetDateTime,
+    /// Repositories that do not inherit the rule.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_for: Vec<String>,
+    pub rule: Rule,
+}
+
+/// An ordered set of rules, reviewable as text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Policy {
+    rules: Vec<AuthoredRule>,
+}
+
+/// Unknown composition is refused until an operator decides otherwise (VADR-014, V-E).
+impl Default for Policy {
+    fn default() -> Self {
+        Self {
+            rules: vec![AuthoredRule {
+                id: "known-composition".to_owned(),
+                author: "vauban".to_owned(),
+                modified_at: DEFAULT_POLICY_WRITTEN_AT,
+                disabled_for: vec![],
+                rule: Rule::CompositionQuality {
+                    refuses_partial: false,
+                },
+            }],
+        }
+    }
+}
+
+const DEFAULT_POLICY_WRITTEN_AT: OffsetDateTime = time::macros::datetime!(2026-12-05 00:00 UTC);
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum InvalidPolicy {
+    #[error("the policy text is unreadable: {0}")]
+    Unreadable(String),
+    #[error("two rules are named `{0}`")]
+    DuplicateRule(String),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PolicyText {
+    rules: Vec<AuthoredRule>,
+}
+
+impl Policy {
+    pub fn new(rules: Vec<AuthoredRule>) -> Result<Self, InvalidPolicy> {
+        let mut ids = HashSet::new();
+        if let Some(duplicate) = rules.iter().find(|rule| !ids.insert(rule.id.as_str())) {
+            return Err(InvalidPolicy::DuplicateRule(duplicate.id.clone()));
+        }
+        Ok(Self { rules })
+    }
+
+    pub fn rules(&self) -> &[AuthoredRule] {
+        &self.rules
+    }
+
+    /// The rules `repository` inherits.
+    pub fn for_repository(&self, repository: &str) -> Self {
+        let rules = self
+            .rules
+            .iter()
+            .filter(|rule| {
+                !rule
+                    .disabled_for
+                    .iter()
+                    .any(|disabled| disabled == repository)
+            })
+            .cloned()
+            .collect();
+        Self { rules }
+    }
+
+    pub fn to_text(&self) -> String {
+        let text = PolicyText {
+            rules: self.rules.clone(),
+        };
+        toml::to_string(&text).expect("a policy always reads as TOML")
+    }
+
+    /// A policy this install kept, authors included.
+    pub fn from_kept_text(text: &str) -> Result<Self, InvalidPolicy> {
+        Self::new(rules_of(text)?)
+    }
+
+    /// The text's rules, in its order; a rule the text changes is signed by `importer`.
+    pub fn import(
+        &self,
+        text: &str,
+        importer: &str,
+        at: OffsetDateTime,
+    ) -> Result<Self, InvalidPolicy> {
+        let rules = rules_of(text)?
+            .into_iter()
+            .map(|imported| self.authored(imported, importer, at))
+            .collect();
+        Self::new(rules)
+    }
+
+    fn authored(&self, imported: AuthoredRule, importer: &str, at: OffsetDateTime) -> AuthoredRule {
+        match self.rules.iter().find(|rule| rule.id == imported.id) {
+            Some(current)
+                if current.rule == imported.rule
+                    && current.disabled_for == imported.disabled_for =>
+            {
+                current.clone()
+            }
+            _ => AuthoredRule {
+                author: importer.to_owned(),
+                modified_at: at,
+                ..imported
+            },
+        }
+    }
+}
+
+fn rules_of(text: &str) -> Result<Vec<AuthoredRule>, InvalidPolicy> {
+    let text: PolicyText =
+        toml::from_str(text).map_err(|error| InvalidPolicy::Unreadable(error.to_string()))?;
+    Ok(text.rules)
+}
