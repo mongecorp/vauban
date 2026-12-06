@@ -100,7 +100,7 @@ async fn the_provider_client_offers_the_hybrid_exchange_first() {
         pkce_verifier: "a-verifier-long-enough-for-pkce-forty-three-characters".to_owned(),
     };
 
-    let groups = offered_by(offered, provider.authorisation_url(&sign_in)).await;
+    let groups = offered_by(offered, provider.authorisation_url(&sign_in, false)).await;
 
     assert_eq!(groups.first(), Some(&NamedGroup::X25519MLKEM768));
 }

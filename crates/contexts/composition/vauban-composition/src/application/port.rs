@@ -1,9 +1,72 @@
 use std::future::Future;
 use std::io;
 
-use vauban_storage::contract::Digest;
+use vauban_registry::contract::ArtefactIngested;
+use vauban_storage::contract::{Digest, DigestError};
 
-use crate::domain::{Composition, Limit, PackageDatabases};
+use crate::contract::Limit;
+use crate::domain::{Composition, PackageDatabases};
+
+/// Composes an ingested artefact and records the outcome, once however often it is delivered.
+pub trait ComposeArtefact: Send + Sync {
+    fn compose(
+        &self,
+        ingested: &ArtefactIngested,
+    ) -> impl Future<Output = Result<(), CompositionFailure>> + Send;
+}
+
+/// The artefact could not be composed now; the delivery is retried.
+#[derive(Debug, thiserror::Error)]
+pub enum CompositionFailure {
+    #[error("the ingested digest is not one: {0}")]
+    NotADigest(#[from] DigestError),
+    #[error(transparent)]
+    Manifest(#[from] ManifestError),
+    #[error(transparent)]
+    Extraction(#[from] ExtractionError),
+    #[error(transparent)]
+    Records(#[from] RecordsError),
+}
+
+/// Reads a pushed manifest for the layers of the image it describes.
+pub trait ImageManifests: Send + Sync {
+    /// The layers in order, or `None` when the manifest describes no image.
+    fn layers(
+        &self,
+        digest: &Digest,
+        media_type: &str,
+    ) -> impl Future<Output = Result<Option<Vec<Digest>>, ManifestError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ManifestError {
+    #[error("the manifest {0} is not in the durable store")]
+    Missing(Digest),
+    #[error("the manifest {digest} is unreadable: {detail}")]
+    Unreadable { digest: Digest, detail: String },
+    #[error("the durable store is unavailable: {0}")]
+    StoreUnavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// Where compositions are recorded, with the facts version they bump and the event they raise.
+pub trait CompositionRecords: Send + Sync {
+    fn is_recorded(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<bool, RecordsError>> + Send;
+
+    /// All of it in one transaction; recording a digest already recorded changes nothing.
+    fn record(
+        &self,
+        repository: &str,
+        digest: &Digest,
+        composition: &Composition,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the composition records are unavailable: {0}")]
+pub struct RecordsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 /// Reads an image's composition from its layers, in order (VFR-7, VADR-014).
 pub trait ExtractComposition: Send + Sync {

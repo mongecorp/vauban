@@ -2,6 +2,7 @@ mod authorise;
 mod due_enrolment;
 mod exchange;
 mod fresh_proof;
+mod fresh_session;
 mod invitations;
 mod no_second_factors;
 mod own_credentials;
@@ -14,6 +15,7 @@ mod second_factor_policy;
 mod second_factor_reset;
 mod second_step;
 mod session;
+mod session_proof;
 mod sign_in;
 mod sign_up;
 mod tokens;
@@ -31,6 +33,7 @@ pub use fresh_proof::{
     FreshProof, FreshProofCheck, HeldFactorKinds, ProofError, challenge_passkey_proof,
     held_factor_kinds, prove_with_passkey,
 };
+pub use fresh_session::{FreshProofRequired, Proofs, require_fresh_session};
 pub use invitations::{
     Acceptance, AcceptanceError, Accepted, InvitationError, IssuedInvitation, RequiredEnrolment,
     accept_invitation, forget_expired_invitations, invite, pending_invitations,
@@ -71,6 +74,9 @@ pub use second_step::{
 pub use session::{
     SignedInPrincipal, bootstrap_principal, close_ended_sessions, read_live_session, read_session,
     sign_out,
+};
+pub use session_proof::{
+    ProvingSession, SessionProof, SessionProofCheck, SessionProofError, prove_session,
 };
 pub use sign_in::{
     SecondFactors, SignInAttempt, SignInError, SignInStep, SignedIn, forget_quiet_attempts, sign_in,

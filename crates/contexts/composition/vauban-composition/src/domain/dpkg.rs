@@ -24,7 +24,7 @@ pub fn read(databases: &PackageDatabases) -> Option<Reading> {
 /// In `status` only installed stanzas count; `status.d/` lists installed packages only.
 fn read_stanzas(path: &str, contents: &[u8], is_status_required: bool) -> Reading {
     let Ok(text) = std::str::from_utf8(contents) else {
-        return Reading::unreadable(format!("{path}: not UTF-8 text"));
+        return Reading::unreadable(path, "not UTF-8 text");
     };
     let mut reading = Reading::default();
     let stanzas = text
@@ -35,9 +35,7 @@ fn read_stanzas(path: &str, contents: &[u8], is_status_required: bool) -> Readin
         match read_stanza(stanza, is_status_required) {
             Ok(Some(package)) => reading.packages.push((path.to_owned(), package)),
             Ok(None) => {}
-            Err(reason) => reading
-                .unreadable
-                .push(format!("{path}: stanza {index}: {reason}")),
+            Err(reason) => reading.push_unreadable(path, format!("stanza {index}: {reason}")),
         }
     }
     reading
