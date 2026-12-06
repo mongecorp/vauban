@@ -4,6 +4,22 @@
  */
 
 export interface paths {
+    "/api/denials/{reference}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/invitation-acceptances": {
         parameters: {
             query?: never;
@@ -54,6 +70,23 @@ export interface paths {
          *     administrator may.
          */
         delete: operations["withdraw"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which artefacts contain a component, or any version of a package. */
+        get: operations["lookup"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -750,6 +783,27 @@ export interface components {
             /** @example ci-releases */
             name: string;
         };
+        DenialLinks: {
+            self: components["schemas"]["Affordance"];
+        };
+        /**
+         * @description Why something may not pass: the rule that fired, the finding behind it, who set the rule and
+         *     when (SAD §8.6).
+         */
+        DenialView: {
+            /** @description Absent for a rule judging no advisory. */
+            advisory?: string | null;
+            component?: string | null;
+            links: components["schemas"]["DenialLinks"];
+            path?: string | null;
+            /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
+            reference: string;
+            /** @example no-critical */
+            rule: string;
+            ruleAuthor: string;
+            /** @description RFC 3339. */
+            ruleModifiedAt: string;
+        };
         /** @description The passkey enrolled. */
         EnrolledPasskeyView: {
             /** Format: uuid */
@@ -777,6 +831,11 @@ export interface components {
             status: string;
             /** @example 0.1.0 */
             version: string;
+        };
+        HoldingView: {
+            /** @example releases/api */
+            name: string;
+            state: components["schemas"]["ReleaseState"];
         };
         /** @description A pending invitation, never with its secret. */
         InvitationView: {
@@ -817,6 +876,11 @@ export interface components {
              *     ]
              */
             codes: string[];
+        };
+        /** @description A page of the artefacts that contain a component, and how to read the next. */
+        LineageView: {
+            next?: components["schemas"]["Affordance"] | null;
+            placements: components["schemas"]["PlacementView"][];
         };
         /** @description A token to mint: it must expire, and may be narrowed to some repositories and actions. */
         MintToken: {
@@ -872,6 +936,29 @@ export interface components {
         };
         /** @description What a right password leads to when the session is not yet complete. */
         PendingSessionView: components["schemas"]["SecondFactorDueView"] | components["schemas"]["SecondFactorEnrolmentDueView"];
+        /** @description The caller's own tokens, where a client logs in with one, and what it may reach there. */
+        PersonalTokensView: {
+            affordances: components["schemas"]["TokensAffordances"];
+            /** @description The declared repositories the caller may read or write. */
+            reachable: components["schemas"]["ReachableView"][];
+            /**
+             * @description Where a registry client logs in, from the install's public URL; null when it names none.
+             * @example vauban.example
+             */
+            registry?: string | null;
+            tokens: components["schemas"]["TokenView"][];
+        };
+        /** @description Where in an artefact the component sits; one per path, never merged. */
+        PlacementView: {
+            /** @example sha256:8f2a91… */
+            artefact: string;
+            /** @example pkg:npm/rxjs@7.8.1 */
+            component: string;
+            /** @example app/node_modules/rxjs/package.json */
+            path: string;
+            /** @description The repositories holding the artefact that the caller may read. */
+            repositories: components["schemas"]["HoldingView"][];
+        };
         /** @description An RFC 9457 problem: a stable `type`, and a `detail` a person can read. */
         Problem: {
             detail: string;
@@ -901,6 +988,13 @@ export interface components {
             recoveryCodesLeft: number;
             secondFactors: components["schemas"]["Affordance"];
         };
+        ReachableView: {
+            actions: components["schemas"]["ScopeAction"][];
+            /** @example team-a/api */
+            repository: string;
+        };
+        /** @enum {string} */
+        ReleaseState: "released" | "quarantined";
         RequestSignUp: {
             /** @example sam */
             name: string;
@@ -986,6 +1080,8 @@ export interface components {
         SessionAffordances: {
             secondFactors: components["schemas"]["Affordance"];
             signOut: components["schemas"]["Affordance"];
+            /** @description The principal's registry tokens, and where a client logs in with one. */
+            tokens: components["schemas"]["Affordance"];
         };
         SessionPrincipal: {
             /** Format: uuid */
@@ -1122,6 +1218,47 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The denial's permanent reference, `dn_…` */
+                reference: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The denial */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DenialView"];
+                };
+            };
+            /** @description No denial the caller may read is known under this reference */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Denials cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     accept: {
         parameters: {
             query?: never;
@@ -1345,6 +1482,43 @@ export interface operations {
             };
             /** @description No invitation is pending for that name */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    lookup: {
+        parameters: {
+            query: {
+                /**
+                 * @description A package url: with a version, that component; without one, every version of its package.
+                 * @example pkg:npm/rxjs@7.8.1
+                 */
+                purl: string;
+                /** @description The page to answer, as a previous answer's `next` names it. */
+                after?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the placements the caller may read; without a session, what anonymous read reaches */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineageView"];
+                };
+            };
+            /** @description Not a package url, or not a page this answered */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3456,7 +3630,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokensView"];
+                    "application/json": components["schemas"]["PersonalTokensView"];
                 };
             };
             /** @description No session */

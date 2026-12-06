@@ -102,6 +102,11 @@ pub trait RepositoryDirectory: Send + Sync {
         &self,
         id: uuid::Uuid,
     ) -> impl Future<Output = Result<Option<String>, IdentityStoreError>> + Send;
+
+    /// Every declared repository, by id and name; none reached below another.
+    fn declared(
+        &self,
+    ) -> impl Future<Output = Result<Vec<(uuid::Uuid, String)>, IdentityStoreError>> + Send;
 }
 
 /// A token as kept: never its secret.

@@ -5,8 +5,8 @@ use vauban_identity_contract::{
 };
 
 use super::{
-    FreshProofRequired, HeldSession, HeldToken, IdentityStoreError, Principals, Tokens,
-    fresh_session::refuse_unless_fresh,
+    FreshProofRequired, HeldSession, HeldToken, IdentityStoreError, Principals,
+    RepositoryDirectory, Tokens, fresh_session::refuse_unless_fresh,
 };
 use crate::domain::{
     InvalidToken, PrincipalName, TokenKind, TokenName, TokenScope, TokenSecret, TokenTerms,
@@ -17,6 +17,13 @@ use crate::domain::{
 pub struct MintedToken {
     pub token: HeldToken,
     pub secret: TokenSecret,
+}
+
+/// A declared repository the principal may reach, and what it may do there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reachable {
+    pub repository: String,
+    pub actions: Vec<Action>,
 }
 
 /// What a token is asked to be.
@@ -187,4 +194,34 @@ async fn administering(
         return Err(TokenError::NotAdministrator);
     }
     Ok(decision)
+}
+
+/// The declared repositories the principal may read or write, by name, as the authorisation port
+/// decides on each repository's authority (D-45).
+pub async fn reachable_repositories(
+    directory: &impl RepositoryDirectory,
+    authorisation: &impl Authorisation,
+    principal: PrincipalId,
+) -> Result<Vec<Reachable>, TokenError> {
+    let mut declared = directory.declared().await?;
+    declared.sort_by(|left, right| left.1.cmp(&right.1));
+    let mut reachable = Vec::new();
+    for (authority, repository) in declared {
+        let mut actions = Vec::new();
+        for action in [Action::Read, Action::Write] {
+            let decision = authorisation
+                .check(principal, action, Resource::repository(authority))
+                .await?;
+            if decision.outcome() == Outcome::Permitted {
+                actions.push(action);
+            }
+        }
+        if !actions.is_empty() {
+            reachable.push(Reachable {
+                repository,
+                actions,
+            });
+        }
+    }
+    Ok(reachable)
 }

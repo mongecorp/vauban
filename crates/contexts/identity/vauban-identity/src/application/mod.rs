@@ -86,9 +86,9 @@ pub use sign_up::{
     forget_expired_sign_up_requests, request_sign_up, sign_up_requests, switch_sign_up,
 };
 pub use tokens::{
-    MintedToken, TokenError, TokenRequest, create_service_account, mint_personal_token,
-    mint_service_token, revoke_service_token, revoke_token, service_accounts, service_tokens,
-    tokens_of,
+    MintedToken, Reachable, TokenError, TokenRequest, create_service_account, mint_personal_token,
+    mint_service_token, reachable_repositories, revoke_service_token, revoke_token,
+    service_accounts, service_tokens, tokens_of,
 };
 pub use totp_enrolment::{
     Resealing, TotpEnrolment, TotpEnrolmentError, begin_totp_enrolment, confirm_totp_enrolment,
