@@ -28,16 +28,13 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
     async fn account(
         &self,
         actor: PrincipalId,
+        action: Action,
         repository: &Repository,
         code: AuditCode,
         digest: &Digest,
     ) {
         let resource = Resource::repository(repository.authority().as_uuid());
-        let decision = match self
-            .authorisation
-            .check(actor, Action::Write, resource)
-            .await
-        {
+        let decision = match self.authorisation.check(actor, action, resource).await {
             Ok(decision) => decision,
             Err(error) => {
                 tracing::error!(%error, code = code.code(), "an event could not be audited");
@@ -58,20 +55,49 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
 
 impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
     async fn tag_move_refused(&self, actor: PrincipalId, repository: &Repository, digest: &Digest) {
-        self.account(actor, repository, AuditCode::TagMoveRefused, digest)
-            .await;
+        self.account(
+            actor,
+            Action::Write,
+            repository,
+            AuditCode::TagMoveRefused,
+            digest,
+        )
+        .await;
     }
 
     async fn manifest_deleted(&self, actor: PrincipalId, repository: &Repository, digest: &Digest) {
-        self.account(actor, repository, AuditCode::ManifestDeleted, digest)
-            .await;
+        self.account(
+            actor,
+            Action::Write,
+            repository,
+            AuditCode::ManifestDeleted,
+            digest,
+        )
+        .await;
     }
 
     async fn manifest_expired(&self, repository: &Repository, digest: &Digest) {
         self.account(
             PrincipalId::SYSTEM,
+            Action::Write,
             repository,
             AuditCode::ManifestExpired,
+            digest,
+        )
+        .await;
+    }
+
+    async fn promoted(&self, actor: PrincipalId, target: &Repository, digest: &Digest) {
+        self.account(actor, Action::Promote, target, AuditCode::Promoted, digest)
+            .await;
+    }
+
+    async fn promotion_refused(&self, actor: PrincipalId, target: &Repository, digest: &Digest) {
+        self.account(
+            actor,
+            Action::Promote,
+            target,
+            AuditCode::PromotionRefused,
             digest,
         )
         .await;

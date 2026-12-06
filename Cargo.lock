@@ -5354,6 +5354,7 @@ dependencies = [
  "tokio-util",
  "tower",
  "tracing",
+ "utoipa",
  "uuid",
  "vauban-ecosystem",
  "vauban-identity-contract",

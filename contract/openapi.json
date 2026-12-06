@@ -487,6 +487,96 @@
         }
       }
     },
+    "/api/promotions": {
+      "post": {
+        "tags": [
+          "promotions"
+        ],
+        "operationId": "promote",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The artefact is in its target, under its tag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotedView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A name, digest or tag that is not well formed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A bearer token that names nobody",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refused the artefact for its target",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotionRefusedProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No artefact the caller may promote is known there",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The tag is held on another artefact in an immutable target, or the target is full",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Policy or access could not be asked, so nothing is promoted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/second-factor-policy": {
       "get": {
         "tags": [
@@ -3799,6 +3889,120 @@
           }
         }
       },
+      "PromotedLinks": {
+        "type": "object",
+        "required": [
+          "manifest"
+        ],
+        "properties": {
+          "manifest": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "The artefact as its target serves it."
+          }
+        }
+      },
+      "PromotedView": {
+        "type": "object",
+        "required": [
+          "links"
+        ],
+        "properties": {
+          "links": {
+            "$ref": "#/components/schemas/PromotedLinks"
+          }
+        }
+      },
+      "PromotionBody": {
+        "type": "object",
+        "description": "An artefact to move from `source` into `target`, tagged `tag` there.",
+        "required": [
+          "source",
+          "target",
+          "digest",
+          "tag"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "example": "sha256:0d5f…"
+          },
+          "source": {
+            "type": "string",
+            "example": "team/app"
+          },
+          "tag": {
+            "type": "string",
+            "example": "1.4.2"
+          },
+          "target": {
+            "type": "string",
+            "example": "releases/app"
+          }
+        }
+      },
+      "PromotionRefusedProblem": {
+        "type": "object",
+        "description": "A promotion policy refused: the rule that fired, the finding behind it, who set the rule and\nwhen.",
+        "required": [
+          "type",
+          "detail",
+          "status",
+          "reference",
+          "rule",
+          "ruleAuthor",
+          "ruleModifiedAt",
+          "links"
+        ],
+        "properties": {
+          "advisory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "component": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "links": {
+            "$ref": "#/components/schemas/RefusalLinks"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": "string",
+            "example": "dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "ruleAuthor": {
+            "type": "string"
+          },
+          "ruleModifiedAt": {
+            "type": "string",
+            "description": "RFC 3339."
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "example": "urn:vauban:problem:promotion-refused"
+          }
+        }
+      },
       "ProofAffordances": {
         "type": "object",
         "properties": {
@@ -3909,6 +4113,18 @@
           "repository": {
             "type": "string",
             "example": "team-a/api"
+          }
+        }
+      },
+      "RefusalLinks": {
+        "type": "object",
+        "required": [
+          "denial"
+        ],
+        "properties": {
+          "denial": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "The refusal's permanent address."
           }
         }
       },
@@ -4657,6 +4873,10 @@
     {
       "name": "denials",
       "description": "A refusal's permanent address: the rule, the finding and who set the rule."
+    },
+    {
+      "name": "promotions",
+      "description": "An artefact moved into another repository when policy, judging it there, lets it."
     }
   ]
 }

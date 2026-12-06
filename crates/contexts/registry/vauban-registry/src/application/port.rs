@@ -4,8 +4,8 @@ use vauban_identity_contract::{Action, Caller, PrincipalId};
 use vauban_storage::contract::Digest;
 
 use crate::domain::{
-    HeldManifest, PushedManifest, Referrer, Repository, RepositoryName, RepositoryRules, TagMove,
-    TagName,
+    HeldManifest, KeptManifest, PushedManifest, Referrer, Repository, RepositoryName,
+    RepositoryRules, TagMove, TagName,
 };
 
 /// Where repositories are kept, found by name.
@@ -54,6 +54,22 @@ pub trait AuditTrail: Send + Sync {
     fn manifest_expired(
         &self,
         repository: &Repository,
+        digest: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
+    /// `actor` promoted `digest` into `target`.
+    fn promoted(
+        &self,
+        actor: PrincipalId,
+        target: &Repository,
+        digest: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
+    /// Policy refused `actor`'s promotion of `digest` into `target`.
+    fn promotion_refused(
+        &self,
+        actor: PrincipalId,
+        target: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
 }
@@ -108,6 +124,20 @@ pub trait Manifests: Send + Sync {
         &self,
         manifest: &PushedManifest,
     ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// Records manifests another repository already holds, in order, without a new
+    /// `artefact.ingested`: all of them or none.
+    fn promote(
+        &self,
+        manifests: &[PushedManifest],
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// The manifest `repository` holds under `digest`, if it holds one.
+    fn kept(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Option<KeptManifest>, ManifestsError>> + Send;
 
     /// Removes the manifest from `repository` with the tags on it; false when it was never there.
     fn delete(
