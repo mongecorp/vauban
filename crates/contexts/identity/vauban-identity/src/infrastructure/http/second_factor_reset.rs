@@ -8,9 +8,12 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use vauban_identity_contract::{Audit, Authorisation};
 
+use super::second_factors::{ChangeRefusedView, fresh_proof_required};
 use super::session::Problem;
 use super::{SecondFactorResetApi, cookie};
-use crate::application::{self, Principals, ResetError, SecondFactorReset, Sessions};
+use crate::application::{
+    self, FreshProofRequired, Principals, ResetError, SecondFactorReset, Sessions,
+};
 
 pub const PATH: &str = "/api/principals/{name}/second-factors";
 
@@ -27,8 +30,8 @@ type Shared<S, P, X, Z, A> = Arc<SecondFactorResetApi<S, P, X, Z, A>>;
     responses(
         (status = 204, description = "Reset; the principal's sessions have ended"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "The caller does not administer the install, or sent this from another origin",
-         body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "The caller does not administer the install, sent this from another origin, \
+         or must prove its session afresh", body = ChangeRefusedView, content_type = "application/problem+json"),
         (status = 404, description = "No principal of that name", body = Problem,
          content_type = "application/problem+json")
     )
@@ -41,8 +44,8 @@ pub async fn reset<S: Sessions, P: Principals, X: SecondFactorReset, Z: Authoris
     let Some(secret) = cookie::secret_of(&headers) else {
         return Problem::session_required().into_response();
     };
-    let caller = match application::read_session(&api.sessions, api.lifetime, &secret).await {
-        Ok(Some(caller)) => caller,
+    let session = match application::read_live_session(&api.sessions, api.lifetime, &secret).await {
+        Ok(Some(session)) => session,
         Ok(None) => return Problem::session_required().into_response(),
         Err(_) => return Problem::unavailable().into_response(),
     };
@@ -51,7 +54,7 @@ pub async fn reset<S: Sessions, P: Principals, X: SecondFactorReset, Z: Authoris
         &api.resets,
         &api.authorisation,
         &api.audit,
-        caller.id,
+        &session,
         &name,
     )
     .await;
@@ -69,6 +72,9 @@ pub async fn reset<S: Sessions, P: Principals, X: SecondFactorReset, Z: Authoris
             "No principal has that name.",
         )
         .into_response(),
+        Err(ResetError::FreshProofRequired(FreshProofRequired(proofs))) => {
+            fresh_proof_required(proofs)
+        }
         Err(ResetError::Store(_) | ResetError::Authorisation(_)) => {
             Problem::unavailable().into_response()
         }

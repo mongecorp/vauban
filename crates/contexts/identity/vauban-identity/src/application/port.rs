@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 
 use vauban_identity_contract::{PrincipalId, Resource};
 
-use super::SignedInPrincipal;
+use super::{HeldFactorKinds, SignedInPrincipal};
 use crate::domain::{
     ExternalIdentity, FactorName, Grant, InvitationHash, Passkey, Password, PasswordHash,
     PrincipalName, ProviderClaims, ProviderSignIn, ProviderStateHash, RecoveryCodeHash,
@@ -117,13 +117,15 @@ pub struct HeldToken {
 
 /// Where sessions are kept, found by the hash of their secret.
 pub trait Sessions: Send + Sync {
+    /// Opens a session that starts proven: its sign-in was its proof.
     fn open(
         &self,
         session: &SessionHash,
         principal: PrincipalId,
     ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
 
-    /// Opens a session that has just completed its second step.
+    /// Opens a session that has just completed its second step; like any session opened, it
+    /// starts proven.
     fn open_after_second_step(
         &self,
         session: &SessionHash,
@@ -136,8 +138,8 @@ pub trait Sessions: Send + Sync {
         session: &SessionHash,
     ) -> impl Future<Output = Result<Option<HeldSession>, IdentityStoreError>> + Send;
 
-    /// Records that the session has just proven its second factor again.
-    fn mark_second_step(
+    /// Records that the session has just been proven again.
+    fn mark_proven(
         &self,
         session: &SessionHash,
     ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
@@ -489,8 +491,10 @@ pub struct HeldSession {
     pub principal: SignedInPrincipal,
     pub age: Duration,
     pub idle: Duration,
-    /// How long ago the session completed a second step; none if it took none.
-    pub second_step_age: Option<Duration>,
+    /// How long ago the session was last proven: signed in, or proven again since.
+    pub proven_age: Option<Duration>,
+    /// Which kinds of second factor its principal holds now.
+    pub held_factors: HeldFactorKinds,
     /// Whether the principal was first seen through the identity provider, whose second factors
     /// are its own (SAD §4.6.7).
     pub is_provider_principal: bool,
@@ -704,10 +708,12 @@ impl std::fmt::Debug for HeldProviderSignIn {
 
 /// The external identity provider the install signs people in through.
 pub trait IdentityProvider: Send + Sync {
-    /// Where the browser signs in at the provider, bound to `sign_in`.
+    /// Where the browser signs in at the provider, bound to `sign_in`; asked again even when
+    /// the provider remembers the person, if `is_reauthentication`.
     fn authorisation_url(
         &self,
         sign_in: &ProviderSignIn,
+        is_reauthentication: bool,
     ) -> impl Future<Output = Result<String, ProviderError>> + Send;
 
     /// Exchanges the code, and answers the ID token's claims once the token is checked in full.
