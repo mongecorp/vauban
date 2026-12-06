@@ -4748,6 +4748,7 @@ dependencies = [
  "time",
  "tokio",
  "uuid",
+ "vauban-composition",
  "vauban-ecosystem",
  "vauban-telemetry",
  "vauban-tls",

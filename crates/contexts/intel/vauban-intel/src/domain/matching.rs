@@ -1,3 +1,5 @@
+use vauban_composition::contract::Component;
+
 use super::{AdvisoryRange, PackageEcosystem, UpperBound};
 
 /// A component as candidate selection returns it: its purl's parts, the release from `distro`.
@@ -19,6 +21,18 @@ const ECOSYSTEMS: [(&str, PackageEcosystem, &str); 4] = [
     ("npm", PackageEcosystem::Npm, "npm"),
     ("Maven", PackageEcosystem::Maven, "maven"),
 ];
+
+impl From<&Component> for Candidate {
+    fn from(component: &Component) -> Self {
+        Self {
+            purl_type: component.purl_type.clone(),
+            namespace: component.namespace.clone(),
+            name: component.name.clone(),
+            version: component.version.clone(),
+            distro: qualifier(&component.purl, "distro"),
+        }
+    }
+}
 
 impl Candidate {
     /// The `(ecosystem, package)` its advisory ranges are filed under, as OSV names them.
@@ -80,4 +94,12 @@ fn package_name(ordering: PackageEcosystem, candidate: &Candidate) -> String {
         (PackageEcosystem::Npm, Some(scope)) => format!("{scope}/{}", candidate.name),
         _ => candidate.name.clone(),
     }
+}
+
+fn qualifier(purl: &str, key: &str) -> Option<String> {
+    let (_, qualifiers) = purl.split_once('?')?;
+    qualifiers
+        .split('&')
+        .find_map(|pair| pair.strip_prefix(key)?.strip_prefix('='))
+        .map(str::to_owned)
 }

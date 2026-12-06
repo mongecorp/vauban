@@ -1,0 +1,36 @@
+use vauban_composition::contract::ArtefactCompositions;
+
+use super::port::{Findings, MatchingError, RangesByKey};
+use crate::domain::{Candidate, Finding};
+
+/// The artefact's findings, from its composition and the advisories kept (VFR-12): the same
+/// inputs always give the same findings.
+pub async fn match_artefact(
+    compositions: &impl ArtefactCompositions,
+    ranges: &impl RangesByKey,
+    findings: &impl Findings,
+    digest: &str,
+) -> Result<(), MatchingError> {
+    let mut matched = Vec::new();
+    for occurrence in compositions.occurrences(digest).await? {
+        let candidate = Candidate::from(&occurrence.component);
+        let Some((ecosystem, package)) = candidate.advisory_key() else {
+            continue;
+        };
+        for filed in ranges.filed_under(&ecosystem, &package).await? {
+            if filed.range.affects(&candidate) {
+                matched.push(Finding {
+                    artefact_digest: digest.to_owned(),
+                    component_purl: occurrence.component.purl.clone(),
+                    path: occurrence.path.clone(),
+                    feed: filed.feed,
+                    advisory_id: filed.advisory_id,
+                    fixed_version: filed.range.upper.fixed_version().map(str::to_owned),
+                });
+            }
+        }
+    }
+    matched.sort();
+    matched.dedup();
+    findings.replace(digest, &matched).await
+}
