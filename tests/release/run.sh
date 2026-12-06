@@ -14,7 +14,7 @@ cleanup() {
 trap cleanup EXIT
 
 crane() {
-  docker run --rm -u 0 --network host -v "${WORK}:/work" -w /work "${CRANE_IMAGE}" "$@"
+  docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work --network host -v "${WORK}:/work" -w /work "${CRANE_IMAGE}" "$@"
 }
 
 docker run -d --name "${REGISTRY_CONTAINER}" -p 127.0.0.1::5000 "${REGISTRY_IMAGE:?}" >/dev/null
@@ -27,9 +27,9 @@ publish() {
     && echo "127.0.0.1:${PORT}/$1:v1"
 }
 
-docker run --rm -u 0 -v "${WORK}:/work" -w /work -e COSIGN_PASSWORD= "${COSIGN_IMAGE:?}" \
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work -v "${WORK}:/work" -w /work -e COSIGN_PASSWORD= "${COSIGN_IMAGE:?}" \
   generate-key-pair --output-key-prefix=release >/dev/null 2>&1
-docker run --rm -u 0 -v "${WORK}:/work" -w /work -e COSIGN_PASSWORD= "${COSIGN_IMAGE}" \
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work -v "${WORK}:/work" -w /work -e COSIGN_PASSWORD= "${COSIGN_IMAGE}" \
   generate-key-pair --output-key-prefix=stranger >/dev/null 2>&1
 
 export RELEASE_PLAIN_HTTP=true COSIGN_PASSWORD=
@@ -51,7 +51,7 @@ echo "→ an unsigned artefact is refused"
 refused "no signatures found" release "$(publish unsigned)"
 
 cosign() {
-  docker run --rm -u 0 --network host -v "${WORK}:/work" -w /work -e COSIGN_PASSWORD= "${COSIGN_IMAGE}" \
+  docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work --network host -v "${WORK}:/work" -w /work -e COSIGN_PASSWORD= "${COSIGN_IMAGE}" \
     "$@" --yes --key release.key --tlog-upload=false --use-signing-config=false --allow-http-registry
 }
 echo '{}' > "${WORK}/predicate.json"
