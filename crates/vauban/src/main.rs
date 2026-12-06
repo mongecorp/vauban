@@ -526,12 +526,13 @@ async fn serve(
     }
     if registry.durable.database_url.is_some() {
         let proxies = identity.trusted_proxies.clone();
+        let public_url = identity.public_url.clone();
         let pool = registry.durable.pool().await?;
         let audit_url = registry.audit_database_url.as_deref();
         app = app.merge(lineage(pool.clone(), identity.lifetime.lifetime()));
         app = app.merge(web_session(pool, identity, audit_url).await?);
         if registry.oci_enabled {
-            app = app.merge(oci_registry(registry, proxies).await?);
+            app = app.merge(oci_registry(registry, proxies, public_url).await?);
         }
     }
 
@@ -685,6 +686,7 @@ async fn observed_samples(
 async fn oci_registry(
     settings: RegistrySettings,
     proxies: TrustedProxies,
+    public_url: Option<String>,
 ) -> Result<Router, Box<dyn std::error::Error>> {
     let pool = settings.durable.pool().await?;
     let repositories = PostgresRepositories::new(pool.clone());
@@ -745,13 +747,16 @@ async fn oci_registry(
         audit,
     );
     let (observed, counted) = (cache.clone(), enforcement.clone());
-    Ok(oci::router(
-        Oci::new(repositories, manifests, cache, upstream, trail, access).enforcing(enforcement),
-    )
-    .merge(token_endpoint)
-    .merge(vauban_api::metrics(move || {
-        [observed.statistics().samples(), counted.samples()].concat()
-    })))
+    let oci = Oci::new(repositories, manifests, cache, upstream, trail, access);
+    let oci = match public_url {
+        Some(public_url) => oci.addressing_denials_at(&public_url),
+        None => oci,
+    };
+    Ok(oci::router(oci.enforcing(enforcement))
+        .merge(token_endpoint)
+        .merge(vauban_api::metrics(move || {
+            [observed.statistics().samples(), counted.samples()].concat()
+        })))
 }
 
 /// Makes a declared repository's grants what its declaration says, naming whom it skipped.
