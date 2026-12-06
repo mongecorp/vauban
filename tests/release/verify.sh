@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# VFR-29, SAD §7.9: an artefact Vauban publishes verifies with egress blocked — its signature, its
+# CycloneDX SBOM and its SLSA provenance — against the workflow that publishes it.
+set -euo pipefail
+
+ARTEFACT="${1:?the artefact to verify}"
+TRUSTED_ROOT=tests/release/trusted_root.json
+IDENTITY='^https://github\.com/mongecorp/vauban/\.github/workflows/ci\.yml@refs/(heads/main|tags/v[0-9].*)$'
+ISSUER=https://token.actions.githubusercontent.com
+
+WORK="$(mktemp -d)"
+OFFLINE="vauban-offline-$$"
+cleanup() {
+  docker rm -f "${OFFLINE}" >/dev/null 2>&1 || true
+  docker network rm "${OFFLINE}" >/dev/null 2>&1 || true
+  rm -rf "${WORK}"
+}
+trap cleanup EXIT
+
+in_work() {
+  docker run --rm -u 0 -v "${WORK}:/work" -w /work \
+    -v "${DOCKER_CONFIG:-${HOME}/.docker}:/docker:ro" -e DOCKER_CONFIG=/docker "$@"
+}
+
+echo "→ copying ${ARTEFACT} and its referrers"
+digest="$(in_work --network host "${ORAS_IMAGE:?}" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "${ARTEFACT}")"
+in_work --network host "${ORAS_IMAGE}" copy --recursive ${RELEASE_PLAIN_HTTP:+--from-plain-http} \
+  "${ARTEFACT%:*}@${digest}" --to-oci-layout "layout@${digest}" >/dev/null
+
+docker network create --internal "${OFFLINE}" >/dev/null
+docker run -d --name "${OFFLINE}" --network "${OFFLINE}" "${REGISTRY_IMAGE:?}" >/dev/null
+until docker exec "${OFFLINE}" wget -q -O /dev/null http://localhost:5000/v2/ 2>/dev/null; do sleep 0.2; done
+if docker exec "${OFFLINE}" ip route | grep -q '^default'; then
+  echo "the verification network has a route out" >&2; exit 1
+fi
+
+offline() {
+  in_work --network "container:${OFFLINE}" -v "${PWD}/${TRUSTED_ROOT}:/trusted_root.json:ro" "$@"
+}
+copy="localhost:5000/artefact@${digest}"
+offline "${ORAS_IMAGE}" copy --recursive --from-oci-layout "layout@${digest}" --to-plain-http "${copy}" >/dev/null
+
+if [[ -n "${VERIFY_KEY:-}" ]]; then
+  cp "${VERIFY_KEY}" "${WORK}/verify.pub"
+  signer=(--key verify.pub --insecure-ignore-tlog)
+else
+  signer=(--certificate-identity-regexp "${IDENTITY}" --certificate-oidc-issuer "${ISSUER}")
+fi
+verified=(--offline --trusted-root /trusted_root.json "${signer[@]}")
+
+echo "→ verifying ${digest} with egress blocked"
+offline "${COSIGN_IMAGE:?}" verify "${verified[@]}" "${copy}" >/dev/null
+for predicate in cyclonedx slsaprovenance1; do
+  offline "${COSIGN_IMAGE}" verify-attestation "${verified[@]}" --type "${predicate}" "${copy}" >/dev/null
+done
+echo "✓ ${ARTEFACT%:*}@${digest}: signature, SBOM and provenance verified offline"
