@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE supplied_sbom SET divergence = $3 WHERE artefact_digest = $1 AND sbom_digest = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5ca7b6e339ff47dc559a4bc100b4f8f3371bd11d44b8be265b973ec889dcf8e4"
+}
