@@ -2,9 +2,9 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-/// An SBOM a publisher pushed beside an artefact, read for the components it claims by purl.
+/// The components a supplied SBOM claims, by purl.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SuppliedSbom {
+pub struct SuppliedClaims {
     purls: BTreeSet<String>,
 }
 
@@ -12,7 +12,7 @@ pub struct SuppliedSbom {
 #[error("not a CycloneDX or SPDX JSON document: {0}")]
 pub struct UnreadableSbom(String);
 
-impl SuppliedSbom {
+impl SuppliedClaims {
     pub fn read(document: &[u8]) -> Result<Self, UnreadableSbom> {
         let document: Value =
             serde_json::from_slice(document).map_err(|error| UnreadableSbom(error.to_string()))?;
@@ -27,6 +27,13 @@ impl SuppliedSbom {
             ));
         }
         Ok(Self { purls })
+    }
+
+    /// Claims recorded earlier, read back.
+    pub fn of(purls: impl IntoIterator<Item = String>) -> Self {
+        Self {
+            purls: purls.into_iter().collect(),
+        }
     }
 
     pub fn purls(&self) -> impl Iterator<Item = &str> {

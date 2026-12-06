@@ -1,0 +1,56 @@
+use std::future::Future;
+
+use serde::{Deserialize, Serialize};
+
+use super::ReadModelError;
+
+/// An SBOM a publisher pushed as a referrer of an artefact, attributed to whoever pushed it and
+/// reconciled against the extracted composition rather than trusted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SuppliedSbom {
+    pub sbom_digest: String,
+    pub supplier: String,
+    pub claimed: Vec<String>,
+    /// `None` until the artefact's own composition is recorded.
+    pub divergence: Option<Divergence>,
+}
+
+/// Where a supplied SBOM and extraction disagree, by purl: recorded, never resolved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum Divergence {
+    None,
+    SuppliedSubset {
+        only_extracted: Vec<String>,
+    },
+    SuppliedSuperset {
+        only_supplied: Vec<String>,
+    },
+    Different {
+        only_extracted: Vec<String>,
+        only_supplied: Vec<String>,
+    },
+}
+
+/// Where an artefact's composition comes from: what extraction read, or, where it read nothing,
+/// what a supplier claims.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "source", rename_all = "snake_case")]
+pub enum CompositionSource {
+    Extracted,
+    Supplied { supplier: String },
+}
+
+/// The SBOMs supplied for an artefact, by manifest digest.
+pub trait SuppliedSboms: Send + Sync {
+    fn supplied(
+        &self,
+        digest: &str,
+    ) -> impl Future<Output = Result<Vec<SuppliedSbom>, ReadModelError>> + Send;
+
+    /// `None` until the artefact's composition is recorded.
+    fn source(
+        &self,
+        digest: &str,
+    ) -> impl Future<Output = Result<Option<CompositionSource>, ReadModelError>> + Send;
+}

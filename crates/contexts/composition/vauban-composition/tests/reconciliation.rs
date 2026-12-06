@@ -2,7 +2,8 @@
 //! found: where they disagree is recorded, never merged.
 
 use serde_json::json;
-use vauban_composition::domain::{Divergence, SuppliedSbom, reconcile};
+use vauban_composition::contract::Divergence;
+use vauban_composition::domain::{SuppliedClaims, reconcile};
 
 fn cyclonedx(purls: &[&str]) -> Vec<u8> {
     let components: Vec<_> = purls
@@ -40,8 +41,8 @@ fn spdx(purls: &[&str]) -> Vec<u8> {
     .expect("a JSON document")
 }
 
-fn supplied(document: &[u8]) -> SuppliedSbom {
-    SuppliedSbom::read(document).expect("a readable supplied SBOM")
+fn supplied(document: &[u8]) -> SuppliedClaims {
+    SuppliedClaims::read(document).expect("a readable supplied SBOM")
 }
 
 fn claimed(document: &[u8]) -> Vec<String> {
@@ -106,7 +107,7 @@ fn a_component_without_a_purl_claims_nothing() {
 
 #[test]
 fn a_document_that_is_neither_cyclonedx_nor_spdx_json_is_unreadable() {
-    assert!(SuppliedSbom::read(b"<bom xmlns=\"http://cyclonedx.org/schema/bom/1.6\"/>").is_err());
+    assert!(SuppliedClaims::read(b"<bom xmlns=\"http://cyclonedx.org/schema/bom/1.6\"/>").is_err());
 }
 
 #[test]
