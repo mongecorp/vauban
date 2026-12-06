@@ -12,6 +12,8 @@ pub struct Candidate {
     pub version: String,
     /// `<distribution>-<VERSION_ID>`, as the purl's `distro` qualifier reads.
     pub distro: Option<String>,
+    /// The source package a distribution binary was built from, where composition knows it.
+    pub source: Option<String>,
 }
 
 /// The ecosystems a comparator orders: OSV's family name, its ordering, the purl type.
@@ -30,6 +32,7 @@ impl From<&Component> for Candidate {
             name: component.name.clone(),
             version: component.version.clone(),
             distro: qualifier(&component.purl, "distro"),
+            source: component.source.clone(),
         }
     }
 }
@@ -87,11 +90,15 @@ fn major_minor(version: &str) -> String {
     version.splitn(3, '.').take(2).collect::<Vec<_>>().join(".")
 }
 
-/// The package's name as OSV writes it: `group:artifact` for Maven, `@scope/name` for npm.
+/// The package's name as OSV writes it: `group:artifact` for Maven, `@scope/name` for npm, and a
+/// distribution binary's source package where composition knows it (D-19).
 fn package_name(ordering: PackageEcosystem, candidate: &Candidate) -> String {
     match (ordering, &candidate.namespace) {
         (PackageEcosystem::Maven, Some(group)) => format!("{group}:{}", candidate.name),
         (PackageEcosystem::Npm, Some(scope)) => format!("{scope}/{}", candidate.name),
+        (PackageEcosystem::Debian | PackageEcosystem::Alpine, _) => {
+            candidate.source.as_ref().unwrap_or(&candidate.name).clone()
+        }
         _ => candidate.name.clone(),
     }
 }

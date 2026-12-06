@@ -32,6 +32,7 @@ impl fmt::Display for Unmet {
 pub async fn database_gaps(
     connection: &mut PgConnection,
     roles: &[&str],
+    storage_capacity: Option<u64>,
 ) -> Result<Vec<Gap>, sqlx::Error> {
     let mut gaps = Vec::new();
     let version =
@@ -40,7 +41,10 @@ pub async fn database_gaps(
             .await?;
     gaps.extend(floor_gap(version));
     gaps.extend(schema_gap(connection).await?);
-    gaps.extend(missing_roles(connection, roles).await?);
+    gaps.extend(missing_roles(&mut *connection, roles).await?);
+    if let Some(capacity) = storage_capacity {
+        gaps.extend(storage_gap(connection, capacity).await?);
+    }
     Ok(gaps)
 }
 
@@ -68,6 +72,23 @@ async fn schema_gap(connection: &mut PgConnection) -> Result<Option<Gap>, sqlx::
             "connect as the schema's owner: ALTER SCHEMA {schema} OWNER TO vauban_migration"
         ),
     }))
+}
+
+async fn storage_gap(
+    connection: &mut PgConnection,
+    capacity: u64,
+) -> Result<Option<Gap>, sqlx::Error> {
+    let sizes = sqlx::query!(
+        r#"SELECT pg_database_size(current_database()) AS "database!",
+                  COALESCE(pg_total_relation_size(to_regclass('finding')), 0) AS "finding!""#
+    )
+    .fetch_one(connection)
+    .await?;
+    Ok(headroom_gap(
+        capacity,
+        sizes.database.unsigned_abs(),
+        sizes.finding.unsigned_abs(),
+    ))
 }
 
 async fn missing_roles(
@@ -108,6 +129,22 @@ pub fn floor_gap(server_version_num: i32) -> Option<Gap> {
     })
 }
 
+/// A gap when the declared storage cannot hold a second `finding` table beside the first, as a
+/// full rebuild writes it (SAD §7.4).
+pub fn headroom_gap(capacity: u64, database_size: u64, finding_size: u64) -> Option<Gap> {
+    if database_size.saturating_add(finding_size) <= capacity {
+        return None;
+    }
+    Some(Gap {
+        prerequisite: "room for a second finding table".to_owned(),
+        remedy: format!(
+            "the database holds {database_size} of the {capacity} bytes declared in \
+             VAUBAN_DATABASE_STORAGE_BYTES, and a rebuild needs {finding_size} more beside it: \
+             grow the volume, or declare its real size"
+        ),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,5 +170,25 @@ mod tests {
             justfile.contains(&format!("PG_FLOOR := \"{POSTGRES_FLOOR}\"")),
             "the justfile's PG_FLOOR and POSTGRES_FLOOR differ"
         );
+    }
+
+    #[test]
+    fn names_too_little_room_for_a_second_finding_table() {
+        let gap = headroom_gap(1_000, 900, 200).expect("100 bytes free cannot hold 200");
+
+        assert_eq!(gap.prerequisite, "room for a second finding table");
+        for number in ["1000", "900", "200"] {
+            assert!(gap.remedy.contains(number), "{}", gap.remedy);
+        }
+    }
+
+    #[test]
+    fn accepts_room_for_exactly_a_second_finding_table() {
+        assert_eq!(headroom_gap(1_000, 800, 200), None);
+    }
+
+    #[test]
+    fn names_a_database_already_larger_than_its_declared_storage() {
+        assert!(headroom_gap(1_000, 1_200, 0).is_some());
     }
 }
