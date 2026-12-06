@@ -6,7 +6,7 @@ use vauban_composition::contract::{
 };
 use vauban_policy::domain::{
     ArtefactFacts, AuthoredRule, Finding, Policy, Provenance, Rule, Severity, UnevaluableReason,
-    Verdict, VerdictKey,
+    Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
 
 const NOW: OffsetDateTime = datetime!(2026-12-05 12:00 UTC);
@@ -54,6 +54,9 @@ fn finding(component: &str, severity: Severity) -> Finding {
 
 fn clean_facts() -> ArtefactFacts {
     ArtefactFacts {
+        artefact: "sha256:aaaa".to_owned(),
+        repository: "team/app".to_owned(),
+        waivers: vec![],
         composition: CompositionQuality::Complete,
         findings: vec![],
         occurrences: vec![],
@@ -505,5 +508,63 @@ fn an_undetermined_licence_is_for_the_undetermined_rule_alone_to_judge() {
 fn an_expression_no_rule_can_read_counts_as_undetermined() {
     let verdict =
         only(Rule::UndeterminedLicence).judge(key(), &licensed(expression("MIT OR (")), NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+fn waived_until(expires_at: OffsetDateTime) -> Waiver {
+    Waiver::grant(
+        WaiverRequest {
+            advisory: "CVE-2026-1234".to_owned(),
+            scope: WaiverScope::Artefact {
+                artefact: "sha256:aaaa".to_owned(),
+            },
+            authority: uuid::Uuid::nil(),
+            justification: "Not reachable from the service".to_owned(),
+            expires_at,
+        },
+        NOW - Duration::days(1),
+    )
+    .expect("a justified waiver within the cap")
+}
+
+#[test]
+fn a_waived_finding_no_longer_refuses() {
+    let facts = ArtefactFacts {
+        waivers: vec![waived_until(NOW + Duration::days(7))],
+        ..with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical))
+    };
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn a_finding_whose_waiver_lapsed_refuses_again() {
+    let facts = ArtefactFacts {
+        waivers: vec![waived_until(NOW)],
+        ..with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical))
+    };
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn a_waiver_suppresses_its_advisory_only() {
+    let facts = ArtefactFacts {
+        waivers: vec![waived_until(NOW + Duration::days(7))],
+        ..with_finding(Finding {
+            advisory: "CVE-2026-9999".to_owned(),
+            ..finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical)
+        })
+    };
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
     assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
 }

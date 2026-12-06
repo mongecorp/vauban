@@ -48,6 +48,7 @@ impl<Z: Authorisation, A: Audit> OwnCredentials<'_, Z, A> {
             code,
             artefact: None,
             principal: Some(decision.actor()),
+            waiver: None,
         };
         if let Err(error) = self.audit.record(decision, event).await {
             tracing::error!(%error, code = code.code(), "an event could not be audited");

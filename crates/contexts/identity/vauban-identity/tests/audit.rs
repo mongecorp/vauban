@@ -40,6 +40,7 @@ fn deleted(artefact: Digest) -> AuditEvent {
         code: AuditCode::ManifestDeleted,
         artefact: Some(artefact),
         principal: None,
+        waiver: None,
     }
 }
 
@@ -192,4 +193,31 @@ async fn drops_only_the_partitions_wholly_older_than_the_retention() {
     let kept = partitions(&migration).await;
     assert!(!kept.contains(&"audit_record_2001_01".to_owned()));
     assert!(kept.contains(&month_name(0)));
+}
+
+#[tokio::test]
+async fn a_waiver_event_records_the_waiver_it_is_about() {
+    let pool = audit_writer().await;
+    let resource = repository();
+    let waiver = uuid::Uuid::now_v7();
+    let decision = Decision::permitted(principal(), Action::Waive, resource);
+    PostgresAudit::new(pool.clone())
+        .record(
+            &decision,
+            AuditEvent {
+                code: AuditCode::WaiverGranted,
+                artefact: None,
+                principal: None,
+                waiver: Some(waiver),
+            },
+        )
+        .await
+        .unwrap();
+    let recorded: (String, Option<uuid::Uuid>) =
+        sqlx::query_as("SELECT code, waiver FROM audit_record WHERE repository = $1")
+            .bind(resource.repository_id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(recorded, ("waiver_granted".to_owned(), Some(waiver)));
 }
