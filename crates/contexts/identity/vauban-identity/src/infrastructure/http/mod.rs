@@ -13,6 +13,7 @@ mod second_factor_policy;
 mod second_factor_reset;
 mod second_factors;
 mod session;
+mod session_caller;
 mod session_proof;
 mod sign_up;
 mod tokens;
@@ -46,6 +47,7 @@ pub use session::{
     SecondFactorEnrolmentDueView, SessionAffordances, SessionPrincipal, SessionView, SignIn,
     SignedOutAffordances, SignedOutView,
 };
+pub use session_caller::SessionCaller;
 pub use session_proof::SessionProofBody;
 pub use sign_up::{RequestSignUp, SignUpRequestView, SignUpRequestsView, SwitchSignUp};
 pub use tokens::{
