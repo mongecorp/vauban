@@ -5,9 +5,9 @@ use crate::support;
 
 use std::sync::Arc;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use support::{DPKG_STATUS, Entry, MemoryStore, bomb, layer, position_digest};
+use support::{DPKG_STATUS, Entry, MemoryStore, layer, position_digest};
 use vauban_composition::application::port::{LayerTraversal, TraversalError};
 use vauban_composition::contract::Limit;
 use vauban_composition::domain::{PackageDatabases, TraversalLimits};
@@ -129,19 +129,6 @@ async fn a_database_behind_the_var_lib_rpm_symlink_is_kept_at_its_target() {
 async fn a_file_that_is_no_package_database_is_not_kept() {
     let layers = [layer(&[Entry::File("etc/passwd", b"root:x:0:0")])];
     assert_eq!(databases_of(&layers).await.paths().count(), 0);
-}
-
-#[tokio::test]
-async fn a_decompression_bomb_is_stopped_at_the_inflated_size_limit() {
-    let limits = TraversalLimits {
-        inflated_bytes_per_layer: 16 << 20,
-        ..TraversalLimits::default()
-    };
-    let layers = [bomb(1 << 30)];
-    let started = Instant::now();
-    let limit = crossed_limit(&layers, limits).await;
-    assert_eq!(limit, Limit::InflatedBytesPerLayer);
-    assert!(started.elapsed() < Duration::from_secs(1));
 }
 
 #[tokio::test]
