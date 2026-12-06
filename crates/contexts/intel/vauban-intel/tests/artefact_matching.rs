@@ -1,0 +1,177 @@
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use vauban_composition::contract::{
+    ArtefactCompositions, Component, CompositionQuality, Licence, Occurrence, ReadModelError,
+};
+use vauban_intel::application::port::{
+    FiledRange, Findings, MatchArtefact, MatchingError, RangesByKey,
+};
+use vauban_intel::application::{ArtefactMatching, match_artefact};
+use vauban_intel::domain::{AdvisoryRange, Finding, UpperBound};
+
+const DIGEST: &str = "sha256:aaaa";
+
+struct Composition(Vec<Occurrence>);
+
+impl ArtefactCompositions for Composition {
+    async fn quality(&self, _: &str) -> Result<Option<CompositionQuality>, ReadModelError> {
+        Ok(Some(CompositionQuality::Complete))
+    }
+    async fn occurrences(&self, _: &str) -> Result<Vec<Occurrence>, ReadModelError> {
+        Ok(self.0.clone())
+    }
+    async fn facts_version(&self, _: &str) -> Result<i64, ReadModelError> {
+        Ok(1)
+    }
+}
+
+struct Ranges(Vec<FiledRange>);
+
+impl RangesByKey for Ranges {
+    async fn filed_under(
+        &self,
+        ecosystem: &str,
+        package: &str,
+    ) -> Result<Vec<FiledRange>, MatchingError> {
+        Ok(self
+            .0
+            .iter()
+            .filter(|filed| filed.range.ecosystem == ecosystem && filed.range.package == package)
+            .cloned()
+            .collect())
+    }
+}
+
+#[derive(Default)]
+struct Kept(Mutex<HashMap<String, Vec<Finding>>>);
+
+impl Findings for Kept {
+    async fn replace(&self, digest: &str, findings: &[Finding]) -> Result<(), MatchingError> {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(digest.to_owned(), findings.to_vec());
+        Ok(())
+    }
+}
+
+fn openssl_at(path: &str, version: &str) -> Occurrence {
+    Occurrence {
+        component: Component {
+            purl: format!("pkg:deb/debian/openssl@{version}?distro=debian-12"),
+            purl_type: "deb".to_owned(),
+            namespace: Some("debian".to_owned()),
+            name: "openssl".to_owned(),
+            version: version.to_owned(),
+            licence: Licence::Undetermined,
+        },
+        path: path.to_owned(),
+        layer: "sha256:1111".to_owned(),
+    }
+}
+
+fn filed(advisory_id: &str, fixed: &str) -> FiledRange {
+    FiledRange {
+        feed: "Debian".to_owned(),
+        advisory_id: advisory_id.to_owned(),
+        severity: Some("HIGH".to_owned()),
+        range: AdvisoryRange {
+            ecosystem: "Debian:12".to_owned(),
+            package: "openssl".to_owned(),
+            introduced: "0".to_owned(),
+            upper: UpperBound::Fixed(fixed.to_owned()),
+        },
+    }
+}
+
+async fn findings_of(occurrences: Vec<Occurrence>, ranges: Vec<FiledRange>) -> Vec<Finding> {
+    let kept = Kept::default();
+    match_artefact(&Composition(occurrences), &Ranges(ranges), &kept, DIGEST)
+        .await
+        .expect("matching runs");
+    kept.0.lock().unwrap().remove(DIGEST).unwrap_or_default()
+}
+
+#[tokio::test]
+async fn a_finding_names_the_advisory_component_path_feed_severity_and_fix() {
+    let findings = findings_of(
+        vec![openssl_at("/var/lib/dpkg/status", "3.0.9-1")],
+        vec![filed("DSA-5532-1", "3.0.11-1~deb12u1")],
+    )
+    .await;
+    assert_eq!(
+        findings,
+        vec![Finding {
+            artefact_digest: DIGEST.to_owned(),
+            component_purl: "pkg:deb/debian/openssl@3.0.9-1?distro=debian-12".to_owned(),
+            path: "/var/lib/dpkg/status".to_owned(),
+            feed: "Debian".to_owned(),
+            advisory_id: "DSA-5532-1".to_owned(),
+            severity: Some("HIGH".to_owned()),
+            fixed_version: Some("3.0.11-1~deb12u1".to_owned()),
+        }]
+    );
+}
+
+#[tokio::test]
+async fn a_component_past_the_fix_has_no_finding() {
+    let findings = findings_of(
+        vec![openssl_at("/var/lib/dpkg/status", "3.0.11-1~deb12u1")],
+        vec![filed("DSA-5532-1", "3.0.11-1~deb12u1")],
+    )
+    .await;
+    assert_eq!(findings, vec![]);
+}
+
+#[tokio::test]
+async fn the_same_inputs_give_the_same_findings_in_the_same_order() {
+    let occurrences = vec![
+        openssl_at("/b/status", "3.0.9-1"),
+        openssl_at("/a/status", "3.0.9-1"),
+    ];
+    let ranges = vec![filed("DSA-2", "3.0.11-1"), filed("DSA-1", "3.0.11-1")];
+    let reversed_occurrences = occurrences.iter().rev().cloned().collect();
+    let reversed_ranges = ranges.iter().rev().cloned().collect();
+    assert_eq!(
+        findings_of(occurrences, ranges).await,
+        findings_of(reversed_occurrences, reversed_ranges).await
+    );
+}
+
+#[tokio::test]
+async fn matching_an_artefact_again_replaces_its_findings() {
+    let kept = Kept::default();
+    let composition = Composition(vec![openssl_at("/var/lib/dpkg/status", "3.0.9-1")]);
+    match_artefact(
+        &composition,
+        &Ranges(vec![filed("DSA-1", "3.0.11-1")]),
+        &kept,
+        DIGEST,
+    )
+    .await
+    .unwrap();
+    match_artefact(&composition, &Ranges(vec![]), &kept, DIGEST)
+        .await
+        .unwrap();
+    assert_eq!(kept.0.lock().unwrap().get(DIGEST), Some(&vec![]));
+}
+
+#[tokio::test]
+async fn a_distribution_package_whose_purl_names_no_release_has_no_finding() {
+    let mut without_release = openssl_at("/var/lib/dpkg/status", "3.0.9-1");
+    without_release.component.purl = "pkg:deb/debian/openssl@3.0.9-1?arch=amd64".to_owned();
+    let findings = findings_of(vec![without_release], vec![filed("DSA-1", "3.0.11-1")]).await;
+    assert_eq!(findings, vec![]);
+}
+
+#[tokio::test]
+async fn matching_composed_over_its_ports_answers_the_in_port() {
+    let matching = ArtefactMatching {
+        compositions: Composition(vec![openssl_at("/var/lib/dpkg/status", "3.0.9-1")]),
+        ranges: Ranges(vec![filed("DSA-1", "3.0.11-1")]),
+        findings: Kept::default(),
+    };
+    matching.match_artefact(DIGEST).await.unwrap();
+    assert_eq!(matching.findings.0.lock().unwrap()[DIGEST].len(), 1);
+}

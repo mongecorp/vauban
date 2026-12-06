@@ -122,11 +122,12 @@ async fn keep(
     let document: serde_json::Value =
         serde_json::from_slice(&advisory.document).map_err(unavailable)?;
     let changed = sqlx::query_scalar!(
-        "INSERT INTO advisory (feed, id, modified, aliases, document, changed_in_set)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        "INSERT INTO advisory (feed, id, modified, aliases, document, changed_in_set, severity)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT (feed, id) DO UPDATE
            SET modified = EXCLUDED.modified, aliases = EXCLUDED.aliases,
-               document = EXCLUDED.document, changed_in_set = EXCLUDED.changed_in_set
+               document = EXCLUDED.document, changed_in_set = EXCLUDED.changed_in_set,
+               severity = EXCLUDED.severity
            WHERE advisory.modified < EXCLUDED.modified
          RETURNING id",
         feed,
@@ -135,6 +136,7 @@ async fn keep(
         &advisory.aliases,
         document,
         set,
+        advisory.severity,
     )
     .fetch_optional(&mut **transaction)
     .await

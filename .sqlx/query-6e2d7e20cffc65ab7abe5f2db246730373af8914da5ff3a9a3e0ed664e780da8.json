@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM finding WHERE artefact_digest = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6e2d7e20cffc65ab7abe5f2db246730373af8914da5ff3a9a3e0ed664e780da8"
+}
