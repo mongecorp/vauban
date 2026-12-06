@@ -96,24 +96,50 @@ impl Worker {
         self
     }
 
-    /// Delivers events for as long as the process runs, backing off while the outbox is unreachable.
-    pub async fn run(&self) {
+    /// Delivers events until `stopping` completes, backing off while the outbox is unreachable. A
+    /// delivery stopped mid-handler is released, so another worker takes it at once.
+    pub async fn run_until(&self, stopping: impl Future<Output = ()>) {
+        tokio::pin!(stopping);
         let mut backoff = FIRST_BACKOFF;
         loop {
-            match self.deliver_next().await {
-                Ok(Some(_)) => backoff = FIRST_BACKOFF,
+            let next = tokio::select! {
+                () = &mut stopping => return,
+                next = self.claim_next() => next,
+            };
+            let pause = match next {
                 Ok(None) => {
                     backoff = FIRST_BACKOFF;
-                    tokio::time::sleep(IDLE_POLL).await;
+                    IDLE_POLL
                 }
-                Err(error) => {
-                    self.unreachable.fetch_add(1, Ordering::Relaxed);
-                    tracing::warn!(%error, retry_in = ?backoff, "the outbox cannot be reached");
-                    tokio::time::sleep(backoff).await;
-                    backoff = (backoff * 2).min(LONGEST_BACKOFF);
+                Ok(Some(claimed)) => {
+                    let delivered = tokio::select! {
+                        () = &mut stopping => return self.release(&claimed).await,
+                        delivered = self.deliver_traced(&claimed) => delivered,
+                    };
+                    match delivered {
+                        Ok(_) => {
+                            backoff = FIRST_BACKOFF;
+                            continue;
+                        }
+                        Err(error) => self.back_off(error, &mut backoff),
+                    }
                 }
+                Err(error) => self.back_off(error, &mut backoff),
+            };
+            tokio::select! {
+                () = &mut stopping => return,
+                () = tokio::time::sleep(pause) => {}
             }
         }
+    }
+
+    /// Counts and logs an unreachable outbox, and returns how long to wait before trying again.
+    fn back_off(&self, error: OutboxError, backoff: &mut Duration) -> Duration {
+        self.unreachable.fetch_add(1, Ordering::Relaxed);
+        tracing::warn!(%error, retry_in = ?*backoff, "the outbox cannot be reached");
+        let pause = *backoff;
+        *backoff = (*backoff * 2).min(LONGEST_BACKOFF);
+        pause
     }
 
     /// How often delivery found the outbox unreachable, for Prometheus.
@@ -129,10 +155,18 @@ impl Worker {
 
     /// Delivers the next due event to one of its subscribers, if there is one.
     pub async fn deliver_next(&self) -> Result<Option<Delivered>, OutboxError> {
-        self.open_deliveries().await?;
-        let Some(claimed) = self.claim().await? else {
+        let Some(claimed) = self.claim_next().await? else {
             return Ok(None);
         };
+        self.deliver_traced(&claimed).await.map(Some)
+    }
+
+    async fn claim_next(&self) -> Result<Option<Claimed>, OutboxError> {
+        self.open_deliveries().await?;
+        self.claim().await
+    }
+
+    async fn deliver_traced(&self, claimed: &Claimed) -> Result<Delivered, OutboxError> {
         let span = tracing::info_span!(
             "delivery",
             topic = %claimed.topic,
@@ -141,9 +175,25 @@ impl Worker {
             attempt = claimed.attempts,
             outcome = tracing::field::Empty,
         );
-        let delivered = self.deliver(&claimed).instrument(span.clone()).await?;
+        let delivered = self.deliver(claimed).instrument(span.clone()).await?;
         span.record("outcome", tracing::field::debug(delivered));
-        Ok(Some(delivered))
+        Ok(delivered)
+    }
+
+    /// Gives a claimed delivery back, its attempt uncounted and due now: consumers are idempotent.
+    async fn release(&self, claimed: &Claimed) {
+        let released = sqlx::query!(
+            "UPDATE outbox_delivery SET attempts = attempts - 1, available_at = now()
+             WHERE event_id = $1 AND subscriber = $2 AND attempts = $3",
+            claimed.event_id,
+            claimed.subscriber,
+            claimed.attempts,
+        )
+        .execute(&self.pool)
+        .await;
+        if let Err(error) = released {
+            tracing::warn!(%error, "a stopped delivery could not be released; it waits out its lease");
+        }
     }
 
     async fn deliver(&self, claimed: &Claimed) -> Result<Delivered, OutboxError> {
