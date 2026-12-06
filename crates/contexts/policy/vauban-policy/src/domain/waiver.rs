@@ -17,6 +17,8 @@ pub enum WaiverScope {
 pub struct WaiverRequest {
     pub advisory: String,
     pub scope: WaiverScope,
+    /// The repository whose authority grants it, and later revokes or lapses it.
+    pub authority: Uuid,
     pub justification: String,
     pub expires_at: OffsetDateTime,
 }
@@ -28,6 +30,7 @@ pub struct Waiver {
     pub id: Uuid,
     pub advisory: String,
     pub scope: WaiverScope,
+    pub authority: Uuid,
     pub justification: String,
     pub granted_at: OffsetDateTime,
     pub expires_at: OffsetDateTime,
@@ -44,25 +47,25 @@ pub enum InvalidWaiver {
 }
 
 impl Waiver {
-    /// Refuses a waiver without a justification, or expiring past `cap` from `now`.
-    pub fn grant(
-        request: WaiverRequest,
-        now: OffsetDateTime,
-        cap: Duration,
-    ) -> Result<Self, InvalidWaiver> {
+    /// The longest a waiver may last: no document gives a value yet.
+    pub const LONGEST: Duration = Duration::days(90);
+
+    /// Refuses a waiver without a justification, or expiring past [`Self::LONGEST`] from `now`.
+    pub fn grant(request: WaiverRequest, now: OffsetDateTime) -> Result<Self, InvalidWaiver> {
         if request.justification.trim().is_empty() {
             return Err(InvalidWaiver::Unjustified);
         }
         if request.expires_at <= now {
             return Err(InvalidWaiver::AlreadyExpired);
         }
-        if request.expires_at > now + cap {
+        if request.expires_at > now + Self::LONGEST {
             return Err(InvalidWaiver::BeyondCap);
         }
         Ok(Self {
             id: Uuid::now_v7(),
             advisory: request.advisory,
             scope: request.scope,
+            authority: request.authority,
             justification: request.justification,
             granted_at: now,
             expires_at: request.expires_at,

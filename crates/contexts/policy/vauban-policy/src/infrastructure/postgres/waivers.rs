@@ -25,6 +25,7 @@ struct WaiverRow {
     artefact: Option<String>,
     repository: Option<String>,
     component: Option<String>,
+    authority: Uuid,
     justification: String,
     granted_at: OffsetDateTime,
     expires_at: OffsetDateTime,
@@ -43,15 +44,16 @@ impl Waivers for PostgresWaivers {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         sqlx::query!(
             "INSERT INTO waiver
-               (id, advisory, scope, artefact, repository, component, justification,
-                granted_by, granted_at, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+               (id, advisory, scope, artefact, repository, component, authority,
+                justification, granted_by, granted_at, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
             waiver.id,
             waiver.advisory,
             scope,
             artefact,
             repository,
             component,
+            waiver.authority,
             waiver.justification,
             granted_by.as_uuid(),
             waiver.granted_at,
@@ -93,7 +95,7 @@ impl Waivers for PostgresWaivers {
     async fn live(&self, now: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
         let rows = sqlx::query_as!(
             WaiverRow,
-            "SELECT id, advisory, scope, artefact, repository, component, justification,
+            "SELECT id, advisory, scope, artefact, repository, component, authority, justification,
                     granted_at, expires_at
              FROM waiver
              WHERE revoked_at IS NULL AND lapsed_at IS NULL AND expires_at > $1
@@ -112,7 +114,7 @@ impl Waivers for PostgresWaivers {
             WaiverRow,
             "UPDATE waiver SET lapsed_at = $1
              WHERE revoked_at IS NULL AND lapsed_at IS NULL AND expires_at <= $1
-             RETURNING id, advisory, scope, artefact, repository, component, justification,
+             RETURNING id, advisory, scope, artefact, repository, component, authority, justification,
                        granted_at, expires_at",
             now,
         )
@@ -134,7 +136,7 @@ impl Waivers for PostgresWaivers {
         let horizon = now + window;
         let rows = sqlx::query_as!(
             WaiverRow,
-            "SELECT id, advisory, scope, artefact, repository, component, justification,
+            "SELECT id, advisory, scope, artefact, repository, component, authority, justification,
                     granted_at, expires_at
              FROM waiver
              WHERE revoked_at IS NULL AND lapsed_at IS NULL
@@ -202,6 +204,7 @@ fn waiver_of(row: WaiverRow) -> Result<Waiver, WaiversError> {
         id: row.id,
         advisory: row.advisory,
         scope,
+        authority: row.authority,
         justification: row.justification,
         granted_at: row.granted_at,
         expires_at: row.expires_at,
