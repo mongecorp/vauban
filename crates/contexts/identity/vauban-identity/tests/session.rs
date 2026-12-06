@@ -13,11 +13,12 @@ use vauban_identity::application::{
     bootstrap_principal, close_ended_sessions, forget_quiet_attempts,
 };
 use vauban_identity::domain::{Password, SessionLifetime};
-use vauban_identity::infrastructure::http::{self, SessionApi, TrustedProxies};
+use vauban_identity::infrastructure::http::{self, SessionApi, SessionCaller, TrustedProxies};
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
     PostgresPrincipals, PostgresSessions, PostgresSignInThrottle,
 };
+use vauban_identity_contract::{Caller, PrincipalId, Sessions};
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const PASSWORD: &str = "correct horse battery staple";
@@ -747,4 +748,74 @@ async fn refuses_an_unsafe_request_that_says_twice_where_it_came_from() {
     let answer = send(&install, request).await;
 
     assert_eq!(answer.status, StatusCode::FORBIDDEN);
+}
+
+fn session_caller(install: &Install) -> SessionCaller<PostgresSessions> {
+    SessionCaller::new(
+        PostgresSessions::new(install.pool.clone()),
+        SessionLifetime::default(),
+    )
+}
+
+async fn caller_of(install: &Install, cookie_header: &str) -> Option<Caller> {
+    session_caller(install)
+        .caller(cookie_header)
+        .await
+        .expect("identity is available")
+}
+
+#[tokio::test]
+async fn another_context_learns_the_session_s_principal_as_the_caller() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let (cookie, answer) = sign_in(&install, &name).await;
+    let principal: uuid::Uuid = answer.body["principal"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+
+    let caller = caller_of(&install, &format!("theme=dark; {cookie}")).await;
+
+    assert_eq!(
+        caller,
+        Some(Caller::unscoped(PrincipalId::from_uuid(principal)))
+    );
+}
+
+#[tokio::test]
+async fn a_cookie_header_without_the_session_names_no_caller() {
+    let install = install().await;
+
+    assert_eq!(caller_of(&install, "theme=dark").await, None);
+}
+
+#[tokio::test]
+async fn a_session_idle_past_its_limit_names_no_caller() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let (cookie, _) = sign_in(&install, &name).await;
+    age_session(&install, &cookie, "9 hours", "9 hours").await;
+
+    assert_eq!(caller_of(&install, &cookie).await, None);
+}
+
+#[tokio::test]
+async fn naming_the_caller_restarts_the_session_s_idle_limit_as_any_use_does() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let (cookie, _) = sign_in(&install, &name).await;
+    age_session(&install, &cookie, "7 hours", "7 hours").await;
+
+    caller_of(&install, &cookie).await;
+
+    let last_seen_now: bool = sqlx::query_scalar(
+        "SELECT last_seen_at > now() - interval '1 minute' FROM session
+         WHERE principal_id = (SELECT id FROM principal WHERE name = $1)",
+    )
+    .bind(&name)
+    .fetch_one(&install.pool)
+    .await
+    .unwrap();
+    assert!(last_seen_now);
 }
