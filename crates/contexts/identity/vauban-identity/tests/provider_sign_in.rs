@@ -17,24 +17,25 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_identity::application::{
-    IdentityStoreError, LocalAuthorisation, SecondFactorPolicy, bootstrap_principal,
-    close_ended_provider_sign_ins,
+    IdentityStoreError, LocalAuthorisation, RepositoryDirectory, SecondFactorPolicy,
+    bootstrap_principal, close_ended_provider_sign_ins,
 };
 use vauban_identity::domain::{Password, SessionLifetime, TotpKeyring};
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::http::{
-    self, ProviderSignInApi, SecondFactorsApi, SessionApi, TrustedProxies,
+    self, ProviderSignInApi, SecondFactorsApi, SessionApi, TokensApi, TrustedProxies,
 };
 use vauban_identity::infrastructure::openid_provider::OpenIdProvider;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
     PostgresGrants, PostgresPasskeyCeremonies, PostgresPasskeys, PostgresPrincipals,
     PostgresProviderPrincipals, PostgresProviderSignIns, PostgresRecoveryCodes, PostgresSessions,
-    PostgresSignInThrottle, PostgresTotpFactors,
+    PostgresSignInThrottle, PostgresTokens, PostgresTotpFactors,
 };
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const AUDIT_WRITER: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
+const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 const REDIRECT_URI: &str = "https://vauban.example/api/session/provider/callback";
 const PASSWORD: &str = "correct horse battery staple";
 const TOTP_KEY: &str = "new=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI";
@@ -148,14 +149,37 @@ async fn install_against(provider: FakeProvider, configured: Configured) -> Inst
                 .expect("a valid public URL"),
         ),
     );
+    let tokens = TokensApi::new(
+        PostgresSessions::new(pool.clone()),
+        SessionLifetime::default(),
+        PostgresPrincipals::new(pool.clone()),
+        PostgresTokens::new(pool.clone()),
+        LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+        PostgresAudit::new(audit.clone()),
+        NoRepositories,
+    );
     Install {
         app: http::router(session)
             .merge(http::provider_sign_in_router(sign_in))
-            .merge(http::second_factors_router(second_factors)),
+            .merge(http::second_factors_router(second_factors))
+            .merge(http::tokens_router(tokens)),
         pool,
         audit,
         provider,
         name,
+    }
+}
+
+/// No repository is declared: a token in these specs is scoped to everything.
+struct NoRepositories;
+
+impl RepositoryDirectory for NoRepositories {
+    async fn id_of(&self, _: &str) -> Result<Option<uuid::Uuid>, IdentityStoreError> {
+        Ok(None)
+    }
+
+    async fn name_of(&self, _: uuid::Uuid) -> Result<Option<String>, IdentityStoreError> {
+        Ok(None)
     }
 }
 
@@ -238,9 +262,11 @@ fn query_of(url: &str) -> std::collections::HashMap<String, String> {
 }
 
 async fn depart(install: &Install) -> Departure {
-    let request = Request::get("/api/session/provider")
-        .body(Body::empty())
-        .unwrap();
+    depart_from(install, "/api/session/provider").await
+}
+
+async fn depart_from(install: &Install, uri: &str) -> Departure {
+    let request = Request::get(uri).body(Body::empty()).unwrap();
     let answer = send(install, request).await;
     let Some(authorisation_url) = answer.location.clone() else {
         panic!("a redirect to the provider, not {}", answer.text);
@@ -1207,4 +1233,77 @@ async fn a_provider_principal_cannot_issue_recovery_codes() {
     .await;
 
     assert_second_factors_at_provider(&answer);
+}
+
+// A provider principal proves its session afresh at the provider (SAD VADR-035).
+
+async fn mint_token(install: &Install, cookie: &str) -> Answer {
+    let request = Request::post("/api/tokens")
+        .header("sec-fetch-site", "same-origin")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::COOKIE, cookie)
+        .body(Body::from(
+            json!({ "name": a_name_of_its_own(), "expiresInDays": 30 }).to_string(),
+        ))
+        .unwrap();
+    send(install, request).await
+}
+
+async fn age_proof(install: &Install, minutes: u32) {
+    let migration = connect("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
+    sqlx::query(
+        "UPDATE vauban.session SET second_step_at = now() - make_interval(mins => $2)
+         WHERE principal_id = (SELECT id FROM vauban.principal WHERE name = $1)",
+    )
+    .bind(&install.name)
+    .bind(i32::try_from(minutes).unwrap())
+    .execute(&migration)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_departure_to_prove_the_session_asks_the_provider_to_sign_the_person_in_again() {
+    let install = install().await;
+
+    let departure = depart_from(&install, "/api/session/provider?prompt=login").await;
+
+    assert_eq!(query_of(&departure.authorisation_url)["prompt"], "login");
+}
+
+#[tokio::test]
+async fn a_plain_departure_lets_the_provider_remember_the_person() {
+    let install = install().await;
+
+    let departure = depart(&install).await;
+
+    assert!(!query_of(&departure.authorisation_url).contains_key("prompt"));
+}
+
+#[tokio::test]
+async fn a_provider_sign_in_starts_the_session_fresh() {
+    let install = install().await;
+    let cookie = provider_session(&install).await;
+
+    let minted = mint_token(&install, &cookie).await;
+
+    assert_eq!(minted.status, StatusCode::CREATED, "{}", minted.text);
+}
+
+#[tokio::test]
+async fn a_stale_provider_session_is_offered_a_new_sign_in_at_the_provider_alone() {
+    let install = install().await;
+    let cookie = provider_session(&install).await;
+    age_proof(&install, 6).await;
+
+    let refused = mint_token(&install, &cookie).await;
+
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.text);
+    assert_eq!(
+        refused.body["affordances"],
+        json!({ "proveWithProvider": {
+            "method": "GET",
+            "href": "/api/session/provider?prompt=login"
+        } })
+    );
 }
