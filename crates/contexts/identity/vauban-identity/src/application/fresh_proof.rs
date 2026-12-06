@@ -67,7 +67,7 @@ impl<F: TotpFactors, P: Passkeys, T: SignInThrottle> FreshProofCheck<'_, F, P, T
             return Ok(());
         }
         if session
-            .second_step_age
+            .proven_age
             .is_some_and(|age| age < SECOND_STEP_FRESHNESS)
         {
             return Ok(());
@@ -134,6 +134,6 @@ pub async fn prove_with_passkey(
         return Err(SecondStepError::Refused);
     }
     throttle.forgive(&key).await?;
-    sessions.mark_second_step(proven_session).await?;
+    sessions.mark_proven(proven_session).await?;
     Ok(())
 }
