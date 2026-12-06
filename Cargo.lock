@@ -4669,6 +4669,7 @@ dependencies = [
  "vauban-registry",
  "vauban-storage",
  "vauban-telemetry",
+ "zip",
  "zstd",
 ]
 
