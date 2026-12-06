@@ -14,8 +14,8 @@ use support::{
 };
 use vauban_composition::application::port::{CompositionRecords, ExtractComposition};
 use vauban_composition::contract::{
-    ArtefactCompositions, COMPONENTS_EXTRACTED, COMPOSITION_UNDETERMINED, CompositionQuality,
-    UnknownReason,
+    ArtefactCompositions, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED, COMPOSITION_UNDETERMINED,
+    CompositionQuality, UnknownReason,
 };
 use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
 use vauban_composition::infrastructure::{
@@ -236,6 +236,34 @@ async fn an_unknown_composition_publishes_composition_undetermined_with_its_reas
         published(&pool, COMPONENTS_EXTRACTED, &pushed.digest)
             .await
             .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_complete_composition_publishes_composition_recorded() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    deliver(&pushed, &pool).await;
+    assert_eq!(
+        published(&pool, COMPOSITION_RECORDED, &pushed.digest).await,
+        [serde_json::json!({
+            "repository": "library/debian",
+            "digest": pushed.digest,
+            "facts_version": 1,
+        })]
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_composition_publishes_composition_recorded_too() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File("hello", b"\x7fELF")])]);
+    deliver(&pushed, &pool).await;
+    assert_eq!(
+        published(&pool, COMPOSITION_RECORDED, &pushed.digest)
+            .await
+            .len(),
+        1
     );
 }
 
