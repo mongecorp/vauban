@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO outbox_delivery\n                 (event_id, subscriber, topic, attempts, available_at, parked_at, failure)\n             SELECT o.id, s.subscriber, o.topic, o.attempts, o.available_at, o.parked_at, o.failure\n             FROM outbox o\n             JOIN unnest($1::text[], $2::text[]) AS s(topic, subscriber) ON s.topic = o.topic\n             WHERE NOT EXISTS (\n                 SELECT 1 FROM outbox_delivery d\n                 WHERE d.event_id = o.id AND d.subscriber = s.subscriber\n             )\n             ON CONFLICT (event_id, subscriber) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a853adc987703ed4d7ca00572fb427cb41f2976090d8e72350ceff32ab7dfff2"
+}
