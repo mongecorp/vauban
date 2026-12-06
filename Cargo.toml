@@ -29,6 +29,7 @@ vauban-identity-contract  = { path = "crates/contexts/identity/vauban-identity-c
 vauban-api                = { path = "crates/adapters/vauban-api" }
 vauban-federation         = { path = "crates/adapters/vauban-federation" }
 vauban-outbox             = { path = "crates/shared/vauban-outbox" }
+vauban-preflight          = { path = "crates/shared/vauban-preflight" }
 vauban-telemetry          = { path = "crates/shared/vauban-telemetry" }
 vauban-tls                = { path = "crates/shared/vauban-tls" }
 
