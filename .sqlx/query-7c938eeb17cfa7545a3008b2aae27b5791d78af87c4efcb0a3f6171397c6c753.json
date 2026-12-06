@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority\n         FROM denial WHERE ref = $1",
+  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,\n                repository, artefact_digest, advisory_set_version, severity, fixed_version\n         FROM denial WHERE ref = $1",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,61 @@
             "name": "authority"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "repository",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "repository"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "artefact_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "artefact_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "advisory_set_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "advisory_set_version"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "fixed_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "fixed_version"
+          }
+        }
       }
     ],
     "parameters": {
@@ -93,8 +148,13 @@
       true,
       true,
       true,
+      true,
+      true,
+      true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "08d7930f8c91c83e8d4d63ed2217bf5b394c66d904d4411a2de559adcf053ec5"
+  "hash": "7c938eeb17cfa7545a3008b2aae27b5791d78af87c4efcb0a3f6171397c6c753"
 }

@@ -3,7 +3,7 @@ use time::{Duration, OffsetDateTime};
 use vauban_composition::contract::{CompositionQuality, Licence, Occurrence};
 
 use super::{
-    ArtefactFacts, AuthoredRule, Denial, Finding, Policy, Rule, UnevaluableReason, Verdict,
+    ArtefactFacts, AuthoredRule, Denial, Finding, Judged, Policy, Rule, UnevaluableReason, Verdict,
     VerdictKey,
 };
 
@@ -15,12 +15,18 @@ impl Policy {
             .iter()
             .find_map(|rule| cause(&rule.rule, facts, now).map(|cause| (rule, cause)))
         {
+            let judged = Judged {
+                repository: key.repository.clone(),
+                artefact: key.artefact_digest.clone(),
+                advisory_set: key.advisory_set_version,
+            };
             return Verdict::NonCompliant {
                 key,
-                denial: Denial {
+                denial: Box::new(Denial {
                     authority: Some(facts.authority),
+                    judged: Some(judged),
                     ..denial_naming(fired, cause)
-                },
+                }),
             };
         }
         if matches!(facts.composition, CompositionQuality::Unknown { .. }) {
@@ -47,6 +53,8 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
             advisory: Some(finding.advisory.clone()),
             component: Some(finding.component.clone()),
             path: Some(finding.path.clone()),
+            severity: Some(finding.severity),
+            fixed_version: finding.fixed_version.clone(),
             ..denial
         },
         Cause::Occurrence(occurrence) => Denial {

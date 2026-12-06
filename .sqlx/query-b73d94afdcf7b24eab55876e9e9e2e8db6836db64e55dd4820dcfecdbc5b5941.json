@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO denial\n                   (ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,\n                    repository, artefact_digest, advisory_set_version, severity, fixed_version)\n                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)\n                 ON CONFLICT (ref) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b73d94afdcf7b24eab55876e9e9e2e8db6836db64e55dd4820dcfecdbc5b5941"
+}

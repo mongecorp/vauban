@@ -6,9 +6,13 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
-use vauban_policy::application::port::{DenialAccess, DenialAccessError, Denials, DenialsError};
-use vauban_policy::domain::Denial;
+use vauban_policy::application::port::{
+    DenialAccess, DenialAccessError, Denials, DenialsError, VerdictCache, VerdictCacheError,
+    VerdictKeys, VerdictKeysError,
+};
+use vauban_policy::domain::{Denial, DenialRef, Judged, Severity, Verdict, VerdictKey};
 use vauban_policy::infrastructure::http::{DenialsApi, denials_router};
+use vauban_storage::contract::Digest;
 
 const SESSION: &str = "vauban_session=a-live-session";
 
@@ -23,6 +27,64 @@ fn kept() -> Denial {
             "alice".to_owned(),
             datetime!(2026-12-01 09:00 UTC),
         )
+    }
+}
+
+const ARTEFACT: &str = "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e";
+
+/// A denial kept with what it was judged on: an artefact in `team/app`, at advisory set 7.
+fn judged() -> Denial {
+    Denial {
+        reference: DenialRef::from_kept("dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6".to_owned()),
+        judged: Some(Judged {
+            repository: "team/app".to_owned(),
+            artefact: ARTEFACT.to_owned(),
+            advisory_set: 7,
+        }),
+        severity: Some(Severity::Critical),
+        fixed_version: Some("3.0.2".to_owned()),
+        ..kept()
+    }
+}
+
+/// The artefact's verdict as it stands now, under advisory set `advisory_set`.
+#[derive(Clone)]
+struct Current {
+    advisory_set: i64,
+    verdict: Option<fn(VerdictKey) -> Verdict>,
+}
+
+fn unjudged() -> Current {
+    Current {
+        advisory_set: 7,
+        verdict: None,
+    }
+}
+
+impl VerdictKeys for Current {
+    async fn current(
+        &self,
+        repository: &str,
+        digest: &Digest,
+    ) -> Result<VerdictKey, VerdictKeysError> {
+        Ok(VerdictKey {
+            repository: repository.to_owned(),
+            artefact_digest: digest.to_string(),
+            artefact_facts_version: 1,
+            policy_version: 1,
+            advisory_set_version: self.advisory_set,
+            waiver_set_version: 1,
+        })
+    }
+}
+
+impl VerdictCache for Current {
+    async fn find(&self, key: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
+        Ok(self.verdict.map(|verdict| verdict(key.clone())))
+    }
+
+    async fn keep(&self, _: &Verdict) -> Result<(), VerdictCacheError> {
+        Ok(())
     }
 }
 
@@ -77,7 +139,25 @@ async fn get(
     reference: &str,
     cookie: Option<&str>,
 ) -> (StatusCode, serde_json::Value) {
-    let router = denials_router(DenialsApi::new(Kept(denial), access, Session));
+    judged_now(denial, unjudged(), access, reference, cookie).await
+}
+
+/// The status and JSON body `GET /api/denials/{reference}` answers while the artefact's verdict is
+/// `current`.
+async fn judged_now(
+    denial: Denial,
+    current: Current,
+    access: &'static Readers,
+    reference: &str,
+    cookie: Option<&str>,
+) -> (StatusCode, serde_json::Value) {
+    let router = denials_router(DenialsApi::new(
+        Kept(denial),
+        access,
+        current.clone(),
+        current,
+        Session,
+    ));
     let mut request = Request::get(format!("/api/denials/{reference}"));
     if let Some(cookie) = cookie {
         request = request.header("cookie", cookie);
@@ -135,6 +215,104 @@ async fn a_reader_gets_the_rule_the_finding_and_who_set_the_rule() {
 }
 
 #[tokio::test]
+async fn a_reader_gets_what_the_denial_was_judged_on_the_severity_and_the_fix() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(
+        (
+            &body["repository"],
+            &body["artefact"],
+            &body["advisorySet"],
+            &body["severity"],
+            &body["fixedVersion"],
+        ),
+        (
+            &serde_json::json!("team/app"),
+            &serde_json::json!(ARTEFACT),
+            &serde_json::json!(7),
+            &serde_json::json!("critical"),
+            &serde_json::json!("3.0.2"),
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_denial_stands_while_the_artefact_s_current_verdict_is_still_it() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let current = Current {
+        advisory_set: 7,
+        verdict: Some(|key| Verdict::NonCompliant {
+            key,
+            denial: Box::new(judged()),
+        }),
+    };
+    let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body["standing"], serde_json::json!({ "state": "stands" }));
+}
+
+#[tokio::test]
+async fn a_denial_is_superseded_once_the_artefact_s_current_verdict_has_changed() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let current = Current {
+        advisory_set: 8,
+        verdict: Some(|key| Verdict::Compliant { key }),
+    };
+    let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(
+        body["standing"],
+        serde_json::json!({
+            "state": "superseded",
+            "current": { "verdict": "compliant", "advisorySet": 8 },
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_denial_superseded_by_another_refusal_links_the_one_now_in_force() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let current = Current {
+        advisory_set: 8,
+        verdict: Some(|key| Verdict::NonCompliant {
+            key,
+            denial: Box::new(kept()),
+        }),
+    };
+    let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body["standing"]["current"]["verdict"], "non-compliant");
+    assert!(
+        body["standing"]["current"]["denial"]["href"]
+            .as_str()
+            .is_some_and(|href| href.starts_with("/api/denials/dn_") && !href.ends_with(&reference))
+    );
+}
+
+#[tokio::test]
+async fn a_denial_not_yet_judged_again_is_superseded_by_no_verdict() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = judged_now(denial, unjudged(), readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(
+        body["standing"],
+        serde_json::json!({
+            "state": "superseded",
+            "current": { "verdict": "unjudged", "advisorySet": 7 },
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_denial_kept_before_it_named_its_artefact_has_no_standing() {
+    let denial = kept();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body.get("standing"), None);
+}
+
+#[tokio::test]
 async fn the_caller_is_who_the_session_names() {
     let denial = kept();
     let reference = denial.reference.as_str().to_owned();
@@ -175,7 +353,13 @@ impl Denials for Unreadable {
 
 #[tokio::test]
 async fn denials_that_cannot_be_read_answer_service_unavailable() {
-    let router = denials_router(DenialsApi::new(Unreadable, readers(true), Session));
+    let router = denials_router(DenialsApi::new(
+        Unreadable,
+        readers(true),
+        unjudged(),
+        unjudged(),
+        Session,
+    ));
     let response = router
         .oneshot(
             Request::get("/api/denials/dn_any")

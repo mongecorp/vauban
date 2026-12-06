@@ -4,8 +4,8 @@ use vauban_composition::contract::{
     Component, CompositionQuality, Licence, Occurrence, UnknownReason,
 };
 use vauban_policy::domain::{
-    ArtefactFacts, AuthoredRule, Finding, Policy, Provenance, Rule, Severity, UnevaluableReason,
-    Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
+    ArtefactFacts, AuthoredRule, Finding, Judged, Policy, Provenance, Rule, Severity,
+    UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
 
 const NOW: OffsetDateTime = datetime!(2026-12-05 12:00 UTC);
@@ -658,4 +658,46 @@ fn a_denial_names_the_authority_of_the_repository_it_was_made_in() {
         panic!("an unsigned artefact is refused by a rule requiring a signature");
     };
     assert_eq!(denial.authority, Some(AUTHORITY));
+}
+
+#[test]
+fn a_denial_names_the_repository_the_artefact_and_the_advisory_set_it_was_judged_on() {
+    let facts = ArtefactFacts {
+        is_signature_verified: false,
+        ..clean_facts()
+    };
+    let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        panic!("an unsigned artefact is refused by a rule requiring a signature");
+    };
+    assert_eq!(
+        denial.judged,
+        Some(Judged {
+            repository: key().repository,
+            artefact: key().artefact_digest,
+            advisory_set: key().advisory_set_version,
+        })
+    );
+}
+
+#[test]
+fn a_denial_names_the_severity_and_the_fix_of_the_finding_behind_it() {
+    let facts = ArtefactFacts {
+        findings: vec![Finding {
+            fixed_version: Some("3.0.2".to_owned()),
+            ..finding("pkg:deb/debian/openssl@3.0.1", Severity::High)
+        }],
+        ..clean_facts()
+    };
+    let verdict = only(Rule::FixAvailable {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        panic!("a fixable high finding is refused by a rule refusing fixable highs");
+    };
+    assert_eq!(
+        (denial.severity, denial.fixed_version),
+        (Some(Severity::High), Some("3.0.2".to_owned()))
+    );
 }

@@ -109,7 +109,7 @@ async fn refuses_a_pull_whose_cached_verdict_is_non_compliant_naming_the_rule_an
     let denial = denial();
     let cache = Cache::holding(Verdict::NonCompliant {
         key: key(),
-        denial: denial.clone(),
+        denial: Box::new(denial.clone()),
     });
     let PullDecision::Refuse(refusal) = pull(Keys::Resolved, &cache).await else {
         panic!("a non-compliant verdict refuses the pull");
@@ -132,7 +132,7 @@ async fn refuses_a_pull_whose_cached_verdict_is_non_compliant_naming_the_rule_an
 async fn a_refusal_names_who_set_the_rule_and_when() {
     let cache = Cache::holding(Verdict::NonCompliant {
         key: key(),
-        denial: denial(),
+        denial: Box::new(denial()),
     });
     let PullDecision::Refuse(refusal) = pull(Keys::Resolved, &cache).await else {
         panic!("a non-compliant verdict refuses the pull");
@@ -210,12 +210,12 @@ async fn every_unevaluated_pull_is_counted() {
 async fn a_refusal_names_the_finding_behind_it() {
     let cache = Cache::holding(Verdict::NonCompliant {
         key: key(),
-        denial: Denial {
+        denial: Box::new(Denial {
             advisory: Some("CVE-2026-1234".to_owned()),
             component: Some("pkg:deb/debian/openssl@3.0.1".to_owned()),
             path: Some("/var/lib/dpkg/status".to_owned()),
             ..denial()
-        },
+        }),
     });
     let PullDecision::Refuse(refusal) = pull(Keys::Resolved, &cache).await else {
         panic!("a non-compliant verdict refuses the pull");
