@@ -124,7 +124,9 @@ Written to be understood on first read, by someone who knows the domain and not 
 `just` is the only entry point; `web/` is a pnpm workspace beneath it. Never invoke a build
 tool directly when a recipe wraps it — CI runs the recipes, so anything else proves nothing.
 
-- `just` — lint + test, the loop. `just ci` — every gate, in CI's order, before pushing.
+- `just` — lint + test, the loop. `just ci` — every gate, in CI's order, before pushing. The
+  images are gated apart: `just candidates` builds and pushes them, then `web-check`s the SPA's;
+  it needs the registry, so CI runs it on every ready pull request and before `publish` on `main`.
 - `just up` / `just down` — PostgreSQL + Garage (S3), migrated. `just serve` — watch mode.
 - `just api-spec` after touching a handler, `just check-sql` after touching a query — both are
   gates that fail on drift, so regenerate in the same commit.

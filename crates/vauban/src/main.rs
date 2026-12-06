@@ -8,6 +8,11 @@ use clap::Parser;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::signal::unix::{SignalKind, signal};
+use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
+use vauban_composition::infrastructure::{
+    ArtefactIngestedHandler, PostgresCompositionRecords, StoredImageManifests,
+    StoredLayerTraversal, TemporaryRpmSqlite,
+};
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
     appoint_install_administrator, bootstrap_principal, close_ended_passkey_ceremonies,
@@ -24,7 +29,7 @@ use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAU
 use vauban_identity::infrastructure::http::{
     self as session, EnrolmentApi, InvitationsApi, PROVIDER_SIGN_IN_CALLBACK, PasskeySignInApi,
     ProviderSignInApi, RecoveryApi, RegistryTokenApi, SecondFactorPolicyApi, SecondFactorResetApi,
-    SecondFactorsApi, SessionApi, SignUpApi, TokensApi, TrustedProxies,
+    SecondFactorsApi, SessionApi, SessionProofApi, SignUpApi, TokensApi, TrustedProxies,
 };
 use vauban_identity::infrastructure::openid_provider::OpenIdProvider;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
@@ -38,8 +43,10 @@ use vauban_identity::infrastructure::postgres::{
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
 use vauban_outbox::Worker;
+use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
 use vauban_registry::application::{apply_retention, declare_repositories};
+use vauban_registry::contract::ARTEFACT_INGESTED;
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::http::{self as oci, Oci};
@@ -50,7 +57,7 @@ use vauban_storage::domain::collect_garbage;
 use vauban_storage::infrastructure::blob_ledger::PostgresBlobLedger;
 use vauban_storage::infrastructure::custody::Custody;
 use vauban_storage::infrastructure::read_cache::{ReadCache, ReadCacheSettings};
-use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings};
+use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings, Unreachable};
 use vauban_telemetry::Sample;
 
 /// How long a delivery holds its event before another `work` replica may take it.
@@ -77,6 +84,8 @@ enum Cmd {
         listen: SocketAddr,
         #[command(flatten)]
         durable: DurableSettings,
+        #[command(flatten)]
+        extraction: ExtractionSettings,
     },
     /// CronJob: feed sync, garbage collection, retention.
     Maintain {
@@ -92,11 +101,13 @@ enum Cmd {
         #[command(flatten)]
         totp: TotpSettings,
     },
-    /// Helm hook Job: forward-only migrations.
+    /// Helm hook Job: a preflight naming every unmet prerequisite, then forward-only migrations.
     Migrate {
         /// Connect as the migration role — the only one holding DDL.
         #[arg(long, env = "VAUBAN_MIGRATION_DATABASE_URL")]
         database_url: String,
+        #[command(flatten)]
+        store: StoreSettings,
     },
     /// Write the OpenAPI document to stdout.
     DumpOpenapi,
@@ -303,11 +314,52 @@ struct AuditSettings {
 /// Months of partitions prepared ahead, so a write never finds its month missing.
 const AUDIT_MONTHS_AHEAD: i32 = 2;
 
+/// SAD §8.3 T1's hard limits on reading an image's layers; each unset one keeps its default.
+#[derive(clap::Args)]
+struct ExtractionSettings {
+    #[arg(long, env = "VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER")]
+    extraction_inflated_bytes_per_layer: Option<u64>,
+    #[arg(long, env = "VAUBAN_EXTRACTION_ENTRIES")]
+    extraction_entries: Option<usize>,
+    #[arg(long, env = "VAUBAN_EXTRACTION_PATH_DEPTH")]
+    extraction_path_depth: Option<usize>,
+    #[arg(long, env = "VAUBAN_EXTRACTION_PACKAGE_DATABASE_BYTES")]
+    extraction_package_database_bytes: Option<u64>,
+    #[arg(long, env = "VAUBAN_EXTRACTION_DURATION_SECONDS")]
+    extraction_duration_seconds: Option<u64>,
+}
+
+impl ExtractionSettings {
+    fn limits(&self) -> TraversalLimits {
+        let default = TraversalLimits::default();
+        TraversalLimits {
+            inflated_bytes_per_layer: self
+                .extraction_inflated_bytes_per_layer
+                .unwrap_or(default.inflated_bytes_per_layer),
+            entries: self.extraction_entries.unwrap_or(default.entries),
+            path_depth: self.extraction_path_depth.unwrap_or(default.path_depth),
+            package_database_bytes: self
+                .extraction_package_database_bytes
+                .unwrap_or(default.package_database_bytes),
+            duration: self
+                .extraction_duration_seconds
+                .map_or(default.duration, Duration::from_secs),
+        }
+    }
+}
+
 /// Where custody lives: the database that counts references, and the S3 durable store.
 #[derive(clap::Args)]
 struct DurableSettings {
     #[arg(long, env = "DATABASE_URL")]
     database_url: Option<String>,
+    #[command(flatten)]
+    store: StoreSettings,
+}
+
+/// The S3 durable store.
+#[derive(clap::Args)]
+struct StoreSettings {
     #[arg(long, env = "VAUBAN_S3_ENDPOINT")]
     s3_endpoint: Option<String>,
     #[arg(long, env = "VAUBAN_S3_REGION")]
@@ -327,12 +379,33 @@ impl DurableSettings {
     }
 
     fn store(self) -> Result<S3BlobStore, String> {
+        self.store.store()
+    }
+}
+
+impl StoreSettings {
+    fn is_named(&self) -> bool {
+        [
+            &self.s3_endpoint,
+            &self.s3_region,
+            &self.s3_bucket,
+            &self.s3_access_key_id,
+            &self.s3_secret_access_key,
+        ]
+        .iter()
+        .any(|setting| setting.is_some())
+    }
+
+    fn store(self) -> Result<S3BlobStore, String> {
         Ok(S3BlobStore::connect(S3Settings {
-            endpoint: required(self.s3_endpoint, "VAUBAN_S3_ENDPOINT")?,
-            region: required(self.s3_region, "VAUBAN_S3_REGION")?,
-            bucket: required(self.s3_bucket, "VAUBAN_S3_BUCKET")?,
-            access_key_id: required(self.s3_access_key_id, "VAUBAN_S3_ACCESS_KEY_ID")?,
-            secret_access_key: required(self.s3_secret_access_key, "VAUBAN_S3_SECRET_ACCESS_KEY")?,
+            endpoint: store_setting(self.s3_endpoint, "VAUBAN_S3_ENDPOINT")?,
+            region: store_setting(self.s3_region, "VAUBAN_S3_REGION")?,
+            bucket: store_setting(self.s3_bucket, "VAUBAN_S3_BUCKET")?,
+            access_key_id: store_setting(self.s3_access_key_id, "VAUBAN_S3_ACCESS_KEY_ID")?,
+            secret_access_key: store_setting(
+                self.s3_secret_access_key,
+                "VAUBAN_S3_SECRET_ACCESS_KEY",
+            )?,
         }))
     }
 }
@@ -345,7 +418,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             registry,
             identity,
         } => serve(listen, *registry, identity).await,
-        Cmd::Work { listen, durable } => work(listen, durable).await,
+        Cmd::Work {
+            listen,
+            durable,
+            extraction,
+        } => work(listen, durable, extraction).await,
         Cmd::Maintain {
             durable,
             gc_grace_seconds,
@@ -359,7 +436,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             apply_repository_retention(&durable, &audit).await?;
             maintain(durable, Duration::from_secs(gc_grace_seconds)).await
         }
-        Cmd::Migrate { database_url } => migrate(&database_url).await,
+        Cmd::Migrate {
+            database_url,
+            store,
+        } => migrate(&database_url, store).await,
         Cmd::DumpOpenapi => dump_openapi(),
     }
 }
@@ -414,9 +494,16 @@ fn termination() -> impl Future<Output = ()> {
 async fn work(
     listen: SocketAddr,
     durable: DurableSettings,
+    extraction: ExtractionSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
-    let worker = Worker::new(pool.clone(), DELIVERY_LEASE);
+    let composer = composer(
+        Arc::new(durable.store()?),
+        pool.clone(),
+        extraction.limits(),
+    );
+    let worker = Worker::new(pool.clone(), DELIVERY_LEASE)
+        .handle(ARTEFACT_INGESTED, ArtefactIngestedHandler::new(composer));
     let backlog = Arc::new(Mutex::new(vauban_outbox::backlog(&pool).await?.samples()));
     let listener = tokio::net::TcpListener::bind(listen).await?;
     let stopping = termination();
@@ -433,6 +520,24 @@ async fn work(
         () = stopping => {}
     }
     Ok(())
+}
+
+/// Composition's reaction to an ingested artefact: its layers, read from the durable store.
+fn composer(
+    store: Arc<S3BlobStore>,
+    pool: PgPool,
+    limits: TraversalLimits,
+) -> Composer<
+    StoredImageManifests<S3BlobStore>,
+    Extractor<StoredLayerTraversal<S3BlobStore>, TemporaryRpmSqlite>,
+    PostgresCompositionRecords,
+> {
+    let traversal = StoredLayerTraversal::new(store.clone(), limits);
+    Composer::new(
+        StoredImageManifests::new(store),
+        Extractor::new(traversal, TemporaryRpmSqlite),
+        PostgresCompositionRecords::new(pool),
+    )
 }
 
 async fn observe_backlog(
@@ -579,17 +684,6 @@ async fn web_session(
             .map(str::parse::<PasskeyRelyingParty>)
             .transpose()
     };
-    let tokens = TokensApi::new(
-        PostgresSessions::new(pool.clone()),
-        lifetime,
-        PostgresPrincipals::new(pool.clone()),
-        PostgresTokens::new(pool.clone()),
-        CachedAuthorisation::new(
-            LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
-            DEFAULT_LIFETIME,
-        ),
-        DeclaredRepositories(PostgresRepositories::new(pool.clone())),
-    );
     let session_api = SessionApi::new(
         principals,
         PostgresSessions::new(pool.clone()),
@@ -606,10 +700,10 @@ async fn web_session(
     );
     let Some(url) = audit_url else {
         println!(
-            "vauban serve: invitations, sign-up, second factors, their policy and their reset, and \
-             the identity provider are off until VAUBAN_AUDIT_DATABASE_URL is set"
+            "vauban serve: tokens, invitations, sign-up, second factors, their policy and their \
+             reset, and the identity provider are off until VAUBAN_AUDIT_DATABASE_URL is set"
         );
-        return Ok(session::router(session_api).merge(session::tokens_router(tokens)));
+        return Ok(session::router(session_api));
     };
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(url).await?);
     let authorisation = || {
@@ -626,6 +720,27 @@ async fn web_session(
         )
         .await?;
     }
+    let tokens = TokensApi::new(
+        PostgresSessions::new(pool.clone()),
+        lifetime,
+        PostgresPrincipals::new(pool.clone()),
+        PostgresTokens::new(pool.clone()),
+        authorisation(),
+        audit.clone(),
+        DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+    );
+    let session_proof = SessionProofApi::new(
+        PostgresSessions::new(pool.clone()),
+        lifetime,
+        PostgresPrincipals::new(pool.clone()),
+        passwords.clone(),
+        PostgresTotpFactors::new(pool.clone()),
+        keyring.clone(),
+        PostgresSignInThrottle::new(pool.clone()),
+        authorisation(),
+        audit.clone(),
+        settings.trusted_proxies.clone(),
+    );
     let session_api =
         session_api.following_second_factor_policy(PostgresSecondFactorPolicy::new(pool.clone()));
     let provider_sign_in = settings
@@ -745,6 +860,7 @@ async fn web_session(
     .checking_breaches(corpus());
     let routes = session::router(session_api.offering_sign_up(PostgresSignUps::new(pool.clone())))
         .merge(session::tokens_router(tokens))
+        .merge(session::session_proof_router(session_proof))
         .merge(session::invitations_router(invitations))
         .merge(session::sign_up_router(sign_up))
         .merge(session::second_factors_router(second_factors))
@@ -785,6 +901,10 @@ impl RepositoryDirectory for DeclaredRepositories {
 
 fn directory_error(error: RepositoriesError) -> IdentityStoreError {
     IdentityStoreError(error.to_string())
+}
+
+fn store_setting(value: Option<String>, name: &str) -> Result<String, String> {
+    value.ok_or_else(|| format!("{name} must be set with the rest of the durable store"))
 }
 
 fn required(value: Option<String>, name: &str) -> Result<String, String> {
@@ -904,16 +1024,53 @@ async fn keep_audit_partitions(settings: &AuditSettings) -> Result<(), Box<dyn s
     Ok(())
 }
 
-async fn migrate(database_url: &str) -> Result<(), Box<dyn std::error::Error>> {
+async fn migrate(
+    database_url: &str,
+    store: StoreSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
     let pool = PgPoolOptions::new()
         .max_connections(1)
         .connect(database_url)
         .await?;
+    let mut gaps = database_gaps(&mut *pool.acquire().await?, REQUIRED_ROLES).await?;
+    gaps.extend(store_gap(store).await);
+    if !gaps.is_empty() {
+        eprint!("vauban migrate: {}", Unmet(gaps));
+        return Err("the install's prerequisites are not met; nothing was migrated".into());
+    }
 
     sqlx::migrate!("../../migrations").run(&pool).await?;
     println!("vauban migrate: schema up to date");
 
     Ok(())
+}
+
+/// The durable store's gap, when one is named: a setting left unset, the bucket, or the endpoint.
+async fn store_gap(store: StoreSettings) -> Option<Gap> {
+    if !store.is_named() {
+        return None;
+    }
+    let bucket = store.s3_bucket.clone().unwrap_or_default();
+    let reached = match store.store() {
+        Ok(store) => store.reach().await,
+        Err(unset) => {
+            return Some(Gap {
+                prerequisite: "the durable store's settings".to_owned(),
+                remedy: unset,
+            });
+        }
+    };
+    match reached {
+        Ok(()) => None,
+        Err(Unreachable::BucketMissing) => Some(Gap {
+            prerequisite: format!("the durable store's bucket {bucket}"),
+            remedy: format!("create {bucket}, or name an existing bucket in VAUBAN_S3_BUCKET"),
+        }),
+        Err(Unreachable::Unavailable(reason)) => Some(Gap {
+            prerequisite: "a reachable durable store".to_owned(),
+            remedy: reason.to_string(),
+        }),
+    }
 }
 
 fn dump_openapi() -> Result<(), Box<dyn std::error::Error>> {

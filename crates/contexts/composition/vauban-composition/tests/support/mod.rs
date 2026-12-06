@@ -15,6 +15,7 @@ pub const DPKG_STATUS: &str = "var/lib/dpkg/status";
 
 pub enum Entry<'a> {
     File(&'a str, &'a [u8]),
+    Executable(&'a str, &'a [u8]),
     Directory(&'a str),
     Symlink(&'a str, &'a str),
 }
@@ -27,6 +28,16 @@ pub fn layer(entries: &[Entry]) -> Vec<u8> {
             Entry::File(path, contents) => {
                 header.set_size(contents.len() as u64);
                 header.set_mode(0o644);
+                header.set_entry_type(tar::EntryType::Regular);
+                set_raw_path(&mut header, path);
+                header.set_cksum();
+                builder
+                    .append(&header, *contents)
+                    .expect("appending to memory");
+            }
+            Entry::Executable(path, contents) => {
+                header.set_size(contents.len() as u64);
+                header.set_mode(0o755);
                 header.set_entry_type(tar::EntryType::Regular);
                 set_raw_path(&mut header, path);
                 header.set_cksum();
@@ -121,12 +132,58 @@ impl MemoryStore {
         (store, vec![digest])
     }
 
+    /// Holds `bytes` under a digest no other test uses, as a pushed manifest would be.
+    pub fn hold_manifest(&self, bytes: Vec<u8>) -> Digest {
+        let digest: Digest = format!(
+            "sha256:{}{}",
+            uuid::Uuid::now_v7().simple(),
+            uuid::Uuid::now_v7().simple()
+        )
+        .parse()
+        .expect("a valid digest");
+        let mut blobs = self.blobs.lock().expect("an unpoisoned store");
+        blobs.insert(digest.clone(), Stocked::Bytes(bytes));
+        digest
+    }
+
     fn stock(&self, stocked: Stocked) -> Digest {
         let mut blobs = self.blobs.lock().expect("an unpoisoned store");
         let digest = position_digest(blobs.len());
         blobs.insert(digest.clone(), stocked);
         digest
     }
+}
+
+pub const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
+pub const IMAGE_INDEX: &str = "application/vnd.oci.image.index.v1+json";
+
+pub fn image_manifest(layers: &[Digest]) -> Vec<u8> {
+    manifest("application/vnd.oci.image.config.v1+json", layers)
+}
+
+/// An OCI manifest whose config names what it is: an image, or any other artefact.
+pub fn manifest(config_media_type: &str, layers: &[Digest]) -> Vec<u8> {
+    let layers: Vec<serde_json::Value> = layers
+        .iter()
+        .map(|digest| {
+            serde_json::json!({
+                "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+                "digest": digest.to_string(),
+                "size": 1,
+            })
+        })
+        .collect();
+    serde_json::to_vec(&serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": IMAGE_MANIFEST,
+        "config": {
+            "mediaType": config_media_type,
+            "digest": position_digest(999).to_string(),
+            "size": 1,
+        },
+        "layers": layers,
+    }))
+    .expect("a JSON manifest")
 }
 
 pub fn position_digest(position: usize) -> Digest {
@@ -179,4 +236,87 @@ impl BlobStore for MemoryStore {
         blobs.remove(digest);
         Ok(())
     }
+}
+
+/// A little-endian ELF64 executable holding `sections`, each named in a section-name table.
+pub fn elf(sections: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut names = vec![0u8];
+    let mut name_offsets = Vec::new();
+    for (name, _) in sections.iter().chain([(".shstrtab", &[][..])].iter()) {
+        name_offsets.push(names.len() as u32);
+        names.extend_from_slice(name.as_bytes());
+        names.push(0);
+    }
+    let mut body = Vec::new();
+    let mut placed = Vec::new();
+    for (_, contents) in sections {
+        placed.push((64 + body.len() as u64, contents.len() as u64));
+        body.extend_from_slice(contents);
+    }
+    placed.push((64 + body.len() as u64, names.len() as u64));
+    body.extend_from_slice(&names);
+    let section_headers_at = 64 + body.len() as u64;
+    let count = sections.len() as u16 + 2;
+    let mut binary = Vec::new();
+    binary.extend_from_slice(b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0");
+    binary.extend_from_slice(&2u16.to_le_bytes());
+    binary.extend_from_slice(&62u16.to_le_bytes());
+    binary.extend_from_slice(&1u32.to_le_bytes());
+    binary.extend_from_slice(&0u64.to_le_bytes());
+    binary.extend_from_slice(&0u64.to_le_bytes());
+    binary.extend_from_slice(&section_headers_at.to_le_bytes());
+    binary.extend_from_slice(&0u32.to_le_bytes());
+    binary.extend_from_slice(&64u16.to_le_bytes());
+    binary.extend_from_slice(&0u16.to_le_bytes());
+    binary.extend_from_slice(&0u16.to_le_bytes());
+    binary.extend_from_slice(&64u16.to_le_bytes());
+    binary.extend_from_slice(&count.to_le_bytes());
+    binary.extend_from_slice(&(count - 1).to_le_bytes());
+    binary.extend_from_slice(&body);
+    binary.extend_from_slice(&[0u8; 64]);
+    for (index, (offset, size)) in placed.iter().enumerate() {
+        let kind: u32 = if index == placed.len() - 1 { 3 } else { 1 };
+        binary.extend_from_slice(&name_offsets[index].to_le_bytes());
+        binary.extend_from_slice(&kind.to_le_bytes());
+        binary.extend_from_slice(&0u64.to_le_bytes());
+        binary.extend_from_slice(&0u64.to_le_bytes());
+        binary.extend_from_slice(&offset.to_le_bytes());
+        binary.extend_from_slice(&size.to_le_bytes());
+        binary.extend_from_slice(&0u32.to_le_bytes());
+        binary.extend_from_slice(&0u32.to_le_bytes());
+        binary.extend_from_slice(&1u64.to_le_bytes());
+        binary.extend_from_slice(&0u64.to_le_bytes());
+    }
+    binary
+}
+
+/// Go 1.18+'s `.go.buildinfo`: the magic, inline strings, the toolchain and the module info.
+pub fn go_build_info(go_version: &str, module_info: &str) -> Vec<u8> {
+    const START: [u8; 16] = *b"\x30\x77\xaf\x0c\x92\x74\x08\x02\x41\xe1\xc1\x07\xe6\xd6\x18\xe6";
+    const END: [u8; 16] = *b"\xf9\x32\x43\x31\x86\x18\x20\x72\x00\x82\x42\x10\x41\x16\xd8\xf2";
+    let mut section = b"\xff Go buildinf:".to_vec();
+    section.extend_from_slice(&[8, 2]);
+    section.resize(32, 0);
+    let mut framed = START.to_vec();
+    framed.extend_from_slice(module_info.as_bytes());
+    framed.extend_from_slice(&END);
+    for text in [go_version.as_bytes(), framed.as_slice()] {
+        let mut length = text.len();
+        while length >= 0x80 {
+            section.push((length as u8 & 0x7f) | 0x80);
+            length >>= 7;
+        }
+        section.push(length as u8);
+        section.extend_from_slice(text);
+    }
+    section
+}
+
+/// `cargo auditable`'s `.dep-v0`: the dependency tree as zlib-compressed JSON.
+pub fn rust_audit_data(json: &str) -> Vec<u8> {
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), Compression::best());
+    encoder
+        .write_all(json.as_bytes())
+        .expect("writing to memory");
+    encoder.finish().expect("finishing the zlib stream")
 }

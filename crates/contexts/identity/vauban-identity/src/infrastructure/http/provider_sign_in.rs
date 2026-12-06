@@ -4,7 +4,7 @@ use axum::extract::{Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
-use utoipa::IntoParams;
+use utoipa::{IntoParams, ToSchema};
 use vauban_identity_contract::{Audit, Authorisation};
 
 use super::session::problem_type;
@@ -22,6 +22,20 @@ pub const CALLBACK: &str = "/api/session/provider/callback";
 const COOKIE: &str = "__Host-vauban_provider_sign_in";
 
 type Shared<I, P, R, S, X, Z, A> = State<Arc<ProviderSignInApi<I, P, R, S, X, Z, A>>>;
+
+/// How the browser leaves for the provider.
+#[derive(Deserialize, IntoParams)]
+pub struct DepartureQuery {
+    /// `login` asks the provider to sign the person in again, to prove the session afresh.
+    #[param(inline)]
+    prompt: Option<Prompt>,
+}
+
+#[derive(Deserialize, ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Prompt {
+    Login,
+}
 
 /// What the provider sends the browser back with.
 #[derive(Deserialize, IntoParams)]
@@ -76,6 +90,7 @@ fn see_other(location: &str, cookies: impl IntoIterator<Item = HeaderValue>) -> 
     get,
     path = PATH,
     tag = "session",
+    params(DepartureQuery),
     responses(
         (status = 303, description = "To the provider's authorisation endpoint, with PKCE, a state and a nonce; \
          or, refused, to the login screen with the problem type",
@@ -85,8 +100,12 @@ fn see_other(location: &str, cookies: impl IntoIterator<Item = HeaderValue>) -> 
 )]
 pub async fn depart<I: IdentityProvider, P, R: ProviderSignIns, S, X, Z, A>(
     State(api): Shared<I, P, R, S, X, Z, A>,
+    Query(departure): Query<DepartureQuery>,
 ) -> Response {
-    match application::begin_provider_sign_in(&api.provider, &api.sign_ins).await {
+    let is_reauthentication = departure.prompt == Some(Prompt::Login);
+    match application::begin_provider_sign_in(&api.provider, &api.sign_ins, is_reauthentication)
+        .await
+    {
         Ok((sign_in, url)) => see_other(&url, [state_cookie(&sign_in.state)]),
         Err(error) => refused(&error),
     }
