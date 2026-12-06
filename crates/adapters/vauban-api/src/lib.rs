@@ -237,6 +237,7 @@ mod tests {
                 help: "An example.",
                 kind: vauban_telemetry::Kind::Counter,
                 value: 2.0,
+                labels: Vec::new(),
             }]
         };
         let response = metrics(read)

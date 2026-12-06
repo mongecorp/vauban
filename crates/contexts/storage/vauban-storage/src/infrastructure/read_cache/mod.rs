@@ -71,6 +71,7 @@ impl ReadCacheStatistics {
             help,
             kind: Kind::Counter,
             value: value as f64,
+            labels: Vec::new(),
         };
         vec![
             counter(
@@ -98,6 +99,7 @@ impl ReadCacheStatistics {
                 help: "1 when repeated failures disabled the read cache until restart.",
                 kind: Kind::Gauge,
                 value: f64::from(u8::from(self.is_disabled)),
+                labels: Vec::new(),
             },
         ]
     }

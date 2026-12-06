@@ -14,5 +14,6 @@ pub async fn feed_age(
         help: "Seconds since the least recently refreshed advisory feed last synced.",
         kind: Kind::Gauge,
         value: (now - refreshed).as_seconds_f64(),
+        labels: Vec::new(),
     }))
 }

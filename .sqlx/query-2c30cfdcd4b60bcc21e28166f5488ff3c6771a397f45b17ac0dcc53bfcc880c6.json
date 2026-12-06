@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE outbox_delivery SET delivered_at = now()\n             WHERE event_id = $1 AND subscriber = $2 AND attempts = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2c30cfdcd4b60bcc21e28166f5488ff3c6771a397f45b17ac0dcc53bfcc880c6"
+}

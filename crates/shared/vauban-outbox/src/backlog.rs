@@ -1,14 +1,16 @@
-//! What waits in the outbox: the signal `work` scales on and the age that is alerted.
+//! What waits in the outbox for each subscriber: the signal `work` scales on and the age that is
+//! alerted.
 
 use std::time::Duration;
 
 use sqlx::PgExecutor;
-use vauban_telemetry::{Kind, Sample};
+use vauban_telemetry::{Kind, Label, Sample};
 
 use crate::OutboxError;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Backlog {
+    pub subscriber: &'static str,
     pub depth: i64,
     pub oldest_age: Duration,
     pub parked: i64,
@@ -21,6 +23,7 @@ impl Backlog {
             help,
             kind: Kind::Gauge,
             value,
+            labels: vec![(Label::Subscriber, self.subscriber)],
         };
         vec![
             gauge(
@@ -42,17 +45,32 @@ impl Backlog {
     }
 }
 
-pub async fn backlog(executor: impl PgExecutor<'_>) -> Result<Backlog, OutboxError> {
+/// What waits for `subscriber` among the events of its `topics`: those it has no delivery of yet,
+/// parked apart, whether its own delivery or a previous release parked them.
+pub async fn backlog(
+    executor: impl PgExecutor<'_>,
+    subscriber: &'static str,
+    topics: &[String],
+) -> Result<Backlog, OutboxError> {
     let read = sqlx::query!(
-        r#"SELECT
+        r#"WITH waiting AS (
+             SELECT o.enqueued_at, coalesce(d.parked_at, o.parked_at) AS parked_at
+             FROM outbox o
+             LEFT JOIN outbox_delivery d ON d.event_id = o.id AND d.subscriber = $1
+             WHERE o.topic = ANY($2) AND d.delivered_at IS NULL
+           )
+           SELECT
              count(*) FILTER (WHERE parked_at IS NULL) AS "depth!",
              coalesce(extract(epoch FROM now() - min(enqueued_at) FILTER (WHERE parked_at IS NULL)), 0)::float8 AS "oldest_age_seconds!",
              count(*) FILTER (WHERE parked_at IS NOT NULL) AS "parked!"
-           FROM outbox"#
+           FROM waiting"#,
+        subscriber,
+        topics,
     )
     .fetch_one(executor)
     .await?;
     Ok(Backlog {
+        subscriber,
         depth: read.depth,
         oldest_age: Duration::from_secs_f64(read.oldest_age_seconds),
         parked: read.parked,
@@ -64,6 +82,7 @@ mod tests {
     use super::*;
 
     const BACKLOG: Backlog = Backlog {
+        subscriber: "composition",
         depth: 4,
         oldest_age: Duration::from_millis(1500),
         parked: 1,
@@ -87,6 +106,16 @@ mod tests {
         assert_eq!(
             value_of("vauban_outbox_oldest_age_seconds"),
             Some((Kind::Gauge, 1.5))
+        );
+    }
+
+    #[test]
+    fn labels_each_gauge_with_its_subscriber() {
+        assert!(
+            BACKLOG
+                .samples()
+                .iter()
+                .all(|sample| sample.labels == [(Label::Subscriber, "composition")])
         );
     }
 

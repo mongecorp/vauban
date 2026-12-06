@@ -8,6 +8,8 @@ use vauban_outbox::{Delivered, Failure, Handler, Handling, PARKED_AFTER, Worker}
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const LEASE: Duration = Duration::from_secs(60);
 const SHORT_LEASE: Duration = Duration::from_millis(200);
+const SUBSCRIBER: &str = "composition";
+const ANOTHER_SUBSCRIBER: &str = "intel";
 
 async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
@@ -37,11 +39,14 @@ async fn waiting(pool: &PgPool, topic: &str) -> i64 {
 }
 
 async fn make_due(pool: &PgPool, topic: &str) {
-    sqlx::query("UPDATE outbox SET available_at = now() WHERE topic = $1")
-        .bind(topic)
-        .execute(pool)
-        .await
-        .expect("the outbox is writable");
+    sqlx::query(
+        "WITH due AS (UPDATE outbox SET available_at = now() WHERE topic = $1 RETURNING id)
+         UPDATE outbox_delivery SET available_at = now() WHERE event_id IN (SELECT id FROM due)",
+    )
+    .bind(topic)
+    .execute(pool)
+    .await
+    .expect("the outbox is writable");
 }
 
 async fn set_attempts(pool: &PgPool, topic: &str, attempts: i32) {
@@ -95,7 +100,7 @@ async fn delivers_an_event_to_the_handler_of_its_topic() {
     let pool = pool().await;
     let topic = unique_topic();
     let recording = Recording::default();
-    let worker = Worker::new(pool.clone(), LEASE).handle(&topic, recording.clone());
+    let worker = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, recording.clone());
     enqueue(&pool, &topic, json!({ "digest": "sha256:1" })).await;
 
     assert_eq!(
@@ -109,7 +114,8 @@ async fn delivers_an_event_to_the_handler_of_its_topic() {
 async fn a_handled_event_leaves_the_outbox() {
     let pool = pool().await;
     let topic = unique_topic();
-    let worker = Worker::new(pool.clone(), LEASE).handle(&topic, Recording::default());
+    let worker =
+        Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Recording::default());
     enqueue(&pool, &topic, json!({})).await;
 
     worker.deliver_next().await.unwrap();
@@ -120,7 +126,11 @@ async fn a_handled_event_leaves_the_outbox() {
 #[tokio::test]
 async fn leaves_an_event_no_handler_takes_for_its_consumer() {
     let pool = pool().await;
-    let worker = Worker::new(pool.clone(), LEASE).handle(&unique_topic(), Recording::default());
+    let worker = Worker::new(pool.clone(), LEASE).subscribe(
+        &unique_topic(),
+        SUBSCRIBER,
+        Recording::default(),
+    );
     let unhandled = unique_topic();
     enqueue(&pool, &unhandled, json!({})).await;
 
@@ -132,7 +142,7 @@ async fn leaves_an_event_no_handler_takes_for_its_consumer() {
 async fn a_failed_delivery_waits_before_it_is_retried() {
     let pool = pool().await;
     let topic = unique_topic();
-    let worker = Worker::new(pool.clone(), LEASE).handle(&topic, Failing);
+    let worker = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Failing);
     enqueue(&pool, &topic, json!({})).await;
 
     assert_eq!(
@@ -146,9 +156,10 @@ async fn a_failed_delivery_waits_before_it_is_retried() {
 async fn a_failed_delivery_is_retried_once_due() {
     let pool = pool().await;
     let topic = unique_topic();
-    let failing = Worker::new(pool.clone(), LEASE).handle(&topic, Failing);
+    let failing = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Failing);
     let recording = Recording::default();
-    let recovered = Worker::new(pool.clone(), LEASE).handle(&topic, recording.clone());
+    let recovered =
+        Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, recording.clone());
     enqueue(&pool, &topic, json!({ "digest": "sha256:2" })).await;
     failing.deliver_next().await.unwrap();
     make_due(&pool, &topic).await;
@@ -164,7 +175,7 @@ async fn a_failed_delivery_is_retried_once_due() {
 async fn parks_an_event_that_keeps_failing() {
     let pool = pool().await;
     let topic = unique_topic();
-    let worker = Worker::new(pool.clone(), LEASE).handle(&topic, Failing);
+    let worker = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Failing);
     enqueue(&pool, &topic, json!({})).await;
     set_attempts(&pool, &topic, PARKED_AFTER - 1).await;
 
@@ -178,7 +189,7 @@ async fn parks_an_event_that_keeps_failing() {
 async fn never_delivers_a_parked_event_again() {
     let pool = pool().await;
     let topic = unique_topic();
-    let worker = Worker::new(pool.clone(), LEASE).handle(&topic, Failing);
+    let worker = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Failing);
     enqueue(&pool, &topic, json!({})).await;
     set_attempts(&pool, &topic, PARKED_AFTER - 1).await;
     worker.deliver_next().await.unwrap();
@@ -192,8 +203,9 @@ async fn never_delivers_a_parked_event_again() {
 async fn two_workers_never_hold_the_same_event() {
     let pool = pool().await;
     let topic = unique_topic();
-    let holding = Worker::new(pool.clone(), LEASE).handle(&topic, Stalling);
-    let other = Worker::new(pool.clone(), LEASE).handle(&topic, Recording::default());
+    let holding = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Stalling);
+    let other =
+        Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Recording::default());
     enqueue(&pool, &topic, json!({})).await;
     let held = tokio::spawn(async move { holding.deliver_next().await });
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -206,7 +218,7 @@ async fn two_workers_never_hold_the_same_event() {
 async fn abandons_a_delivery_that_outlasts_its_lease() {
     let pool = pool().await;
     let topic = unique_topic();
-    let worker = Worker::new(pool.clone(), SHORT_LEASE).handle(&topic, Stalling);
+    let worker = Worker::new(pool.clone(), SHORT_LEASE).subscribe(&topic, SUBSCRIBER, Stalling);
     enqueue(&pool, &topic, json!({})).await;
 
     assert_eq!(
@@ -219,9 +231,10 @@ async fn abandons_a_delivery_that_outlasts_its_lease() {
 async fn delivers_again_the_event_of_a_worker_that_died_once_its_lease_ends() {
     let pool = pool().await;
     let topic = unique_topic();
-    let dying = Worker::new(pool.clone(), SHORT_LEASE).handle(&topic, Stalling);
+    let dying = Worker::new(pool.clone(), SHORT_LEASE).subscribe(&topic, SUBSCRIBER, Stalling);
     let recording = Recording::default();
-    let survivor = Worker::new(pool.clone(), LEASE).handle(&topic, recording.clone());
+    let survivor =
+        Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, recording.clone());
     enqueue(&pool, &topic, json!({ "digest": "sha256:3" })).await;
     let died = tokio::spawn(async move { dying.deliver_next().await });
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -236,10 +249,144 @@ async fn delivers_again_the_event_of_a_worker_that_died_once_its_lease_ends() {
 }
 
 #[tokio::test]
-#[should_panic(expected = "already has a handler")]
-async fn a_topic_takes_one_handler_and_a_second_registration_fails_at_startup() {
+#[should_panic(expected = "already handles")]
+async fn a_subscriber_takes_one_handler_per_topic_and_a_second_registration_fails_at_startup() {
     let topic = unique_topic();
     let _ = Worker::new(pool().await, LEASE)
-        .handle(&topic, Recording::default())
-        .handle(&topic, Recording::default());
+        .subscribe(&topic, SUBSCRIBER, Recording::default())
+        .subscribe(&topic, SUBSCRIBER, Recording::default());
+}
+
+#[tokio::test]
+async fn each_subscriber_of_a_topic_receives_the_event_once() {
+    let pool = pool().await;
+    let topic = unique_topic();
+    let (first, second) = (Recording::default(), Recording::default());
+    let worker = Worker::new(pool.clone(), LEASE)
+        .subscribe(&topic, SUBSCRIBER, first.clone())
+        .subscribe(&topic, ANOTHER_SUBSCRIBER, second.clone());
+    enqueue(&pool, &topic, json!({ "digest": "sha256:4" })).await;
+
+    let delivered = [
+        worker.deliver_next().await.unwrap(),
+        worker.deliver_next().await.unwrap(),
+        worker.deliver_next().await.unwrap(),
+    ];
+
+    assert_eq!(
+        delivered,
+        [Some(Delivered::Handled), Some(Delivered::Handled), None]
+    );
+    assert_eq!(
+        (first.received(), second.received()),
+        (
+            vec![json!({ "digest": "sha256:4" })],
+            vec![json!({ "digest": "sha256:4" })]
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_parked_subscriber_does_not_hold_back_another() {
+    let pool = pool().await;
+    let topic = unique_topic();
+    let recording = Recording::default();
+    let worker = Worker::new(pool.clone(), LEASE)
+        .subscribe(&topic, SUBSCRIBER, Failing)
+        .subscribe(&topic, ANOTHER_SUBSCRIBER, recording.clone());
+    enqueue(&pool, &topic, json!({ "digest": "sha256:5" })).await;
+    set_attempts(&pool, &topic, PARKED_AFTER - 1).await;
+
+    worker.deliver_next().await.unwrap();
+    worker.deliver_next().await.unwrap();
+
+    assert_eq!(recording.received(), vec![json!({ "digest": "sha256:5" })]);
+}
+
+#[tokio::test]
+async fn the_event_stays_until_every_subscriber_has_it() {
+    let pool = pool().await;
+    let topic = unique_topic();
+    let worker = Worker::new(pool.clone(), LEASE)
+        .subscribe(&topic, SUBSCRIBER, Failing)
+        .subscribe(&topic, ANOTHER_SUBSCRIBER, Recording::default());
+    enqueue(&pool, &topic, json!({})).await;
+
+    worker.deliver_next().await.unwrap();
+    worker.deliver_next().await.unwrap();
+
+    assert_eq!(waiting(&pool, &topic).await, 1);
+}
+
+#[tokio::test]
+async fn the_event_leaves_once_every_subscriber_has_it() {
+    let pool = pool().await;
+    let topic = unique_topic();
+    let worker = Worker::new(pool.clone(), LEASE)
+        .subscribe(&topic, SUBSCRIBER, Recording::default())
+        .subscribe(&topic, ANOTHER_SUBSCRIBER, Recording::default());
+    enqueue(&pool, &topic, json!({})).await;
+
+    worker.deliver_next().await.unwrap();
+    worker.deliver_next().await.unwrap();
+
+    assert_eq!(waiting(&pool, &topic).await, 0);
+}
+
+#[tokio::test]
+async fn an_event_another_worker_removes_while_this_one_opens_its_delivery_stops_nothing() {
+    let pool = pool().await;
+    let topic = unique_topic();
+    let worker =
+        Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Recording::default());
+    enqueue(&pool, &topic, json!({})).await;
+    let mut other_worker = pool.begin().await.expect("a transaction opens");
+    sqlx::query(
+        "INSERT INTO outbox_delivery (event_id, subscriber, topic)
+         SELECT id, $2, topic FROM outbox WHERE topic = $1",
+    )
+    .bind(&topic)
+    .bind(SUBSCRIBER)
+    .execute(&mut *other_worker)
+    .await
+    .expect("the other worker opens the delivery");
+    let opening = tokio::spawn(async move { worker.deliver_next().await.map(|_| ()) });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    sqlx::query("DELETE FROM outbox WHERE topic = $1")
+        .bind(&topic)
+        .execute(&mut *other_worker)
+        .await
+        .expect("the other worker removes the delivered event");
+    other_worker
+        .commit()
+        .await
+        .expect("the other worker commits");
+
+    assert!(matches!(opening.await, Ok(Ok(()))));
+}
+
+#[tokio::test]
+async fn lists_each_subscriber_with_the_topics_it_subscribes_to() {
+    let worker = Worker::new(pool().await, LEASE)
+        .subscribe("artefact.ingested", SUBSCRIBER, Recording::default())
+        .subscribe(
+            "components.extracted",
+            ANOTHER_SUBSCRIBER,
+            Recording::default(),
+        )
+        .subscribe("composition.recorded", SUBSCRIBER, Recording::default());
+
+    assert_eq!(
+        worker.subscribers(),
+        [
+            (
+                SUBSCRIBER,
+                vec![
+                    "artefact.ingested".to_owned(),
+                    "composition.recorded".to_owned()
+                ]
+            ),
+            (ANOTHER_SUBSCRIBER, vec!["components.extracted".to_owned()]),
+        ]
+    );
 }

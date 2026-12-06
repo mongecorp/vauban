@@ -145,8 +145,12 @@ async fn ingest(pool: &PgPool, digest: &Digest) {
 
 async fn due_first(pool: &PgPool, topic: &str, digest: &Digest) {
     sqlx::query(
-        "UPDATE outbox SET available_at = '-infinity'
-         WHERE topic = $1 AND payload->>'digest' = $2 AND attempts = 0",
+        "WITH due AS (
+             UPDATE outbox SET available_at = '-infinity'
+             WHERE topic = $1 AND payload->>'digest' = $2 RETURNING id
+         )
+         UPDATE outbox_delivery SET available_at = '-infinity'
+         WHERE event_id IN (SELECT id FROM due) AND attempts = 0",
     )
     .bind(topic)
     .bind(digest.to_string())
