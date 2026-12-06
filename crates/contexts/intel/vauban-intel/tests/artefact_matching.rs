@@ -154,3 +154,11 @@ async fn matching_an_artefact_again_replaces_its_findings() {
         .unwrap();
     assert_eq!(kept.0.lock().unwrap().get(DIGEST), Some(&vec![]));
 }
+
+#[tokio::test]
+async fn a_distribution_package_whose_purl_names_no_release_has_no_finding() {
+    let mut without_release = openssl_at("/var/lib/dpkg/status", "3.0.9-1");
+    without_release.component.purl = "pkg:deb/debian/openssl@3.0.9-1?arch=amd64".to_owned();
+    let findings = findings_of(vec![without_release], vec![filed("DSA-1", "3.0.11-1")]).await;
+    assert_eq!(findings, vec![]);
+}
