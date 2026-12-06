@@ -21,6 +21,7 @@ impl Backlog {
             help,
             kind: Kind::Gauge,
             value,
+            labels: Vec::new(),
         };
         vec![
             gauge(
