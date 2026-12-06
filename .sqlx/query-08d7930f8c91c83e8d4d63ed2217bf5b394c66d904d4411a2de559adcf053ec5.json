@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority\n             FROM denial WHERE ref = $1",
+  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority\n         FROM denial WHERE ref = $1",
   "describe": {
     "columns": [
       {
@@ -96,5 +96,5 @@
       true
     ]
   },
-  "hash": "d7e19c1596542606f4e3c70d34d9aab7a81d805768a5206c5ca09e9de650eb05"
+  "hash": "08d7930f8c91c83e8d4d63ed2217bf5b394c66d904d4411a2de559adcf053ec5"
 }
