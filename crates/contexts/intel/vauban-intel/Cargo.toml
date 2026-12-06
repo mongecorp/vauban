@@ -16,6 +16,7 @@ sqlx.workspace = true
 thiserror.workspace = true
 time = { version = "0.3", features = ["serde", "parsing", "macros"] }
 tokio = { workspace = true, features = ["fs", "io-util"] }
+vauban-composition.workspace = true
 vauban-ecosystem.workspace = true
 vauban-telemetry.workspace = true
 vauban-tls.workspace = true

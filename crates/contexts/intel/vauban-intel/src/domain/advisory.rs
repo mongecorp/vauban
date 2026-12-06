@@ -29,6 +29,16 @@ pub enum UpperBound {
     Open,
 }
 
+impl UpperBound {
+    /// The version the fix landed in, where the feed states one.
+    pub fn fixed_version(&self) -> Option<&str> {
+        match self {
+            Self::Fixed(version) => Some(version),
+            Self::LastAffected(_) | Self::Open => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("not an OSV record: {0}")]
 pub struct InvalidAdvisory(pub String);
