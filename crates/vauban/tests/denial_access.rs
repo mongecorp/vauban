@@ -63,3 +63,20 @@ async fn a_denial_kept_without_its_authority_is_read_only_by_an_install_administ
         (true, false)
     );
 }
+
+#[tokio::test]
+async fn a_token_scoped_away_from_the_repository_may_not_read_its_denial() {
+    let (grants, authority) = (grants().await, Uuid::now_v7());
+    let reader = holding(&grants, Action::Read, Resource::repository(authority)).await;
+    let scoped_elsewhere = Caller::scoped(
+        reader.principal(),
+        vec![(Resource::repository(Uuid::now_v7()), Action::Read)],
+    );
+    let access = AuthorisedDenialAccess::new(LocalAuthorisation::new(grants));
+    assert!(
+        !access
+            .may_read(&scoped_elsewhere, Some(authority))
+            .await
+            .unwrap()
+    );
+}

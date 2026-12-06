@@ -163,3 +163,37 @@ async fn without_a_session_the_caller_is_anonymous() {
         vec![PrincipalId::ANONYMOUS]
     );
 }
+
+/// Denials that cannot be read at all.
+struct Unreadable;
+
+impl Denials for Unreadable {
+    async fn find(&self, _: &str) -> Result<Option<Denial>, DenialsError> {
+        Err(DenialsError::Unavailable("down".into()))
+    }
+}
+
+#[tokio::test]
+async fn denials_that_cannot_be_read_answer_service_unavailable() {
+    let router = denials_router(DenialsApi::new(Unreadable, readers(true), Session));
+    let response = router
+        .oneshot(
+            Request::get("/api/denials/dn_any")
+                .body(Body::empty())
+                .expect("a request"),
+        )
+        .await
+        .expect("a response");
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[test]
+fn the_api_document_describes_the_denial_route() {
+    let document = vauban_policy::infrastructure::http::openapi();
+    assert!(
+        document
+            .paths
+            .paths
+            .contains_key("/api/denials/{reference}")
+    );
+}
