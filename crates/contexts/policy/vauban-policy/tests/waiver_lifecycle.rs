@@ -8,7 +8,9 @@ use vauban_identity_contract::{
     Outcome, PrincipalId, Resource,
 };
 use vauban_policy::application::port::{Waivers, WaiversError};
-use vauban_policy::application::{WaiverError, grant_waiver, lapse_waivers, revoke_waiver};
+use vauban_policy::application::{
+    WaiverError, expiring_waivers, grant_waiver, lapse_waivers, revoke_waiver,
+};
 use vauban_policy::domain::{Waiver, WaiverRequest, WaiverScope};
 
 const NOW: OffsetDateTime = datetime!(2026-12-06 12:00 UTC);
@@ -79,10 +81,15 @@ impl Waivers for Register {
     }
     async fn expiring_within(
         &self,
-        _: OffsetDateTime,
-        _: Duration,
+        now: OffsetDateTime,
+        within: Duration,
     ) -> Result<Vec<Waiver>, WaiversError> {
-        Ok(vec![])
+        let kept = self.0.lock().unwrap();
+        Ok(kept
+            .iter()
+            .filter(|waiver| waiver.expires_at <= now + within)
+            .cloned()
+            .collect())
     }
 }
 
@@ -200,5 +207,27 @@ async fn a_lapsed_waiver_is_audited_as_the_system_deciding_now() {
     assert_eq!(
         audit.0.lock().unwrap().last(),
         Some(&(PrincipalId::SYSTEM, AuditCode::WaiverExpired, Some(granted)))
+    );
+}
+
+#[tokio::test]
+async fn a_waiver_within_its_notice_of_expiry_is_listed_as_expiring() {
+    let register = Register::default();
+    let granted = grant_waiver(
+        &Deciding(Outcome::Permitted),
+        &Recording::default(),
+        &register,
+        alice(),
+        request(),
+        NOW,
+    )
+    .await
+    .unwrap();
+    let expiring = expiring_waivers(&register, NOW + Duration::days(1))
+        .await
+        .unwrap();
+    assert_eq!(
+        expiring.iter().map(|waiver| waiver.id).collect::<Vec<_>>(),
+        vec![granted]
     );
 }

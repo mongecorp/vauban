@@ -38,6 +38,26 @@ fn granted_until(expires_at: OffsetDateTime) -> Waiver {
     .expect("a justified waiver within the cap")
 }
 
+fn granted_for(scope: WaiverScope) -> Waiver {
+    Waiver::grant(
+        WaiverRequest {
+            advisory: format!("CVE-{}", Uuid::now_v7().simple()),
+            scope,
+            authority: uuid::Uuid::nil(),
+            justification: "Not reachable from the service".to_owned(),
+            expires_at: NOW + Duration::days(7),
+        },
+        NOW - Duration::days(1),
+    )
+    .expect("a justified waiver within the cap")
+}
+
+async fn reads_back(waiver: &Waiver) -> bool {
+    let waivers = waivers().await;
+    waivers.keep(waiver, alice()).await.unwrap();
+    waivers.live(NOW).await.unwrap().contains(waiver)
+}
+
 fn alice() -> PrincipalId {
     PrincipalId::from_uuid(Uuid::now_v7())
 }
@@ -126,4 +146,32 @@ async fn waivers_expiring_within_a_window_are_listed_before_they_lapse() {
         (expiring.contains(&soon), expiring.contains(&later)),
         (true, false)
     );
+}
+
+#[tokio::test]
+async fn a_finding_waiver_reads_back_with_its_artefact_and_component() {
+    let _turn = THE_WAIVER_SET.lock().await;
+    let waiver = granted_for(WaiverScope::Finding {
+        artefact: format!("sha256:{}", Uuid::now_v7().simple()),
+        component: "pkg:npm/left-pad@1.0.0".to_owned(),
+    });
+    assert!(reads_back(&waiver).await);
+}
+
+#[tokio::test]
+async fn a_repository_waiver_reads_back_with_its_repository() {
+    let _turn = THE_WAIVER_SET.lock().await;
+    let waiver = granted_for(WaiverScope::Repository {
+        repository: format!("team/{}", Uuid::now_v7().simple()),
+    });
+    assert!(reads_back(&waiver).await);
+}
+
+#[tokio::test]
+async fn a_component_waiver_reads_back_with_its_component() {
+    let _turn = THE_WAIVER_SET.lock().await;
+    let waiver = granted_for(WaiverScope::Component {
+        component: format!("pkg:npm/{}@1.0.0", Uuid::now_v7().simple()),
+    });
+    assert!(reads_back(&waiver).await);
 }
