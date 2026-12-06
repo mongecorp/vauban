@@ -323,6 +323,20 @@ async fn records_a_pushed_artefact_for_analysis() {
 }
 
 #[tokio::test]
+async fn names_who_pushed_the_artefact_it_records_for_analysis() {
+    let registry = Registry::start().await;
+    let pusher = registry.holder(&[], &[]).await;
+    let (_, digest) = registry
+        .pushed_manifest_as(&pusher, &registry.name, "v1")
+        .await;
+    let events = registry.ingested(&digest).await;
+    assert_eq!(
+        events[0]["pushed_by"],
+        registry.principal_of(&pusher).as_uuid().to_string()
+    );
+}
+
+#[tokio::test]
 async fn records_nothing_for_a_refused_manifest() {
     let registry = Registry::start().await;
     let (missing, _) = blob(512);

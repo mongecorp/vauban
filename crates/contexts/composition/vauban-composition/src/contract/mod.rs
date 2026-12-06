@@ -2,6 +2,7 @@ mod component;
 mod composition_quality;
 mod events;
 mod read_model;
+mod supplied_sbom;
 
 pub use component::{Component, Licence, Occurrence};
 pub use composition_quality::{CompositionQuality, Limit, PartialReason, UnknownReason};
@@ -10,3 +11,4 @@ pub use events::{
     CompositionRecorded, CompositionUndetermined,
 };
 pub use read_model::{ArtefactCompositions, ReadModelError};
+pub use supplied_sbom::{CompositionSource, Divergence, SuppliedSbom, SuppliedSboms};
