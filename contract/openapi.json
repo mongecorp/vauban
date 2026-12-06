@@ -305,6 +305,61 @@
         }
       }
     },
+    "/api/lineage": {
+      "get": {
+        "tags": [
+          "lineage"
+        ],
+        "summary": "Which artefacts contain a component, or any version of a package.",
+        "operationId": "lookup",
+        "parameters": [
+          {
+            "name": "purl",
+            "in": "query",
+            "description": "A package url: with a version, that component; without one, every version of its package.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "pkg:npm/rxjs@7.8.1"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page to answer, as a previous answer's `next` names it.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the placements the caller may read; without a session, what anonymous read reaches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineageView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a package url, or not a page this answered",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/openapi.json": {
       "get": {
         "tags": [
@@ -3256,6 +3311,22 @@
           }
         }
       },
+      "HoldingView": {
+        "type": "object",
+        "required": [
+          "name",
+          "state"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "releases/api"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReleaseState"
+          }
+        }
+      },
       "InvitationView": {
         "type": "object",
         "description": "A pending invitation, never with its secret.",
@@ -3353,6 +3424,31 @@
             "example": [
               "abcd-efgh-ijkm-npqr"
             ]
+          }
+        }
+      },
+      "LineageView": {
+        "type": "object",
+        "description": "A page of the artefacts that contain a component, and how to read the next.",
+        "required": [
+          "placements"
+        ],
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "placements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlacementView"
+            }
           }
         }
       },
@@ -3502,6 +3598,37 @@
         ],
         "description": "What a right password leads to when the session is not yet complete."
       },
+      "PlacementView": {
+        "type": "object",
+        "description": "Where in an artefact the component sits; one per path, never merged.",
+        "required": [
+          "artefact",
+          "component",
+          "path",
+          "repositories"
+        ],
+        "properties": {
+          "artefact": {
+            "type": "string",
+            "example": "sha256:8f2a91…"
+          },
+          "component": {
+            "type": "string",
+            "example": "pkg:npm/rxjs@7.8.1"
+          },
+          "path": {
+            "type": "string",
+            "example": "app/node_modules/rxjs/package.json"
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HoldingView"
+            },
+            "description": "The repositories holding the artefact that the caller may read."
+          }
+        }
+      },
       "Problem": {
         "type": "object",
         "description": "An RFC 9457 problem: a stable `type`, and a `detail` a person can read.",
@@ -3618,6 +3745,13 @@
             "$ref": "#/components/schemas/Affordance"
           }
         }
+      },
+      "ReleaseState": {
+        "type": "string",
+        "enum": [
+          "released",
+          "quarantined"
+        ]
       },
       "RequestSignUp": {
         "type": "object",
@@ -4344,6 +4478,10 @@
     {
       "name": "sign-up",
       "description": "Joining by a request an administrator approves."
+    },
+    {
+      "name": "lineage",
+      "description": "Which artefacts contain a component, and where."
     }
   ]
 }

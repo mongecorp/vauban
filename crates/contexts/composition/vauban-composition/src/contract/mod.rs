@@ -1,6 +1,7 @@
 mod component;
 mod composition_quality;
 mod events;
+mod lineage;
 mod read_model;
 mod supplied_sbom;
 
@@ -10,5 +11,6 @@ pub use events::{
     COMPONENTS_EXTRACTED, COMPOSITION_RECORDED, COMPOSITION_UNDETERMINED, ComponentsExtracted,
     CompositionRecorded, CompositionUndetermined,
 };
+pub use lineage::{Lineage, LineageError, Placement};
 pub use read_model::{ArtefactCompositions, ReadModelError};
 pub use supplied_sbom::{CompositionSource, Divergence, SuppliedSbom, SuppliedSboms};
