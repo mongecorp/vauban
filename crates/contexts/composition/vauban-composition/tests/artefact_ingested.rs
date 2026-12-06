@@ -240,6 +240,40 @@ async fn an_unknown_composition_publishes_composition_undetermined_with_its_reas
 }
 
 #[tokio::test]
+async fn a_recorded_component_keeps_the_source_package_it_was_built_from() {
+    let pool = pool().await;
+    let status =
+        b"Package: libssl3\nStatus: install ok installed\nSource: openssl\nVersion: 3.0.11-1\n";
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, status)])]);
+    deliver(&pushed, &pool).await;
+    let occurrences = PostgresCompositionRecords::new(pool)
+        .occurrences(&pushed.digest)
+        .await
+        .expect("the read model is readable");
+    assert_eq!(occurrences[0].component.source.as_deref(), Some("openssl"));
+}
+
+#[tokio::test]
+async fn a_component_recorded_without_its_source_gains_it_when_seen_again_with_one() {
+    let pool = pool().await;
+    let version = uuid::Uuid::now_v7().simple().to_string();
+    let without = format!("Package: libssl3\nStatus: install ok installed\nVersion: {version}\n");
+    let with = format!("{without}Source: openssl\n");
+    let earlier = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, without.as_bytes())])]);
+    deliver(&earlier, &pool).await;
+    deliver(
+        &pushed_image(&[layer(&[Entry::File(DPKG_STATUS, with.as_bytes())])]),
+        &pool,
+    )
+    .await;
+    let occurrences = PostgresCompositionRecords::new(pool)
+        .occurrences(&earlier.digest)
+        .await
+        .expect("the read model is readable");
+    assert_eq!(occurrences[0].component.source.as_deref(), Some("openssl"));
+}
+
+#[tokio::test]
 async fn a_complete_composition_publishes_composition_recorded() {
     let pool = pool().await;
     let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);

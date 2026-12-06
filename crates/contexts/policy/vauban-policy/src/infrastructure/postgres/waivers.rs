@@ -1,0 +1,216 @@
+//! The waiver register kept in PostgreSQL, one waiver-set version per change.
+
+use sqlx::{PgPool, Postgres, Transaction};
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
+use vauban_identity_contract::PrincipalId;
+
+use crate::application::port::{Waivers, WaiversError};
+use crate::domain::{Waiver, WaiverScope};
+
+pub struct PostgresWaivers {
+    pool: PgPool,
+}
+
+impl PostgresWaivers {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+struct WaiverRow {
+    id: Uuid,
+    advisory: String,
+    scope: String,
+    artefact: Option<String>,
+    repository: Option<String>,
+    component: Option<String>,
+    authority: Uuid,
+    justification: String,
+    granted_at: OffsetDateTime,
+    expires_at: OffsetDateTime,
+}
+
+impl Waivers for PostgresWaivers {
+    async fn current_version(&self) -> Result<i64, WaiversError> {
+        sqlx::query_scalar!(r#"SELECT coalesce(max(version), 0) AS "version!" FROM waiver_set"#)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(unavailable)
+    }
+
+    async fn keep(&self, waiver: &Waiver, granted_by: PrincipalId) -> Result<i64, WaiversError> {
+        let (scope, artefact, repository, component) = columns(&waiver.scope);
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query!(
+            "INSERT INTO waiver
+               (id, advisory, scope, artefact, repository, component, authority,
+                justification, granted_by, granted_at, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            waiver.id,
+            waiver.advisory,
+            scope,
+            artefact,
+            repository,
+            component,
+            waiver.authority,
+            waiver.justification,
+            granted_by.as_uuid(),
+            waiver.granted_at,
+            waiver.expires_at,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        let version = next_version(&mut transaction).await?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(version)
+    }
+
+    async fn revoke(
+        &self,
+        waiver: Uuid,
+        revoked_by: PrincipalId,
+        at: OffsetDateTime,
+    ) -> Result<i64, WaiversError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let revoked = sqlx::query!(
+            "UPDATE waiver SET revoked_by = $2, revoked_at = $3
+             WHERE id = $1 AND revoked_at IS NULL AND lapsed_at IS NULL",
+            waiver,
+            revoked_by.as_uuid(),
+            at,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        if revoked.rows_affected() == 0 {
+            return Err(WaiversError::NotLive);
+        }
+        let version = next_version(&mut transaction).await?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(version)
+    }
+
+    async fn live(&self, now: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
+        let rows = sqlx::query_as!(
+            WaiverRow,
+            "SELECT id, advisory, scope, artefact, repository, component, authority, justification,
+                    granted_at, expires_at
+             FROM waiver
+             WHERE revoked_at IS NULL AND lapsed_at IS NULL AND expires_at > $1
+             ORDER BY expires_at, id",
+            now,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter().map(waiver_of).collect()
+    }
+
+    async fn lapse(&self, now: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let rows = sqlx::query_as!(
+            WaiverRow,
+            "UPDATE waiver SET lapsed_at = $1
+             WHERE revoked_at IS NULL AND lapsed_at IS NULL AND expires_at <= $1
+             RETURNING id, advisory, scope, artefact, repository, component, authority, justification,
+                       granted_at, expires_at",
+            now,
+        )
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        if !rows.is_empty() {
+            next_version(&mut transaction).await?;
+        }
+        transaction.commit().await.map_err(unavailable)?;
+        rows.into_iter().map(waiver_of).collect()
+    }
+
+    async fn expiring_within(
+        &self,
+        now: OffsetDateTime,
+        window: Duration,
+    ) -> Result<Vec<Waiver>, WaiversError> {
+        let horizon = now + window;
+        let rows = sqlx::query_as!(
+            WaiverRow,
+            "SELECT id, advisory, scope, artefact, repository, component, authority, justification,
+                    granted_at, expires_at
+             FROM waiver
+             WHERE revoked_at IS NULL AND lapsed_at IS NULL
+               AND expires_at > $1 AND expires_at <= $2
+             ORDER BY expires_at, id",
+            now,
+            horizon,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter().map(waiver_of).collect()
+    }
+}
+
+/// Changes to the register take turns, so each takes the next version.
+async fn next_version(transaction: &mut Transaction<'_, Postgres>) -> Result<i64, WaiversError> {
+    sqlx::query!("LOCK TABLE waiver_set IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut **transaction)
+        .await
+        .map_err(unavailable)?;
+    sqlx::query_scalar!(
+        "INSERT INTO waiver_set (version)
+         SELECT coalesce(max(version), 0) + 1 FROM waiver_set
+         RETURNING version"
+    )
+    .fetch_one(&mut **transaction)
+    .await
+    .map_err(unavailable)
+}
+
+fn columns(scope: &WaiverScope) -> (&'static str, Option<&str>, Option<&str>, Option<&str>) {
+    match scope {
+        WaiverScope::Finding {
+            artefact,
+            component,
+        } => ("finding", Some(artefact), None, Some(component)),
+        WaiverScope::Artefact { artefact } => ("artefact", Some(artefact), None, None),
+        WaiverScope::Repository { repository } => ("repository", None, Some(repository), None),
+        WaiverScope::Component { component } => ("component", None, None, Some(component)),
+    }
+}
+
+fn waiver_of(row: WaiverRow) -> Result<Waiver, WaiversError> {
+    let scope = match (
+        row.scope.as_str(),
+        row.artefact,
+        row.repository,
+        row.component,
+    ) {
+        ("finding", Some(artefact), None, Some(component)) => WaiverScope::Finding {
+            artefact,
+            component,
+        },
+        ("artefact", Some(artefact), None, None) => WaiverScope::Artefact { artefact },
+        ("repository", None, Some(repository), None) => WaiverScope::Repository { repository },
+        ("component", None, None, Some(component)) => WaiverScope::Component { component },
+        _ => {
+            return Err(WaiversError::Unavailable(
+                "a waiver of no known scope".into(),
+            ));
+        }
+    };
+    Ok(Waiver {
+        id: row.id,
+        advisory: row.advisory,
+        scope,
+        authority: row.authority,
+        justification: row.justification,
+        granted_at: row.granted_at,
+        expires_at: row.expires_at,
+    })
+}
+
+fn unavailable(error: sqlx::Error) -> WaiversError {
+    WaiversError::Unavailable(Box::new(error))
+}

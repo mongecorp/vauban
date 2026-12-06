@@ -9,6 +9,7 @@ const RELEASE: u32 = 1002;
 const EPOCH: u32 = 1003;
 const LICENSE: u32 = 1014;
 const ARCH: u32 = 1022;
+const SOURCERPM: u32 = 1044;
 
 const INT32: u32 = 4;
 const STRING: u32 = 6;
@@ -76,6 +77,8 @@ pub fn package(blob: &[u8]) -> Result<Package, String> {
     let name = string(NAME)?.ok_or("no name")?;
     let version = string(VERSION)?.ok_or("no version")?;
     let release = string(RELEASE)?.ok_or("no release")?;
+    let source_rpm = string(SOURCERPM)?;
+    let source = Package::source_named(source_rpm.as_deref().and_then(source_rpm_name), &name);
     Ok(Package {
         package_type: PackageType::Rpm,
         namespace: None,
@@ -83,5 +86,16 @@ pub fn package(blob: &[u8]) -> Result<Package, String> {
         version: format!("{epoch}:{version}-{release}"),
         architecture: string(ARCH)?,
         licence: licence::declared(string(LICENSE)?.as_deref()),
+        source,
     })
+}
+
+/// `openssl-3.2.2-9.el10.src.rpm` names `openssl`: its version and release are the last two parts.
+fn source_rpm_name(source_rpm: &str) -> Option<&str> {
+    let package = source_rpm
+        .strip_suffix(".src.rpm")
+        .or_else(|| source_rpm.strip_suffix(".nosrc.rpm"))?;
+    let (rest, _release) = package.rsplit_once('-')?;
+    let (name, _version) = rest.rsplit_once('-')?;
+    Some(name)
 }

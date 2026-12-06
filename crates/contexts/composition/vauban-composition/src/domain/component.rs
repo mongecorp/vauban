@@ -45,6 +45,8 @@ pub struct Component {
     pub architecture: Option<String>,
     pub distro: Option<String>,
     pub licence: Licence,
+    /// The source package it was built from, when it names one other than itself.
+    pub source: Option<String>,
 }
 
 /// A package as its database records it, before the image's distribution is known.
@@ -56,6 +58,17 @@ pub struct Package {
     pub version: String,
     pub architecture: Option<String>,
     pub licence: Licence,
+    pub source: Option<String>,
+}
+
+impl Package {
+    /// The source package a database declares, by name alone, when it is not the package itself.
+    pub fn source_named(declared: Option<&str>, name: &str) -> Option<String> {
+        declared
+            .and_then(|declared| declared.split_whitespace().next())
+            .filter(|source| *source != name)
+            .map(str::to_owned)
+    }
 }
 
 impl Component {
@@ -71,6 +84,7 @@ impl Component {
             architecture: package.architecture,
             distro: distribution.and_then(Distribution::release),
             licence: package.licence,
+            source: package.source,
         }
     }
 
