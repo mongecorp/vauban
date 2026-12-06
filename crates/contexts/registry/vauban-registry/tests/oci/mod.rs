@@ -17,7 +17,7 @@ use vauban_identity_contract::{Action, Caller, PrincipalId};
 use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Repositories, RepositoryAccess,
 };
-use vauban_registry::application::{apply_retention, declare_repositories};
+use vauban_registry::application::{ReferrerAttachment, apply_retention, declare_repositories};
 use vauban_registry::domain::{Repository, RepositoryDeclaration, RepositoryId, RepositoryName};
 use vauban_registry::infrastructure::http::{Oci, router};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
@@ -684,6 +684,19 @@ impl Registry {
     pub async fn referrers(&self, subject: &str, query: &str) -> Response {
         let uri = format!("/v2/{}/referrers/{subject}{query}", self.name);
         self.send(Method::GET, &uri, &[], Vec::new()).await
+    }
+
+    /// Attaches documents to this registry's artefacts, as another context does.
+    pub fn attachment(&self) -> ReferrerAttachment<PostgresManifests, MemoryStore> {
+        ReferrerAttachment::new(self.manifests(), self.store.clone())
+    }
+
+    /// The manifest `digest` names, pulled from this registry's repository.
+    pub async fn pulled_manifest(&self, digest: &str) -> serde_json::Value {
+        let uri = format!("/v2/{}/manifests/{digest}", self.name);
+        let pulled = self.send(Method::GET, &uri, &[], Vec::new()).await;
+        assert_eq!(pulled.status, StatusCode::OK);
+        pulled.json()
     }
 
     /// The manifests port over the registry's database.

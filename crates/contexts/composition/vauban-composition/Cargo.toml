@@ -20,6 +20,7 @@ tempfile = "3"
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util"] }
 tokio-util = { version = "0.7", features = ["io-util"] }
+uuid = { workspace = true, features = ["v5"] }
 vauban-ecosystem.workspace = true
 vauban-outbox.workspace = true
 vauban-registry.workspace = true
@@ -29,5 +30,5 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 zstd = "0.13"
 
 [dev-dependencies]
-uuid.workspace = true
+jsonschema = { version = "0.64", default-features = false }
 tokio = { workspace = true }
