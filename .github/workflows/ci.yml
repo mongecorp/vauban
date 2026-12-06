@@ -28,10 +28,6 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
-
       - uses: pnpm/action-setup@v6
         with: { package_json_file: web/package.json }
       - uses: actions/setup-node@v7
@@ -77,10 +73,15 @@ jobs:
           docker compose -f deploy/local/compose.yaml up -d --wait garage
           ./deploy/local/garage-bootstrap.sh
 
+      # The Rust cache restores gigabytes; the room must be made first.
       - name: wait for the room
         run: |
           until [[ -e "$RUNNER_TEMP/room-made" ]]; do sleep 1; done
           df -h /
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
 
       - run: just migrate
 
