@@ -55,6 +55,24 @@ expect "maintain purges sessions by the lifetime serve ends them by" \
   "$(env "$maintain" VAUBAN_SESSION_IDLE_SECONDS) | .value" 3600
 expect "serve ends sessions by the same lifetime" \
   "$(env "$serve" VAUBAN_SESSION_IDLE_SECONDS) | .value" 3600
+expect "maintain syncs the configured advisory feeds" \
+  "$(env "$maintain" VAUBAN_ADVISORY_FEEDS) | .value" "Debian,Alpine,npm,Maven"
+expect "maintain reads the mirror bundle from its claim" \
+  "$maintain | .volumes[] | select(.name == \"advisory-mirror\") | .persistentVolumeClaim.claimName" vauban-advisory-mirror
+expect "maintain cannot write to the mirror bundle" \
+  "$maintain | .containers[0].volumeMounts[] | select(.name == \"advisory-mirror\") | .readOnly" true
+expect "maintain mounts no mirror without feeds" "$maintain | .volumes" null --set maintain.advisories.feeds=null
+refuses "maintain needs a mirror to sync feeds from" "maintain.advisories.mirrorClaim is required" \
+  --set maintain.advisories.mirrorClaim=
+osv=https://osv-vulnerabilities.storage.googleapis.com
+expect "maintain downloads the feeds from their source" \
+  "$(env "$maintain" VAUBAN_ADVISORY_SOURCE) | .value" "$osv" --set maintain.advisories.source=$osv
+expect "maintain downloads into scratch space rather than a claim" \
+  "$maintain | .volumes[] | select(.name == \"advisory-mirror\") | .emptyDir.sizeLimit" 2Gi \
+  --set maintain.advisories.source=$osv
+expect "maintain can write the feeds it downloads" \
+  "$maintain | .containers[0].volumeMounts[] | select(.name == \"advisory-mirror\") | .readOnly" false \
+  --set maintain.advisories.source=$osv
 expect "maintain has nothing to collect while the registry is off" \
   'select(.kind == "CronJob") | .kind' "" --set registry.enabled=false
 
@@ -110,6 +128,25 @@ expect "work scales out on the age of the oldest undelivered event" \
 expect "the autoscaler alone sets work's replicas" \
   'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .spec.replicas' null
 
+scrape='select(.kind == "PodMonitor") | .spec'
+expect "Prometheus scrapes serve on its http port" "$scrape | .podMetricsEndpoints[0].port" http
+expect "Prometheus scrapes work on its metrics port" "$scrape | .podMetricsEndpoints[1].port" metrics
+expect "Prometheus scrapes this release's pods only" \
+  "$scrape | .selector.matchLabels[\"app.kubernetes.io/instance\"]" vauban
+rule() { echo "select(.kind == \"PrometheusRule\") | .spec.groups[].rules[] | select(.alert == \"$1\")"; }
+expect "an outbox falling behind pages" "$(rule VaubanOutboxFallingBehind) | .labels.severity" page
+expect "a parked event asks for a person" "$(rule VaubanOutboxParked) | .labels.severity" ticket
+expect "a failed maintain run pages" "$(rule VaubanMaintainFailed) | .labels.severity" page
+expect "the maintain alert watches this release's CronJob" \
+  "$(rule VaubanMaintainFailed) | .expr | test(\"vauban-maintain\")" true
+expect "a read cache bypassed asks for a person" "$(rule VaubanReadCacheBypassing) | .labels.severity" ticket
+expect "a full read cache never alerts" \
+  'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.expr | test("evictions")) | .alert' ""
+expect "every alert points at its runbook line" \
+  'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.annotations.runbook_url == null) | .alert' ""
+expect "nothing is scraped unless asked" 'select(.kind == "PodMonitor") | .kind' "" \
+  --set monitoring.podMonitor.enabled=false
+  
 gateway=(--values "$chart/lint-values-gateway.yaml")
 route='select(.kind == "HTTPRoute") | .spec'
 expect "the route sends the backend's first prefix to serve" \
