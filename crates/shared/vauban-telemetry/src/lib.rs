@@ -96,7 +96,7 @@ fn escaped(value: &str) -> String {
 }
 
 /// Where spans are exported; unset, none leaves the process.
-const OTLP_ENDPOINT: &str = "OTEL_EXPORTER_OTLP_ENDPOINT";
+pub const OTLP_ENDPOINT: &str = "OTEL_EXPORTER_OTLP_ENDPOINT";
 
 #[derive(Debug, thiserror::Error)]
 pub enum TelemetryError {

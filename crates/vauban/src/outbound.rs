@@ -9,6 +9,7 @@ use crate::Cmd;
 /// Settings naming a destination Vauban connects to.
 const OUTBOUND: &[&str] = &[
     "DATABASE_URL",
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
     "VAUBAN_ADVISORY_SOURCE",
     "VAUBAN_AUDIT_DATABASE_URL",
     "VAUBAN_BREACHED_PASSWORDS_URL",
@@ -55,6 +56,13 @@ const LOCAL: &[&str] = &[
     "VAUBAN_UPSTREAM_CREDENTIALS",
 ];
 
+/// Every setting a process reads: its command line's, and the collector `vauban-telemetry` reads.
+fn read_settings() -> BTreeSet<String> {
+    let mut read = settings(&Cmd::command());
+    read.insert(vauban_telemetry::OTLP_ENDPOINT.to_owned());
+    read
+}
+
 fn settings(command: &clap::Command) -> BTreeSet<String> {
     command
         .get_arguments()
@@ -72,5 +80,5 @@ fn every_setting_says_whether_it_names_an_outbound_destination() {
         .map(|name| name.to_string())
         .collect();
 
-    assert_eq!(settings(&Cmd::command()), classified);
+    assert_eq!(read_settings(), classified);
 }
