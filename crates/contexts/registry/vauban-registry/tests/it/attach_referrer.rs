@@ -1,0 +1,118 @@
+//! Another context attaches a document to an artefact as one of its referrers, exactly as an OCI
+//! client pushing it would.
+
+use crate::oci;
+
+use axum::http::{Method, StatusCode};
+use oci::{OCI_MANIFEST, Registry};
+use vauban_registry::contract::{AttachError, AttachReferrer, ReferrerDocument};
+use vauban_storage::contract::Digest;
+
+const CYCLONEDX: &str = "application/vnd.cyclonedx+json";
+const SBOM: &[u8] = br#"{"bomFormat":"CycloneDX","specVersion":"1.6"}"#;
+
+fn document(repository: &str, subject: &str) -> ReferrerDocument {
+    ReferrerDocument {
+        repository: repository.to_owned(),
+        subject: subject.parse().expect("a digest"),
+        artifact_type: CYCLONEDX.to_owned(),
+        media_type: CYCLONEDX.to_owned(),
+        content: SBOM.to_vec(),
+    }
+}
+
+async fn attached(registry: &Registry, subject: &str) -> Digest {
+    registry
+        .attachment()
+        .attach(&document(&registry.name, subject))
+        .await
+        .expect("the subject is held and the quota allows it")
+}
+
+#[tokio::test]
+async fn an_attached_document_is_listed_among_its_subjects_referrers() {
+    let registry = Registry::start().await;
+    let (_, subject) = registry.pushed_manifest("v1").await;
+    let referrer = attached(&registry, &subject).await;
+    let listed = registry.referrers(&subject, "").await.json()["manifests"].clone();
+    assert_eq!(
+        (
+            &listed[0]["digest"],
+            &listed[0]["mediaType"],
+            &listed[0]["artifactType"]
+        ),
+        (
+            &serde_json::json!(referrer.to_string()),
+            &serde_json::json!(OCI_MANIFEST),
+            &serde_json::json!(CYCLONEDX)
+        )
+    );
+}
+
+#[tokio::test]
+async fn the_referrer_manifest_names_its_subject() {
+    let registry = Registry::start().await;
+    let (subject_manifest, subject) = registry.pushed_manifest("v1").await;
+    let referrer = attached(&registry, &subject).await;
+    let pulled = registry.pulled_manifest(&referrer.to_string()).await;
+    assert_eq!(
+        pulled["subject"],
+        serde_json::json!({
+            "mediaType": OCI_MANIFEST,
+            "digest": subject,
+            "size": subject_manifest.len(),
+        })
+    );
+}
+
+#[tokio::test]
+async fn the_attached_document_is_pulled_as_the_referrers_layer() {
+    let registry = Registry::start().await;
+    let (_, subject) = registry.pushed_manifest("v1").await;
+    let referrer = attached(&registry, &subject).await;
+    let layer = registry.pulled_manifest(&referrer.to_string()).await["layers"][0].clone();
+    let uri = format!(
+        "/v2/{}/blobs/{}",
+        registry.name,
+        layer["digest"].as_str().expect("a layer digest")
+    );
+    let pulled = registry.send(Method::GET, &uri, &[], Vec::new()).await;
+    assert_eq!(
+        (layer["mediaType"].as_str(), pulled.status, pulled.body),
+        (Some(CYCLONEDX), StatusCode::OK, SBOM.to_vec())
+    );
+}
+
+#[tokio::test]
+async fn attaching_the_same_document_again_changes_nothing() {
+    let registry = Registry::start().await;
+    let (_, subject) = registry.pushed_manifest("v1").await;
+    let first = attached(&registry, &subject).await;
+    let again = attached(&registry, &subject).await;
+    let listed = registry.referrers(&subject, "").await.json()["manifests"].clone();
+    assert_eq!((again, listed.as_array().map(Vec::len)), (first, Some(1)));
+}
+
+#[tokio::test]
+async fn a_referrer_past_the_repositorys_quota_is_refused() {
+    let name = format!("quota/{}", uuid::Uuid::now_v7().simple());
+    let registry = Registry::declaring_all(&[format!("{name};quota=2KiB")]).await;
+    let (_, subject) = registry.pushed_manifest("v1").await;
+    let large = ReferrerDocument {
+        content: vec![b' '; 4096],
+        ..document(&registry.name, &subject)
+    };
+    let refused = registry.attachment().attach(&large).await;
+    assert!(matches!(refused, Err(AttachError::QuotaExceeded)));
+}
+
+#[tokio::test]
+async fn a_subject_the_repository_does_not_hold_is_refused() {
+    let registry = Registry::start().await;
+    let unheld = format!("sha256:{}", "0".repeat(64));
+    let refused = registry
+        .attachment()
+        .attach(&document(&registry.name, &unheld))
+        .await;
+    assert!(matches!(refused, Err(AttachError::SubjectNotHeld(_))));
+}

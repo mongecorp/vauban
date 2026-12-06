@@ -1,0 +1,388 @@
+//! Every registry request asks who it is and what they may do: reads need read, writes need write, and a client without a token is sent for one.
+
+use crate::oci;
+
+use axum::http::{Method, StatusCode};
+use oci::{Readable, Registry};
+use vauban_identity_contract::Action;
+
+fn named(prefix: &str) -> String {
+    format!("{prefix}/{}", uuid::Uuid::now_v7().simple())
+}
+
+const HOST: (&str, &str) = ("host", "registry.example");
+
+/// A guarded repository holding one image tagged `1.0`, pushed by a writer; nobody else may read.
+async fn guarded() -> (Registry, String, String) {
+    let name = named("guarded");
+    let registry = Registry::guarded(std::slice::from_ref(&name), &[]).await;
+    let writer = registry.holder(&[Action::Write], &[name.as_str()]).await;
+    let (pushed, digest) = registry.pushed_manifest_as(&writer, &name, "1.0").await;
+    assert_eq!(pushed.status, StatusCode::CREATED);
+    (registry, name, digest)
+}
+
+fn bearing(bearer: &str) -> String {
+    format!("Bearer {bearer}")
+}
+
+#[tokio::test]
+async fn sends_a_reader_without_a_token_for_one() {
+    let (registry, name, _) = guarded().await;
+
+    let answer = registry
+        .send(
+            Method::GET,
+            &format!("/v2/{name}/manifests/1.0"),
+            &[HOST],
+            Vec::new(),
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(answer.error_code().as_deref(), Some("UNAUTHORIZED"));
+    assert_eq!(
+        answer.header("www-authenticate"),
+        Some(
+            format!(
+                "Bearer realm=\"http://registry.example/v2/token\",service=\"vauban\",scope=\"repository:{name}:pull\""
+            )
+            .as_str()
+        )
+    );
+}
+
+#[tokio::test]
+async fn sends_a_pusher_without_a_token_for_one_that_may_push() {
+    let name = named("guarded");
+    let registry = Registry::guarded(std::slice::from_ref(&name), &[]).await;
+
+    let answer = registry
+        .send(
+            Method::POST,
+            &format!("/v2/{name}/blobs/uploads/"),
+            &[HOST, ("x-forwarded-proto", "https")],
+            Vec::new(),
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+    assert!(answer
+        .header("www-authenticate")
+        .unwrap()
+        .contains(&format!("realm=\"https://registry.example/v2/token\",service=\"vauban\",scope=\"repository:{name}:pull,push\"")));
+}
+
+#[tokio::test]
+async fn a_principal_who_may_write_pushes() {
+    let name = named("guarded");
+    let registry = Registry::guarded(std::slice::from_ref(&name), &[]).await;
+    let writer = registry.holder(&[Action::Write], &[name.as_str()]).await;
+
+    let (answer, _) = registry.pushed_manifest_as(&writer, &name, "1.0").await;
+
+    assert_eq!(answer.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn a_principal_who_may_only_read_is_denied_a_push() {
+    let name = named("guarded");
+    let registry = Registry::guarded(std::slice::from_ref(&name), &[]).await;
+    let reader = registry.holder(&[Action::Read], &[name.as_str()]).await;
+
+    let (answer, _) = registry.pushed_manifest_as(&reader, &name, "1.0").await;
+
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    assert_eq!(answer.error_code().as_deref(), Some("DENIED"));
+}
+
+#[tokio::test]
+async fn a_write_permission_binds_to_its_repository_alone() {
+    let (team, other) = (named("guarded"), named("guarded"));
+    let registry = Registry::guarded(&[team.clone(), other.clone()], &[]).await;
+    let writer = registry.holder(&[Action::Write], &[team.as_str()]).await;
+
+    let (answer, _) = registry.pushed_manifest_as(&writer, &other, "1.0").await;
+
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_principal_who_may_read_pulls() {
+    let (registry, name, _) = guarded().await;
+    let reader = registry.holder(&[Action::Read], &[name.as_str()]).await;
+
+    let answer = registry
+        .send(
+            Method::GET,
+            &format!("/v2/{name}/manifests/1.0"),
+            &[("authorization", &bearing(&reader))],
+            Vec::new(),
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_principal_who_may_not_read_is_denied_a_pull() {
+    let (registry, name, _) = guarded().await;
+    let stranger = registry.holder(&[], &[]).await;
+
+    let answer = registry
+        .send(
+            Method::GET,
+            &format!("/v2/{name}/manifests/1.0"),
+            &[("authorization", &bearing(&stranger))],
+            Vec::new(),
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_token_that_names_nobody_is_sent_for_another() {
+    let (registry, name, _) = guarded().await;
+
+    let answer = registry
+        .send(
+            Method::GET,
+            &format!("/v2/{name}/manifests/1.0"),
+            &[HOST, ("authorization", "Bearer revoked-or-forged")],
+            Vec::new(),
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+    assert!(answer.header("www-authenticate").is_some());
+}
+
+#[tokio::test]
+async fn a_refusal_never_repeats_the_token() {
+    let (registry, name, _) = guarded().await;
+
+    let answer = registry
+        .send(
+            Method::GET,
+            &format!("/v2/{name}/manifests/1.0"),
+            &[("authorization", "Bearer secret-looking-token-value")],
+            Vec::new(),
+        )
+        .await;
+
+    let text = String::from_utf8_lossy(&answer.body).into_owned();
+    assert!(!text.contains("secret-looking-token-value"));
+    assert!(
+        !answer
+            .header("www-authenticate")
+            .unwrap()
+            .contains("secret-looking")
+    );
+}
+
+#[tokio::test]
+async fn the_base_sends_a_client_without_a_token_for_one() {
+    let registry = Registry::start().await;
+
+    let answer = registry
+        .send(Method::GET, "/v2/", &[HOST], Vec::new())
+        .await;
+
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        answer.header("www-authenticate"),
+        Some("Bearer realm=\"http://registry.example/v2/token\",service=\"vauban\"")
+    );
+}
+
+#[tokio::test]
+async fn the_base_answers_a_client_holding_a_token() {
+    let name = named("guarded");
+    let registry = Registry::guarded(std::slice::from_ref(&name), &[]).await;
+    let holder = registry.holder(&[], &[]).await;
+
+    let answer = registry
+        .send(
+            Method::GET,
+            "/v2/",
+            &[("authorization", &bearing(&holder))],
+            Vec::new(),
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_deletion_is_accounted_to_the_principal_who_deleted() {
+    let (registry, name, digest) = guarded().await;
+    let deleter = registry.holder(&[Action::Write], &[name.as_str()]).await;
+
+    let answer = registry
+        .send(
+            Method::DELETE,
+            &format!("/v2/{name}/manifests/{digest}"),
+            &[("authorization", &bearing(&deleter))],
+            Vec::new(),
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::ACCEPTED);
+    let actors = registry.accounted_actors();
+    assert_eq!(actors.len(), 1);
+    assert_ne!(actors[0], vauban_identity_contract::PrincipalId::ANONYMOUS);
+}
+
+#[tokio::test]
+async fn a_blob_is_mounted_only_from_a_repository_the_pusher_may_read() {
+    let (hidden, mine) = (named("guarded"), named("guarded"));
+    let registry = Registry::guarded(&[hidden.clone(), mine.clone()], &[]).await;
+    let (blob, _) = registry.stored_blob(128).await;
+    let writer = registry.holder(&[Action::Write], &[mine.as_str()]).await;
+
+    let answer = registry
+        .send(
+            Method::POST,
+            &format!("/v2/{mine}/blobs/uploads/?mount={blob}&from={hidden}"),
+            &[("authorization", &bearing(&writer))],
+            Vec::new(),
+        )
+        .await;
+
+    assert_eq!(
+        answer.status,
+        StatusCode::ACCEPTED,
+        "an upload starts instead"
+    );
+}
+
+#[tokio::test]
+async fn a_blob_is_mounted_from_a_repository_the_pusher_may_read() {
+    let (shared, mine) = (named("guarded"), named("guarded"));
+    let registry = Registry::guarded(&[shared.clone(), mine.clone()], &[]).await;
+    let (blob, _) = registry.stored_blob(128).await;
+    let reader_writer = registry
+        .holder(
+            &[Action::Write, Action::Read],
+            &[mine.as_str(), shared.as_str()],
+        )
+        .await;
+
+    let answer = registry
+        .send(
+            Method::POST,
+            &format!("/v2/{mine}/blobs/uploads/?mount={blob}&from={shared}"),
+            &[("authorization", &bearing(&reader_writer))],
+            Vec::new(),
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn serves_a_pull_when_authorisation_cannot_answer() {
+    let name = named("guarded");
+    let open = Registry::declaring_all(std::slice::from_ref(&name)).await;
+    open.pushed_manifest_into(&name, "1.0").await;
+    let undecided = open.deciding(Readable::Undecidable);
+
+    let answer = undecided
+        .send(
+            Method::GET,
+            &format!("/v2/{name}/manifests/1.0"),
+            &[],
+            Vec::new(),
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn refuses_a_push_when_authorisation_cannot_answer() {
+    let name = named("guarded");
+    let undecided = Registry::declaring_all(std::slice::from_ref(&name))
+        .await
+        .deciding(Readable::Undecidable);
+
+    let answer = undecided
+        .send(
+            Method::POST,
+            &format!("/v2/{name}/blobs/uploads/"),
+            &[],
+            Vec::new(),
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::INTERNAL_SERVER_ERROR);
+}
+
+#[tokio::test]
+async fn asks_on_every_read() {
+    let (registry, name, _) = guarded().await;
+    let reader = registry.holder(&[Action::Read], &[name.as_str()]).await;
+    let uri = format!("/v2/{name}/manifests/1.0");
+    let authorization = bearing(&reader);
+    let before = registry.read_checks();
+
+    registry
+        .send(
+            Method::GET,
+            &uri,
+            &[("authorization", &authorization)],
+            Vec::new(),
+        )
+        .await;
+    registry
+        .send(
+            Method::GET,
+            &uri,
+            &[("authorization", &authorization)],
+            Vec::new(),
+        )
+        .await;
+
+    assert_eq!(registry.read_checks() - before, 2);
+}
+
+#[tokio::test]
+async fn a_virtual_repository_resolves_only_through_members_the_reader_may_read() {
+    let prefix = named("group");
+    let declarations = [
+        format!("{prefix}/all=[{prefix}/first+{prefix}/second]"),
+        format!("{prefix}/first/app"),
+        format!("{prefix}/second/app"),
+    ];
+    let readable = [format!("{prefix}/all"), format!("{prefix}/second/app")];
+    let registry = Registry::guarded(
+        &declarations,
+        &readable.iter().map(String::as_str).collect::<Vec<_>>(),
+    )
+    .await;
+    let (first, second) = (
+        format!("{prefix}/first/app"),
+        format!("{prefix}/second/app"),
+    );
+    let writer = registry
+        .holder(&[Action::Write], &[first.as_str(), second.as_str()])
+        .await;
+    registry.pushed_manifest_as(&writer, &first, "1.0").await;
+    let (_, digest) = registry.pushed_manifest_as(&writer, &second, "1.0").await;
+
+    let answer = registry
+        .send(
+            Method::GET,
+            &format!("/v2/{prefix}/all/app/manifests/1.0"),
+            &[],
+            Vec::new(),
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(
+        answer.header("docker-content-digest"),
+        Some(digest.as_str())
+    );
+}
