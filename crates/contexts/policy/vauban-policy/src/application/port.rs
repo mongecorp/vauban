@@ -61,12 +61,11 @@ impl<C: VerdictCache> VerdictCache for &C {
 
 /// Where the key of an artefact's current verdict is read: every input's version as it stands.
 pub trait VerdictKeys: Send + Sync {
-    /// `None` while some input has no version for the artefact yet.
     fn current(
         &self,
         repository: &str,
         digest: &Digest,
-    ) -> impl Future<Output = Result<Option<VerdictKey>, VerdictKeysError>> + Send;
+    ) -> impl Future<Output = Result<VerdictKey, VerdictKeysError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
