@@ -4079,6 +4079,7 @@
         "type": "object",
         "required": [
           "secondFactors",
+          "tokens",
           "signOut"
         ],
         "properties": {
@@ -4087,6 +4088,10 @@
           },
           "signOut": {
             "$ref": "#/components/schemas/Affordance"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "The principal's registry tokens, and where a client logs in with one."
           }
         }
       },
