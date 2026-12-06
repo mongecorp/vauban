@@ -5,11 +5,13 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
+use vauban_telemetry::{Kind, Sample};
 
 use crate::OutboxError;
 
@@ -19,6 +21,8 @@ pub const PARKED_AFTER: i32 = 10;
 const FIRST_RETRY_AFTER: Duration = Duration::from_secs(10);
 const LONGEST_RETRY_WAIT: Duration = Duration::from_secs(60 * 60);
 const IDLE_POLL: Duration = Duration::from_secs(1);
+const FIRST_BACKOFF: Duration = Duration::from_secs(1);
+const LONGEST_BACKOFF: Duration = Duration::from_secs(30);
 
 pub type Handling<'a> = Pin<Box<dyn Future<Output = Result<(), Failure>> + Send + 'a>>;
 
@@ -51,6 +55,7 @@ pub struct Worker {
     pool: PgPool,
     lease: Duration,
     handlers: HashMap<(String, &'static str), Arc<dyn Handler>>,
+    unreachable: AtomicU64,
 }
 
 struct Claimed {
@@ -68,6 +73,7 @@ impl Worker {
             pool,
             lease,
             handlers: HashMap::new(),
+            unreachable: AtomicU64::new(0),
         }
     }
 
@@ -89,13 +95,35 @@ impl Worker {
         self
     }
 
-    /// Delivers events until the outbox cannot be reached.
-    pub async fn run(&self) -> Result<(), OutboxError> {
+    /// Delivers events for as long as the process runs, backing off while the outbox is unreachable.
+    pub async fn run(&self) {
+        let mut backoff = FIRST_BACKOFF;
         loop {
-            if self.deliver_next().await?.is_none() {
-                tokio::time::sleep(IDLE_POLL).await;
+            match self.deliver_next().await {
+                Ok(Some(_)) => backoff = FIRST_BACKOFF,
+                Ok(None) => {
+                    backoff = FIRST_BACKOFF;
+                    tokio::time::sleep(IDLE_POLL).await;
+                }
+                Err(error) => {
+                    self.unreachable.fetch_add(1, Ordering::Relaxed);
+                    tracing::warn!(%error, retry_in = ?backoff, "the outbox cannot be reached");
+                    tokio::time::sleep(backoff).await;
+                    backoff = (backoff * 2).min(LONGEST_BACKOFF);
+                }
             }
         }
+    }
+
+    /// How often delivery found the outbox unreachable, for Prometheus.
+    pub fn samples(&self) -> Vec<Sample> {
+        vec![Sample {
+            name: "vauban_outbox_unreachable_total",
+            help: "Times work could not reach the outbox and backed off before trying again.",
+            kind: Kind::Counter,
+            value: self.unreachable.load(Ordering::Relaxed) as f64,
+            labels: Vec::new(),
+        }]
     }
 
     /// Delivers the next due event to one of its subscribers, if there is one.
