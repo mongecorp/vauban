@@ -52,6 +52,7 @@ pub async fn reset_second_factors(
         code: AuditCode::SecondFactorsReset,
         artefact: None,
         principal: Some(principal),
+        waiver: None,
     };
     if let Err(error) = audit.record(&decision, event).await {
         tracing::error!(%error, "a second-factor reset could not be audited");

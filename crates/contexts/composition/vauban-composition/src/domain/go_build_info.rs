@@ -102,5 +102,6 @@ fn module(module_path: &str, version: &str) -> Package {
         version: version.to_owned(),
         architecture: None,
         licence: Licence::Undetermined,
+        source: None,
     }
 }
