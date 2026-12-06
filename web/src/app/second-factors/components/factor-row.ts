@@ -14,7 +14,7 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { Factor, OwnFactors } from '../own-factors.service';
-import { Refusal } from './refusal';
+import { Refusal } from '@shared/refusal';
 
 type Problem = components['schemas']['Problem'];
 

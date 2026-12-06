@@ -7,7 +7,7 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { FactorRow } from './components/factor-row';
 import { FreshProofDialog } from './components/fresh-proof-dialog';
 import { PasskeyEnrolment } from './components/passkey-enrolment';
-import { Refusal } from './components/refusal';
+import { Refusal } from '@shared/refusal';
 import { TotpEnrolment } from './components/totp-enrolment';
 import { OwnFactors } from './own-factors.service';
 
