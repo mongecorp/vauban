@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE waiver SET revoked_by = $2, revoked_at = $3\n             WHERE id = $1 AND revoked_at IS NULL AND lapsed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c1b9376b50fa13028738389b4a0a2dfede495575cec1adb6a92ae1c30540fa69"
+}
