@@ -7,6 +7,8 @@ pub struct Advisory {
     pub id: String,
     pub aliases: Vec<String>,
     pub modified: OffsetDateTime,
+    /// As the feed states it, e.g. `HIGH`; many distribution records state none.
+    pub severity: Option<String>,
     pub ranges: Vec<AdvisoryRange>,
     /// The record as the feed published it.
     pub document: Vec<u8>,
@@ -29,6 +31,16 @@ pub enum UpperBound {
     Open,
 }
 
+impl UpperBound {
+    /// The version the fix landed in, where the feed states one.
+    pub fn fixed_version(&self) -> Option<&str> {
+        match self {
+            Self::Fixed(version) => Some(version),
+            Self::LastAffected(_) | Self::Open => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("not an OSV record: {0}")]
 pub struct InvalidAdvisory(pub String);
@@ -42,6 +54,12 @@ struct OsvRecord {
     aliases: Vec<String>,
     #[serde(default)]
     affected: Vec<OsvAffected>,
+    database_specific: Option<OsvDatabaseSpecific>,
+}
+
+#[derive(Deserialize)]
+struct OsvDatabaseSpecific {
+    severity: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -82,6 +100,9 @@ impl Advisory {
             id: record.id,
             aliases: record.aliases,
             modified: record.modified,
+            severity: record
+                .database_specific
+                .and_then(|specific| specific.severity),
             ranges,
             document: document.to_vec(),
         })

@@ -41,14 +41,6 @@ impl PackageEcosystem {
     pub fn compare_versions(self, left: &str, right: &str) -> Ordering {
         self.version_ordering().compare(left, right)
     }
-
-    /// OSV range semantics: `introduced <= version < fixed`, where `0` precedes every version
-    /// and an absent fix leaves the range open.
-    pub fn is_affected(self, version: &str, introduced: &str, fixed: Option<&str>) -> bool {
-        let is_introduced = introduced == "0" || self.compare_versions(version, introduced).is_ge();
-        let is_unfixed = fixed.is_none_or(|fixed| self.compare_versions(version, fixed).is_lt());
-        is_introduced && is_unfixed
-    }
 }
 
 fn compare_digits(left: &[u8], right: &[u8]) -> Ordering {
