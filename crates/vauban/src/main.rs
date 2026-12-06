@@ -12,9 +12,11 @@ use time::OffsetDateTime;
 use tokio::signal::unix::{SignalKind, signal};
 use vauban_composition::contract::{COMPONENTS_EXTRACTED, COMPOSITION_RECORDED};
 use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
+use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
 use vauban_composition::infrastructure::{
-    ArtefactIngestedHandler, CompositionRecordedHandler, PostgresCompositionRecords,
-    StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
+    ArtefactIngestedHandler, AuthorisedReading, CompositionRecordedHandler,
+    PostgresCompositionRecords, PostgresLineage, StoredImageManifests, StoredLayerTraversal,
+    TemporaryRpmSqlite,
 };
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
@@ -24,7 +26,7 @@ use vauban_identity::application::{
     forget_quiet_attempts, require_second_factors_from_install, reseal_totp_secrets,
 };
 use vauban_identity::domain::{
-    PasskeyRelyingParty, Password, PrincipalName, SessionLifetime, TotpKeyring,
+    PasskeyRelyingParty, Password, PrincipalName, RegistryHost, SessionLifetime, TotpKeyring,
 };
 use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
 use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
@@ -32,7 +34,8 @@ use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAU
 use vauban_identity::infrastructure::http::{
     self as session, EnrolmentApi, InvitationsApi, PROVIDER_SIGN_IN_CALLBACK, PasskeySignInApi,
     ProviderSignInApi, RecoveryApi, RegistryTokenApi, SecondFactorPolicyApi, SecondFactorResetApi,
-    SecondFactorsApi, SessionApi, SessionProofApi, SignUpApi, TokensApi, TrustedProxies,
+    SecondFactorsApi, SessionApi, SessionCaller, SessionProofApi, SignUpApi, TokensApi,
+    TrustedProxies,
 };
 use vauban_identity::infrastructure::openid_provider::OpenIdProvider;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
@@ -56,8 +59,10 @@ use vauban_outbox::Worker;
 use vauban_policy::application::{
     CurrentVerdictKeys, PullEnforcement, expiring_waivers, lapse_waivers,
 };
+use vauban_policy::infrastructure::AuthorisedDenialAccess;
+use vauban_policy::infrastructure::http::{self as policy_http, DenialsApi, denials_router};
 use vauban_policy::infrastructure::postgres::{
-    PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
+    PostgresDenials, PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
@@ -66,7 +71,9 @@ use vauban_registry::contract::ARTEFACT_INGESTED;
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::http::{self as oci, Oci};
-use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
+use vauban_registry::infrastructure::postgres::{
+    PostgresArtefactHoldings, PostgresManifests, PostgresRepositories,
+};
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::domain::collect_garbage;
@@ -513,7 +520,7 @@ async fn serve(
     registry: RegistrySettings,
     identity: IdentitySettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut app: Router = vauban_api::router([session::openapi()])?;
+    let mut app: Router = vauban_api::router(contexts_openapi())?;
     if registry.oci_enabled && registry.durable.database_url.is_none() {
         return Err(required(None, "DATABASE_URL").unwrap_err().into());
     }
@@ -521,6 +528,7 @@ async fn serve(
         let proxies = identity.trusted_proxies.clone();
         let pool = registry.durable.pool().await?;
         let audit_url = registry.audit_database_url.as_deref();
+        app = app.merge(lineage(pool.clone(), identity.lifetime.lifetime()));
         app = app.merge(web_session(pool, identity, audit_url).await?);
         if registry.oci_enabled {
             app = app.merge(oci_registry(registry, proxies).await?);
@@ -857,6 +865,13 @@ async fn web_session(
         authorisation(),
         audit.clone(),
         DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+    )
+    .serving_registry(
+        settings
+            .public_url
+            .as_deref()
+            .map(str::parse::<RegistryHost>)
+            .transpose()?,
     );
     let session_proof = SessionProofApi::new(
         PostgresSessions::new(pool.clone()),
@@ -997,7 +1012,12 @@ async fn web_session(
         .merge(session::recovery_router(recovery))
         .merge(session::passkey_sign_in_router(passkey_sign_in))
         .merge(session::second_factor_reset_router(reset))
-        .merge(session::second_factor_policy_router(policy));
+        .merge(session::second_factor_policy_router(policy))
+        .merge(denials_router(DenialsApi::new(
+            PostgresDenials::new(pool.clone()),
+            AuthorisedDenialAccess::new(authorisation()),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )));
     Ok(match provider_sign_in {
         Some(api) => routes.merge(session::provider_sign_in_router(api)),
         None => routes,
@@ -1025,6 +1045,14 @@ impl RepositoryDirectory for DeclaredRepositories {
             .await
             .map_err(directory_error)?;
         Ok(name.map(|name| name.to_string()))
+    }
+
+    async fn declared(&self) -> Result<Vec<(uuid::Uuid, String)>, IdentityStoreError> {
+        let declared = self.0.declared().await.map_err(directory_error)?;
+        Ok(declared
+            .into_iter()
+            .map(|(id, name)| (id.as_uuid(), name.to_string()))
+            .collect())
     }
 }
 
@@ -1273,7 +1301,29 @@ async fn store_gap(store: StoreSettings) -> Option<Gap> {
 fn dump_openapi() -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "{}",
-        vauban_api::openapi([session::openapi()])?.to_pretty_json()?
+        vauban_api::openapi(contexts_openapi())?.to_pretty_json()?
     );
     Ok(())
+}
+
+/// What the contexts answer under `/api`, as their documents describe it.
+fn contexts_openapi() -> [utoipa::openapi::OpenApi; 3] {
+    [
+        session::openapi(),
+        composition_http::openapi(),
+        policy_http::openapi(),
+    ]
+}
+
+/// Which artefacts contain a component, answered to a signed-in caller as far as it may read.
+fn lineage(pool: PgPool, lifetime: SessionLifetime) -> Router {
+    composition_http::lineage_router(LineageApi::new(
+        PostgresLineage::new(pool.clone()),
+        PostgresArtefactHoldings::new(pool.clone()),
+        AuthorisedReading::new(CachedAuthorisation::new(
+            LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+            DEFAULT_LIFETIME,
+        )),
+        SessionCaller::new(PostgresSessions::new(pool), lifetime),
+    ))
 }

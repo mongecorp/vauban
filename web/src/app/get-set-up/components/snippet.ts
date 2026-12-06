@@ -1,0 +1,38 @@
+import { Clipboard } from '@angular/cdk/clipboard';
+import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import { HlmButtonImports } from '@spartan-ng/helm/button';
+
+/** Text to paste elsewhere, with a copy button that names what it copies. */
+@Component({
+  selector: 'vb-snippet',
+  imports: [HlmButtonImports],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="flex flex-col gap-2 rounded-md border p-3">
+      <code class="font-mono text-sm break-all">{{ text() }}</code>
+      <div class="flex items-center gap-3">
+        <button hlmBtn variant="outline" size="sm" type="button" (click)="copy()">
+          Copy {{ names() }}
+        </button>
+        <p role="status" class="text-muted-foreground text-sm">
+          @if (hasCopied()) {
+            Copied {{ names() }}.
+          }
+        </p>
+      </div>
+    </div>
+  `,
+})
+export class Snippet {
+  private readonly clipboard = inject(Clipboard);
+
+  public readonly text = input.required<string>();
+  /** What the copy button copies, as it reads after "Copy". */
+  public readonly names = input.required<string>();
+
+  protected readonly hasCopied = signal(false);
+
+  protected copy() {
+    this.hasCopied.set(this.clipboard.copy(this.text()));
+  }
+}

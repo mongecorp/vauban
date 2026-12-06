@@ -140,6 +140,15 @@ expect "a failed maintain run pages" "$(rule VaubanMaintainFailed) | .labels.sev
 expect "the maintain alert watches this release's CronJob" \
   "$(rule VaubanMaintainFailed) | .expr | test(\"vauban-maintain\")" true
 expect "a read cache bypassed asks for a person" "$(rule VaubanReadCacheBypassing) | .labels.severity" ticket
+expect "an outbox work cannot reach pages" "$(rule VaubanOutboxUnreachable) | .labels.severity" page
+expect "the unreachable alert reads work's counter" \
+  "$(rule VaubanOutboxUnreachable) | .expr | test(\"vauban_outbox_unreachable_total\")" true
+expect "a stale advisory feed pages" "$(rule VaubanAdvisoryFeedStale) | .labels.severity" page
+expect "a feed is stale after a day" \
+  "$(rule VaubanAdvisoryFeedStale) | .expr | test(\"> 86400\")" true
+expect "pulls served unevaluated ask for a person" "$(rule VaubanPullsUnevaluated) | .labels.severity" ticket
+expect "the unevaluated alert reads policy's counter" \
+  "$(rule VaubanPullsUnevaluated) | .expr | test(\"vauban_pulls_unevaluated_total\")" true
 expect "a full read cache never alerts" \
   'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.expr | test("evictions")) | .alert' ""
 expect "every alert points at its runbook line" \

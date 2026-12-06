@@ -1,0 +1,908 @@
+#![allow(dead_code, reason = "each test binary uses part of the fixture")]
+
+//! A registry over a real database and an in-memory store, and a client to talk to it.
+
+mod memory_store;
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::http::{Method, Request, StatusCode};
+use axum::response::IntoResponse;
+use sha2::{Digest as _, Sha256};
+use sqlx::PgPool;
+use std::collections::{HashMap, HashSet};
+use tower::ServiceExt;
+
+use vauban_identity_contract::{Action, Caller, PrincipalId};
+use vauban_policy_contract::Enforcement;
+use vauban_registry::application::port::{
+    Access, Asking, AuditTrail, Repositories, RepositoryAccess,
+};
+use vauban_registry::application::{ReferrerAttachment, apply_retention, declare_repositories};
+use vauban_registry::domain::{Repository, RepositoryDeclaration, RepositoryId, RepositoryName};
+use vauban_registry::infrastructure::http::{Oci, router};
+use vauban_registry::infrastructure::postgres::{
+    PostgresArtefactHoldings, PostgresManifests, PostgresRepositories,
+};
+use vauban_registry::infrastructure::upstream::HttpUpstream;
+use vauban_storage::contract::{BlobStore, Digest};
+
+use memory_store::MemoryStore;
+
+const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+
+/// A registry served over TCP, as an upstream is.
+pub struct Served {
+    address: std::net::SocketAddr,
+    task: tokio::task::JoinHandle<()>,
+    requests: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Served {
+    /// The upstream address of one of its repositories, as a remote is declared with it.
+    pub fn repository_url(&self, repository: &str) -> String {
+        format!("http://{}/{repository}", self.address)
+    }
+
+    /// The host and port, as a Docker config names a registry.
+    pub fn host(&self) -> String {
+        self.address.to_string()
+    }
+
+    /// How many requests reached it.
+    pub fn requests(&self) -> usize {
+        self.requests.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// The upstream address of the whole registry.
+    pub fn registry_url(&self) -> String {
+        format!("http://{}", self.address)
+    }
+
+    pub fn stop(self) {
+        self.task.abort();
+    }
+}
+
+async fn serve(router: Router) -> Served {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a local port");
+    let address = listener.local_addr().expect("a bound address");
+    let requests = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = requests.clone();
+    let router = router.layer(axum::middleware::from_fn(
+        move |request: axum::extract::Request, next: axum::middleware::Next| {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            next.run(request)
+        },
+    ));
+    let task = tokio::spawn(async move {
+        axum::serve(listener, router)
+            .await
+            .expect("the upstream serves");
+    });
+    Served {
+        address,
+        task,
+        requests,
+    }
+}
+
+/// The token service and the registry behind it, as Docker Hub arranges them.
+async fn bearer_gate(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+    expected: &str,
+) -> axum::response::Response {
+    let (authorization, host) = {
+        let header = |name: &str| {
+            request
+                .headers()
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .to_owned()
+        };
+        (header("authorization"), header("host"))
+    };
+    if request.uri().path() == "/token" {
+        return match authorization == expected {
+            true => axum::Json(serde_json::json!({ "token": "granted" })).into_response(),
+            false => StatusCode::UNAUTHORIZED.into_response(),
+        };
+    }
+    if authorization != "Bearer granted" {
+        let challenge = format!(
+            "Bearer realm=\"http://{host}/token\",service=\"test\",scope=\"repository:any:pull\""
+        );
+        return (StatusCode::UNAUTHORIZED, [("www-authenticate", challenge)]).into_response();
+    }
+    let mut request = request;
+    request.headers_mut().remove("authorization");
+    next.run(request).await
+}
+
+fn base64(text: &str) -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut encoded = String::new();
+    for chunk in text.as_bytes().chunks(3) {
+        let triple = chunk.iter().enumerate().fold(0u32, |all, (at, byte)| {
+            all | u32::from(*byte) << (16 - 8 * at)
+        });
+        for at in 0..4 {
+            match at <= chunk.len() {
+                true => encoded.push(ALPHABET[(triple >> (18 - 6 * at) & 63) as usize] as char),
+                false => encoded.push('='),
+            }
+        }
+    }
+    encoded
+}
+
+/// A Docker `config.json` granting `user` and `password` on `host`.
+pub fn docker_config(host: &str, user: &str, password: &str) -> String {
+    serde_json::json!({ "auths": { host: { "auth": base64(&format!("{user}:{password}")) } } })
+        .to_string()
+}
+
+pub const OCI_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
+pub const OCI_INDEX: &str = "application/vnd.oci.image.index.v1+json";
+const OCI_EMPTY: &str = "application/vnd.oci.empty.v1+json";
+
+/// What the registry accounted for, as the audit trail heard it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Accounted {
+    TagMoveRefused { repository: String, digest: String },
+    ManifestDeleted { repository: String, digest: String },
+    ManifestExpired { repository: String, digest: String },
+}
+
+impl RecordingTrail {
+    /// Who each event was accounted to, in order.
+    pub fn actors(&self) -> Vec<PrincipalId> {
+        self.1.lock().expect("an unpoisoned trail").clone()
+    }
+}
+
+/// An audit trail that remembers what it was told.
+#[derive(Clone, Default)]
+pub struct RecordingTrail(
+    std::sync::Arc<std::sync::Mutex<Vec<Accounted>>>,
+    std::sync::Arc<std::sync::Mutex<Vec<PrincipalId>>>,
+);
+
+impl RecordingTrail {
+    fn keep(&self, accounted: Accounted) {
+        self.0.lock().expect("an unpoisoned trail").push(accounted);
+    }
+}
+
+impl AuditTrail for RecordingTrail {
+    async fn tag_move_refused(&self, actor: PrincipalId, repository: &Repository, digest: &Digest) {
+        self.1.lock().expect("an unpoisoned trail").push(actor);
+        self.keep(Accounted::TagMoveRefused {
+            repository: repository.name().to_string(),
+            digest: digest.to_string(),
+        });
+    }
+
+    async fn manifest_deleted(&self, actor: PrincipalId, repository: &Repository, digest: &Digest) {
+        self.1.lock().expect("an unpoisoned trail").push(actor);
+        self.keep(Accounted::ManifestDeleted {
+            repository: repository.name().to_string(),
+            digest: digest.to_string(),
+        });
+    }
+
+    async fn manifest_expired(&self, repository: &Repository, digest: &Digest) {
+        self.keep(Accounted::ManifestExpired {
+            repository: repository.name().to_string(),
+            digest: digest.to_string(),
+        });
+    }
+}
+
+/// Bearer tokens a test handed out: who each names, and what that principal holds.
+type Holders = HashMap<String, (Caller, HashSet<(RepositoryId, Action)>)>;
+
+/// Who may do what, as a test decides it, counting how often it is asked.
+#[derive(Clone)]
+pub struct DecidedAccess {
+    readable: Readable,
+    holders: std::sync::Arc<std::sync::Mutex<Holders>>,
+    asked: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[derive(Clone)]
+pub enum Readable {
+    /// Anyone may do anything: what every test not about access runs under.
+    Everything,
+    /// Anyone may read the repositories whose grants are these, by the declared repository's id.
+    Only(HashSet<RepositoryId>),
+    Undecidable,
+}
+
+impl DecidedAccess {
+    fn new(readable: Readable) -> Self {
+        Self {
+            readable,
+            holders: Default::default(),
+            asked: Default::default(),
+        }
+    }
+}
+
+impl RepositoryAccess for DecidedAccess {
+    async fn caller(&self, bearer: Option<&str>) -> Asking {
+        let Some(bearer) = bearer else {
+            return Asking::As(Caller::anonymous());
+        };
+        let holders = self.holders.lock().expect("an unpoisoned set of holders");
+        holders
+            .get(bearer)
+            .map_or(Asking::Nobody, |(caller, _)| Asking::As(caller.clone()))
+    }
+
+    async fn decide(&self, caller: &Caller, action: Action, repository: &Repository) -> Access {
+        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let anyone: HashSet<(RepositoryId, Action)> = match &self.readable {
+            Readable::Everything => return Access::Granted,
+            Readable::Undecidable => return Access::Undecidable,
+            Readable::Only(authorities) => authorities
+                .iter()
+                .map(|authority| (*authority, Action::Read))
+                .collect(),
+        };
+        let asked = (repository.authority(), action);
+        let holds = self
+            .holders
+            .lock()
+            .expect("an unpoisoned set of holders")
+            .values()
+            .any(|(holder, grants)| holder == caller && grants.contains(&asked));
+        if holds || anyone.contains(&asked) {
+            Access::Granted
+        } else {
+            Access::Refused
+        }
+    }
+}
+
+pub struct Registry {
+    pub name: String,
+    access: DecidedAccess,
+    trail: RecordingTrail,
+    router: Router,
+    store: std::sync::Arc<MemoryStore>,
+    pool: PgPool,
+}
+
+/// An OCI image manifest over a config and layers, as its bytes.
+pub fn image_manifest(config: &str, layers: &[&str]) -> Vec<u8> {
+    let descriptor = |digest: &str, media_type: &str| serde_json::json!({ "mediaType": media_type, "digest": digest, "size": 1 });
+    let layers: Vec<_> = layers
+        .iter()
+        .map(|digest| descriptor(digest, "application/vnd.oci.image.layer.v1.tar"))
+        .collect();
+    serde_json::to_vec(&serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": OCI_MANIFEST,
+        "config": descriptor(config, "application/vnd.oci.image.config.v1+json"),
+        "layers": layers,
+    }))
+    .expect("a manifest serialises")
+}
+
+pub struct Response {
+    pub status: StatusCode,
+    headers: axum::http::HeaderMap,
+    pub body: Vec<u8>,
+}
+
+impl Response {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name).and_then(|value| value.to_str().ok())
+    }
+
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::from_slice(&self.body).expect("a JSON body")
+    }
+
+    pub fn error_code(&self) -> Option<String> {
+        let errors: serde_json::Value = serde_json::from_slice(&self.body).ok()?;
+        errors["errors"][0]["code"].as_str().map(str::to_owned)
+    }
+}
+
+/// Content and its digest, written as the specification spells it.
+pub fn blob(size: usize) -> (String, Vec<u8>) {
+    let seed = uuid::Uuid::now_v7().into_bytes();
+    let content: Vec<u8> = seed.iter().copied().cycle().take(size).collect();
+    (blob_digest(&content), content)
+}
+
+pub fn blob_digest(content: &[u8]) -> String {
+    let hex: String = Sha256::digest(content)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("sha256:{hex}")
+}
+
+/// An image index over platform manifests, each given as its bytes and digest.
+pub fn image_index(manifests: &[(&[u8], &str)]) -> Vec<u8> {
+    let listed: Vec<_> = manifests
+        .iter()
+        .map(|(bytes, digest)| {
+            serde_json::json!({
+                "mediaType": OCI_MANIFEST,
+                "digest": digest,
+                "size": bytes.len(),
+                "platform": { "architecture": "amd64", "os": "linux" },
+            })
+        })
+        .collect();
+    serde_json::to_vec(&serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": OCI_INDEX,
+        "manifests": listed,
+    }))
+    .expect("an index serialises")
+}
+
+/// An artifact manifest that refers to `subject`, typed `artifact_type`, over the empty config.
+pub fn referrer_manifest(
+    subject: &[u8],
+    subject_digest: &str,
+    artifact_type: &str,
+    empty_config: &str,
+) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": OCI_MANIFEST,
+        "artifactType": artifact_type,
+        "config": { "mediaType": OCI_EMPTY, "digest": empty_config, "size": 2 },
+        "layers": [{ "mediaType": OCI_EMPTY, "digest": empty_config, "size": 2 }],
+        "subject": { "mediaType": OCI_MANIFEST, "digest": subject_digest, "size": subject.len() },
+        "annotations": { "org.example.nonce": uuid::Uuid::now_v7().to_string() },
+    }))
+    .expect("a manifest serialises")
+}
+
+impl Registry {
+    pub async fn start() -> Self {
+        let name = format!("push/{}", uuid::Uuid::now_v7().simple());
+        Self::declaring(name.clone(), &name).await
+    }
+
+    /// A registry whose one repository is a remote of `upstream`.
+    pub async fn mirroring(upstream: &str) -> Self {
+        let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
+        Self::declaring(name.clone(), &format!("{name}={upstream}")).await
+    }
+
+    /// The same, signing in to the upstream with a Docker config's credentials.
+    pub async fn mirroring_with(upstream: &str, docker_config: &str) -> Self {
+        let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
+        let client =
+            HttpUpstream::with_docker_config(docker_config).expect("a valid Docker config");
+        Self::declaring_with(name.clone(), &format!("{name}={upstream}"), client).await
+    }
+
+    async fn declaring(name: String, declaration: &str) -> Self {
+        Self::declaring_with(name, declaration, HttpUpstream::new()).await
+    }
+
+    /// A registry declaring each of `declarations`, named for the first.
+    pub async fn declaring_all(declarations: &[String]) -> Self {
+        let name = declarations[0]
+            .split(['=', ';'])
+            .next()
+            .expect("a name")
+            .to_owned();
+        Self::declaring_each(name, declarations, HttpUpstream::new()).await
+    }
+
+    async fn declaring_with(name: String, declaration: &str, upstream: HttpUpstream) -> Self {
+        Self::declaring_each(name, &[declaration.to_owned()], upstream).await
+    }
+
+    /// A registry declaring each of `declarations`, where only `readable` may be read.
+    pub async fn guarded(declarations: &[String], readable: &[&str]) -> Self {
+        let registry = Self::declaring_all(declarations).await;
+        let repositories = PostgresRepositories::new(registry.pool.clone());
+        let mut authorities = std::collections::HashSet::new();
+        for name in readable {
+            let repository = repositories
+                .find(&name.parse().expect("a valid name"))
+                .await
+                .expect("the repositories answer")
+                .expect("a declared repository");
+            authorities.insert(repository.authority());
+        }
+        registry.deciding(Readable::Only(authorities))
+    }
+
+    /// The same registry, where read access is decided as `readable` says.
+    pub fn deciding(self, readable: Readable) -> Self {
+        let access = DecidedAccess::new(readable);
+        let router = router(Oci::new(
+            PostgresRepositories::new(self.pool.clone()),
+            PostgresManifests::new(self.pool.clone()),
+            self.store.clone(),
+            HttpUpstream::new(),
+            self.trail.clone(),
+            access.clone(),
+        ));
+        Self {
+            access,
+            router,
+            ..self
+        }
+    }
+
+    /// The same registry, its repository enforcing policy as `enforcement` decides.
+    pub async fn enforced_by<E: Enforcement + 'static>(self, enforcement: E) -> Self {
+        sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
+            .bind(&self.name)
+            .execute(&self.pool)
+            .await
+            .expect("the repository enforces policy");
+        self.answered_by(enforcement)
+    }
+
+    /// The same registry, asking `enforcement` about pulls from repositories that enforce policy.
+    pub fn answered_by<E: Enforcement + 'static>(self, enforcement: E) -> Self {
+        let router = router(
+            Oci::new(
+                PostgresRepositories::new(self.pool.clone()),
+                PostgresManifests::new(self.pool.clone()),
+                self.store.clone(),
+                HttpUpstream::new(),
+                self.trail.clone(),
+                self.access.clone(),
+            )
+            .enforcing(enforcement),
+        );
+        Self { router, ..self }
+    }
+
+    /// A bearer token for a principal of its own, who may do `actions` on each repository named.
+    pub async fn holder(&self, actions: &[Action], repositories: &[&str]) -> String {
+        let principal = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+        let kept = PostgresRepositories::new(self.pool.clone());
+        let mut grants = HashSet::new();
+        for name in repositories {
+            let repository = kept
+                .find(&name.parse().expect("a valid name"))
+                .await
+                .expect("the repositories answer")
+                .expect("a declared repository");
+            for action in actions {
+                grants.insert((repository.authority(), *action));
+            }
+        }
+        let bearer = format!("bearer-{}", uuid::Uuid::now_v7().simple());
+        self.access
+            .holders
+            .lock()
+            .expect("an unpoisoned set of holders")
+            .insert(bearer.clone(), (Caller::unscoped(principal), grants));
+        bearer
+    }
+
+    /// The repository kept under `name`, if any.
+    pub async fn kept(&self, name: &str) -> Option<Repository> {
+        PostgresRepositories::new(self.pool.clone())
+            .find(&name.parse().expect("a valid name"))
+            .await
+            .expect("the repositories answer")
+    }
+
+    /// The principal a bearer token from [`Registry::holder`] names.
+    pub fn principal_of(&self, bearer: &str) -> PrincipalId {
+        self.access
+            .holders
+            .lock()
+            .expect("an unpoisoned set of holders")
+            .get(bearer)
+            .expect("a bearer token this registry handed out")
+            .0
+            .principal()
+    }
+
+    /// How often access was asked.
+    pub fn read_checks(&self) -> usize {
+        self.access.asked.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    async fn declaring_each(name: String, declarations: &[String], upstream: HttpUpstream) -> Self {
+        let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+        let pool = PgPool::connect(&url)
+            .await
+            .expect("the migrated database `just up` starts");
+        let repositories = PostgresRepositories::new(pool.clone());
+        let declared = declarations
+            .iter()
+            .map(|declaration| declaration.parse().expect("a valid declaration"))
+            .collect::<Vec<RepositoryDeclaration>>();
+        declare_repositories(&repositories, &declared)
+            .await
+            .expect("the repository is declared");
+        let store = std::sync::Arc::new(MemoryStore::recording_into(pool.clone()));
+        let manifests = PostgresManifests::new(pool.clone());
+        let trail = RecordingTrail::default();
+        let access = DecidedAccess::new(Readable::Everything);
+        let router = router(Oci::new(
+            repositories,
+            manifests,
+            store.clone(),
+            upstream,
+            trail.clone(),
+            access.clone(),
+        ));
+        Self {
+            name,
+            access,
+            trail,
+            router,
+            store,
+            pool,
+        }
+    }
+
+    pub async fn send(
+        &self,
+        method: Method,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Vec<u8>,
+    ) -> Response {
+        let mut request = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let response = self
+            .router
+            .clone()
+            .oneshot(request.body(Body::from(body)).expect("a request"))
+            .await
+            .expect("a response");
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("a body")
+            .to_vec();
+        Response {
+            status,
+            headers,
+            body,
+        }
+    }
+
+    /// Starts an upload and returns where to send its bytes.
+    pub async fn start_upload(&self) -> String {
+        let uri = format!("/v2/{}/blobs/uploads/", self.name);
+        let response = self.send(Method::POST, &uri, &[], Vec::new()).await;
+        assert_eq!(response.status, StatusCode::ACCEPTED);
+        response.header("location").expect("a location").to_owned()
+    }
+
+    pub async fn stored_blob(&self, size: usize) -> (String, Vec<u8>) {
+        let (digest, content) = blob(size);
+        let parsed: Digest = digest.parse().expect("a valid digest");
+        self.store
+            .put(&parsed, content.as_slice())
+            .await
+            .expect("the blob is stored");
+        (digest, content)
+    }
+
+    pub async fn holds_blob(&self, digest: &str) -> bool {
+        let parsed: Digest = digest.parse().expect("a valid digest");
+        self.store.exists(&parsed).await.expect("the store answers")
+    }
+
+    /// A manifest over a config and a layer this registry holds, and its digest.
+    pub async fn image_manifest(&self) -> (Vec<u8>, String) {
+        let (config, _) = self.stored_blob(64).await;
+        let (layer, _) = self.stored_blob(512).await;
+        let manifest = image_manifest(&config, &[&layer]);
+        let digest = blob_digest(&manifest);
+        (manifest, digest)
+    }
+
+    /// The `artefact.ingested` events recorded for a digest.
+    pub async fn ingested(&self, digest: &str) -> Vec<serde_json::Value> {
+        sqlx::query_scalar(
+            "SELECT payload FROM outbox WHERE topic = 'artefact.ingested' AND payload->>'digest' = $1",
+        )
+        .bind(digest)
+        .fetch_all(&self.pool)
+        .await
+        .expect("the outbox is readable")
+    }
+
+    /// Pushes a fresh manifest under `tag` and returns its bytes and digest.
+    pub async fn pushed_manifest(&self, tag: &str) -> (Vec<u8>, String) {
+        self.pushed_manifest_into(&self.name, tag).await
+    }
+
+    /// The same, into another repository this registry declares.
+    /// Pushes an image manifest into `repository` as whoever `bearer` names.
+    pub async fn pushed_manifest_as(
+        &self,
+        bearer: &str,
+        repository: &str,
+        tag: &str,
+    ) -> (Response, String) {
+        let (manifest, digest) = self.image_manifest().await;
+        let authorization = format!("Bearer {bearer}");
+        let response = self
+            .send(
+                Method::PUT,
+                &format!("/v2/{repository}/manifests/{tag}"),
+                &[
+                    ("content-type", OCI_MANIFEST),
+                    ("authorization", &authorization),
+                ],
+                manifest,
+            )
+            .await;
+        (response, digest)
+    }
+
+    pub async fn pushed_manifest_into(&self, repository: &str, tag: &str) -> (Vec<u8>, String) {
+        let (manifest, digest) = self.image_manifest().await;
+        let uri = format!("/v2/{repository}/manifests/{tag}");
+        let response = self
+            .send(
+                Method::PUT,
+                &uri,
+                &[("content-type", OCI_MANIFEST)],
+                manifest.clone(),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::CREATED);
+        (manifest, digest)
+    }
+
+    /// The tag list, with `query` appended as written.
+    pub async fn tag_list(&self, query: &str) -> Response {
+        let uri = format!("/v2/{}/tags/list{query}", self.name);
+        self.send(Method::GET, &uri, &[], Vec::new()).await
+    }
+
+    /// The empty JSON object, stored as the blob artifact manifests use for their config.
+    pub async fn empty_config(&self) -> String {
+        let digest = blob_digest(b"{}");
+        let parsed: Digest = digest.parse().expect("a valid digest");
+        self.store
+            .put(&parsed, b"{}".as_slice())
+            .await
+            .expect("the blob is stored");
+        digest
+    }
+
+    /// Pushes a referrer to `subject` by digest and returns its bytes and digest.
+    pub async fn pushed_referrer(
+        &self,
+        subject: &[u8],
+        subject_digest: &str,
+        artifact_type: &str,
+    ) -> (Vec<u8>, String) {
+        let config = self.empty_config().await;
+        let referrer = referrer_manifest(subject, subject_digest, artifact_type, &config);
+        let digest = blob_digest(&referrer);
+        let uri = format!("/v2/{}/manifests/{digest}", self.name);
+        let response = self
+            .send(
+                Method::PUT,
+                &uri,
+                &[("content-type", OCI_MANIFEST)],
+                referrer.clone(),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::CREATED);
+        (referrer, digest)
+    }
+
+    /// The referrers of `subject`, with `query` appended as written.
+    pub async fn referrers(&self, subject: &str, query: &str) -> Response {
+        let uri = format!("/v2/{}/referrers/{subject}{query}", self.name);
+        self.send(Method::GET, &uri, &[], Vec::new()).await
+    }
+
+    /// Attaches documents to this registry's artefacts, as another context does.
+    pub fn attachment(&self) -> ReferrerAttachment<PostgresManifests, MemoryStore> {
+        ReferrerAttachment::new(self.manifests(), self.store.clone())
+    }
+
+    /// The manifest `digest` names, pulled from this registry's repository.
+    pub async fn pulled_manifest(&self, digest: &str) -> serde_json::Value {
+        let uri = format!("/v2/{}/manifests/{digest}", self.name);
+        let pulled = self.send(Method::GET, &uri, &[], Vec::new()).await;
+        assert_eq!(pulled.status, StatusCode::OK);
+        pulled.json()
+    }
+
+    /// The manifests port over the registry's database.
+    pub fn holdings(&self) -> PostgresArtefactHoldings {
+        PostgresArtefactHoldings::new(self.pool.clone())
+    }
+
+    pub fn manifests(&self) -> PostgresManifests {
+        PostgresManifests::new(self.pool.clone())
+    }
+
+    pub fn repository(&self) -> RepositoryName {
+        self.name.parse().expect("a valid repository name")
+    }
+
+    /// Pushes a manifest over `layer` and a fresh config under `tag`; returns its bytes and digest.
+    pub async fn pushed_manifest_over(&self, layer: &str, tag: &str) -> (Vec<u8>, String) {
+        let (config, _) = self.stored_blob(64).await;
+        let manifest = image_manifest(&config, &[layer]);
+        let digest = blob_digest(&manifest);
+        let uri = format!("/v2/{}/manifests/{tag}", self.name);
+        let response = self
+            .send(
+                Method::PUT,
+                &uri,
+                &[("content-type", OCI_MANIFEST)],
+                manifest.clone(),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::CREATED);
+        (manifest, digest)
+    }
+
+    pub async fn deleted_manifest(&self, digest: &str) {
+        let uri = format!("/v2/{}/manifests/{digest}", self.name);
+        let response = self.send(Method::DELETE, &uri, &[], Vec::new()).await;
+        assert_eq!(response.status, StatusCode::ACCEPTED);
+    }
+
+    pub async fn reference_count(&self, digest: &str) -> Option<i64> {
+        sqlx::query_scalar("SELECT reference_count FROM blob WHERE digest = $1")
+            .bind(digest)
+            .fetch_optional(&self.pool)
+            .await
+            .expect("the blob table is readable")
+    }
+
+    pub async fn is_unreferenced(&self, digest: &str) -> bool {
+        sqlx::query_scalar("SELECT unreferenced_since IS NOT NULL FROM blob WHERE digest = $1")
+            .bind(digest)
+            .fetch_one(&self.pool)
+            .await
+            .expect("the blob is recorded")
+    }
+
+    pub async fn mark_being_collected(&self, digest: &str) {
+        sqlx::query("UPDATE blob SET is_deleting = true WHERE digest = $1")
+            .bind(digest)
+            .execute(&self.pool)
+            .await
+            .expect("the blob is recorded");
+    }
+
+    /// Serves this registry on a local port, as an upstream.
+    pub async fn serve(&self) -> Served {
+        serve(self.router.clone()).await
+    }
+
+    /// Serves this registry behind a Docker-style token service that wants `user` and `password`.
+    pub async fn serve_behind_bearer_auth(&self, user: &str, password: &str) -> Served {
+        let expected = format!("Basic {}", base64(&format!("{user}:{password}")));
+        let gate = axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let expected = expected.clone();
+                async move { bearer_gate(request, next, &expected).await }
+            },
+        );
+        serve(self.router.clone().layer(gate)).await
+    }
+
+    /// Serves a registry that answers every request with 429 and `retry_after`.
+    pub async fn serve_rate_limited(&self, retry_after: &str) -> Served {
+        let retry_after = retry_after.to_owned();
+        let limited = Router::new().fallback(move || {
+            let retry_after = retry_after.clone();
+            async move {
+                (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    [("retry-after", retry_after)],
+                )
+                    .into_response()
+            }
+        });
+        serve(limited).await
+    }
+
+    /// A manifest by tag or digest, read through this registry's repository.
+    pub async fn manifest(&self, reference: &str) -> Response {
+        let uri = format!("/v2/{}/manifests/{reference}", self.name);
+        self.send(Method::GET, &uri, &[], Vec::new()).await
+    }
+
+    /// A manifest by tag or digest, read through an image below this registry's repository.
+    pub async fn manifest_below(&self, path: &str, reference: &str) -> Response {
+        let uri = format!("/v2/{}/{path}/manifests/{reference}", self.name);
+        self.send(Method::GET, &uri, &[], Vec::new()).await
+    }
+
+    /// Applies every repository's retention rules, accounting to this registry's trail.
+    pub async fn apply_retention(&self) {
+        apply_retention(
+            &PostgresRepositories::new(self.pool.clone()),
+            &PostgresManifests::new(self.pool.clone()),
+            &self.trail,
+        )
+        .await
+        .expect("retention applies");
+    }
+
+    /// Makes a manifest of this registry's repository look pushed `days` ago.
+    pub async fn backdate(&self, digest: &str, days: i32) {
+        sqlx::query(
+            "UPDATE manifest SET pushed_at = now() - make_interval(days => $3)
+             FROM repository, artefact
+             WHERE manifest.repository_id = repository.id AND manifest.artefact_id = artefact.id
+               AND repository.name = $1 AND artefact.digest = $2",
+        )
+        .bind(&self.name)
+        .bind(digest)
+        .bind(days)
+        .execute(&self.pool)
+        .await
+        .expect("the manifest is backdated");
+    }
+
+    /// What this registry accounted for so far, oldest first.
+    pub fn accounted(&self) -> Vec<Accounted> {
+        self.trail.0.lock().expect("an unpoisoned trail").clone()
+    }
+
+    /// Who each accounted request acted as, in order.
+    pub fn accounted_actors(&self) -> Vec<PrincipalId> {
+        self.trail.actors()
+    }
+
+    /// The members a virtual repository resolved `requested` to when it served `digest`.
+    pub async fn resolutions(&self, requested: &str, digest: &str) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT source FROM virtual_resolution WHERE requested = $1 AND digest = $2",
+        )
+        .bind(requested)
+        .bind(digest)
+        .fetch_all(&self.pool)
+        .await
+        .expect("the resolutions are readable")
+    }
+
+    /// The (cached, upstream) digests recorded for `tag`, waiting for the background check to record one.
+    pub async fn divergences_eventually(&self, tag: &str) -> Vec<(String, String)> {
+        for _ in 0..50 {
+            let recorded: Vec<(String, String)> = sqlx::query_as(
+                "SELECT cached.digest, divergence.upstream_digest
+                 FROM upstream_divergence divergence
+                 JOIN repository ON repository.id = divergence.repository_id
+                 JOIN artefact cached ON cached.id = divergence.cached_artefact_id
+                 WHERE repository.name = $1 AND divergence.tag = $2",
+            )
+            .bind(&self.name)
+            .bind(tag)
+            .fetch_all(&self.pool)
+            .await
+            .expect("the divergences are readable");
+            if !recorded.is_empty() {
+                return recorded;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        Vec::new()
+    }
+}

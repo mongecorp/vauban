@@ -1,0 +1,49 @@
+//! Which repositories hold an artefact, read from their manifests.
+
+use sqlx::PgPool;
+use vauban_storage::contract::Digest;
+
+use crate::contract::{ArtefactHoldings, Holding, HoldingsError};
+
+pub struct PostgresArtefactHoldings {
+    pool: PgPool,
+}
+
+impl PostgresArtefactHoldings {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> HoldingsError {
+    HoldingsError(Box::new(error))
+}
+
+impl ArtefactHoldings for PostgresArtefactHoldings {
+    async fn held(&self, digests: &[Digest]) -> Result<Vec<Holding>, HoldingsError> {
+        let digests: Vec<String> = digests.iter().map(Digest::to_string).collect();
+        let rows = sqlx::query!(
+            r#"SELECT a.digest, r.name AS repository,
+                    coalesce(r.declared_by, r.id) AS "authority!", r.is_immutable
+               FROM artefact a
+               JOIN manifest m ON m.artefact_id = a.id
+               JOIN repository r ON r.id = m.repository_id
+              WHERE a.digest = ANY($1)
+              ORDER BY a.digest, r.name"#,
+            &digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(Holding {
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    repository: row.repository,
+                    authority: row.authority,
+                    is_released: row.is_immutable,
+                })
+            })
+            .collect()
+    }
+}
