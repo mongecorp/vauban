@@ -48,6 +48,8 @@ use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
 use vauban_outbox::Worker;
+use vauban_policy::application::lapse_waivers;
+use vauban_policy::infrastructure::postgres::PostgresWaivers;
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
 use vauban_registry::application::{apply_retention, declare_repositories};
@@ -457,6 +459,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             tidy_sign_in(&durable, &lifetime).await?;
             reseal_totp(&durable, &totp).await?;
             apply_repository_retention(&durable, &audit).await?;
+            lapse_expired_waivers(&durable, &audit).await?;
             sync_advisory_feeds(&durable, &advisories).await?;
             maintain(durable, Duration::from_secs(gc_grace_seconds)).await
         }
@@ -991,6 +994,26 @@ async fn apply_repository_retention(
     )
     .await?;
     println!("vauban maintain: expired {} manifests", expired.len());
+    Ok(())
+}
+
+/// Takes out the waivers past their expiry, each audited as expired (VFR-15, D-22).
+async fn lapse_expired_waivers(
+    durable: &DurableSettings,
+    audit: &AuditSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let audit_pool = PgPoolOptions::new()
+        .connect(&audit.audit_database_url)
+        .await?;
+    let lapsed = lapse_waivers(
+        &LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+        &PostgresAudit::new(audit_pool),
+        &PostgresWaivers::new(pool),
+        OffsetDateTime::now_utc(),
+    )
+    .await?;
+    println!("vauban maintain: lapsed {} expired waivers", lapsed.len());
     Ok(())
 }
 
