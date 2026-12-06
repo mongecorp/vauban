@@ -66,13 +66,15 @@ use vauban_policy::infrastructure::postgres::{
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
-use vauban_registry::application::{ReferrerAttachment, apply_retention, declare_repositories};
+use vauban_registry::application::{
+    PulledManifests, ReferrerAttachment, apply_retention, declare_repositories, keep_flushing,
+};
 use vauban_registry::contract::ARTEFACT_INGESTED;
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::http::{self as oci, Oci};
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresManifests, PostgresRepositories,
+    PostgresArtefactHoldings, PostgresManifests, PostgresPullLog, PostgresRepositories,
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
@@ -91,6 +93,8 @@ const INTEL: &str = "intel";
 /// How often `work` reads the outbox backlog it exports.
 const BACKLOG_PERIOD: Duration = Duration::from_secs(10);
 const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
+/// How often serve writes the pulls it held.
+const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
 
 #[derive(clap::Parser)]
 #[command(name = "vauban", version)]
@@ -524,14 +528,17 @@ async fn serve(
     if registry.oci_enabled && registry.durable.database_url.is_none() {
         return Err(required(None, "DATABASE_URL").unwrap_err().into());
     }
+    let pulled = Arc::new(PulledManifests::default());
+    let mut pull_log = None;
     if registry.durable.database_url.is_some() {
         let proxies = identity.trusted_proxies.clone();
         let pool = registry.durable.pool().await?;
         let audit_url = registry.audit_database_url.as_deref();
         app = app.merge(lineage(pool.clone(), identity.lifetime.lifetime()));
-        app = app.merge(web_session(pool, identity, audit_url).await?);
+        app = app.merge(web_session(pool.clone(), identity, audit_url).await?);
         if registry.oci_enabled {
-            app = app.merge(oci_registry(registry, proxies).await?);
+            pull_log = Some(PostgresPullLog::new(pool));
+            app = app.merge(oci_registry(registry, proxies, pulled.clone()).await?);
         }
     }
 
@@ -539,12 +546,26 @@ async fn serve(
     let stopping = termination();
     println!("vauban serve listening on {}", listener.local_addr()?);
 
+    let (stop_flushing, flushing_stopped) = tokio::sync::oneshot::channel::<()>();
+    let flusher = pull_log.map(|log| {
+        let pulled = pulled.clone();
+        tokio::spawn(async move {
+            let stopped = async {
+                let _ = flushing_stopped.await;
+            };
+            keep_flushing(&pulled, &log, PULL_FLUSH_PERIOD, stopped).await;
+        })
+    });
     axum::serve(
         listener,
         vauban_api::request_spans(app).into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(stopping)
     .await?;
+    let _ = stop_flushing.send(());
+    if let Some(flusher) = flusher {
+        let _ = flusher.await;
+    }
 
     Ok(())
 }
@@ -685,6 +706,7 @@ async fn observed_samples(
 async fn oci_registry(
     settings: RegistrySettings,
     proxies: TrustedProxies,
+    pulled: Arc<PulledManifests>,
 ) -> Result<Router, Box<dyn std::error::Error>> {
     let pool = settings.durable.pool().await?;
     let repositories = PostgresRepositories::new(pool.clone());
@@ -746,7 +768,9 @@ async fn oci_registry(
     );
     let (observed, counted) = (cache.clone(), enforcement.clone());
     Ok(oci::router(
-        Oci::new(repositories, manifests, cache, upstream, trail, access).enforcing(enforcement),
+        Oci::new(repositories, manifests, cache, upstream, trail, access)
+            .recording_pulls_in(pulled)
+            .enforcing(enforcement),
     )
     .merge(token_endpoint)
     .merge(vauban_api::metrics(move || {
