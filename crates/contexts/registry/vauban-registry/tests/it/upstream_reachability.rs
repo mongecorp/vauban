@@ -1,0 +1,94 @@
+//! A remote's upstream is recorded reached or unreachable only when that changes, never once per
+//! pull.
+
+use sqlx::PgPool;
+use time::OffsetDateTime;
+use vauban_ecosystem::contract::Ecosystem;
+use vauban_registry::application::port::Repositories;
+use vauban_registry::domain::{Repository, UpstreamOutcome};
+use vauban_registry::infrastructure::postgres::PostgresRepositories;
+
+const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+
+async fn pool() -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+async fn remote(repositories: &PostgresRepositories) -> Repository {
+    let name = format!("test/{}", uuid::Uuid::now_v7().simple())
+        .parse()
+        .expect("a repository name");
+    let upstream = "registry-1.docker.io/library".parse().expect("an upstream");
+    let repository = Repository::remote(name, Ecosystem::Oci, upstream);
+    repositories.create(&repository).await.unwrap();
+    repository
+}
+
+/// When the upstream was last reached, and when it last failed.
+async fn recorded(
+    pool: &PgPool,
+    repository: &Repository,
+) -> (Option<OffsetDateTime>, Option<OffsetDateTime>) {
+    sqlx::query_as("SELECT upstream_reached_at, upstream_failed_at FROM repository WHERE id = $1")
+        .bind(repository.id().as_uuid())
+        .fetch_one(pool)
+        .await
+        .expect("the repository is readable")
+}
+
+async fn observe(
+    repositories: &PostgresRepositories,
+    repository: &Repository,
+    outcome: UpstreamOutcome,
+) {
+    repositories
+        .record_upstream(repository.authority(), outcome)
+        .await
+        .expect("the outcome is recorded");
+}
+
+#[tokio::test]
+async fn a_run_of_successes_writes_nothing_after_the_first() {
+    let pool = pool().await;
+    let repositories = PostgresRepositories::new(pool.clone());
+    let repository = remote(&repositories).await;
+    observe(&repositories, &repository, UpstreamOutcome::Reached).await;
+    let first = recorded(&pool, &repository).await;
+
+    observe(&repositories, &repository, UpstreamOutcome::Reached).await;
+
+    assert_eq!(recorded(&pool, &repository).await, first);
+}
+
+#[tokio::test]
+async fn a_failure_after_a_success_is_recorded_once() {
+    let pool = pool().await;
+    let repositories = PostgresRepositories::new(pool.clone());
+    let repository = remote(&repositories).await;
+    observe(&repositories, &repository, UpstreamOutcome::Reached).await;
+    observe(&repositories, &repository, UpstreamOutcome::Failed).await;
+    let failed = recorded(&pool, &repository).await;
+
+    observe(&repositories, &repository, UpstreamOutcome::Failed).await;
+
+    assert!(failed.1.is_some());
+    assert_eq!(recorded(&pool, &repository).await, failed);
+}
+
+#[tokio::test]
+async fn a_success_after_a_failure_is_recorded() {
+    let pool = pool().await;
+    let repositories = PostgresRepositories::new(pool.clone());
+    let repository = remote(&repositories).await;
+    observe(&repositories, &repository, UpstreamOutcome::Failed).await;
+    let (_, failed_at) = recorded(&pool, &repository).await;
+
+    observe(&repositories, &repository, UpstreamOutcome::Reached).await;
+
+    let (reached_at, still_failed_at) = recorded(&pool, &repository).await;
+    assert_eq!(still_failed_at, failed_at);
+    assert!(reached_at > failed_at);
+}
