@@ -540,3 +540,29 @@ fn an_import_inside_a_function_counts_as_a_reference() {
         "{paths:?}"
     );
 }
+
+fn requires_an_extension(migration: &str) -> bool {
+    migration.to_ascii_uppercase().contains("CREATE EXTENSION")
+}
+
+/// Foundation ADR-025: an operator's PostgreSQL needs no extension (SAD §7.4).
+#[test]
+fn no_migration_requires_a_postgresql_extension() {
+    let migrations = workspace_root().join("migrations");
+    let violations = std::fs::read_dir(&migrations)
+        .expect("the migrations directory")
+        .map(|entry| entry.expect("a readable migration").path())
+        .filter(|path| {
+            requires_an_extension(&std::fs::read_to_string(path).expect("a readable migration"))
+        })
+        .map(|path| format!("{} creates an extension", path.display()))
+        .collect();
+    report(violations);
+}
+
+#[test]
+fn an_extension_counts_in_any_case() {
+    assert!(requires_an_extension(
+        "create extension if not exists pg_trgm;"
+    ));
+}
