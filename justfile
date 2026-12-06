@@ -6,6 +6,13 @@ export DATABASE_URL := env_var_or_default("DATABASE_URL", \
 # The crane client `enforcement` pulls with, pinned by digest (v0.20.3).
 CRANE_IMAGE := "gcr.io/go-containerregistry/crane@sha256:fc86bcad43a000c2a1ca926a1e167db26c053cebc3fa5d14285c72773fb8c11d"
 
+# What signs, describes and verifies a release, pinned by digest: cosign v3.0.2, syft v1.38.0,
+# oras v1.3.0, and the registry `release-verify` serves the copy from offline (distribution v3.0.0).
+export COSIGN_IMAGE := "ghcr.io/sigstore/cosign/cosign@sha256:b29487e48205d875c324c79583e2806d9d269c0fa299e0861bbec023d8430c8b"
+export SYFT_IMAGE := "anchore/syft@sha256:825cad3a952c87676a6d07e9a3bb05ac9c401d598360070e970aa46d54c1727e"
+export ORAS_IMAGE := "ghcr.io/oras-project/oras@sha256:6ce045ce069a89934d6666b8b49f9c4c0145201bd6de6dbe2aee267814c55468"
+export REGISTRY_IMAGE := "registry@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e"
+
 # Builds read the committed .sqlx metadata, so the binary that migrates compiles before the schema exists.
 export SQLX_OFFLINE := "true"
 
@@ -120,6 +127,9 @@ provider-journey:
 airgap-test:
     ./tests/airgap/run.sh
 
+release-test:
+    CRANE_IMAGE={{ CRANE_IMAGE }} ./tests/release/run.sh
+
 # The durable store's suite against one S3 implementation: rustfs, ceph, or external (VAUBAN_TEST_S3_*).
 s3-compat implementation:
     ./tests/s3-compat/run.sh {{ implementation }}
@@ -139,23 +149,65 @@ web-check image:
     ./tests/web/run.sh "http://127.0.0.1:$port"
 
 # ── release ───────────────────────────────────────────────────────────
-build:
-    cargo build --release --workspace
-    cd web && pnpm build
-    docker build -t vauban:{{ `git describe --tags --always` }} -t vauban:latest .
-    docker build -t vauban-web:{{ `git describe --tags --always` }} -t vauban-web:latest \
-      --build-context contract=contract/ts web
+# Signs a published artefact keyless as this workflow, with its CycloneDX SBOM.
+sign artefact source=("registry:" + artefact):
+    #!/usr/bin/env bash
+    set -euo pipefail
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    run() {
+      docker run --rm -u 0 --network host -v "$work:/work" -w /work -v "$PWD:/source:ro" \
+        -v "${DOCKER_CONFIG:-$HOME/.docker}:/docker:ro" -e DOCKER_CONFIG=/docker \
+        -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN -e COSIGN_PASSWORD \
+        ${RELEASE_PLAIN_HTTP:+-e SYFT_REGISTRY_INSECURE_USE_HTTP=true} "$@"
+    }
+    artefact="{{ artefact }}"
+    subject="${artefact%:*}@$(run "$ORAS_IMAGE" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "$artefact")"
+    run "$SYFT_IMAGE" scan "{{ source }}" -q -o cyclonedx-json=/work/sbom.json
+    signed=(--yes ${SIGNING_KEY:+--key signing.key --tlog-upload=false --use-signing-config=false})
+    signed+=(${RELEASE_PLAIN_HTTP:+--allow-http-registry})
+    [[ -z "${SIGNING_KEY:-}" ]] || cp "$SIGNING_KEY" "$work/signing.key"
+    run "$COSIGN_IMAGE" sign "${signed[@]}" "$subject"
+    run "$COSIGN_IMAGE" attest "${signed[@]}" --type cyclonedx --predicate sbom.json "$subject"
 
-sbom:
-    syft scan dir:. -o cyclonedx-json=dist/sbom-source.json
-    syft scan docker:vauban:latest -o cyclonedx-json=dist/sbom-image.json
-    syft scan docker:vauban-web:latest -o cyclonedx-json=dist/sbom-web-image.json
+# Attests the SLSA provenance of this run for a published artefact, signed as this workflow.
+attest-provenance artefact:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    run() {
+      docker run --rm -u 0 --network host -v "$work:/work" -w /work \
+        -v "${DOCKER_CONFIG:-$HOME/.docker}:/docker:ro" -e DOCKER_CONFIG=/docker \
+        -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN -e COSIGN_PASSWORD "$@"
+    }
+    artefact="{{ artefact }}"
+    subject="${artefact%:*}@$(run "$ORAS_IMAGE" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "$artefact")"
+    jq -n --arg server "$GITHUB_SERVER_URL" --arg repository "$GITHUB_REPOSITORY" \
+      --arg ref "$GITHUB_REF" --arg sha "$GITHUB_SHA" --arg event "$GITHUB_EVENT_NAME" \
+      --arg workflow "${GITHUB_WORKFLOW_REF#"$GITHUB_REPOSITORY"/}" \
+      --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" '{
+        buildDefinition: {
+          buildType: "https://actions.github.io/buildtypes/workflow/v1",
+          externalParameters: { workflow: {
+            ref: $ref, repository: "\($server)/\($repository)", path: ($workflow | sub("@.*"; "")) } },
+          internalParameters: { github: { event_name: $event } },
+          resolvedDependencies: [
+            { uri: "git+\($server)/\($repository)@\($ref)", digest: { gitCommit: $sha } } ]
+        },
+        runDetails: {
+          builder: { id: "https://github.com/actions/runner/github-hosted" },
+          metadata: { invocationId: "\($server)/\($repository)/actions/runs/\($run)/attempts/\($attempt)" }
+        }
+      }' > "$work/provenance.json"
+    signed=(--yes ${SIGNING_KEY:+--key signing.key --tlog-upload=false --use-signing-config=false})
+    signed+=(${RELEASE_PLAIN_HTTP:+--allow-http-registry})
+    [[ -z "${SIGNING_KEY:-}" ]] || cp "$SIGNING_KEY" "$work/signing.key"
+    run "$COSIGN_IMAGE" attest "${signed[@]}" --type slsaprovenance1 --predicate provenance.json "$subject"
 
-sign:
-    cosign sign --yes vauban:latest
-    cosign attest --yes --predicate dist/sbom-image.json --type cyclonedx vauban:latest
-    cosign sign --yes vauban-web:latest
-    cosign attest --yes --predicate dist/sbom-web-image.json --type cyclonedx vauban-web:latest
+# Verifies a published artefact with egress blocked, as an air-gapped operator would.
+release-verify artefact:
+    ./tests/release/verify.sh "{{ artefact }}"
 
 # The pull request's images, named for the content they were built from rather than the commit.
 candidates:
@@ -200,18 +252,35 @@ prune-candidates days="14":
       echo "→ $package: pruned ${#expired[@]}"
     done
 
-# Re-tags the candidate built and checked for this exact tree.
+# Main's build: the candidate checked for this exact tree, under its commit.
 publish build_number: candidates
     #!/usr/bin/env bash
     set -euo pipefail
-    tag="sha-$(git rev-parse --short=12 HEAD)"
+    version="$(helm show chart deploy/chart/vauban | sed -n 's/^version: //p')"
+    {{ just_executable() }} promote "sha-$(git rev-parse --short=12 HEAD)" "$version-main.{{ build_number }}"
+
+# A version tag's release: the same candidate, under its version.
+release tag: candidates
+    {{ just_executable() }} promote "{{ tag }}" "{{ trim_start_match(tag, "v") }}"
+
+# Re-tags this tree's candidate, then pushes the chart, each signed and verified offline before the next.
+promote tag chart_version: release-test
+    #!/usr/bin/env bash
+    set -euo pipefail
     tree="tree-$(git rev-parse --short=12 'HEAD^{tree}')"
-    chart_version="$(helm show chart deploy/chart/vauban | sed -n 's/^version: //p')-main.{{ build_number }}"
     for name in vauban vauban-web; do
-      docker buildx imagetools create --tag "{{ REGISTRY }}/$name:$tag" "{{ REGISTRY }}/$name-ci:$tree"
+      image="{{ REGISTRY }}/$name:{{ tag }}"
+      docker buildx imagetools create --tag "$image" "{{ REGISTRY }}/$name-ci:$tree"
+      {{ just_executable() }} sign "$image"
+      {{ just_executable() }} attest-provenance "$image"
+      {{ just_executable() }} release-verify "$image"
     done
-    helm package deploy/chart/vauban --version "$chart_version" --app-version "$tag" --destination dist
-    helm push "dist/vauban-$chart_version.tgz" "oci://{{ REGISTRY }}/charts"
+    helm package deploy/chart/vauban --version "{{ chart_version }}" --app-version "{{ tag }}" --destination dist
+    helm push "dist/vauban-{{ chart_version }}.tgz" "oci://{{ REGISTRY }}/charts"
+    chart="{{ REGISTRY }}/charts/vauban:{{ chart_version }}"
+    {{ just_executable() }} sign "$chart" "file:/source/dist/vauban-{{ chart_version }}.tgz"
+    {{ just_executable() }} attest-provenance "$chart"
+    {{ just_executable() }} release-verify "$chart"
 
 ci: lint licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey conformance enforcement airgap-test
 
