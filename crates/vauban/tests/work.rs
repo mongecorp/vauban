@@ -99,6 +99,28 @@ fn work_exports_the_outbox_depth_and_oldest_age_to_prometheus() {
     );
 }
 
+#[tokio::test]
+async fn work_exports_how_stale_the_stalest_advisory_feed_is() {
+    let database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    let pool = sqlx::PgPool::connect(&database_url)
+        .await
+        .expect("the migrated database");
+    sqlx::query("INSERT INTO feed (name, last_refreshed_at) VALUES ($1, now())")
+        .bind(format!("test-{}", uuid::Uuid::now_v7().simple()))
+        .execute(&pool)
+        .await
+        .expect("a feed refreshed once");
+    let address = free_address();
+    let _work = start_work(&address);
+
+    let metrics = scrape_once_listening(&address);
+
+    assert!(
+        metrics.contains("\n# TYPE vauban_feed_age_seconds gauge\n"),
+        "{metrics}"
+    );
+}
+
 #[test]
 fn work_refuses_to_start_without_a_durable_store_and_names_what_is_missing() {
     let mut command = work_command(&free_address());

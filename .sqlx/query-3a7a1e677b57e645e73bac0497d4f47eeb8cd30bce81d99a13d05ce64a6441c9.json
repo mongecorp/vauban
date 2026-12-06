@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO feed (name, last_refreshed_at) VALUES ($1, $2)\n             ON CONFLICT (name) DO UPDATE SET last_refreshed_at = EXCLUDED.last_refreshed_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3a7a1e677b57e645e73bac0497d4f47eeb8cd30bce81d99a13d05ce64a6441c9"
+}
