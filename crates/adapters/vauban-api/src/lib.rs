@@ -77,21 +77,50 @@ fn reference() -> Router {
     scalar_api_reference::axum::router(REFERENCE_PATH, &configuration)
 }
 
+/// Two contexts naming one component and describing it differently.
+#[derive(Debug, thiserror::Error)]
+#[error("two contexts describe the component `{0}` differently")]
+pub struct ComponentClash(String);
+
+/// Merges `other` into `document`, refusing a component it names with another schema.
+fn merge(
+    document: &mut utoipa::openapi::OpenApi,
+    other: utoipa::openapi::OpenApi,
+) -> Result<(), ComponentClash> {
+    if let (Some(held), Some(offered)) = (&document.components, &other.components) {
+        for (name, schema) in &offered.schemas {
+            let is_alike = held.schemas.get(name).is_none_or(|kept| {
+                serde_json::to_value(kept).expect("a schema serialises")
+                    == serde_json::to_value(schema).expect("a schema serialises")
+            });
+            if !is_alike {
+                return Err(ComponentClash(name.clone()));
+            }
+        }
+    }
+    document.merge(other);
+    Ok(())
+}
+
 /// The operations routes, and the document describing them together with what the contexts
 /// answer under `/api`.
-pub fn api(contexts: utoipa::openapi::OpenApi) -> (Router, utoipa::openapi::OpenApi) {
+pub fn api(
+    contexts: impl IntoIterator<Item = utoipa::openapi::OpenApi>,
+) -> Result<(Router, utoipa::openapi::OpenApi), ComponentClash> {
     let (router, mut spec) = OpenApiRouter::<Document>::with_openapi(ApiDoc::openapi())
         .routes(routes!(health))
         .routes(routes!(openapi_document))
         .split_for_parts();
-    spec.merge(contexts);
+    for context in contexts {
+        merge(&mut spec, context)?;
+    }
 
     let document = spec.to_json().expect("the document serialises");
 
-    (
+    Ok((
         router.with_state(Bytes::from(document)).merge(reference()),
         spec,
-    )
+    ))
 }
 
 /// One span per request, named by its method and the route it matched, never the path it asked for.
@@ -119,12 +148,16 @@ where
     Router::new().route("/metrics", axum::routing::get(scrape))
 }
 
-pub fn openapi(contexts: utoipa::openapi::OpenApi) -> utoipa::openapi::OpenApi {
-    api(contexts).1
+pub fn openapi(
+    contexts: impl IntoIterator<Item = utoipa::openapi::OpenApi>,
+) -> Result<utoipa::openapi::OpenApi, ComponentClash> {
+    Ok(api(contexts)?.1)
 }
 
-pub fn router(contexts: utoipa::openapi::OpenApi) -> Router {
-    api(contexts).0
+pub fn router(
+    contexts: impl IntoIterator<Item = utoipa::openapi::OpenApi>,
+) -> Result<Router, ComponentClash> {
+    Ok(api(contexts)?.0)
 }
 
 #[cfg(test)]
@@ -136,7 +169,8 @@ mod tests {
     use super::*;
 
     async fn get(path: &str) -> (StatusCode, Option<String>, String) {
-        let response = router(utoipa::openapi::OpenApi::default())
+        let response = router([utoipa::openapi::OpenApi::default()])
+            .expect("one context merges")
             .oneshot(
                 Request::builder()
                     .uri(path)
@@ -173,7 +207,8 @@ mod tests {
             serde_json::from_str(&body).expect("a document a viewer can parse");
         assert_eq!(
             served.paths.paths.keys().collect::<Vec<_>>(),
-            openapi(utoipa::openapi::OpenApi::default())
+            openapi([utoipa::openapi::OpenApi::default()])
+                .expect("one context merges")
                 .paths
                 .paths
                 .keys()
@@ -193,7 +228,10 @@ mod tests {
 
     #[test]
     fn the_document_describes_what_the_contexts_answer_alongside_the_operations() {
-        let paths = openapi(ContextDocument::openapi()).paths.paths;
+        let paths = openapi([ContextDocument::openapi()])
+            .expect("one context merges")
+            .paths
+            .paths;
 
         assert!(paths.contains_key("/api/example"));
         assert!(paths.contains_key("/health"));
@@ -265,7 +303,7 @@ mod tests {
 
     #[test]
     fn every_route_appears_in_the_specification() {
-        let (_, spec) = api(utoipa::openapi::OpenApi::default());
+        let (_, spec) = api([utoipa::openapi::OpenApi::default()]).expect("one context merges");
         assert!(
             spec.paths.paths.contains_key("/health"),
             "handlers registered through OpenApiRouter must appear in the spec"
@@ -317,5 +355,51 @@ mod tests {
         let recorded = fields.0.lock().expect("fields").join(" ");
         assert!(recorded.contains("route=\"/things/{name}\""), "{recorded}");
         assert!(!recorded.contains("alice-secret"), "{recorded}");
+    }
+
+    fn describing(component: &str, field: &str) -> utoipa::openapi::OpenApi {
+        use utoipa::openapi::schema::{ObjectBuilder, Type};
+        let schema =
+            ObjectBuilder::new().property(field, ObjectBuilder::new().schema_type(Type::String));
+        utoipa::openapi::OpenApiBuilder::new()
+            .components(Some(
+                utoipa::openapi::ComponentsBuilder::new()
+                    .schema(component, schema)
+                    .build(),
+            ))
+            .build()
+    }
+
+    #[test]
+    fn contexts_describing_a_component_alike_share_it() {
+        let document = openapi([
+            describing("Problem", "detail"),
+            describing("Problem", "detail"),
+        ])
+        .expect("alike components merge");
+
+        assert_eq!(
+            document
+                .components
+                .expect("components")
+                .schemas
+                .keys()
+                .filter(|name| *name == "Problem")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn contexts_describing_a_component_differently_are_refused_by_its_name() {
+        let refused = openapi([
+            describing("Problem", "detail"),
+            describing("Problem", "title"),
+        ]);
+
+        assert_eq!(
+            refused.err().map(|clash| clash.to_string()),
+            Some("two contexts describe the component `Problem` differently".to_owned())
+        );
     }
 }

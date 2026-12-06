@@ -513,7 +513,7 @@ async fn serve(
     registry: RegistrySettings,
     identity: IdentitySettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut app: Router = vauban_api::router(session::openapi());
+    let mut app: Router = vauban_api::router([session::openapi()])?;
     if registry.oci_enabled && registry.durable.database_url.is_none() {
         return Err(required(None, "DATABASE_URL").unwrap_err().into());
     }
@@ -1273,7 +1273,7 @@ async fn store_gap(store: StoreSettings) -> Option<Gap> {
 fn dump_openapi() -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "{}",
-        vauban_api::openapi(session::openapi()).to_pretty_json()?
+        vauban_api::openapi([session::openapi()])?.to_pretty_json()?
     );
     Ok(())
 }
