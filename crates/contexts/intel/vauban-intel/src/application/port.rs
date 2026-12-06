@@ -2,7 +2,7 @@ use std::future::Future;
 
 use time::OffsetDateTime;
 
-use crate::domain::Advisory;
+use crate::domain::{Advisory, AdvisoryRange, Finding};
 
 /// Where advisories are kept, one advisory set after another: each sync commits one (SAD §4.4.3).
 pub trait AdvisorySets: Send + Sync {
@@ -59,4 +59,57 @@ pub trait FeedSource: Send + Sync {
 pub enum FeedError {
     #[error("feed `{feed}` is unreadable: {reason}")]
     Unreadable { feed: String, reason: String },
+}
+
+/// A range as it is kept: with the advisory and feed that assert it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FiledRange {
+    pub feed: String,
+    pub advisory_id: String,
+    pub severity: Option<String>,
+    pub range: AdvisoryRange,
+}
+
+/// Candidate selection's index: the ranges filed under one package's key (VADR-004).
+pub trait RangesByKey: Send + Sync {
+    fn filed_under(
+        &self,
+        ecosystem: &str,
+        package: &str,
+    ) -> impl Future<Output = Result<Vec<FiledRange>, MatchingError>> + Send;
+}
+
+/// The finding projection, kept per artefact.
+pub trait Findings: Send + Sync {
+    /// Replaces every finding of the artefact: matching it again changes nothing.
+    fn replace(
+        &self,
+        digest: &str,
+        findings: &[Finding],
+    ) -> impl Future<Output = Result<(), MatchingError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum MatchingError {
+    #[error(transparent)]
+    Composition(#[from] vauban_composition::contract::ReadModelError),
+    #[error("the advisories or findings are unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// Matching's in-port: an artefact's findings brought up to its composition.
+pub trait MatchArtefact: Send + Sync {
+    fn match_artefact(
+        &self,
+        digest: &str,
+    ) -> impl Future<Output = Result<(), MatchingError>> + Send;
+}
+
+impl<M: MatchArtefact> MatchArtefact for &M {
+    fn match_artefact(
+        &self,
+        digest: &str,
+    ) -> impl Future<Output = Result<(), MatchingError>> + Send {
+        (**self).match_artefact(digest)
+    }
 }
