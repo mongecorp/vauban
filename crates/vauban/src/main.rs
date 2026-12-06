@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -121,6 +122,14 @@ enum Cmd {
         database_url: String,
         #[command(flatten)]
         store: StoreSettings,
+        /// Bytes the PostgreSQL volume holds, as its operator declares them: checked for room for
+        /// a second `finding` table. Unset, no room is checked.
+        #[arg(
+            long,
+            env = "VAUBAN_DATABASE_STORAGE_BYTES",
+            value_name = "VAUBAN_DATABASE_STORAGE_BYTES"
+        )]
+        database_storage_bytes: Option<NonZeroU64>,
     },
     /// Write the OpenAPI document to stdout.
     DumpOpenapi,
@@ -470,7 +479,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Cmd::Migrate {
             database_url,
             store,
-        } => migrate(&database_url, store).await,
+            database_storage_bytes,
+        } => migrate(&database_url, store, database_storage_bytes).await,
         Cmd::DumpOpenapi => dump_openapi(),
     }
 }
@@ -1153,12 +1163,18 @@ async fn keep_audit_partitions(settings: &AuditSettings) -> Result<(), Box<dyn s
 async fn migrate(
     database_url: &str,
     store: StoreSettings,
+    database_storage_bytes: Option<NonZeroU64>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = PgPoolOptions::new()
         .max_connections(1)
         .connect(database_url)
         .await?;
-    let mut gaps = database_gaps(&mut *pool.acquire().await?, REQUIRED_ROLES).await?;
+    let mut gaps = database_gaps(
+        &mut *pool.acquire().await?,
+        REQUIRED_ROLES,
+        database_storage_bytes.map(NonZeroU64::get),
+    )
+    .await?;
     gaps.extend(store_gap(store).await);
     if !gaps.is_empty() {
         eprint!("vauban migrate: {}", Unmet(gaps));

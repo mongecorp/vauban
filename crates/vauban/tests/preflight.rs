@@ -84,3 +84,33 @@ fn names_a_store_setting_left_unset() {
     assert!(!refused.status.success());
     assert!(report.contains("VAUBAN_S3_BUCKET"), "{report}");
 }
+
+#[test]
+fn refuses_a_declared_storage_that_is_not_a_number() {
+    let refused = migrate(MIGRATION, &[("VAUBAN_DATABASE_STORAGE_BYTES", "lots")]);
+
+    let report = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success());
+    assert!(report.contains("VAUBAN_DATABASE_STORAGE_BYTES"), "{report}");
+}
+
+#[test]
+fn refuses_a_declared_storage_of_zero() {
+    let refused = migrate(MIGRATION, &[("VAUBAN_DATABASE_STORAGE_BYTES", "0")]);
+
+    let report = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success());
+    assert!(report.contains("VAUBAN_DATABASE_STORAGE_BYTES"), "{report}");
+}
+
+#[test]
+fn names_declared_storage_too_small_for_a_rebuild() {
+    let refused = migrate(MIGRATION, &[("VAUBAN_DATABASE_STORAGE_BYTES", "1")]);
+
+    let report = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success());
+    assert!(
+        report.contains("room for a second finding table"),
+        "{report}"
+    );
+}
