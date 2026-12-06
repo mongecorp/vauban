@@ -516,6 +516,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/session/proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Proves the caller's session afresh, so the next five minutes need no further proof. */
+        post: operations["prove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/session/provider": {
         parameters: {
             query?: never;
@@ -865,6 +882,8 @@ export interface components {
         };
         ProofAffordances: {
             proveWithPasskey?: components["schemas"]["Affordance"] | null;
+            proveWithPassword?: components["schemas"]["Affordance"] | null;
+            proveWithProvider?: components["schemas"]["Affordance"] | null;
             proveWithTotp?: components["schemas"]["Affordance"] | null;
         };
         /** @description A change refused until the second factor is proven again: what proves it. */
@@ -973,6 +992,15 @@ export interface components {
             id: string;
             /** @example alex */
             name: string;
+        };
+        /**
+         * @description What proves the session: the password of a principal holding no second factor, or a current
+         *     code of a TOTP factor.
+         */
+        SessionProofBody: {
+            password: string;
+        } | {
+            code: string;
         };
         /** @description The signed-in principal, and what it may do next. */
         SessionView: {
@@ -1249,13 +1277,13 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Not an install administrator, or sent from another origin */
+            /** @description Not an install administrator, sent from another origin, or the session must be proven afresh */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
                 };
             };
             /** @description That name is taken */
@@ -1374,13 +1402,13 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The caller does not administer the install, or sent this from another origin */
+            /** @description The caller does not administer the install, sent this from another origin, or must prove its session afresh */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
                 };
             };
             /** @description No principal of that name */
@@ -1461,13 +1489,13 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Not an install administrator, or sent from another origin */
+            /** @description Not an install administrator, sent from another origin, or the session must be proven afresh */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
                 };
             };
         };
@@ -2289,13 +2317,13 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Not an install administrator */
+            /** @description Not an install administrator, or the session must be proven afresh */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
                 };
             };
             /** @description The name is taken */
@@ -2384,13 +2412,13 @@ export interface operations {
                     "application/json": components["schemas"]["MintedTokenView"];
                 };
             };
-            /** @description Not an install administrator */
+            /** @description Not an install administrator, or the session must be proven afresh */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
                 };
             };
             /** @description No such service account */
@@ -2968,9 +2996,63 @@ export interface operations {
             };
         };
     };
-    depart: {
+    prove: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionProofBody"];
+            };
+        };
+        responses: {
+            /** @description Proven for the next five minutes */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The proof is not right, or not one the principal may give; or sent from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts on the name, the client or the second step */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    depart: {
+        parameters: {
+            query?: {
+                /** @description `login` asks the provider to sign the person in again, to prove the session afresh. */
+                prompt?: "login" | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3339,13 +3421,13 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Not an install administrator, or sent from another origin */
+            /** @description Not an install administrator, sent from another origin, or the session must be proven afresh */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
                 };
             };
             /** @description No request is pending for that name */
@@ -3417,6 +3499,15 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sent from another origin, or the session must be proven afresh */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
                 };
             };
             /** @description A token of that name is held, or was */

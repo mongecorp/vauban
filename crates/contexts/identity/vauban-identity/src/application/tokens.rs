@@ -1,10 +1,13 @@
 use std::time::Duration;
 
 use vauban_identity_contract::{
-    Action, Authorisation, AuthorisationError, Outcome, PrincipalId, Resource,
+    Action, Audit, Authorisation, AuthorisationError, Decision, Outcome, PrincipalId, Resource,
 };
 
-use super::{HeldToken, IdentityStoreError, Principals, Tokens};
+use super::{
+    FreshProofRequired, HeldSession, HeldToken, IdentityStoreError, Principals, Tokens,
+    fresh_session::refuse_unless_fresh,
+};
 use crate::domain::{
     InvalidToken, PrincipalName, TokenKind, TokenName, TokenScope, TokenSecret, TokenTerms,
 };
@@ -33,6 +36,10 @@ pub enum TokenError {
     NotAdministrator,
     #[error("no service account is named `{0}`")]
     NoSuchServiceAccount(PrincipalName),
+    #[error("writing its own credentials was refused")]
+    Refused,
+    #[error(transparent)]
+    FreshProofRequired(#[from] FreshProofRequired),
     #[error(transparent)]
     Store(#[from] IdentityStoreError),
     #[error(transparent)]
@@ -42,9 +49,19 @@ pub enum TokenError {
 /// Mints a personal token for the principal asking.
 pub async fn mint_personal_token(
     tokens: &impl Tokens,
-    owner: PrincipalId,
+    authorisation: &impl Authorisation,
+    audit: &impl Audit,
+    session: &HeldSession,
     request: TokenRequest,
 ) -> Result<MintedToken, TokenError> {
+    let owner = session.principal.id;
+    let decision = authorisation
+        .check(owner, Action::Write, Resource::principal(owner))
+        .await?;
+    if decision.outcome() != Outcome::Permitted {
+        return Err(TokenError::Refused);
+    }
+    refuse_unless_fresh(session, &decision, audit).await?;
     mint(tokens, owner, TokenKind::Personal, request).await
 }
 
@@ -53,11 +70,17 @@ pub async fn mint_service_token(
     principals: &impl Principals,
     tokens: &impl Tokens,
     authorisation: &impl Authorisation,
-    caller: PrincipalId,
+    audit: &impl Audit,
+    session: &HeldSession,
     account: &PrincipalName,
     request: TokenRequest,
 ) -> Result<MintedToken, TokenError> {
-    let owner = service_account(principals, authorisation, caller, account).await?;
+    let decision = administering(authorisation, session.principal.id).await?;
+    refuse_unless_fresh(session, &decision, audit).await?;
+    let owner = principals
+        .service_named(account)
+        .await?
+        .ok_or_else(|| TokenError::NoSuchServiceAccount(account.clone()))?;
     mint(tokens, owner, TokenKind::Service, request).await
 }
 
@@ -135,10 +158,12 @@ async fn service_account(
 pub async fn create_service_account(
     principals: &impl Principals,
     authorisation: &impl Authorisation,
-    caller: PrincipalId,
+    audit: &impl Audit,
+    session: &HeldSession,
     name: &PrincipalName,
 ) -> Result<bool, TokenError> {
-    administering(authorisation, caller).await?;
+    let decision = administering(authorisation, session.principal.id).await?;
+    refuse_unless_fresh(session, &decision, audit).await?;
     Ok(principals.create_service(name).await?)
 }
 
@@ -154,12 +179,12 @@ pub async fn service_accounts(
 async fn administering(
     authorisation: &impl Authorisation,
     caller: PrincipalId,
-) -> Result<(), TokenError> {
+) -> Result<Decision, TokenError> {
     let decision = authorisation
         .check(caller, Action::Administer, Resource::install())
         .await?;
     if decision.outcome() != Outcome::Permitted {
         return Err(TokenError::NotAdministrator);
     }
-    Ok(())
+    Ok(decision)
 }
