@@ -31,18 +31,25 @@ impl Label {
     }
 }
 
-/// The samples in the Prometheus text exposition format; samples of one metric are given in a row.
+/// The samples in the Prometheus text exposition format, each metric's samples together under one
+/// HELP and TYPE, in the order the metrics first appear.
 pub fn prometheus_text(samples: &[Sample]) -> String {
-    let mut text = String::new();
-    let mut previous = None;
+    let mut names: Vec<&'static str> = Vec::new();
     for sample in samples {
-        if previous != Some(sample.name) {
-            text.push_str(&family(sample));
+        if !names.contains(&sample.name) {
+            names.push(sample.name);
         }
-        text.push_str(&series(sample));
-        previous = Some(sample.name);
     }
-    text
+    names
+        .into_iter()
+        .map(|name| {
+            let metric: Vec<&Sample> = samples
+                .iter()
+                .filter(|sample| sample.name == name)
+                .collect();
+            family(metric[0]) + &metric.into_iter().map(series).collect::<String>()
+        })
+        .collect()
 }
 
 fn family(sample: &Sample) -> String {
@@ -123,6 +130,32 @@ mod tests {
         assert!(
             text.ends_with("vauban_outbox_depth{subscriber=\"composition\"} 1\n"),
             "{text}"
+        );
+    }
+
+    #[test]
+    fn writes_the_help_and_type_of_a_metric_once_even_when_its_samples_interleave_with_others() {
+        let gauge = |name, subscriber| Sample {
+            name,
+            help: "A backlog gauge.",
+            kind: Kind::Gauge,
+            value: 1.0,
+            labels: vec![(Label::Subscriber, subscriber)],
+        };
+        let text = prometheus_text(&[
+            gauge("vauban_outbox_depth", "composition"),
+            gauge("vauban_outbox_parked", "composition"),
+            gauge("vauban_outbox_depth", "intel"),
+        ]);
+        assert_eq!(
+            text,
+            "# HELP vauban_outbox_depth A backlog gauge.\n\
+             # TYPE vauban_outbox_depth gauge\n\
+             vauban_outbox_depth{subscriber=\"composition\"} 1\n\
+             vauban_outbox_depth{subscriber=\"intel\"} 1\n\
+             # HELP vauban_outbox_parked A backlog gauge.\n\
+             # TYPE vauban_outbox_parked gauge\n\
+             vauban_outbox_parked{subscriber=\"composition\"} 1\n"
         );
     }
 
