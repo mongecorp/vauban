@@ -13,4 +13,7 @@ pub struct ArtefactIngested {
     pub repository: String,
     pub digest: String,
     pub media_type: String,
+    /// The principal whose push it was, by id; Vauban's own when it pulled through or attached.
+    #[serde(default)]
+    pub pushed_by: Option<String>,
 }

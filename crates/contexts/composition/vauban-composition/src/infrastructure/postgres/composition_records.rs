@@ -7,10 +7,10 @@ use vauban_storage::contract::Digest;
 use crate::application::port::{CompositionRecords, RecordsError};
 use crate::contract::{
     ArtefactCompositions, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED, COMPOSITION_UNDETERMINED,
-    Component, ComponentsExtracted, CompositionQuality, CompositionRecorded,
-    CompositionUndetermined, Licence, Occurrence, ReadModelError,
+    Component, ComponentsExtracted, CompositionQuality, CompositionRecorded, CompositionSource,
+    CompositionUndetermined, Licence, Occurrence, ReadModelError, SuppliedSbom, SuppliedSboms,
 };
-use crate::domain::{self, Composition};
+use crate::domain::{self, Composition, SuppliedClaims};
 
 pub struct PostgresCompositionRecords {
     pool: PgPool,
@@ -49,12 +49,14 @@ impl CompositionRecords for PostgresCompositionRecords {
     ) -> Result<(), RecordsError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let digest = digest.to_string();
+        lock_subject(&mut transaction, &digest).await?;
         if !claim(&mut transaction, &digest, &composition.quality).await? {
             return Ok(());
         }
         for occurrence in &composition.occurrences {
             record_occurrence(&mut transaction, &digest, occurrence).await?;
         }
+        reconcile_supplied(&mut transaction, &digest).await?;
         let facts_version = bump_facts_version(&mut transaction, &digest).await?;
         publish(
             &mut transaction,
@@ -66,6 +68,93 @@ impl CompositionRecords for PostgresCompositionRecords {
         .await?;
         transaction.commit().await.map_err(unavailable)
     }
+
+    async fn record_supplied(
+        &self,
+        subject: &Digest,
+        sbom: &Digest,
+        supplier: &str,
+        claims: &SuppliedClaims,
+    ) -> Result<(), RecordsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let subject = subject.to_string();
+        lock_subject(&mut transaction, &subject).await?;
+        let claimed: Vec<&str> = claims.purls().collect();
+        let claimed = serde_json::to_value(claimed).map_err(unavailable)?;
+        sqlx::query!(
+            "INSERT INTO supplied_sbom (artefact_digest, sbom_digest, supplier, claimed)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (artefact_digest, sbom_digest) DO NOTHING",
+            subject,
+            sbom.to_string(),
+            supplier,
+            claimed,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        let recorded = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM artefact_composition WHERE artefact_digest = $1) AS "recorded!""#,
+            subject,
+        )
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        if recorded {
+            reconcile_supplied(&mut transaction, &subject).await?;
+        }
+        transaction.commit().await.map_err(unavailable)
+    }
+}
+
+/// Serialises the recording of an artefact's composition and of the SBOMs supplied for it, so the
+/// second to commit always sees the first.
+async fn lock_subject(transaction: &mut PgConnection, digest: &str) -> Result<(), RecordsError> {
+    sqlx::query!(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        digest
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
+/// Reconciles every SBOM supplied for `digest` not yet reconciled against its composition.
+async fn reconcile_supplied(
+    transaction: &mut PgConnection,
+    digest: &str,
+) -> Result<(), RecordsError> {
+    let extracted = sqlx::query_scalar!(
+        "SELECT DISTINCT c.purl FROM artefact_component ac JOIN component c ON c.id = ac.component_id
+         WHERE ac.artefact_digest = $1",
+        digest,
+    )
+    .fetch_all(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    let pending = sqlx::query!(
+        "SELECT sbom_digest, claimed FROM supplied_sbom
+         WHERE artefact_digest = $1 AND divergence IS NULL",
+        digest,
+    )
+    .fetch_all(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    for supplied in pending {
+        let claimed: Vec<String> = serde_json::from_value(supplied.claimed).map_err(unavailable)?;
+        let divergence = domain::reconcile(&SuppliedClaims::of(claimed), &extracted);
+        sqlx::query!(
+            "UPDATE supplied_sbom SET divergence = $3 WHERE artefact_digest = $1 AND sbom_digest = $2",
+            digest,
+            supplied.sbom_digest,
+            serde_json::to_value(divergence).map_err(unavailable)?,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+    }
+    Ok(())
 }
 
 /// Inserts the quality row; `false` when another delivery recorded this digest first.
@@ -266,5 +355,46 @@ impl ArtefactCompositions for PostgresCompositionRecords {
         .await
         .map_err(unreadable)?;
         Ok(facts_version.unwrap_or(0))
+    }
+}
+
+impl SuppliedSboms for PostgresCompositionRecords {
+    async fn supplied(&self, digest: &str) -> Result<Vec<SuppliedSbom>, ReadModelError> {
+        let rows = sqlx::query!(
+            "SELECT sbom_digest, supplier, claimed, divergence FROM supplied_sbom
+             WHERE artefact_digest = $1 ORDER BY recorded_at, sbom_digest",
+            digest,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(SuppliedSbom {
+                    sbom_digest: row.sbom_digest,
+                    supplier: row.supplier,
+                    claimed: serde_json::from_value(row.claimed)?,
+                    divergence: row.divergence.map(serde_json::from_value).transpose()?,
+                })
+            })
+            .collect::<Result<_, serde_json::Error>>()
+            .map_err(unreadable)
+    }
+
+    async fn source(&self, digest: &str) -> Result<Option<CompositionSource>, ReadModelError> {
+        let row = sqlx::query!(
+            "SELECT c.quality,
+                    (SELECT s.supplier FROM supplied_sbom s WHERE s.artefact_digest = c.artefact_digest
+                     ORDER BY s.recorded_at, s.sbom_digest LIMIT 1) AS supplier
+             FROM artefact_composition c WHERE c.artefact_digest = $1",
+            digest,
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        Ok(row.map(|row| match row.supplier {
+            Some(supplier) if row.quality == "unknown" => CompositionSource::Supplied { supplier },
+            _ => CompositionSource::Extracted,
+        }))
     }
 }

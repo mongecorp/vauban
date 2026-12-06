@@ -6,12 +6,13 @@ use serde::Deserialize;
 use tokio::io::AsyncReadExt;
 use vauban_storage::contract::{BlobStore, Digest};
 
-use crate::application::port::{ImageManifests, ManifestError};
+use crate::application::port::{ImageManifests, ManifestError, SuppliedDocument};
 
 const IMAGE_MANIFESTS: [&str; 2] = [
     "application/vnd.oci.image.manifest.v1+json",
     "application/vnd.docker.distribution.manifest.v2+json",
 ];
+const SUPPLIED_SBOMS: [&str; 2] = ["application/vnd.cyclonedx+json", "application/spdx+json"];
 const IMAGE_CONFIGS: [&str; 2] = [
     "application/vnd.oci.image.config.v1+json",
     "application/vnd.docker.container.image.v1+json",
@@ -31,6 +32,19 @@ impl<S> StoredImageManifests<S> {
 struct Manifest {
     config: Descriptor,
     layers: Vec<Descriptor>,
+}
+
+#[derive(Deserialize)]
+struct Referrer {
+    #[serde(rename = "artifactType")]
+    artifact_type: Option<String>,
+    layers: Vec<Descriptor>,
+    subject: Option<Subject>,
+}
+
+#[derive(Deserialize)]
+struct Subject {
+    digest: String,
 }
 
 #[derive(Deserialize)]
@@ -61,6 +75,42 @@ impl<S: BlobStore> ImageManifests for StoredImageManifests<S> {
             .collect::<Result<_, _>>()
             .map_err(|error| unreadable(digest, error))?;
         Ok(Some(layers))
+    }
+
+    async fn supplied_sbom(
+        &self,
+        digest: &Digest,
+        media_type: &str,
+    ) -> Result<Option<SuppliedDocument>, ManifestError> {
+        if !IMAGE_MANIFESTS.contains(&media_type) {
+            return Ok(None);
+        }
+        let Ok(referrer) = serde_json::from_slice::<Referrer>(&self.read(digest).await?) else {
+            return Ok(None);
+        };
+        let Some(subject) = referrer.subject else {
+            return Ok(None);
+        };
+        let is_sbom = |media_type: &str| SUPPLIED_SBOMS.contains(&media_type);
+        let declared_sbom = referrer.artifact_type.as_deref().is_some_and(is_sbom);
+        let Some(document) = referrer
+            .layers
+            .iter()
+            .find(|layer| is_sbom(&layer.media_type) || declared_sbom)
+        else {
+            return Ok(None);
+        };
+        let document: Digest = document
+            .digest
+            .parse()
+            .map_err(|error| unreadable(digest, error))?;
+        Ok(Some(SuppliedDocument {
+            subject: subject
+                .digest
+                .parse()
+                .map_err(|error| unreadable(digest, error))?,
+            content: self.read(&document).await?,
+        }))
     }
 }
 
