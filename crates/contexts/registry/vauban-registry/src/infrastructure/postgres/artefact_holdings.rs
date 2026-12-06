@@ -23,12 +23,13 @@ impl ArtefactHoldings for PostgresArtefactHoldings {
     async fn held(&self, digests: &[Digest]) -> Result<Vec<Holding>, HoldingsError> {
         let digests: Vec<String> = digests.iter().map(Digest::to_string).collect();
         let rows = sqlx::query!(
-            "SELECT a.digest, r.id AS repository_id, r.name AS repository, r.is_immutable
+            r#"SELECT a.digest, r.name AS repository,
+                    coalesce(r.declared_by, r.id) AS "authority!", r.is_immutable
                FROM artefact a
                JOIN manifest m ON m.artefact_id = a.id
                JOIN repository r ON r.id = m.repository_id
               WHERE a.digest = ANY($1)
-              ORDER BY a.digest, r.name",
+              ORDER BY a.digest, r.name"#,
             &digests,
         )
         .fetch_all(&self.pool)
@@ -38,8 +39,8 @@ impl ArtefactHoldings for PostgresArtefactHoldings {
             .map(|row| {
                 Ok(Holding {
                     digest: row.digest.parse().map_err(unavailable)?,
-                    repository_id: row.repository_id,
                     repository: row.repository,
+                    authority: row.authority,
                     is_released: row.is_immutable,
                 })
             })

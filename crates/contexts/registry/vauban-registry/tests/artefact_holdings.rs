@@ -64,7 +64,7 @@ async fn a_repository_declared_immutable_holds_its_artefacts_as_released() {
 }
 
 #[tokio::test]
-async fn a_holding_names_the_repository_by_its_identifier_too() {
+async fn a_declared_repository_is_the_authority_over_what_it_holds() {
     let registry = Registry::start().await;
     let (_, pushed) = registry.pushed_manifest("1.0").await;
     let held = registry
@@ -76,7 +76,31 @@ async fn a_holding_names_the_repository_by_its_identifier_too() {
         .kept(&registry.name)
         .await
         .expect("a declared repository");
-    assert_eq!(held[0].repository_id, kept.id().as_uuid());
+    assert_eq!(held[0].authority, kept.id().as_uuid());
+}
+
+#[tokio::test]
+async fn an_image_reached_below_a_remote_is_under_the_remote_s_authority() {
+    let upstream = Registry::start().await;
+    let (_, pushed) = upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.registry_url()).await;
+    mirror.manifest_below(&upstream.name, "v1").await;
+    let below = format!("{}/{}", mirror.name, upstream.name);
+    let held = mirror
+        .holdings()
+        .held(&[digest(&pushed)])
+        .await
+        .expect("the holdings are readable");
+    let declared = mirror
+        .kept(&mirror.name)
+        .await
+        .expect("the declared remote");
+    let authority = held
+        .iter()
+        .find(|holding| holding.repository == below)
+        .map(|holding| holding.authority);
+    assert_eq!(authority, Some(declared.id().as_uuid()));
 }
 
 #[tokio::test]
