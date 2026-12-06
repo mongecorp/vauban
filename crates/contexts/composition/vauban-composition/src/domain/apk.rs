@@ -35,10 +35,12 @@ fn read_record(record: &str) -> Result<Package, &'static str> {
                 .map(str::to_owned)
         })
     };
+    let name = field("P:").ok_or("no P: line")?;
     Ok(Package {
         package_type: PackageType::Apk,
         namespace: None,
-        name: field("P:").ok_or("no P: line")?,
+        source: Package::source_named(field("o:").as_deref(), &name),
+        name,
         version: field("V:").ok_or("no V: line")?,
         architecture: field("A:"),
         licence: licence::declared(field("L:").as_deref()),

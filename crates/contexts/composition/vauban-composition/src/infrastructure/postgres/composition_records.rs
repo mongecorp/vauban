@@ -96,12 +96,12 @@ async fn record_occurrence(
     let component = &occurrence.component;
     let licence = serde_json::to_value(&component.licence).map_err(unavailable)?;
     let component_id = sqlx::query_scalar!(
-        "INSERT INTO component (purl, purl_type, namespace, name, version, licence)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        "INSERT INTO component (purl, purl_type, namespace, name, version, licence, source)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT (purl) DO UPDATE SET licence = CASE
              WHEN component.licence->>'state' = 'undetermined' THEN EXCLUDED.licence
              ELSE component.licence
-         END
+         END, source = coalesce(component.source, EXCLUDED.source)
          RETURNING id",
         component.purl(),
         component.package_type.as_str(),
@@ -109,6 +109,7 @@ async fn record_occurrence(
         component.name,
         component.version,
         licence,
+        component.source,
     )
     .fetch_one(&mut *transaction)
     .await
@@ -216,7 +217,7 @@ impl ArtefactCompositions for PostgresCompositionRecords {
 
     async fn occurrences(&self, digest: &str) -> Result<Vec<Occurrence>, ReadModelError> {
         let rows = sqlx::query!(
-            "SELECT c.purl, c.purl_type, c.namespace, c.name, c.version, c.licence,
+            "SELECT c.purl, c.purl_type, c.namespace, c.name, c.version, c.licence, c.source,
                     ac.path, ac.layer_digest
              FROM artefact_component ac JOIN component c ON c.id = ac.component_id
              WHERE ac.artefact_digest = $1
@@ -237,6 +238,7 @@ impl ArtefactCompositions for PostgresCompositionRecords {
                         name: row.name,
                         version: row.version,
                         licence,
+                        source: row.source,
                     },
                     path: row.path,
                     layer: row.layer_digest,
