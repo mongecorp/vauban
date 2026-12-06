@@ -1,10 +1,11 @@
+use crate::THE_ADVISORY_SET;
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::macros::datetime;
-use tokio::sync::Mutex;
 use uuid::Uuid;
 use vauban_intel::application::port::AdvisorySets;
 use vauban_intel::application::sync_advisories;
@@ -13,9 +14,6 @@ use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const NOW: OffsetDateTime = datetime!(2026-12-05 12:00 UTC);
-
-/// The advisory set is one for the whole install, so these tests take turns.
-static THE_ADVISORY_SET: Mutex<()> = Mutex::const_new(());
 
 async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
