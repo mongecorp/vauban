@@ -10,7 +10,7 @@ implementation=${1:?rustfs, ceph or external}
 root="$(dirname "$0")/../.."
 
 suite() {
-  cargo test --manifest-path "$root/Cargo.toml" -p vauban-storage --test s3_store
+  cargo test --manifest-path "$root/Cargo.toml" -p vauban-storage --test it s3_store::
 }
 
 create_bucket() {
