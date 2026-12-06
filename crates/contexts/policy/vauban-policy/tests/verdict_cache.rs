@@ -289,3 +289,19 @@ async fn a_denial_keeps_the_finding_behind_it() {
     cache.keep(&verdict).await.unwrap();
     assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
 }
+
+#[tokio::test]
+async fn a_denial_keeps_the_authority_it_was_made_under() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let verdict = Verdict::NonCompliant {
+        key: key.clone(),
+        denial: Denial {
+            authority: Some(Uuid::now_v7()),
+            ..denial()
+        },
+    };
+    cache.keep(&verdict).await.unwrap();
+    assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+}
