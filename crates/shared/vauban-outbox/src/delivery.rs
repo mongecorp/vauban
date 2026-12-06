@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use sqlx::PgPool;
+use tracing::Instrument;
 use uuid::Uuid;
 use vauban_telemetry::{Kind, Sample};
 
@@ -132,6 +133,20 @@ impl Worker {
         let Some(claimed) = self.claim().await? else {
             return Ok(None);
         };
+        let span = tracing::info_span!(
+            "delivery",
+            topic = %claimed.topic,
+            subscriber = %claimed.subscriber,
+            event_id = %claimed.event_id,
+            attempt = claimed.attempts,
+            outcome = tracing::field::Empty,
+        );
+        let delivered = self.deliver(&claimed).instrument(span.clone()).await?;
+        span.record("outcome", tracing::field::debug(delivered));
+        Ok(Some(delivered))
+    }
+
+    async fn deliver(&self, claimed: &Claimed) -> Result<Delivered, OutboxError> {
         let handler = self
             .handlers
             .iter()
@@ -141,15 +156,14 @@ impl Worker {
             .map(|(_, handler)| handler)
             .expect("only the deliveries of registered subscribers are claimed");
         let handled = tokio::time::timeout(self.deadline(), handler.handle(&claimed.payload)).await;
-        let delivered = match handled {
-            Ok(Ok(())) => self.complete(&claimed).await?,
-            Ok(Err(failure)) => self.retry_or_park(&claimed, &failure.to_string()).await?,
+        match handled {
+            Ok(Ok(())) => self.complete(claimed).await,
+            Ok(Err(failure)) => self.retry_or_park(claimed, &failure.to_string()).await,
             Err(_) => {
-                self.retry_or_park(&claimed, "the handler outlasted its lease")
-                    .await?
+                self.retry_or_park(claimed, "the handler outlasted its lease")
+                    .await
             }
-        };
-        Ok(Some(delivered))
+        }
     }
 
     /// The time a handler has, short of the lease so that its outcome is recorded inside it.
