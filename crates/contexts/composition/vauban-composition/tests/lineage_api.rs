@@ -41,12 +41,12 @@ impl Sessions for ReaderSession {
     }
 }
 
-/// The reader may read the repositories it names, and no other.
-struct Readable(HashSet<uuid::Uuid>);
+/// Who may read which repositories, by principal and authority; nobody reads anything else.
+struct Readable(HashSet<(uuid::Uuid, uuid::Uuid)>);
 
 impl RepositoryReading for Readable {
     async fn may_read(&self, caller: &Caller, authority: uuid::Uuid) -> Result<bool, ReadingError> {
-        Ok(caller.principal() == reader() && self.0.contains(&authority))
+        Ok(self.0.contains(&(caller.principal().as_uuid(), authority)))
     }
 }
 
@@ -81,7 +81,7 @@ fn repository(is_released: bool) -> Repository {
 struct Install {
     pool: PgPool,
     held: Held,
-    readable: HashSet<uuid::Uuid>,
+    readable: HashSet<(uuid::Uuid, uuid::Uuid)>,
 }
 
 impl Install {
@@ -94,7 +94,13 @@ impl Install {
     }
 
     fn readable(mut self, repository: &Repository) -> Self {
-        self.readable.insert(repository.id);
+        self.readable.insert((reader().as_uuid(), repository.id));
+        self
+    }
+
+    fn anonymously_readable(mut self, repository: &Repository) -> Self {
+        self.readable
+            .insert((PrincipalId::ANONYMOUS.as_uuid(), repository.id));
         self
     }
 
@@ -356,17 +362,22 @@ async fn a_page_emptied_by_hiding_still_leads_to_the_next() {
 }
 
 #[tokio::test]
-async fn without_a_session_the_lineage_is_unauthorised() {
-    let install = Install::new().await;
+async fn an_anonymous_caller_sees_only_anonymously_readable_holdings() {
+    let public = repository(true);
+    let private = repository(false);
+    let mut install = Install::new()
+        .await
+        .anonymously_readable(&public)
+        .readable(&private);
+    let rxjs = npm("7.8.1");
+    let published = install.artefact(&rxjs, &paths(1), &[&public]).await;
+    install.artefact(&rxjs, &paths(1), &[&private]).await;
 
-    let (status, body) = install.get(&lookup("pkg:npm/rxjs@7.8.1"), None).await;
+    let (status, body) = install.get(&lookup(&rxjs.purl()), None).await;
 
     assert_eq!(
-        (status, body["type"].clone()),
-        (
-            StatusCode::UNAUTHORIZED,
-            json!("urn:vauban:problem:session-required")
-        )
+        (status, artefacts_listed(&body)),
+        (StatusCode::OK, vec![published])
     );
 }
 

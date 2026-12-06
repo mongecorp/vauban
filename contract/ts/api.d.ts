@@ -1411,7 +1411,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A page of the placements the caller may read */
+            /** @description A page of the placements the caller may read; without a session, what anonymous read reaches */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1422,15 +1422,6 @@ export interface operations {
             };
             /** @description Not a package url, or not a page this answered */
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description No session */
-            401: {
                 headers: {
                     [name: string]: unknown;
                 };

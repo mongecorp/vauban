@@ -95,14 +95,6 @@ impl Problem {
         }
     }
 
-    fn session_required() -> Self {
-        Self::new(
-            StatusCode::UNAUTHORIZED,
-            "session-required",
-            "Sign in to continue.",
-        )
-    }
-
     fn unavailable() -> Self {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -131,10 +123,10 @@ impl IntoResponse for Problem {
     tag = "lineage",
     params(LineageQuery),
     responses(
-        (status = 200, description = "A page of the placements the caller may read", body = LineageView),
+        (status = 200, description = "A page of the placements the caller may read; without a session, \
+         what anonymous read reaches", body = LineageView),
         (status = 400, description = "Not a package url, or not a page this answered", body = Problem,
-         content_type = "application/problem+json"),
-        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json")
+         content_type = "application/problem+json")
     )
 )]
 pub async fn lookup<L: Lineage, H: ArtefactHoldings, R: RepositoryReading, S: Sessions>(
@@ -171,16 +163,17 @@ pub async fn lookup<L: Lineage, H: ArtefactHoldings, R: RepositoryReading, S: Se
     }
 }
 
+/// The session's caller; anonymous without a live session, reading only what anonymous read
+/// reaches (D-43).
 async fn caller(sessions: &impl Sessions, headers: &HeaderMap) -> Result<Caller, Problem> {
     let Some(cookies) = headers
         .get(header::COOKIE)
         .and_then(|value| value.to_str().ok())
     else {
-        return Err(Problem::session_required());
+        return Ok(Caller::anonymous());
     };
     match sessions.caller(cookies).await {
-        Ok(Some(caller)) => Ok(caller),
-        Ok(None) => Err(Problem::session_required()),
+        Ok(caller) => Ok(caller.unwrap_or_else(Caller::anonymous)),
         Err(_) => Err(Problem::unavailable()),
     }
 }
