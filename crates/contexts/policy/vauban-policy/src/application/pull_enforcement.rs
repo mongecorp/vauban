@@ -60,5 +60,8 @@ fn refusal(denial: Denial) -> Refusal {
         rule: denial.rule,
         rule_author: denial.rule_author,
         rule_modified_at: denial.rule_modified_at,
+        advisory: denial.advisory,
+        component: denial.component,
+        path: denial.path,
     }
 }

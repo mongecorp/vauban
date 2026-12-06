@@ -1,7 +1,6 @@
 use std::sync::Mutex;
 
 use time::macros::datetime;
-use uuid::Uuid;
 use vauban_policy::application::PullEnforcement;
 use vauban_policy::application::port::{
     VerdictCache, VerdictCacheError, VerdictKeys, VerdictKeysError,
@@ -20,7 +19,8 @@ fn digest() -> Digest {
 
 fn key() -> VerdictKey {
     VerdictKey {
-        artefact_id: Uuid::nil(),
+        repository: "team/app".to_owned(),
+        artefact_digest: format!("sha256:{}", "ab".repeat(32)),
         artefact_facts_version: 1,
         policy_version: 1,
         advisory_set_version: 1,
@@ -214,4 +214,32 @@ async fn every_unevaluated_pull_is_counted() {
         .find(|sample| sample.name == "vauban_pulls_unevaluated_total")
         .map(|sample| sample.value);
     assert_eq!(counted, Some(2.0));
+}
+
+#[tokio::test]
+async fn a_refusal_names_the_finding_behind_it() {
+    let cache = Cache::holding(Verdict::NonCompliant {
+        key: key(),
+        denial: Denial {
+            advisory: Some("CVE-2026-1234".to_owned()),
+            component: Some("pkg:deb/debian/openssl@3.0.1".to_owned()),
+            path: Some("/var/lib/dpkg/status".to_owned()),
+            ..denial()
+        },
+    });
+    let PullDecision::Refuse(refusal) = pull(Keys::Resolved, &cache).await else {
+        panic!("a non-compliant verdict refuses the pull");
+    };
+    assert_eq!(
+        (
+            refusal.advisory.as_deref(),
+            refusal.component.as_deref(),
+            refusal.path.as_deref()
+        ),
+        (
+            Some("CVE-2026-1234"),
+            Some("pkg:deb/debian/openssl@3.0.1"),
+            Some("/var/lib/dpkg/status")
+        )
+    );
 }
