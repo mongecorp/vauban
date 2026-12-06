@@ -1,0 +1,163 @@
+use time::macros::datetime;
+use time::{Duration, OffsetDateTime};
+use vauban_policy::domain::{Finding, InvalidWaiver, Severity, Waiver, WaiverRequest, WaiverScope};
+
+const NOW: OffsetDateTime = datetime!(2026-12-06 12:00 UTC);
+const CAP: Duration = Duration::days(90);
+const DIGEST: &str = "sha256:aaaa";
+const REPOSITORY: &str = "team/app";
+const OPENSSL: &str = "pkg:deb/debian/openssl@3.0.9-1?distro=debian-12";
+
+fn request(scope: WaiverScope) -> WaiverRequest {
+    WaiverRequest {
+        advisory: "CVE-2026-1234".to_owned(),
+        scope,
+        justification: "Not reachable: the service never parses certificates".to_owned(),
+        expires_at: NOW + Duration::days(30),
+    }
+}
+
+fn granted(scope: WaiverScope) -> Waiver {
+    Waiver::grant(request(scope), NOW, CAP).expect("a justified waiver within the cap")
+}
+
+fn finding(advisory: &str, component: &str) -> Finding {
+    Finding {
+        advisory: advisory.to_owned(),
+        component: component.to_owned(),
+        path: "/var/lib/dpkg/status".to_owned(),
+        severity: Severity::High,
+        score: None,
+        fixed_version: None,
+    }
+}
+
+fn the_finding() -> WaiverScope {
+    WaiverScope::Finding {
+        artefact: DIGEST.to_owned(),
+        component: OPENSSL.to_owned(),
+    }
+}
+
+#[test]
+fn refuses_a_waiver_without_a_justification() {
+    let unjustified = WaiverRequest {
+        justification: "   ".to_owned(),
+        ..request(the_finding())
+    };
+    assert_eq!(
+        Waiver::grant(unjustified, NOW, CAP),
+        Err(InvalidWaiver::Unjustified)
+    );
+}
+
+#[test]
+fn refuses_a_waiver_that_outlasts_the_cap() {
+    let too_long = WaiverRequest {
+        expires_at: NOW + CAP + Duration::seconds(1),
+        ..request(the_finding())
+    };
+    assert_eq!(
+        Waiver::grant(too_long, NOW, CAP),
+        Err(InvalidWaiver::BeyondCap)
+    );
+}
+
+#[test]
+fn refuses_a_waiver_that_has_already_expired() {
+    let past = WaiverRequest {
+        expires_at: NOW,
+        ..request(the_finding())
+    };
+    assert_eq!(
+        Waiver::grant(past, NOW, CAP),
+        Err(InvalidWaiver::AlreadyExpired)
+    );
+}
+
+#[test]
+fn a_finding_waiver_covers_that_finding() {
+    let waiver = granted(the_finding());
+    assert!(waiver.covers(DIGEST, REPOSITORY, &finding("CVE-2026-1234", OPENSSL), NOW));
+}
+
+#[test]
+fn a_finding_waiver_leaves_the_same_advisory_on_another_artefact() {
+    let waiver = granted(the_finding());
+    assert!(!waiver.covers(
+        "sha256:bbbb",
+        REPOSITORY,
+        &finding("CVE-2026-1234", OPENSSL),
+        NOW
+    ));
+}
+
+#[test]
+fn a_waiver_never_covers_another_advisory() {
+    let waiver = granted(the_finding());
+    assert!(!waiver.covers(DIGEST, REPOSITORY, &finding("CVE-2026-9999", OPENSSL), NOW));
+}
+
+#[test]
+fn an_artefact_waiver_covers_the_advisory_on_any_component_of_it() {
+    let waiver = granted(WaiverScope::Artefact {
+        artefact: DIGEST.to_owned(),
+    });
+    assert!(waiver.covers(
+        DIGEST,
+        REPOSITORY,
+        &finding("CVE-2026-1234", "pkg:npm/x@1.0.0"),
+        NOW
+    ));
+}
+
+#[test]
+fn a_repository_waiver_covers_the_advisory_on_any_artefact_of_it() {
+    let waiver = granted(WaiverScope::Repository {
+        repository: REPOSITORY.to_owned(),
+    });
+    assert!(waiver.covers(
+        "sha256:bbbb",
+        REPOSITORY,
+        &finding("CVE-2026-1234", OPENSSL),
+        NOW
+    ));
+}
+
+#[test]
+fn a_repository_waiver_leaves_another_repository() {
+    let waiver = granted(WaiverScope::Repository {
+        repository: REPOSITORY.to_owned(),
+    });
+    assert!(!waiver.covers(
+        DIGEST,
+        "team/other",
+        &finding("CVE-2026-1234", OPENSSL),
+        NOW
+    ));
+}
+
+#[test]
+fn a_component_waiver_covers_the_advisory_on_that_component_anywhere() {
+    let waiver = granted(WaiverScope::Component {
+        component: OPENSSL.to_owned(),
+    });
+    assert!(waiver.covers(
+        "sha256:bbbb",
+        "team/other",
+        &finding("CVE-2026-1234", OPENSSL),
+        NOW
+    ));
+}
+
+#[test]
+fn a_lapsed_waiver_covers_nothing() {
+    let waiver = granted(the_finding());
+    let after_expiry = NOW + Duration::days(30);
+    assert!(!waiver.covers(
+        DIGEST,
+        REPOSITORY,
+        &finding("CVE-2026-1234", OPENSSL),
+        after_expiry
+    ));
+}

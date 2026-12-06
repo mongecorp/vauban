@@ -1,0 +1,91 @@
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
+
+use super::Finding;
+
+/// What a waiver suppresses an advisory within; the finding itself by default (VFR-15).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WaiverScope {
+    Finding { artefact: String, component: String },
+    Artefact { artefact: String },
+    Repository { repository: String },
+    Component { component: String },
+}
+
+/// A waiver as asked for, before it is granted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaiverRequest {
+    pub advisory: String,
+    pub scope: WaiverScope,
+    pub justification: String,
+    pub expires_at: OffsetDateTime,
+}
+
+/// A justified, expiring suppression of an advisory's effect on policy; never a deletion of the
+/// finding (VFR-15, SAD §8.3 T6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Waiver {
+    pub id: Uuid,
+    pub advisory: String,
+    pub scope: WaiverScope,
+    pub justification: String,
+    pub granted_at: OffsetDateTime,
+    pub expires_at: OffsetDateTime,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum InvalidWaiver {
+    #[error("a waiver needs a justification")]
+    Unjustified,
+    #[error("a waiver cannot outlast the configured cap")]
+    BeyondCap,
+    #[error("a waiver must expire in the future")]
+    AlreadyExpired,
+}
+
+impl Waiver {
+    /// Refuses a waiver without a justification, or expiring past `cap` from `now`.
+    pub fn grant(
+        request: WaiverRequest,
+        now: OffsetDateTime,
+        cap: Duration,
+    ) -> Result<Self, InvalidWaiver> {
+        if request.justification.trim().is_empty() {
+            return Err(InvalidWaiver::Unjustified);
+        }
+        if request.expires_at <= now {
+            return Err(InvalidWaiver::AlreadyExpired);
+        }
+        if request.expires_at > now + cap {
+            return Err(InvalidWaiver::BeyondCap);
+        }
+        Ok(Self {
+            id: Uuid::now_v7(),
+            advisory: request.advisory,
+            scope: request.scope,
+            justification: request.justification,
+            granted_at: now,
+            expires_at: request.expires_at,
+        })
+    }
+
+    /// Whether, at `now`, this waiver suppresses `finding` of the artefact `artefact` in `repository`.
+    pub fn covers(
+        &self,
+        artefact: &str,
+        repository: &str,
+        finding: &Finding,
+        now: OffsetDateTime,
+    ) -> bool {
+        let is_in_scope = match &self.scope {
+            WaiverScope::Finding {
+                artefact: waived,
+                component,
+            } => waived == artefact && *component == finding.component,
+            WaiverScope::Artefact { artefact: waived } => waived == artefact,
+            WaiverScope::Repository { repository: waived } => waived == repository,
+            WaiverScope::Component { component } => *component == finding.component,
+        };
+        is_in_scope && self.advisory == finding.advisory && now < self.expires_at
+    }
+}
