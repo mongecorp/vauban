@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use vauban_identity_contract::{Action, Caller, PrincipalId};
+use vauban_identity_contract::{Action, Caller};
 use vauban_storage::contract::Digest;
 
 use crate::domain::{
@@ -38,14 +38,14 @@ pub trait AuditTrail: Send + Sync {
     /// `actor`'s push tried to move a tag of an immutable repository onto `digest`.
     fn tag_move_refused(
         &self,
-        actor: PrincipalId,
+        actor: &Caller,
         repository: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
 
     fn manifest_deleted(
         &self,
-        actor: PrincipalId,
+        actor: &Caller,
         repository: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;

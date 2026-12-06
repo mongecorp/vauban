@@ -231,7 +231,27 @@ async fn a_deletion_is_accounted_to_the_principal_who_deleted() {
     assert_eq!(answer.status, StatusCode::ACCEPTED);
     let actors = registry.accounted_actors();
     assert_eq!(actors.len(), 1);
-    assert_ne!(actors[0], vauban_identity_contract::PrincipalId::ANONYMOUS);
+    assert_ne!(
+        actors[0].principal(),
+        vauban_identity_contract::PrincipalId::ANONYMOUS
+    );
+}
+
+#[tokio::test]
+async fn a_deletion_is_accounted_with_the_token_its_deleter_presented() {
+    let (registry, name, digest) = guarded().await;
+    let deleter = registry.holder(&[Action::Write], &[name.as_str()]).await;
+
+    registry
+        .send(
+            Method::DELETE,
+            &format!("/v2/{name}/manifests/{digest}"),
+            &[("authorization", &bearing(&deleter))],
+            Vec::new(),
+        )
+        .await;
+
+    assert_ne!(registry.accounted_actors()[0].token(), None);
 }
 
 #[tokio::test]
