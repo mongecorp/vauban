@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# VFR-29 as an operator meets it: what `sign` publishes verifies with egress blocked, and nothing
-# else does. A throwaway key stands in for the workflow identity CI signs with (SAD §7.9).
+# VFR-29 as an operator meets it: what `sign` and `attest-provenance` publish verifies with egress
+# blocked, and nothing else does. A throwaway key stands in for the workflow identity CI signs with (SAD §7.9).
 set -euo pipefail
 
 : "${CRANE_IMAGE:?the pinned crane image, from the justfile}"
@@ -75,6 +75,7 @@ refused "none of the attestations matched the predicate type: slsaprovenance1" r
 echo "→ a signed artefact verifies offline, its SBOM and provenance with it"
 signed="$(publish signed)"
 SIGNING_KEY="${WORK}/release.key" just sign "${signed}" >/dev/null
+SIGNING_KEY="${WORK}/release.key" just attest-provenance "${signed}" >/dev/null
 VERIFY_KEY="${WORK}/release.pub" just release-verify "${signed}" > "${WORK}/signed.out" 2>&1 \
   || { cat "${WORK}/signed.out" >&2; echo "release-verify refused what sign published" >&2; exit 1; }
 
