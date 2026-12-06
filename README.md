@@ -59,9 +59,10 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, or one near its `ephemeral-storage` limit. Outside `ci` |
 | `web-check <image>` | a vauban-web image: its cache rules, and no shell for an unknown asset (VADR-022). Run by `candidates` |
-| `build` · `sbom` · `sign` | release: binary, bundle, image — then CycloneDX and cosign |
+| `sign <artefact> [source]` · `release-verify <artefact>` | sign a published artefact keyless, its CycloneDX SBOM (from `source`, the artefact itself unless named) and SLSA provenance attached as referrers; verify one with egress blocked |
+| `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` publishes verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused. Run before every promotion |
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then `web-check` the SPA's |
-| `publish` | CI on `main`: `candidates` for this tree, then re-tag them and push the chart to GHCR, for Argo CD to roll out |
+| `publish` · `release <tag>` | CI on `main` and on a version tag: `candidates` for this tree, re-tagged with the commit or the version, the chart pushed to GHCR, then all three signed and verified offline. Argo CD rolls out `main`'s |
 | `prune-candidates` | nightly: delete candidate images nobody has pushed to for 14 days |
 | `pg-floor` | the oldest PostgreSQL major supported; CI runs the gates against it |
 
@@ -242,6 +243,33 @@ Vauban reaches nothing its settings do not name. Every destination, and what nam
 
 `just airgap-test` runs `migrate`, `serve`, `work` and `maintain` with only the database and the
 store named, records every `connect()` each one makes, and fails on any destination outside them.
+
+### Verifying what you install
+
+Every image and chart that `main` or a version tag publishes is signed keyless by this
+repository's `ci` workflow, its CycloneDX SBOM and SLSA provenance attached as OCI referrers
+(SAD §7.9). Each verifies with egress blocked, as `just release-verify` checks after every publish:
+
+```sh
+cosign verify --offline --trusted-root tests/release/trusted_root.json \
+  --certificate-identity-regexp '^https://github\.com/mongecorp/vauban/\.github/workflows/ci\.yml@refs/(heads/main|tags/v[0-9].*)$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  ghcr.io/mongecorp/vauban@sha256:…
+```
+
+`cosign verify-attestation`, with the same flags and `--type cyclonedx` or
+`--type slsaprovenance1`, checks the SBOM and the provenance. Offline, cosign still reads the
+referrers from a registry: copy the artefact with them (`oras copy --recursive`) into the mirror.
+
+`tests/release/trusted_root.json` is Sigstore's public-good trusted root, as published in
+`sigstore/root-signing` (`targets/trusted_root.json`) on 2026-12-06, sha256 `6494e21e…6bc0b66`.
+Sigstore rotates it; a rotation is a commit replacing the file.
+
+**SLSA Build Level 1, as built.** Provenance exists for every artefact, generated and signed by
+the `publish` or `release` job on a GitHub-hosted runner. Level 2 asks the build platform to
+generate it from the build itself, and the images are built earlier, by a pull request's
+`candidates` job, then only re-tagged: the provenance attests the promotion and its source
+commit, not the build steps.
 
 ### S3 compatibility
 
