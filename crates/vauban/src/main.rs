@@ -70,7 +70,10 @@ use vauban_registry::application::{ReferrerAttachment, apply_retention, declare_
 use vauban_registry::contract::ARTEFACT_INGESTED;
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
-use vauban_registry::infrastructure::http::{self as oci, Oci};
+use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
+use vauban_registry::infrastructure::http::{
+    self as oci, Oci, RepositoriesApi, repositories_openapi, repositories_router,
+};
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresRepositories,
 };
@@ -1017,6 +1020,12 @@ async fn web_session(
             PostgresDenials::new(pool.clone()),
             AuthorisedDenialAccess::new(authorisation()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
+        .merge(repositories_router(RepositoriesApi::new(
+            PostgresRepositories::new(pool.clone()),
+            RegistryReading::new(authorisation()),
+            PostgresManifests::new(pool.clone()),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )));
     Ok(match provider_sign_in {
         Some(api) => routes.merge(session::provider_sign_in_router(api)),
@@ -1311,6 +1320,7 @@ fn contexts_openapi() -> utoipa::openapi::OpenApi {
     let mut contexts = session::openapi();
     contexts.merge(composition_http::openapi());
     contexts.merge(policy_http::openapi());
+    contexts.merge(repositories_openapi());
     contexts
 }
 

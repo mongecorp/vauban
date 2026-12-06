@@ -15,5 +15,6 @@ mod oci_remote;
 mod oci_virtual;
 mod reference_counts;
 mod repositories;
+mod repositories_api;
 mod retention;
 mod tag_history;

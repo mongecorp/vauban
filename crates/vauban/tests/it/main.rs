@@ -8,6 +8,7 @@ mod hybrid_key_exchange;
 mod lineage_reading;
 mod matching;
 mod preflight;
+mod repository_reading;
 mod telemetry;
 mod termination;
 mod waiver_lapse;

@@ -51,6 +51,19 @@ impl PostgresRepositories {
 }
 
 impl Repositories for PostgresRepositories {
+    async fn listed(&self) -> Result<Vec<Repository>, RepositoriesError> {
+        let rows = sqlx::query_as!(
+            RepositoryRow,
+            "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,
+                    is_immutable, keep_days, keep_last, quota_bytes, declared_by
+             FROM repository WHERE declared_by IS NULL ORDER BY name",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter().map(restored).collect()
+    }
+
     async fn create(&self, repository: &Repository) -> Result<(), RepositoriesError> {
         let inserted = sqlx::query!(
             "INSERT INTO repository
@@ -84,7 +97,8 @@ impl Repositories for PostgresRepositories {
     }
 
     async fn find(&self, name: &RepositoryName) -> Result<Option<Repository>, RepositoriesError> {
-        let row = sqlx::query!(
+        let row = sqlx::query_as!(
+            RepositoryRow,
             "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,
                     is_immutable, keep_days, keep_last, quota_bytes, declared_by
              FROM repository WHERE name = $1",
@@ -93,33 +107,7 @@ impl Repositories for PostgresRepositories {
         .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        Ok(Some(
-            Repository::restore(
-                RepositoryId::from_uuid(row.id),
-                row.name.parse().map_err(unavailable)?,
-                kind_from(&row.kind)?,
-                ecosystem_from(&row.ecosystem)?,
-                row.is_enforcement_enabled,
-                row.upstream
-                    .map(|upstream| upstream.parse().map_err(unavailable))
-                    .transpose()?,
-                row.members
-                    .unwrap_or_default()
-                    .iter()
-                    .map(|member| member.parse().map_err(unavailable))
-                    .collect::<Result<_, _>>()?,
-            )
-            .with_declared_by(row.declared_by.map(RepositoryId::from_uuid))
-            .with_rules(RepositoryRules {
-                is_immutable: row.is_immutable,
-                keep_days: row.keep_days.and_then(|days| u32::try_from(days).ok()),
-                keep_last: row.keep_last.and_then(|count| u32::try_from(count).ok()),
-                quota: row.quota_bytes.and_then(|bytes| u64::try_from(bytes).ok()),
-            }),
-        ))
+        row.map(restored).transpose()
     }
 
     async fn retained(&self) -> Result<Vec<Repository>, RepositoriesError> {
@@ -160,6 +148,46 @@ impl Repositories for PostgresRepositories {
 }
 
 /// A count as its column holds it; one past the column's range is held at the column's limit.
+struct RepositoryRow {
+    id: uuid::Uuid,
+    name: String,
+    kind: String,
+    ecosystem: String,
+    is_enforcement_enabled: bool,
+    upstream: Option<String>,
+    members: Option<Vec<String>>,
+    is_immutable: bool,
+    keep_days: Option<i32>,
+    keep_last: Option<i32>,
+    quota_bytes: Option<i64>,
+    declared_by: Option<uuid::Uuid>,
+}
+
+fn restored(row: RepositoryRow) -> Result<Repository, RepositoriesError> {
+    Ok(Repository::restore(
+        RepositoryId::from_uuid(row.id),
+        row.name.parse().map_err(unavailable)?,
+        kind_from(&row.kind)?,
+        ecosystem_from(&row.ecosystem)?,
+        row.is_enforcement_enabled,
+        row.upstream
+            .map(|upstream| upstream.parse().map_err(unavailable))
+            .transpose()?,
+        row.members
+            .unwrap_or_default()
+            .iter()
+            .map(|member| member.parse().map_err(unavailable))
+            .collect::<Result<_, _>>()?,
+    )
+    .with_declared_by(row.declared_by.map(RepositoryId::from_uuid))
+    .with_rules(RepositoryRules {
+        is_immutable: row.is_immutable,
+        keep_days: row.keep_days.and_then(|days| u32::try_from(days).ok()),
+        keep_last: row.keep_last.and_then(|count| u32::try_from(count).ok()),
+        quota: row.quota_bytes.and_then(|bytes| u64::try_from(bytes).ok()),
+    }))
+}
+
 fn count_column(count: u32) -> i32 {
     i32::try_from(count).unwrap_or(i32::MAX)
 }

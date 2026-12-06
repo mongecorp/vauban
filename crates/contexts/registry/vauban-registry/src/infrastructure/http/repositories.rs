@@ -1,0 +1,436 @@
+//! `/api/repositories`: the repositories a person may read, flat and filtered, and one
+//! repository's settings.
+
+use std::sync::Arc;
+
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, OpenApi, ToSchema};
+use vauban_ecosystem::contract::Ecosystem;
+use vauban_identity_contract::{Caller, Sessions};
+
+use crate::application::port::{Repositories, RepositoryReading, RepositoryUsage};
+use crate::application::{RepositorySettings, readable_repositories, readable_repository};
+use crate::domain::{Repository, RepositoryFilter, RepositoryKind, RepositoryName};
+
+pub const REPOSITORIES: &str = "/api/repositories";
+const REPOSITORY: &str = "/api/repositories/{*name}";
+
+/// What the repository routes answer from.
+pub struct RepositoriesApi<R, A, U, S> {
+    repositories: R,
+    reading: A,
+    usage: U,
+    sessions: S,
+}
+
+impl<R, A, U, S> RepositoriesApi<R, A, U, S> {
+    pub fn new(repositories: R, reading: A, usage: U, sessions: S) -> Self {
+        Self {
+            repositories,
+            reading,
+            usage,
+            sessions,
+        }
+    }
+}
+
+type Shared<R, A, U, S> = State<Arc<RepositoriesApi<R, A, U, S>>>;
+
+/// A transition the server offers: the request that takes it.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Affordance {
+    #[schema(example = "GET")]
+    pub method: &'static str,
+    #[schema(example = "/api/repositories/released/app")]
+    pub href: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RepositoryLinks {
+    #[serde(rename = "self")]
+    own: Affordance,
+}
+
+/// One repository in the list.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositorySummaryView {
+    #[schema(example = "released/app")]
+    name: String,
+    #[schema(example = "local")]
+    kind: &'static str,
+    #[schema(example = "oci")]
+    ecosystem: &'static str,
+    is_enforcement_enabled: bool,
+    links: RepositoryLinks,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RepositoriesView {
+    repositories: Vec<RepositorySummaryView>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RetentionView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    keep_days: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    keep_last: Option<u32>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaView {
+    limit_bytes: u64,
+    used_bytes: u64,
+}
+
+/// One repository's settings.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositoryView {
+    #[schema(example = "released/app")]
+    name: String,
+    #[schema(example = "local")]
+    kind: &'static str,
+    #[schema(example = "oci")]
+    ecosystem: &'static str,
+    is_enforcement_enabled: bool,
+    is_immutable: bool,
+    retention: RetentionView,
+    /// Absent without a quota.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    quota: Option<QuotaView>,
+    /// A remote repository's upstream.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "registry-1.docker.io/library")]
+    upstream: Option<String>,
+    /// A virtual repository's members, locals before remotes, as a pull resolves through them.
+    resolution_order: Vec<String>,
+    links: RepositoryLinks,
+}
+
+/// The filters of the list, each left out to admit every repository.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListQuery {
+    /// `local`, `remote` or `virtual`.
+    kind: Option<String>,
+    /// `oci`.
+    ecosystem: Option<String>,
+    /// `enabled` or `disabled`.
+    enforcement: Option<String>,
+    /// The start of the names listed, such as `released/`.
+    prefix: Option<String>,
+}
+
+impl ListQuery {
+    /// The filter the query names; none when a criterion names nothing known.
+    fn filter(self) -> Option<RepositoryFilter> {
+        Some(RepositoryFilter {
+            kind: parsed(self.kind, kind_from)?,
+            ecosystem: parsed(self.ecosystem, ecosystem_from)?,
+            is_enforcement_enabled: parsed(self.enforcement, enforcement_from)?,
+            name_prefix: self.prefix,
+        })
+    }
+}
+
+/// A criterion left out admits everything; one given must name something known.
+fn parsed<T>(text: Option<String>, parse: fn(&str) -> Option<T>) -> Option<Option<T>> {
+    match text {
+        None => Some(None),
+        Some(text) => parse(&text).map(Some),
+    }
+}
+
+fn kind_from(text: &str) -> Option<RepositoryKind> {
+    match text {
+        "local" => Some(RepositoryKind::Local),
+        "remote" => Some(RepositoryKind::Remote),
+        "virtual" => Some(RepositoryKind::Virtual),
+        _ => None,
+    }
+}
+
+fn ecosystem_from(text: &str) -> Option<Ecosystem> {
+    (text == "oci").then_some(Ecosystem::Oci)
+}
+
+fn enforcement_from(text: &str) -> Option<bool> {
+    match text {
+        "enabled" => Some(true),
+        "disabled" => Some(false),
+        _ => None,
+    }
+}
+
+fn kind_text(kind: RepositoryKind) -> &'static str {
+    match kind {
+        RepositoryKind::Local => "local",
+        RepositoryKind::Remote => "remote",
+        RepositoryKind::Virtual => "virtual",
+    }
+}
+
+fn ecosystem_text(ecosystem: Ecosystem) -> &'static str {
+    match ecosystem {
+        Ecosystem::Oci => "oci",
+    }
+}
+
+fn links(repository: &Repository) -> RepositoryLinks {
+    RepositoryLinks {
+        own: Affordance {
+            method: "GET",
+            href: format!("{REPOSITORIES}/{}", repository.name()),
+        },
+    }
+}
+
+impl From<Repository> for RepositorySummaryView {
+    fn from(repository: Repository) -> Self {
+        Self {
+            links: links(&repository),
+            name: repository.name().to_string(),
+            kind: kind_text(repository.kind()),
+            ecosystem: ecosystem_text(repository.ecosystem()),
+            is_enforcement_enabled: repository.is_enforcement_enabled(),
+        }
+    }
+}
+
+impl From<RepositorySettings> for RepositoryView {
+    fn from(settings: RepositorySettings) -> Self {
+        let repository = settings.repository;
+        let rules = repository.rules();
+        Self {
+            links: links(&repository),
+            name: repository.name().to_string(),
+            kind: kind_text(repository.kind()),
+            ecosystem: ecosystem_text(repository.ecosystem()),
+            is_enforcement_enabled: repository.is_enforcement_enabled(),
+            is_immutable: rules.is_immutable,
+            retention: RetentionView {
+                keep_days: rules.keep_days,
+                keep_last: rules.keep_last,
+            },
+            quota: rules.quota.map(|limit_bytes| QuotaView {
+                limit_bytes,
+                used_bytes: settings.used_bytes.unwrap_or_default(),
+            }),
+            upstream: repository.upstream().map(ToString::to_string),
+            resolution_order: settings
+                .resolution_order
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+        }
+    }
+}
+
+/// An RFC 9457 problem: a stable `type`, and a `detail` a person can read.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Problem {
+    #[serde(rename = "type")]
+    #[schema(example = "urn:vauban:problem:session-required")]
+    pub kind: String,
+    pub detail: &'static str,
+    pub status: u16,
+}
+
+fn problem(status: StatusCode, kind: &'static str, detail: &'static str) -> Response {
+    let body = Problem {
+        kind: kind.to_owned(),
+        detail,
+        status: status.as_u16(),
+    };
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/problem+json")],
+        Json(body),
+    )
+        .into_response()
+}
+
+fn session_required() -> Response {
+    problem(
+        StatusCode::UNAUTHORIZED,
+        "urn:vauban:problem:session-required",
+        "Sign in to continue.",
+    )
+}
+
+fn filter_invalid() -> Response {
+    problem(
+        StatusCode::BAD_REQUEST,
+        "urn:vauban:problem:repository-filter-invalid",
+        "Filter by kind local, remote or virtual, ecosystem oci, and enforcement enabled or disabled.",
+    )
+}
+
+/// One answer for a repository never declared and one the caller may not read.
+fn unknown() -> Response {
+    problem(
+        StatusCode::NOT_FOUND,
+        "urn:vauban:problem:repository-unknown",
+        "No repository you may read is declared under this name.",
+    )
+}
+
+fn unavailable() -> Response {
+    problem(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "urn:vauban:problem:repositories-unavailable",
+        "Repositories cannot be read for now.",
+    )
+}
+
+/// Why a request names no principal.
+enum Unidentified {
+    NoSession,
+    Unavailable,
+}
+
+impl IntoResponse for Unidentified {
+    fn into_response(self) -> Response {
+        match self {
+            Self::NoSession => session_required(),
+            Self::Unavailable => unavailable(),
+        }
+    }
+}
+
+/// Who the session names.
+async fn caller(sessions: &impl Sessions, headers: &HeaderMap) -> Result<Caller, Unidentified> {
+    let Some(cookies) = headers
+        .get(header::COOKIE)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return Err(Unidentified::NoSession);
+    };
+    match sessions.caller(cookies).await {
+        Ok(Some(caller)) => Ok(caller),
+        Ok(None) => Err(Unidentified::NoSession),
+        Err(error) => {
+            tracing::error!(%error, "the caller of the repositories could not be told");
+            Err(Unidentified::Unavailable)
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = REPOSITORIES,
+    tag = "repositories",
+    params(ListQuery),
+    responses(
+        (status = 200, description = "The repositories the caller may read, by name", body = RepositoriesView),
+        (status = 400, description = "A filter names no kind, ecosystem or enforcement state", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "Repositories cannot be read for now", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn list<R, A, U, S>(
+    State(api): Shared<R, A, U, S>,
+    Query(query): Query<ListQuery>,
+    headers: HeaderMap,
+) -> Response
+where
+    R: Repositories,
+    A: RepositoryReading,
+    U: RepositoryUsage,
+    S: Sessions,
+{
+    let caller = match caller(&api.sessions, &headers).await {
+        Ok(caller) => caller,
+        Err(refusal) => return refusal.into_response(),
+    };
+    let Some(filter) = query.filter() else {
+        return filter_invalid();
+    };
+    match readable_repositories(&api.repositories, &api.reading, &caller, &filter).await {
+        Ok(listed) => Json(RepositoriesView {
+            repositories: listed
+                .into_iter()
+                .map(RepositorySummaryView::from)
+                .collect(),
+        })
+        .into_response(),
+        Err(error) => {
+            tracing::error!(%error, "the repositories could not be listed");
+            unavailable()
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/repositories/{name}",
+    tag = "repositories",
+    params(("name" = String, Path, description = "The repository's name, slashes and all")),
+    responses(
+        (status = 200, description = "The repository's settings", body = RepositoryView),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "No repository the caller may read is declared under this name", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "Repositories cannot be read for now", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn read<R, A, U, S>(
+    State(api): Shared<R, A, U, S>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> Response
+where
+    R: Repositories,
+    A: RepositoryReading,
+    U: RepositoryUsage,
+    S: Sessions,
+{
+    let caller = match caller(&api.sessions, &headers).await {
+        Ok(caller) => caller,
+        Err(refusal) => return refusal.into_response(),
+    };
+    let Ok(name) = name.parse::<RepositoryName>() else {
+        return unknown();
+    };
+    match readable_repository(&api.repositories, &api.reading, &api.usage, &caller, &name).await {
+        Ok(Some(settings)) => Json(RepositoryView::from(settings)).into_response(),
+        Ok(None) => unknown(),
+        Err(error) => {
+            tracing::error!(%error, "a repository could not be read");
+            unavailable()
+        }
+    }
+}
+
+pub fn repositories_router<R, A, U, S>(api: RepositoriesApi<R, A, U, S>) -> Router
+where
+    R: Repositories + 'static,
+    A: RepositoryReading + 'static,
+    U: RepositoryUsage + 'static,
+    S: Sessions + 'static,
+{
+    Router::new()
+        .route(REPOSITORIES, get(list::<R, A, U, S>))
+        .route(REPOSITORY, get(read::<R, A, U, S>))
+        .with_state(Arc::new(api))
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(list, read),
+    tags((name = "repositories", description = "The repositories a person may read, flat and filtered, and one repository's settings."))
+)]
+struct RepositoriesDocument;
+
+/// The repository routes as the API document describes them.
+pub fn openapi() -> utoipa::openapi::OpenApi {
+    RepositoriesDocument::openapi()
+}
