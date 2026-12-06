@@ -48,7 +48,7 @@ async fn install() -> Install {
         TrustedProxies::default(),
     );
     Install {
-        app: http::router(api),
+        app: crate::as_assembled(http::router(api)),
         pool,
         client: a_client_of_its_own(),
     }

@@ -8,7 +8,6 @@ mod passkey_sign_in;
 mod provider_sign_in;
 mod recovery_code;
 mod registry_token;
-mod same_origin;
 mod second_factor_policy;
 mod second_factor_reset;
 mod second_factors;
@@ -22,7 +21,6 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::middleware;
 use axum::routing::{delete, get, post, put};
 use utoipa::OpenApi;
 use vauban_identity_contract::{Audit, Authorisation};
@@ -246,7 +244,6 @@ where
             post(session::verify_totp::<P, S, H, T, U, Q, F, K, X>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
-        .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
 }
 
@@ -361,7 +358,6 @@ where
             post(recovery_code::complete::<Q, S, T, R, Z, A>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
-        .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
 }
 
@@ -410,7 +406,6 @@ where
             second_factor_reset::PATH,
             delete(second_factor_reset::reset::<S, P, X, Z, A>),
         )
-        .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
 }
 
@@ -515,7 +510,6 @@ where
             post(enrolment::finish_passkey::<Q, S, T, F, K, R, Z, A, C>),
         )
         .layer(DefaultBodyLimit::max(PASSKEY_BODY_LIMIT))
-        .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
 }
 
@@ -611,7 +605,6 @@ where
             post(session_proof::prove::<S, U, W, F, T, Z, A>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
-        .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
 }
 
@@ -629,7 +622,6 @@ where
             get(second_factor_policy::read::<S, X, Z, A>)
                 .put(second_factor_policy::change::<S, X, Z, A>),
         )
-        .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
 }
 
@@ -695,7 +687,6 @@ where
             post(passkey_sign_in::answer::<Q, S, T, P, C, Z, A>),
         )
         .layer(DefaultBodyLimit::max(PASSKEY_BODY_LIMIT))
-        .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
 }
 
@@ -806,7 +797,6 @@ where
             delete(tokens::revoke_service_token::<S, P, K, Z, A, D>),
         )
         .layer(DefaultBodyLimit::max(TOKEN_BODY_LIMIT))
-        .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
 }
 
@@ -940,7 +930,6 @@ where
             post(invitations::accept::<S, I, H, T, Z, A, B, Q, X>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
-        .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
 }
 
@@ -1026,7 +1015,6 @@ where
             post(sign_up::approve::<S, U, H, T, Z, A, B>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
-        .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
 }
 
@@ -1198,7 +1186,6 @@ where
             post(second_factors::confirm_totp::<S, F, Z, A, R, T, P, C, X>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
-        .layer(middleware::from_fn(same_origin::refuse_another_origin))
         .with_state(Arc::new(api))
 }
 
