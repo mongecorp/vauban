@@ -48,6 +48,7 @@ use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
 use vauban_outbox::Worker;
+use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
 use vauban_registry::application::{apply_retention, declare_repositories};
 use vauban_registry::contract::ARTEFACT_INGESTED;
@@ -61,7 +62,7 @@ use vauban_storage::domain::collect_garbage;
 use vauban_storage::infrastructure::blob_ledger::PostgresBlobLedger;
 use vauban_storage::infrastructure::custody::Custody;
 use vauban_storage::infrastructure::read_cache::{ReadCache, ReadCacheSettings};
-use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings};
+use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings, Unreachable};
 use vauban_telemetry::Sample;
 
 /// How long a delivery holds its event before another `work` replica may take it.
@@ -107,11 +108,13 @@ enum Cmd {
         #[command(flatten)]
         advisories: AdvisorySettings,
     },
-    /// Helm hook Job: forward-only migrations.
+    /// Helm hook Job: a preflight naming every unmet prerequisite, then forward-only migrations.
     Migrate {
         /// Connect as the migration role — the only one holding DDL.
         #[arg(long, env = "VAUBAN_MIGRATION_DATABASE_URL")]
         database_url: String,
+        #[command(flatten)]
+        store: StoreSettings,
     },
     /// Write the OpenAPI document to stdout.
     DumpOpenapi,
@@ -372,6 +375,13 @@ impl ExtractionSettings {
 struct DurableSettings {
     #[arg(long, env = "DATABASE_URL")]
     database_url: Option<String>,
+    #[command(flatten)]
+    store: StoreSettings,
+}
+
+/// The S3 durable store.
+#[derive(clap::Args)]
+struct StoreSettings {
     #[arg(long, env = "VAUBAN_S3_ENDPOINT")]
     s3_endpoint: Option<String>,
     #[arg(long, env = "VAUBAN_S3_REGION")]
@@ -391,12 +401,33 @@ impl DurableSettings {
     }
 
     fn store(self) -> Result<S3BlobStore, String> {
+        self.store.store()
+    }
+}
+
+impl StoreSettings {
+    fn is_named(&self) -> bool {
+        [
+            &self.s3_endpoint,
+            &self.s3_region,
+            &self.s3_bucket,
+            &self.s3_access_key_id,
+            &self.s3_secret_access_key,
+        ]
+        .iter()
+        .any(|setting| setting.is_some())
+    }
+
+    fn store(self) -> Result<S3BlobStore, String> {
         Ok(S3BlobStore::connect(S3Settings {
-            endpoint: required(self.s3_endpoint, "VAUBAN_S3_ENDPOINT")?,
-            region: required(self.s3_region, "VAUBAN_S3_REGION")?,
-            bucket: required(self.s3_bucket, "VAUBAN_S3_BUCKET")?,
-            access_key_id: required(self.s3_access_key_id, "VAUBAN_S3_ACCESS_KEY_ID")?,
-            secret_access_key: required(self.s3_secret_access_key, "VAUBAN_S3_SECRET_ACCESS_KEY")?,
+            endpoint: store_setting(self.s3_endpoint, "VAUBAN_S3_ENDPOINT")?,
+            region: store_setting(self.s3_region, "VAUBAN_S3_REGION")?,
+            bucket: store_setting(self.s3_bucket, "VAUBAN_S3_BUCKET")?,
+            access_key_id: store_setting(self.s3_access_key_id, "VAUBAN_S3_ACCESS_KEY_ID")?,
+            secret_access_key: store_setting(
+                self.s3_secret_access_key,
+                "VAUBAN_S3_SECRET_ACCESS_KEY",
+            )?,
         }))
     }
 }
@@ -429,7 +460,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             sync_advisory_feeds(&durable, &advisories).await?;
             maintain(durable, Duration::from_secs(gc_grace_seconds)).await
         }
-        Cmd::Migrate { database_url } => migrate(&database_url).await,
+        Cmd::Migrate {
+            database_url,
+            store,
+        } => migrate(&database_url, store).await,
         Cmd::DumpOpenapi => dump_openapi(),
     }
 }
@@ -901,6 +935,10 @@ fn directory_error(error: RepositoriesError) -> IdentityStoreError {
     IdentityStoreError(error.to_string())
 }
 
+fn store_setting(value: Option<String>, name: &str) -> Result<String, String> {
+    value.ok_or_else(|| format!("{name} must be set with the rest of the durable store"))
+}
+
 fn required(value: Option<String>, name: &str) -> Result<String, String> {
     value.ok_or_else(|| format!("{name} must be set when VAUBAN_OCI_ENABLED is"))
 }
@@ -1049,16 +1087,53 @@ async fn keep_audit_partitions(settings: &AuditSettings) -> Result<(), Box<dyn s
     Ok(())
 }
 
-async fn migrate(database_url: &str) -> Result<(), Box<dyn std::error::Error>> {
+async fn migrate(
+    database_url: &str,
+    store: StoreSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
     let pool = PgPoolOptions::new()
         .max_connections(1)
         .connect(database_url)
         .await?;
+    let mut gaps = database_gaps(&mut *pool.acquire().await?, REQUIRED_ROLES).await?;
+    gaps.extend(store_gap(store).await);
+    if !gaps.is_empty() {
+        eprint!("vauban migrate: {}", Unmet(gaps));
+        return Err("the install's prerequisites are not met; nothing was migrated".into());
+    }
 
     sqlx::migrate!("../../migrations").run(&pool).await?;
     println!("vauban migrate: schema up to date");
 
     Ok(())
+}
+
+/// The durable store's gap, when one is named: a setting left unset, the bucket, or the endpoint.
+async fn store_gap(store: StoreSettings) -> Option<Gap> {
+    if !store.is_named() {
+        return None;
+    }
+    let bucket = store.s3_bucket.clone().unwrap_or_default();
+    let reached = match store.store() {
+        Ok(store) => store.reach().await,
+        Err(unset) => {
+            return Some(Gap {
+                prerequisite: "the durable store's settings".to_owned(),
+                remedy: unset,
+            });
+        }
+    };
+    match reached {
+        Ok(()) => None,
+        Err(Unreachable::BucketMissing) => Some(Gap {
+            prerequisite: format!("the durable store's bucket {bucket}"),
+            remedy: format!("create {bucket}, or name an existing bucket in VAUBAN_S3_BUCKET"),
+        }),
+        Err(Unreachable::Unavailable(reason)) => Some(Gap {
+            prerequisite: "a reachable durable store".to_owned(),
+            remedy: reason.to_string(),
+        }),
+    }
 }
 
 fn dump_openapi() -> Result<(), Box<dyn std::error::Error>> {
