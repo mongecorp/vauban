@@ -252,3 +252,7 @@ spike-reevaluation:
 
 spike-extraction:
     cd spikes/extraction && cargo test --release
+
+spike-signature:
+    cd spikes/signature && cargo fetch
+    cd spikes/signature && unshare -rn cargo test --release --offline
