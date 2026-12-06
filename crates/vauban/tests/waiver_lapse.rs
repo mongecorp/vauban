@@ -50,15 +50,19 @@ async fn maintain_lapses_an_expired_waiver_and_audits_it_as_expired() {
         .expect("the waiver is readable");
     let audit_url =
         std::env::var("VAUBAN_AUDIT_DATABASE_URL").unwrap_or_else(|_| AUDIT_WRITER.to_owned());
-    let audited: Vec<String> =
-        sqlx::query_scalar("SELECT code FROM audit_record WHERE waiver = $1")
+    let audited: Vec<(String, String)> =
+        sqlx::query_as("SELECT code, outcome FROM audit_record WHERE waiver = $1")
             .bind(waiver)
             .fetch_all(&pool(audit_url).await)
             .await
             .expect("the audit trail is readable");
     assert_eq!(
         (status.success(), lapsed, audited),
-        (true, true, vec!["waiver_expired".to_owned()])
+        (
+            true,
+            true,
+            vec![("waiver_expired".to_owned(), "permitted".to_owned())]
+        )
     );
 }
 
