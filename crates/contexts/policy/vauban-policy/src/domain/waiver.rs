@@ -43,6 +43,32 @@ pub struct RegisteredWaiver {
     pub ended: Option<WaiverEnd>,
 }
 
+/// Where a registered waiver stands at a moment, as the register shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaiverStanding {
+    InForce,
+    /// In force, and lapsing within [`Waiver::NOTICE`].
+    Expiring,
+    /// Past its expiry, before maintenance lapses it: it no longer suppresses.
+    Expired,
+    Ended(WaiverEnd),
+}
+
+impl RegisteredWaiver {
+    pub fn standing(&self, now: OffsetDateTime) -> WaiverStanding {
+        if let Some(ended) = self.ended {
+            return WaiverStanding::Ended(ended);
+        }
+        if self.waiver.expires_at <= now {
+            return WaiverStanding::Expired;
+        }
+        if self.waiver.expires_at <= now + Waiver::NOTICE {
+            return WaiverStanding::Expiring;
+        }
+        WaiverStanding::InForce
+    }
+}
+
 /// How a waiver stopped suppressing: taken back by someone, or lapsed at its expiry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WaiverEnd {
