@@ -13,8 +13,12 @@ pub(super) enum OciError {
     /// Who is asking must sign in: carries the challenge that says where.
     Unauthorized(String),
     Denied,
-    /// A repository that enforces policy refused the pull: the protocol's `DENIED`, naming why.
-    RefusedByPolicy(Box<Refusal>),
+    /// A repository that enforces policy refused the pull: the protocol's `DENIED`, naming why
+    /// and, where people reach Vauban is known, the address of its denial.
+    RefusedByPolicy {
+        refusal: Box<Refusal>,
+        address: Option<String>,
+    },
     DigestInvalid,
     BlobUnknown,
     BlobUploadUnknown,
@@ -47,7 +51,7 @@ impl OciError {
                 "DENIED",
                 "requested access to the resource is denied",
             ),
-            Self::RefusedByPolicy(_) => (
+            Self::RefusedByPolicy { .. } => (
                 StatusCode::FORBIDDEN,
                 "DENIED",
                 "the pull is refused by policy",
@@ -125,14 +129,14 @@ impl IntoResponse for OciError {
     fn into_response(self) -> Response {
         let (status, code, message) = self.code();
         let body = match &self {
-            Self::RefusedByPolicy(refusal) => serde_json::json!({ "errors": [{
+            Self::RefusedByPolicy { refusal, address } => serde_json::json!({ "errors": [{
                 "code": code,
                 "message": format!(
                     "{message}: rule `{}`, denial {}",
                     refusal.rule,
-                    refusal.reference.as_str()
+                    address.as_deref().unwrap_or(refusal.reference.as_str())
                 ),
-                "detail": detail(refusal),
+                "detail": detail(refusal, address.as_deref()),
             }] }),
             _ => serde_json::json!({ "errors": [{ "code": code, "message": message }] }),
         };
@@ -156,8 +160,8 @@ impl IntoResponse for OciError {
 }
 
 /// Why policy refused, for a client to act on.
-fn detail(refusal: &Refusal) -> serde_json::Value {
-    serde_json::json!({
+fn detail(refusal: &Refusal, address: Option<&str>) -> serde_json::Value {
+    let mut detail = serde_json::json!({
         "rule": refusal.rule,
         "denial": refusal.reference.as_str(),
         "rule_author": refusal.rule_author,
@@ -165,5 +169,9 @@ fn detail(refusal: &Refusal) -> serde_json::Value {
         "advisory": refusal.advisory,
         "component": refusal.component,
         "path": refusal.path,
-    })
+    });
+    if let Some(address) = address {
+        detail["address"] = address.into();
+    }
+    detail
 }
