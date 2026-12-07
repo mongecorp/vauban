@@ -32,7 +32,7 @@ export interface paths {
          * Which feeds the install syncs and how fresh each is; only an install administrator may read
          *     them.
          */
-        get: operations["read"];
+        get: operations["read_advisory_feeds"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1632,7 +1632,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    read_advisory_feeds: {
         parameters: {
             query?: never;
             header?: never;

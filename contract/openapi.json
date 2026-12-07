@@ -40,7 +40,7 @@
           "advisory-feeds"
         ],
         "summary": "Which feeds the install syncs and how fresh each is; only an install administrator may read\nthem.",
-        "operationId": "read",
+        "operationId": "read_advisory_feeds",
         "responses": {
           "200": {
             "description": "The feeds and the current advisory set",
