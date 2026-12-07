@@ -1,5 +1,14 @@
-import { Routes } from '@angular/router';
+import { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
 import { admitsTheAuthenticated } from '@core/session/authenticated.guard';
+
+/** A repository's name, path-like, as the rest of the path: `released/team-a`. */
+function repositoryName(segments: UrlSegment[]): UrlMatchResult | null {
+  if (segments.length === 0) {
+    return null;
+  }
+  const name = segments.map((segment) => segment.path).join('/');
+  return { consumed: segments, posParams: { name: new UrlSegment(name, {}) } };
+}
 
 const unbuilt = () =>
   import('./shell/components/unbuilt-screen/unbuilt-screen').then((m) => m.UnbuiltScreen);
@@ -58,9 +67,20 @@ export const routes: Routes = [
       },
       {
         path: 'repositories',
-        title: 'Repositories',
-        loadComponent: unbuilt,
-        data: { trail: 'Repositories', heading: 'Repositories' },
+        data: { trail: 'Repositories' },
+        children: [
+          {
+            path: '',
+            title: 'Repositories',
+            loadComponent: () => import('./repositories/repositories').then((m) => m.Repositories),
+          },
+          {
+            matcher: repositoryName,
+            title: 'Repository',
+            loadComponent: () => import('./repositories/repository').then((m) => m.Repository),
+            data: { trail: 'Repository' },
+          },
+        ],
       },
       {
         path: 'audit',
