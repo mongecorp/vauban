@@ -12,24 +12,30 @@ use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::{Caller, Sessions};
 
-use crate::application::port::{DenialAccess, Denials};
-use crate::application::read_denial;
-use crate::domain::Denial;
+use crate::application::port::{DenialAccess, Denials, VerdictCache, VerdictKeys};
+use crate::application::{CurrentOutcome, CurrentVerdict, ReadDenial, Standing, read_denial};
+use crate::domain::DenialRef;
 
 pub const DENIAL: &str = "/api/denials/{reference}";
 
+type Shared<D, A, K, C, S> = Arc<DenialsApi<D, A, K, C, S>>;
+
 /// What the denial routes answer from.
-pub struct DenialsApi<D, A, S> {
+pub struct DenialsApi<D, A, K, C, S> {
     denials: D,
     access: A,
+    keys: K,
+    cache: C,
     sessions: S,
 }
 
-impl<D, A, S> DenialsApi<D, A, S> {
-    pub fn new(denials: D, access: A, sessions: S) -> Self {
+impl<D, A, K, C, S> DenialsApi<D, A, K, C, S> {
+    pub fn new(denials: D, access: A, keys: K, cache: C, sessions: S) -> Self {
         Self {
             denials,
             access,
+            keys,
+            cache,
             sessions,
         }
     }
@@ -69,12 +75,96 @@ pub struct DenialView {
     component: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "critical")]
+    severity: Option<&'static str>,
+    /// The version that fixes the finding, as known when it was judged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fixed_version: Option<String>,
+    /// The repository it was judged for. Absent, like what follows, for a denial kept before it
+    /// was recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repository: Option<String>,
+    /// The artefact's digest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    artefact: Option<String>,
+    /// The advisory set it was judged against.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    advisory_set: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    standing: Option<DenialStandingView>,
     links: DenialLinks,
 }
 
-impl From<Denial> for DenialView {
-    fn from(denial: Denial) -> Self {
-        let href = DENIAL.replace("{reference}", denial.reference.as_str());
+/// Whether the refusal still stands, or the artefact's verdict has since changed (UX §5.5).
+/// `unknown`: no verdict is cached for the artefact now.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(tag = "state", rename_all = "kebab-case")]
+pub enum DenialStandingView {
+    Stands,
+    Superseded { current: DenialCurrentVerdictView },
+    Unknown,
+}
+
+/// The artefact's verdict in the same repository as it stands now.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DenialCurrentVerdictView {
+    verdict: DenialCurrentOutcomeView,
+    advisory_set: i64,
+    /// The refusal now in force, when the verdict refuses again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    denial: Option<Affordance>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DenialCurrentOutcomeView {
+    Compliant,
+    NonCompliant,
+    Unevaluable,
+}
+
+impl From<Standing> for DenialStandingView {
+    fn from(standing: Standing) -> Self {
+        match standing {
+            Standing::Stands => Self::Stands,
+            Standing::Superseded(current) => Self::Superseded {
+                current: current.into(),
+            },
+            Standing::Unknown => Self::Unknown,
+        }
+    }
+}
+
+impl From<CurrentVerdict> for DenialCurrentVerdictView {
+    fn from(current: CurrentVerdict) -> Self {
+        let (verdict, denial) = match current.outcome {
+            CurrentOutcome::Compliant => (DenialCurrentOutcomeView::Compliant, None),
+            CurrentOutcome::NonCompliant(reference) => (
+                DenialCurrentOutcomeView::NonCompliant,
+                Some(link_to(&reference)),
+            ),
+            CurrentOutcome::Unevaluable => (DenialCurrentOutcomeView::Unevaluable, None),
+        };
+        Self {
+            verdict,
+            advisory_set: current.advisory_set,
+            denial,
+        }
+    }
+}
+
+fn link_to(reference: &DenialRef) -> Affordance {
+    Affordance {
+        method: "GET",
+        href: DENIAL.replace("{reference}", reference.as_str()),
+    }
+}
+
+impl From<ReadDenial> for DenialView {
+    fn from(ReadDenial { denial, standing }: ReadDenial) -> Self {
+        let judged = denial.judged;
         Self {
             reference: denial.reference.as_str().to_owned(),
             rule: denial.rule,
@@ -86,11 +176,14 @@ impl From<Denial> for DenialView {
             advisory: denial.advisory,
             component: denial.component,
             path: denial.path,
+            severity: denial.severity.map(|severity| severity.as_str()),
+            fixed_version: denial.fixed_version,
+            repository: judged.as_ref().map(|judged| judged.repository.clone()),
+            artefact: judged.as_ref().map(|judged| judged.artefact.clone()),
+            advisory_set: judged.as_ref().map(|judged| judged.advisory_set),
+            standing: standing.map(DenialStandingView::from),
             links: DenialLinks {
-                own: Affordance {
-                    method: "GET",
-                    href,
-                },
+                own: link_to(&denial.reference),
             },
         }
     }
@@ -149,15 +242,30 @@ fn unavailable() -> Response {
         (status = 503, description = "Denials cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<D: Denials, A: DenialAccess, S: Sessions>(
-    State(api): State<Arc<DenialsApi<D, A, S>>>,
+pub async fn read<D, A, K, C, S>(
+    State(api): State<Shared<D, A, K, C, S>>,
     Path(reference): Path<String>,
     headers: HeaderMap,
-) -> Response {
+) -> Response
+where
+    D: Denials,
+    A: DenialAccess,
+    K: VerdictKeys,
+    C: VerdictCache,
+    S: Sessions,
+{
     let Ok(caller) = caller(&api.sessions, &headers).await else {
         return unavailable();
     };
-    match read_denial(&api.denials, &api.access, &caller, &reference).await {
+    let read = read_denial(
+        &api.denials,
+        &api.access,
+        &api.keys,
+        &api.cache,
+        &caller,
+        &reference,
+    );
+    match read.await {
         Ok(Some(denial)) => Json(DenialView::from(denial)).into_response(),
         Ok(None) => unknown(),
         Err(error) => {
@@ -182,14 +290,16 @@ async fn caller(sessions: &impl Sessions, headers: &HeaderMap) -> Result<Caller,
     }
 }
 
-pub fn denials_router<D, A, S>(api: DenialsApi<D, A, S>) -> Router
+pub fn denials_router<D, A, K, C, S>(api: DenialsApi<D, A, K, C, S>) -> Router
 where
     D: Denials + 'static,
     A: DenialAccess + 'static,
+    K: VerdictKeys + 'static,
+    C: VerdictCache + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(DENIAL, get(read::<D, A, S>))
+        .route(DENIAL, get(read::<D, A, K, C, S>))
         .with_state(Arc::new(api))
 }
 

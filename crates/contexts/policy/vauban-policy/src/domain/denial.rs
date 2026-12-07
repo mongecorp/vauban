@@ -1,6 +1,8 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::Severity;
+
 /// A refusal's permanent address, minted by Vauban and never borrowed from a decision (V-M).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DenialRef(String);
@@ -33,6 +35,19 @@ pub struct Denial {
     /// The authority of the repository the refusal was made in: who may read it (D-41). `None`
     /// for a denial kept before it was recorded.
     pub authority: Option<Uuid>,
+    /// `None` for a denial kept before it was recorded.
+    pub judged: Option<Judged>,
+    pub severity: Option<Severity>,
+    /// The version that fixes the finding behind it, as known when it was judged.
+    pub fixed_version: Option<String>,
+}
+
+/// What a refusal was judged on: an artefact, for a repository, against one advisory set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Judged {
+    pub repository: String,
+    pub artefact: String,
+    pub advisory_set: i64,
 }
 
 impl Denial {
@@ -46,6 +61,9 @@ impl Denial {
             component: None,
             path: None,
             authority: None,
+            judged: None,
+            severity: None,
+            fixed_version: None,
         }
     }
 }
