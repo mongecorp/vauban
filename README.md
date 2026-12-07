@@ -72,7 +72,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 Three roles, not one: `deploy/local/initdb/` creates them, and only `vauban_migration` holds
 DDL. `just migrate` runs the binary, not the sqlx CLI, so CI proves the path production takes.
 
-The devcontainer at `../.devcontainer/` serves both repositories.
+The devcontainer in `.devcontainer/` has every tool the gates need.
 
 ## Installing
 
@@ -445,6 +445,11 @@ once the tokens are a deliberate palette rather than the scaffold's.
 
 Two more are ordinary hygiene with teeth: `check-sql` re-prepares the committed `.sqlx/` metadata and
 fails on a diff, so a query that drifts from the schema fails the build rather than the deploy.
+
+## Contributing
+
+Start from an issue and read [CONTRIBUTING.md](./CONTRIBUTING.md). A vulnerability goes
+through [SECURITY.md](./SECURITY.md), never in an issue.
 
 ## Licence
 
