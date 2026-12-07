@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT repository AS \"repository!\" FROM permission_grant\n               WHERE principal_id = ANY($1) AND action = $2 AND repository IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "repository!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "permission_grant",
+            "name": "repository"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "311fb7642c10fff869d9e52e9fb1b64cdd815f47d17092491728537c836f9990"
+}
