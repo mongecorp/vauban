@@ -1,0 +1,172 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { ApiHome } from '@core/api-home/api-home';
+import { Session } from '@core/session/session';
+import { GetStarted } from './get-started';
+
+const GETTING_STARTED = { method: 'GET', href: '/api/getting-started' };
+const TOKENS = { method: 'GET', href: '/api/tokens' };
+
+const FRESH = {
+  steps: {
+    isRepositoryCreated: false,
+    isArtefactPushed: false,
+    isCompositionReviewed: false,
+    isPolicySet: false,
+    isEnforcementTurnedOn: false,
+  },
+  registry: 'vauban.example',
+};
+
+const PART_WAY = {
+  ...FRESH,
+  steps: { ...FRESH.steps, isRepositoryCreated: true, isArtefactPushed: true },
+};
+
+const FORBIDDEN = { status: 403, statusText: 'Forbidden' };
+
+describe('GetStarted', () => {
+  let server: HttpTestingController;
+
+  async function served(affordances: object, sessionAffordances: object = { tokens: TOKENS }) {
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    server = TestBed.inject(HttpTestingController);
+    const loading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({ affordances });
+    await loading;
+    const signingIn = TestBed.inject(Session).load();
+    server.expectOne('/api/session').flush({
+      principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' },
+      affordances: sessionAffordances,
+    });
+    await signingIn;
+  }
+
+  afterEach(() => server.verify());
+
+  async function opened(answer: object | null = FRESH, refusal?: object) {
+    const fixture = TestBed.createComponent(GetStarted);
+    fixture.detectChanges();
+    if (refusal) {
+      server.expectOne(GETTING_STARTED.href).flush(answer, refusal);
+    } else if (answer) {
+      server.expectOne(GETTING_STARTED.href).flush(answer);
+    }
+    await new Promise((answered) => setTimeout(answered));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  function text(fixture: ComponentFixture<GetStarted>) {
+    return ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+  }
+
+  function step(fixture: ComponentFixture<GetStarted>, title: string) {
+    const element = fixture.nativeElement as HTMLElement;
+    const found = Array.from(element.querySelectorAll('li')).find((item) =>
+      item.querySelector('h2')?.textContent?.includes(title),
+    );
+    return (found?.textContent ?? '').replace(/\s+/g, ' ');
+  }
+
+  function link(fixture: ComponentFixture<GetStarted>, name: string) {
+    const element = fixture.nativeElement as HTMLElement;
+    return Array.from(element.querySelectorAll('a'))
+      .find((anchor) => anchor.textContent?.trim() === name)
+      ?.getAttribute('href');
+  }
+
+  it('says how far Get started has come', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened(PART_WAY);
+
+    expect(text(fixture)).toContain('2 of 5');
+  });
+
+  it('marks each step done in words', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened(PART_WAY);
+
+    expect(step(fixture, 'Create a repository')).toContain('Done');
+    expect(step(fixture, 'Review its composition')).not.toContain('Done');
+  });
+
+  it('names the declaration that creates a repository', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened();
+
+    expect(step(fixture, 'Create a repository')).toContain('registry.repositories');
+    expect(step(fixture, 'Create a repository')).toContain('released;write=alex');
+  });
+
+  it('names the login and the push to this registry', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened();
+
+    expect(step(fixture, 'Push an artefact')).toContain('docker login vauban.example -u alex');
+    expect(step(fixture, 'Push an artefact')).toContain(
+      'docker push vauban.example/released/<image>:<tag>',
+    );
+  });
+
+  it('leads to getting a token, as the session offers tokens', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened();
+
+    expect(link(fixture, 'Get set up')).toBe('/supply/settings/tokens');
+  });
+
+  it('offers no token to get when the session offers none', async () => {
+    await served({ gettingStarted: GETTING_STARTED }, {});
+
+    const fixture = await opened();
+
+    expect(link(fixture, 'Get set up')).toBeUndefined();
+  });
+
+  it('leads to the artefacts to review a composition', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened();
+
+    expect(link(fixture, 'Artefacts')).toBe('/supply/artefacts');
+  });
+
+  it('says previewing policy and turning on enforcement are not available yet', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened();
+
+    expect(step(fixture, 'Preview what policy blocks')).toContain('Not available yet');
+    expect(step(fixture, 'Turn on enforcement')).toContain('Not available yet');
+  });
+
+  it('tells someone who does not administer the install there is nothing to set up', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened(
+      { type: 'urn:vauban:problem:not-install-administrator' },
+      FORBIDDEN,
+    );
+
+    expect(text(fixture)).toContain('There is nothing for you to set up.');
+  });
+
+  it('says there is nothing to set up when the home offers no Get started', async () => {
+    await served({});
+
+    const fixture = await opened(null);
+
+    expect(text(fixture)).toContain('There is nothing for you to set up.');
+  });
+});
