@@ -127,6 +127,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/getting-started": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each Get started step, done once the install's state shows it; only an install administrator
+         *     may read them.
+         */
+        get: operations["read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/invitation-acceptances": {
         parameters: {
             query?: never;
@@ -1277,6 +1297,24 @@ export interface components {
              */
             of: number;
         };
+        /** @description Each Get started step, done once the install's state shows it. */
+        GettingStartedSteps: {
+            isArtefactPushed: boolean;
+            isCompositionReviewed: boolean;
+            isEnforcementTurnedOn: boolean;
+            isPolicySet: boolean;
+            isRepositoryCreated: boolean;
+        };
+        /** @description Each Get started step, and where a registry client pushes to. */
+        GettingStartedView: {
+            /**
+             * @description Where a registry client logs in and pushes, from the install's public URL; null when it
+             *     names none.
+             * @example vauban.example
+             */
+            registry?: string | null;
+            steps: components["schemas"]["GettingStartedSteps"];
+        };
         /** @description A waiver to grant: justified, expiring, in a repository the caller may waive in. */
         GrantWaiver: {
             /** @example CVE-2026-1234 */
@@ -1311,6 +1349,7 @@ export interface components {
             audit?: components["schemas"]["Affordance"] | null;
             denial?: components["schemas"]["AffordanceTemplate"] | null;
             frame?: components["schemas"]["Affordance"] | null;
+            gettingStarted?: components["schemas"]["Affordance"] | null;
             invitationAcceptances?: components["schemas"]["Affordance"] | null;
             invitations?: components["schemas"]["Affordance"] | null;
             outboundDestinations?: components["schemas"]["Affordance"] | null;
@@ -2213,6 +2252,53 @@ export interface operations {
                 };
             };
             /** @description What the frame shows cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Each Get started step */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GettingStartedView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The steps cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;

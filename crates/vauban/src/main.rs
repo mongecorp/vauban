@@ -970,6 +970,11 @@ async fn web_session(
         )
         .await?;
     }
+    let registry_host = settings
+        .public_url
+        .as_deref()
+        .map(str::parse::<RegistryHost>)
+        .transpose()?;
     let tokens = TokensApi::new(
         PostgresSessions::new(pool.clone()),
         lifetime,
@@ -979,13 +984,7 @@ async fn web_session(
         audit.clone(),
         DeclaredRepositories(PostgresRepositories::new(pool.clone())),
     )
-    .serving_registry(
-        settings
-            .public_url
-            .as_deref()
-            .map(str::parse::<RegistryHost>)
-            .transpose()?,
-    );
+    .serving_registry(registry_host.clone());
     let session_proof = SessionProofApi::new(
         PostgresSessions::new(pool.clone()),
         lifetime,
@@ -1157,14 +1156,13 @@ async fn web_session(
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
         .merge(vauban_api::frame_router(
-            frame::InstallFrame {
-                advisory_sets: PostgresAdvisorySets::new(pool.clone()),
-                findings: PostgresFindings::new(pool.clone()),
-                waivers: PostgresWaivers::new(pool.clone()),
-                policies: PostgresPolicies::new(pool.clone()),
-                registry: PostgresArtefactHoldings::new(pool.clone()),
-                compositions: PostgresCompositionRecords::new(pool.clone()),
-            },
+            frame::InstallFrame::new(pool.clone()),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            AuthorisedAdministration::new(authorisation()),
+        ))
+        .merge(vauban_api::getting_started_router(
+            frame::InstallFrame::new(pool.clone()),
+            registry_host.map(|host| host.to_string()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             AuthorisedAdministration::new(authorisation()),
         ))
@@ -1204,6 +1202,7 @@ async fn web_session(
         advisory_feeds: Some(Affordance::get(intel_http::ADVISORY_FEEDS)),
         audit: Some(Affordance::get(session::AUDIT)),
         frame: Some(Affordance::get(vauban_api::FRAME)),
+        getting_started: Some(Affordance::get(vauban_api::GETTING_STARTED)),
         invitation_acceptances: Some(Affordance::post(session::INVITATION_ACCEPTANCES)),
         invitations: Some(Affordance::get(session::INVITATIONS)),
         outbound_destinations: Some(Affordance::get(vauban_api::OUTBOUND_DESTINATIONS)),
