@@ -4,7 +4,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use crate::application::port::{VerdictCache, VerdictCacheError};
-use crate::domain::{Denial, DenialRef, UnevaluableReason, Verdict, VerdictKey};
+use crate::domain::{Denial, DenialRef, Judged, Severity, UnevaluableReason, Verdict, VerdictKey};
 
 pub struct PostgresVerdictCache {
     pool: PgPool,
@@ -30,6 +30,11 @@ struct DenialRow {
     component: Option<String>,
     path: Option<String>,
     authority: Option<uuid::Uuid>,
+    repository: Option<String>,
+    artefact_digest: Option<String>,
+    advisory_set_version: Option<i64>,
+    severity: Option<String>,
+    fixed_version: Option<String>,
 }
 
 impl VerdictCache for PostgresVerdictCache {
@@ -68,8 +73,10 @@ impl VerdictCache for PostgresVerdictCache {
         if let Verdict::NonCompliant { denial, .. } = verdict {
             sqlx::query!(
                 "INSERT INTO denial
-                   (ref, rule, rule_author, rule_modified_at, advisory, component, path, authority)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (ref) DO NOTHING",
+                   (ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
+                    repository, artefact_digest, advisory_set_version, severity, fixed_version)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                 ON CONFLICT (ref) DO NOTHING",
                 denial.reference.as_str(),
                 denial.rule,
                 denial.rule_author,
@@ -78,6 +85,17 @@ impl VerdictCache for PostgresVerdictCache {
                 denial.component,
                 denial.path,
                 denial.authority,
+                denial
+                    .judged
+                    .as_ref()
+                    .map(|judged| judged.repository.as_str()),
+                denial
+                    .judged
+                    .as_ref()
+                    .map(|judged| judged.artefact.as_str()),
+                denial.judged.as_ref().map(|judged| judged.advisory_set),
+                denial.severity.map(Severity::as_str),
+                denial.fixed_version,
             )
             .execute(&mut *transaction)
             .await
@@ -113,7 +131,10 @@ fn verdict_of(
 ) -> Result<Verdict, VerdictCacheError> {
     match (row.state.as_str(), row.reason, denial) {
         ("compliant", None, None) => Ok(Verdict::Compliant { key }),
-        ("non_compliant", None, Some(denial)) => Ok(Verdict::NonCompliant { key, denial }),
+        ("non_compliant", None, Some(denial)) => Ok(Verdict::NonCompliant {
+            key,
+            denial: Box::new(denial),
+        }),
         ("unevaluable", Some(reason), None) => Ok(Verdict::Unevaluable {
             key,
             reason: reason_of(&reason)?,
@@ -178,7 +199,8 @@ pub(super) async fn denial_under(
 ) -> Result<Option<Denial>, VerdictCacheError> {
     let row = sqlx::query_as!(
         DenialRow,
-        "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority
+        "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,
+                repository, artefact_digest, advisory_set_version, severity, fixed_version
          FROM denial WHERE ref = $1",
         reference,
     )
@@ -194,5 +216,27 @@ pub(super) async fn denial_under(
         component: row.component,
         path: row.path,
         authority: row.authority,
+        judged: judged(
+            row.repository,
+            row.artefact_digest,
+            row.advisory_set_version,
+        ),
+        severity: row
+            .severity
+            .as_deref()
+            .map(|stated| Severity::as_stated(Some(stated))),
+        fixed_version: row.fixed_version,
     }))
+}
+
+fn judged(
+    repository: Option<String>,
+    artefact: Option<String>,
+    advisory_set: Option<i64>,
+) -> Option<Judged> {
+    Some(Judged {
+        repository: repository?,
+        artefact: artefact?,
+        advisory_set: advisory_set?,
+    })
 }

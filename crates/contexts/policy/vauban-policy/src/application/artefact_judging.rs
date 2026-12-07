@@ -137,7 +137,7 @@ where
             .await
         {
             Ok(Verdict::Compliant { .. }) => PromotionDecision::Promote,
-            Ok(Verdict::NonCompliant { denial, .. }) => PromotionDecision::Refuse(refusal(denial)),
+            Ok(Verdict::NonCompliant { denial, .. }) => PromotionDecision::Refuse(refusal(*denial)),
             Ok(Verdict::Unevaluable { reason, .. }) => {
                 PromotionDecision::RefuseUnevaluable(unevaluable(reason))
             }

@@ -887,8 +887,32 @@ export interface components {
             /** @example ci-releases */
             name: string;
         };
+        /** @enum {string} */
+        DenialCurrentOutcomeView: "compliant" | "non-compliant" | "unevaluable";
+        /** @description The artefact's verdict in the same repository as it stands now. */
+        DenialCurrentVerdictView: {
+            /** Format: int64 */
+            advisorySet: number;
+            denial?: components["schemas"]["Affordance"] | null;
+            verdict: components["schemas"]["DenialCurrentOutcomeView"];
+        };
         DenialLinks: {
             self: components["schemas"]["Affordance"];
+        };
+        /**
+         * @description Whether the refusal still stands, or the artefact's verdict has since changed.
+         *     `unknown`: no verdict is cached for the artefact now.
+         */
+        DenialStandingView: {
+            /** @enum {string} */
+            state: "stands";
+        } | {
+            current: components["schemas"]["DenialCurrentVerdictView"];
+            /** @enum {string} */
+            state: "superseded";
+        } | {
+            /** @enum {string} */
+            state: "unknown";
         };
         /**
          * @description Why something may not pass: the rule that fired, the finding behind it, who set the rule and
@@ -897,16 +921,33 @@ export interface components {
         DenialView: {
             /** @description Absent for a rule judging no advisory. */
             advisory?: string | null;
+            /**
+             * Format: int64
+             * @description The advisory set it was judged against.
+             */
+            advisorySet?: number | null;
+            /** @description The artefact's digest. */
+            artefact?: string | null;
             component?: string | null;
+            /** @description The version that fixes the finding, as known when it was judged. */
+            fixedVersion?: string | null;
             links: components["schemas"]["DenialLinks"];
             path?: string | null;
             /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
             reference: string;
+            /**
+             * @description The repository it was judged for. Absent, like what follows, for a denial kept before it
+             *     was recorded.
+             */
+            repository?: string | null;
             /** @example no-critical */
             rule: string;
             ruleAuthor: string;
             /** @description RFC 3339. */
             ruleModifiedAt: string;
+            /** @example critical */
+            severity?: string | null;
+            standing?: components["schemas"]["DenialStandingView"] | null;
         };
         /** @description The passkey enrolled. */
         EnrolledPasskeyView: {
