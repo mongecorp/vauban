@@ -11,4 +11,6 @@ pub use denial::{Denial, DenialRef};
 pub use policy::{AuthoredRule, InvalidPolicy, Policy};
 pub use rule::{Rule, Severity};
 pub use verdict::{UnevaluableReason, Verdict, VerdictKey};
-pub use waiver::{InvalidWaiver, Waiver, WaiverRequest, WaiverScope};
+pub use waiver::{
+    InvalidWaiver, RegisteredWaiver, Waiver, WaiverEnd, WaiverRequest, WaiverScope, WaiverStanding,
+};

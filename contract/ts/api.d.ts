@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The entry to Vauban's own APIs. */
+        get: operations["home"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/denials/{reference}": {
         parameters: {
             query?: never;
@@ -741,6 +758,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/waiver-consequences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** How many findings a waiver would suppress, asked before granting it. */
+        post: operations["consequence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/waivers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The waivers the caller may read, and where it may grant one. */
+        get: operations["register"];
+        put?: never;
+        /** Grants a waiver, audited; justification and expiry are required. */
+        post: operations["grant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/waivers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revokes a waiver in force, audited; it stays registered as revoked. */
+        delete: operations["revoke"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -774,10 +843,29 @@ export interface components {
             /** @example DELETE */
             method: string;
         };
+        /**
+         * @description What this install serves under `/api`, the same for every caller: the entry to Vauban's own
+         *     APIs, so a client never builds a URL.
+         */
+        ApiHome: {
+            affordances: components["schemas"]["HomeAffordances"];
+        };
         /** @description Why a change to the caller's second factors was refused. */
         ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
         ChangeSecondFactorPolicy: {
             isRequired: boolean;
+        };
+        /** @description What a waiver would suppress. */
+        ConsequenceView: {
+            suppressedFindings: number;
+        };
+        /** @description A waiver considered, before it is granted. */
+        ConsiderWaiver: {
+            /** @example CVE-2026-1234 */
+            advisory: string;
+            /** @example team-a/api */
+            repository: string;
+            scope: components["schemas"]["ScopeView"];
         };
         CreateServiceAccount: {
             /** @example ci-releases */
@@ -823,6 +911,20 @@ export interface components {
             /** @example Work laptop */
             name: string;
         };
+        /** @description A waiver to grant: justified, expiring, in a repository the caller may waive in. */
+        GrantWaiver: {
+            /** @example CVE-2026-1234 */
+            advisory: string;
+            /**
+             * @description RFC 3339; within the longest a waiver may last.
+             * @example 2027-01-05T12:00:00Z
+             */
+            expiresAt: string;
+            justification: string;
+            /** @example team-a/api */
+            repository: string;
+            scope: components["schemas"]["ScopeView"];
+        };
         Health: {
             /**
              * @description `ok` when the process is serving. Readiness is a separate route.
@@ -836,6 +938,10 @@ export interface components {
             /** @example releases/api */
             name: string;
             state: components["schemas"]["ReleaseState"];
+        };
+        /** @description One entry per resource this install serves; absent where it serves none. */
+        HomeAffordances: {
+            waivers?: components["schemas"]["Affordance"] | null;
         };
         /** @description A pending invitation, never with its secret. */
         InvitationView: {
@@ -1012,6 +1118,25 @@ export interface components {
             /** @example team-a/api */
             repository: string;
         };
+        /** @description What a waiver suppresses its advisory within; the finding itself by default. */
+        ScopeView: {
+            artefact: string;
+            component: string;
+            /** @enum {string} */
+            kind: "finding";
+        } | {
+            artefact: string;
+            /** @enum {string} */
+            kind: "artefact";
+        } | {
+            /** @enum {string} */
+            kind: "repository";
+            repository: string;
+        } | {
+            component: string;
+            /** @enum {string} */
+            kind: "component";
+        };
         SecondFactorAffordances: {
             signOut: components["schemas"]["Affordance"];
             usePasskey?: components["schemas"]["Affordance"] | null;
@@ -1143,6 +1268,11 @@ export interface components {
             /** @example urn:vauban:problem:session-required */
             type: string;
         };
+        /**
+         * @description Where a waiver stands now.
+         * @enum {string}
+         */
+        StandingView: "in-force" | "expiring" | "expired" | "revoked" | "lapsed";
         SwitchSignUp: {
             isOpen: boolean;
         };
@@ -1200,6 +1330,36 @@ export interface components {
             /** @example abcd-efgh-ijkm-npqr */
             code: string;
         };
+        /** @description A registered waiver. */
+        WaiverView: {
+            /** @example CVE-2026-1234 */
+            advisory: string;
+            /** @description When it was revoked or lapsed; RFC 3339. */
+            endedAt?: string | null;
+            /** @description RFC 3339. */
+            expiresAt: string;
+            /** @description RFC 3339. */
+            grantedAt: string;
+            /** Format: uuid */
+            id: string;
+            justification: string;
+            /** @description The repository it was granted in; null once the registry no longer declares it. */
+            repository?: string | null;
+            revoke?: components["schemas"]["Affordance"] | null;
+            scope: components["schemas"]["ScopeView"];
+            standing: components["schemas"]["StandingView"];
+        };
+        WaiversAffordances: {
+            consequence?: components["schemas"]["Affordance"] | null;
+            grant?: components["schemas"]["Affordance"] | null;
+        };
+        /** @description The waivers the caller may read, newest first, and where it may grant one. */
+        WaiversView: {
+            affordances: components["schemas"]["WaiversAffordances"];
+            /** @description The repositories the caller may waive in. */
+            grantable: string[];
+            waivers: components["schemas"]["WaiverView"][];
+        };
         /** @description A chosen password refused: the rule it failed, and what the estimator suggests. */
         WeakPasswordProblem: {
             detail: string;
@@ -1218,6 +1378,26 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    home: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What this install serves */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiHome"];
+                };
+            };
+        };
+    };
     read: {
         parameters: {
             query?: never;
@@ -3733,6 +3913,149 @@ export interface operations {
                 };
             };
             /** @description No live token of the caller's has that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    consequence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsiderWaiver"];
+            };
+        };
+        responses: {
+            /** @description The findings it would suppress */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsequenceView"];
+                };
+            };
+            /** @description The caller may not waive in that repository */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No declared repository has that name, or a scope whose consequence is not counted yet */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The register as the caller may read it; without a session, what anonymous read reaches */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaiversView"];
+                };
+            };
+        };
+    };
+    grant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantWaiver"];
+            };
+        };
+        responses: {
+            /** @description Granted */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaiverView"];
+                };
+            };
+            /** @description The caller may not waive in that repository */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unjustified, beyond the cap, already expired, or in no declared repository */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The waiver */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The caller may not waive in its repository */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No waiver in force the caller may read has that id */
             404: {
                 headers: {
                     [name: string]: unknown;

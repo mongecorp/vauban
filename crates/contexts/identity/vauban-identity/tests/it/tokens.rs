@@ -102,7 +102,7 @@ async fn install_serving(registry: Option<RegistryHost>) -> Install {
     )
     .serving_registry(registry);
     Install {
-        app: http::router(session).merge(http::tokens_router(tokens)),
+        app: crate::as_assembled(http::router(session).merge(http::tokens_router(tokens))),
         pool,
         repository,
     }
