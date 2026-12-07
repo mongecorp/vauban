@@ -12,12 +12,14 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use vauban_telemetry::Sample;
 
 mod frame;
+mod getting_started;
 mod outbound_destinations;
 
 pub use frame::{
     Attention, FRAME, FrameMode, FrameState, FrameStateUnavailable, FrameView, GettingStarted,
     GettingStartedSteps, frame_router,
 };
+pub use getting_started::{GETTING_STARTED, GettingStartedView, getting_started_router};
 
 pub use outbound_destinations::{
     AdministrationUndecidable, AuthorisedAdministration, InstallAdministration,
@@ -26,7 +28,7 @@ pub use outbound_destinations::{
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(home, frame::read, outbound_destinations::read),
+    paths(home, frame::read, getting_started::read, outbound_destinations::read),
     info(
         title = "Vauban",
         description = "Supply chain and registry. OCI, npm and Maven, with policy enforced \
@@ -85,6 +87,9 @@ pub struct HomeAffordances {
     /// What the frame shows around every screen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<Affordance>,
+    /// Each Get started step, done once the install's state shows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub getting_started: Option<Affordance>,
     /// Accepting an invitation, by the secret its link carries: offered to a signed-out visitor.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub invitation_acceptances: Option<Affordance>,

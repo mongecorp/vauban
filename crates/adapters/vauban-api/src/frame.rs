@@ -52,7 +52,8 @@ pub struct FrameView {
 }
 
 /// Each Get started step, done once the install's state shows it.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct GettingStartedSteps {
     pub is_repository_created: bool,
     pub is_artefact_pushed: bool,
