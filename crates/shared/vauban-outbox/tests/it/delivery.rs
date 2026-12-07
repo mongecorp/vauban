@@ -1,8 +1,12 @@
+use std::str::FromStr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use tokio::sync::Notify;
 use vauban_outbox::{Delivered, Failure, Handler, Handling, PARKED_AFTER, Worker};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -455,6 +459,103 @@ async fn a_released_delivery_does_not_count_the_attempt_it_never_finished() {
         .await
         .expect("the outbox is readable");
     assert_eq!(attempts, 0);
+}
+
+/// Holds the worker on its second connection, the claim's, until the test has locked the deliveries.
+#[derive(Default)]
+struct ClaimGate {
+    acquired: AtomicUsize,
+    claiming: Notify,
+    locked: Notify,
+}
+
+impl ClaimGate {
+    async fn pass(&self) {
+        if self.acquired.fetch_add(1, Ordering::SeqCst) + 1 == 2 {
+            self.claiming.notify_one();
+            self.locked.notified().await;
+        }
+    }
+}
+
+/// A one-connection pool whose sessions carry `name`, held at its claim by `gate`.
+async fn gated_pool(name: &str, gate: Arc<ClaimGate>) -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    let options = PgConnectOptions::from_str(&url)
+        .expect("a database URL")
+        .application_name(name);
+    PgPoolOptions::new()
+        .max_connections(1)
+        .before_acquire(move |_, _| {
+            let gate = gate.clone();
+            Box::pin(async move {
+                gate.pass().await;
+                Ok(true)
+            })
+        })
+        .connect_with(options)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+async fn waits_on_a_lock(pool: &PgPool, name: &str) -> bool {
+    sqlx::query_scalar(
+        "SELECT count(*) > 0 FROM pg_stat_activity
+         WHERE application_name = $1 AND wait_event_type = 'Lock'",
+    )
+    .bind(name)
+    .fetch_one(pool)
+    .await
+    .expect("the activity is readable")
+}
+
+#[tokio::test]
+async fn a_worker_stopped_mid_claim_finishes_the_claim_and_releases_it_uncounted() {
+    let pool = pool().await;
+    let topic = unique_topic();
+    enqueue(&pool, &topic, json!({})).await;
+    let gate = Arc::new(ClaimGate::default());
+    let worker = Worker::new(gated_pool(&topic, gate.clone()).await, LEASE).subscribe(
+        &topic,
+        SUBSCRIBER,
+        Recording::default(),
+    );
+    let (stop, stopping) = tokio::sync::oneshot::channel::<()>();
+    let stop_seen = Arc::new(Notify::new());
+    let seen = stop_seen.clone();
+    let running = tokio::spawn(async move {
+        worker
+            .run_until(async move {
+                let _ = stopping.await;
+                seen.notify_one();
+            })
+            .await;
+    });
+    gate.claiming.notified().await;
+    let mut lock = pool.begin().await.expect("a transaction opens");
+    sqlx::query("LOCK TABLE outbox_delivery IN SHARE MODE")
+        .execute(&mut *lock)
+        .await
+        .expect("the deliveries lock");
+    gate.locked.notify_one();
+    while !waits_on_a_lock(&pool, &topic).await {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    stop.send(()).expect("the worker is running");
+    stop_seen.notified().await;
+    assert!(!running.is_finished(), "the worker abandoned its claim");
+    lock.commit().await.expect("the lock is released");
+    running.await.expect("the worker stops");
+
+    let (attempts, is_due): (i32, bool) = sqlx::query_as(
+        "SELECT attempts, available_at <= now() FROM outbox_delivery WHERE topic = $1",
+    )
+    .bind(&topic)
+    .fetch_one(&pool)
+    .await
+    .expect("the outbox is readable");
+    assert_eq!((attempts, is_due), (0, true));
 }
 
 #[tokio::test]

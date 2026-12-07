@@ -29,3 +29,12 @@ test('a person gets set up: mints a token shown once, copies the login, and revo
   await expect(page.getByRole('button', { name: `Revoke ${name}` })).toBeHidden();
   await expect(page.getByText(/kept for audit/).first()).toBeVisible();
 });
+
+test('a person narrows a token to a repository they may read', async ({ page }) => {
+  await page.goto('/login');
+  await signInAsOperator(page);
+  await page.getByRole('button', { name: `Signed in as ${OPERATOR}` }).click();
+  await page.getByRole('menuitem', { name: 'Get set up' }).click();
+
+  await expect(page.getByLabel('read on journeys/waivers')).toBeVisible();
+});
