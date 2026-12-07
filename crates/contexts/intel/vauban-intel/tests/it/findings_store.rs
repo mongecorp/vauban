@@ -1,5 +1,6 @@
+use crate::THE_ADVISORY_SET;
+
 use sqlx::PgPool;
-use tokio::sync::Mutex;
 use uuid::Uuid;
 use vauban_intel::application::port::{AdvisorySets, Findings, RangesByKey};
 use vauban_intel::contract::{ArtefactFindings, PublishedFinding};
@@ -9,9 +10,6 @@ use vauban_intel::infrastructure::postgres::{
 };
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
-
-/// The advisory set is one for the whole install, so tests that open one take turns.
-static THE_ADVISORY_SET: Mutex<()> = Mutex::const_new(());
 
 async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
