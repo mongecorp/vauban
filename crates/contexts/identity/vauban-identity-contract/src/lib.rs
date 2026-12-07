@@ -8,6 +8,6 @@ mod decision;
 pub mod decision_cases;
 
 pub use audit::{Audit, AuditCode, AuditError, AuditEvent};
-pub use authorisation::{Authorisation, AuthorisationError};
+pub use authorisation::{Authorisation, AuthorisationError, Reach};
 pub use caller::{Caller, Identity, IdentityError, Sessions};
 pub use decision::{Action, Decision, DecisionReference, Outcome, PrincipalId, Resource};
