@@ -1107,6 +1107,10 @@ export interface components {
             /** @example releases/app */
             target: string;
         };
+        PromotionRefusalLinks: {
+            /** @description The refusal's permanent address. */
+            denial: components["schemas"]["Affordance"];
+        };
         /**
          * @description A promotion policy refused: the rule that fired, the finding behind it, who set the rule and
          *     when.
@@ -1115,7 +1119,7 @@ export interface components {
             advisory?: string | null;
             component?: string | null;
             detail: string;
-            links: components["schemas"]["RefusalLinks"];
+            links: components["schemas"]["PromotionRefusalLinks"];
             path?: string | null;
             /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
             reference: string;
@@ -1153,10 +1157,6 @@ export interface components {
             actions: components["schemas"]["ScopeAction"][];
             /** @example team-a/api */
             repository: string;
-        };
-        RefusalLinks: {
-            /** @description The refusal's permanent address. */
-            denial: components["schemas"]["Affordance"];
         };
         /** @enum {string} */
         ReleaseState: "released" | "quarantined";
