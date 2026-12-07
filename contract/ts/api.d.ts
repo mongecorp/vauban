@@ -118,7 +118,7 @@ export interface paths {
             cookie?: never;
         };
         /** What the frame shows around every screen, for the caller. */
-        get: operations["read"];
+        get: operations["read_frame"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2184,7 +2184,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    read_frame: {
         parameters: {
             query?: never;
             header?: never;

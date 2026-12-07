@@ -90,6 +90,7 @@ pub(crate) struct FrameApi<F, S, A> {
 #[utoipa::path(
     get,
     path = FRAME,
+    operation_id = "read_frame",
     tag = "operations",
     responses(
         (status = 200, description = "What the frame shows", body = FrameView),
