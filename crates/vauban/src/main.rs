@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use tokio::signal::unix::{SignalKind, signal};
-use vauban_api::{Affordance, ApiHome, HomeAffordances};
+use vauban_api::{Affordance, ApiHome, AuthorisedAdministration, HomeAffordances};
 use vauban_composition::contract::{COMPONENTS_EXTRACTED, COMPOSITION_RECORDED};
 use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
 use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
@@ -98,7 +98,6 @@ const INTEL: &str = "intel";
 const BACKLOG_PERIOD: Duration = Duration::from_secs(10);
 const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
 
-#[cfg(test)]
 mod outbound;
 
 #[derive(clap::Parser)]
@@ -1058,6 +1057,11 @@ async fn web_session(
             AuthorisedFeedsAccess::new(authorisation()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
+        .merge(vauban_api::outbound_destinations_router(
+            outbound::destinations(|setting| std::env::var(setting).ok()),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            AuthorisedAdministration::new(authorisation()),
+        ))
         .merge(waivers_router(WaiversApi::new(
             PostgresWaivers::new(pool.clone()),
             AuthorisedWaiverAccess::new(authorisation()),
@@ -1071,6 +1075,7 @@ async fn web_session(
         advisory_feeds: Some(Affordance::get(intel_http::ADVISORY_FEEDS)),
         invitation_acceptances: Some(Affordance::post(session::INVITATION_ACCEPTANCES)),
         invitations: Some(Affordance::get(session::INVITATIONS)),
+        outbound_destinations: Some(Affordance::get(vauban_api::OUTBOUND_DESTINATIONS)),
         principals: Some(Affordance::get(session::PRINCIPALS)),
         second_factor_policy: Some(Affordance::get(session::SECOND_FACTOR_POLICY)),
         service_accounts: Some(Affordance::get(session::SERVICE_ACCOUNTS)),

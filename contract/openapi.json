@@ -504,6 +504,57 @@
         }
       }
     },
+    "/api/outbound-destinations": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Every setting naming a destination Vauban connects to, and where each leads; only an install\nadministrator may read them.",
+        "operationId": "read",
+        "responses": {
+          "200": {
+            "description": "Every outbound setting and where it leads",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundDestinationsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Who administers the install cannot be decided for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/principals": {
       "get": {
         "tags": [
@@ -4048,6 +4099,17 @@
               }
             ]
           },
+          "outboundDestinations": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Every setting naming a destination Vauban connects to, and where each leads."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "principals": {
             "oneOf": [
               {
@@ -4298,6 +4360,44 @@
           }
         ],
         "description": "What a request without a live session is told: to sign in, or to finish signing in."
+      },
+      "OutboundDestinationsView": {
+        "type": "object",
+        "description": "Every setting naming a destination Vauban connects to, as serve was given them.",
+        "required": [
+          "settings"
+        ],
+        "properties": {
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutboundSetting"
+            }
+          }
+        }
+      },
+      "OutboundSetting": {
+        "type": "object",
+        "description": "A setting naming a destination, and where it leads as `host:port`: never credentials, a\npath or a query; empty where it is not set.",
+        "required": [
+          "setting",
+          "destinations"
+        ],
+        "properties": {
+          "destinations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "db.internal:5432"
+            ]
+          },
+          "setting": {
+            "type": "string",
+            "example": "DATABASE_URL"
+          }
+        }
       },
       "PasskeyAssertion": {
         "type": "object",
