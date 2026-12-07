@@ -166,15 +166,17 @@ async fn install() -> Install {
         PostgresAudit::new(audit.clone()),
     );
     Install {
-        app: http::router(session)
-            .merge(http::second_factors_router(second_factors))
-            .merge(http::session_proof_router(session_proof))
-            .merge(http::recovery_router(recovery))
-            .merge(http::tokens_router(tokens))
-            .merge(http::invitations_router(invitations))
-            .merge(http::sign_up_router(sign_up))
-            .merge(http::second_factor_reset_router(reset))
-            .merge(http::second_factor_policy_router(policy)),
+        app: crate::as_assembled(
+            http::router(session)
+                .merge(http::second_factors_router(second_factors))
+                .merge(http::session_proof_router(session_proof))
+                .merge(http::recovery_router(recovery))
+                .merge(http::tokens_router(tokens))
+                .merge(http::invitations_router(invitations))
+                .merge(http::sign_up_router(sign_up))
+                .merge(http::second_factor_reset_router(reset))
+                .merge(http::second_factor_policy_router(policy)),
+        ),
         pool,
         client: a_client_of_its_own(),
     }
