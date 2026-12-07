@@ -10,6 +10,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use tokio::signal::unix::{SignalKind, signal};
+use vauban_api::{Affordance, ApiHome, HomeAffordances};
 use vauban_composition::contract::{COMPONENTS_EXTRACTED, COMPOSITION_RECORDED};
 use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
 use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
@@ -524,6 +525,7 @@ async fn serve(
     identity: IdentitySettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut app: Router = vauban_api::router(contexts_openapi());
+    let mut home = ApiHome::default();
     if registry.oci_enabled && registry.durable.database_url.is_none() {
         return Err(required(None, "DATABASE_URL").unwrap_err().into());
     }
@@ -532,11 +534,14 @@ async fn serve(
         let pool = registry.durable.pool().await?;
         let audit_url = registry.audit_database_url.as_deref();
         app = app.merge(lineage(pool.clone(), identity.lifetime.lifetime()));
-        app = app.merge(web_session(pool, identity, audit_url).await?);
+        let (session_routes, served) = web_session(pool, identity, audit_url).await?;
+        app = app.merge(session_routes);
+        home.affordances = served;
         if registry.oci_enabled {
             app = app.merge(oci_registry(registry, proxies).await?);
         }
     }
+    app = app.merge(vauban_api::home_router(home));
 
     let listener = tokio::net::TcpListener::bind(listen).await?;
     let stopping = termination();
@@ -795,7 +800,7 @@ async fn web_session(
     pool: PgPool,
     settings: IdentitySettings,
     audit_url: Option<&str>,
-) -> Result<Router, Box<dyn std::error::Error>> {
+) -> Result<(Router, HomeAffordances), Box<dyn std::error::Error>> {
     let principals = PostgresPrincipals::new(pool.clone());
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     let passwords = Argon2Passwords::new(cores);
@@ -843,7 +848,7 @@ async fn web_session(
             "vauban serve: tokens, invitations, sign-up, second factors, their policy and their \
              reset, and the identity provider are off until VAUBAN_AUDIT_DATABASE_URL is set"
         );
-        return Ok(session::router(session_api));
+        return Ok((session::router(session_api), HomeAffordances::default()));
     };
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(url).await?);
     let authorisation = || {
@@ -1030,9 +1035,12 @@ async fn web_session(
             audit,
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )));
+    let served = HomeAffordances {
+        waivers: Some(Affordance::get(policy_http::WAIVERS)),
+    };
     Ok(match provider_sign_in {
-        Some(api) => routes.merge(session::provider_sign_in_router(api)),
-        None => routes,
+        Some(api) => (routes.merge(session::provider_sign_in_router(api)), served),
+        None => (routes, served),
     })
 }
 
