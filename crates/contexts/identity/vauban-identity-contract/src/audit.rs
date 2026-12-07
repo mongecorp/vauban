@@ -1,5 +1,6 @@
 use std::future::Future;
 
+use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
 use crate::{Decision, PrincipalId};
@@ -99,6 +100,15 @@ pub trait Audit: Send + Sync {
         decision: &Decision,
         event: AuditEvent,
     ) -> impl Future<Output = Result<(), AuditError>> + Send;
+}
+
+/// How often one event was recorded, for the figures shown to an install administrator.
+pub trait AuditTally: Send + Sync {
+    fn count(
+        &self,
+        code: AuditCode,
+        since: OffsetDateTime,
+    ) -> impl Future<Output = Result<u64, AuditError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
