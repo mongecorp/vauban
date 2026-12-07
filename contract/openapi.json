@@ -40,7 +40,7 @@
           "advisory-feeds"
         ],
         "summary": "Which feeds the install syncs and how fresh each is; only an install administrator may read\nthem.",
-        "operationId": "read",
+        "operationId": "read_advisory_feeds",
         "responses": {
           "200": {
             "description": "The feeds and the current advisory set",
@@ -142,7 +142,7 @@
           "operations"
         ],
         "summary": "What the frame shows around every screen, for the caller.",
-        "operationId": "read",
+        "operationId": "read_frame",
         "responses": {
           "200": {
             "description": "What the frame shows",
@@ -183,7 +183,7 @@
           "operations"
         ],
         "summary": "Each Get started step, done once the install's state shows it; only an install administrator\nmay read them.",
-        "operationId": "read",
+        "operationId": "read_getting_started",
         "responses": {
           "200": {
             "description": "Each Get started step",
@@ -602,7 +602,7 @@
           "operations"
         ],
         "summary": "Every setting naming a destination Vauban connects to, and where each leads; only an install\nadministrator may read them.",
-        "operationId": "read",
+        "operationId": "list_outbound_destinations",
         "responses": {
           "200": {
             "description": "Every outbound setting and where it leads",
@@ -694,7 +694,7 @@
           "principals"
         ],
         "summary": "The install's principals, a page at a time; only an install administrator may list them.",
-        "operationId": "list",
+        "operationId": "list_principals",
         "parameters": [
           {
             "name": "after",
