@@ -1186,6 +1186,7 @@ export interface components {
             denial?: components["schemas"]["AffordanceTemplate"] | null;
             invitationAcceptances?: components["schemas"]["Affordance"] | null;
             invitations?: components["schemas"]["Affordance"] | null;
+            principals?: components["schemas"]["Affordance"] | null;
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;
             serviceAccounts?: components["schemas"]["Affordance"] | null;
             signUpRequests?: components["schemas"]["Affordance"] | null;

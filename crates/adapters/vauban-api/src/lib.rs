@@ -94,6 +94,9 @@ pub struct HomeAffordances {
     /// The invitations not yet accepted, and inviting a person.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub invitations: Option<Affordance>,
+    /// The install's principals, a page at a time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub principals: Option<Affordance>,
     /// Whether the install requires a second factor of every local principal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub second_factor_policy: Option<Affordance>,
