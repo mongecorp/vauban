@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
-import { components } from '@contract';
+import { components, operations } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { firstValueFrom } from 'rxjs';
 import { AuditService } from './audit.service';
@@ -9,15 +9,10 @@ type Affordance = components['schemas']['Affordance'];
 type AuditRecordView = components['schemas']['AuditRecordView'];
 type Problem = components['schemas']['Problem'];
 
+type AuditQuery = NonNullable<operations['read_audit_records']['parameters']['query']>;
+
 /** What narrows the record, as the person chose it; an empty value narrows nothing. */
-export interface AuditFilters {
-  readonly actor: string;
-  readonly action: string;
-  readonly outcome: string;
-  readonly target: string;
-  readonly from: string;
-  readonly to: string;
-}
+export type AuditFilters = Readonly<Record<Exclude<keyof AuditQuery, 'after'>, string>>;
 
 export const NO_FILTERS: AuditFilters = {
   actor: '',
@@ -86,7 +81,7 @@ export class AuditRecords {
     }
   }
 
-  private async read(offered: Affordance, filters?: Record<string, string>): Promise<void> {
+  private async read(offered: Affordance, filters?: Partial<AuditFilters>): Promise<void> {
     try {
       const page = await firstValueFrom(this.server.read(offered, filters));
       this.refusal.set(undefined);
@@ -102,7 +97,7 @@ export class AuditRecords {
 }
 
 /** The filters with a value, as the query the server reads; a date is the start of its day, UTC. */
-function chosen(filters: AuditFilters): Record<string, string> {
+function chosen(filters: AuditFilters): Partial<AuditFilters> {
   return Object.fromEntries(
     Object.entries(filters)
       .filter(([, value]) => value !== '')
