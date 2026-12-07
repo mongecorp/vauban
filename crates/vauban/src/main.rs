@@ -1342,10 +1342,12 @@ fn dump_openapi() -> Result<(), Box<dyn std::error::Error>> {
 
 /// What the contexts answer under `/api`, as their documents describe it.
 fn contexts_openapi() -> utoipa::openapi::OpenApi {
-    let mut contexts = session::openapi();
-    contexts.merge(composition_http::openapi());
-    contexts.merge(policy_http::openapi());
-    contexts
+    vauban_openapi::fold([
+        session::openapi(),
+        composition_http::openapi(),
+        policy_http::openapi(),
+    ])
+    .expect("no two contexts' schemas share a name with different definitions")
 }
 
 /// Which artefacts contain a component, answered to a signed-in caller as far as it may read.
