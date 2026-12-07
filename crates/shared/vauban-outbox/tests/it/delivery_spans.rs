@@ -1,6 +1,6 @@
 //! Each delivery is one span an operator can follow to its outcome (#112, D-32).
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -47,12 +47,12 @@ impl Handler for Failing {
     }
 }
 
-/// Every field of every `delivery` span, as `name=value`, whether opened with it or recorded later.
+/// One `delivery` span's fields, as `name=value`, whether opened with it or recorded later.
 #[derive(Clone, Default)]
-struct DeliveryFields(Arc<Mutex<Vec<String>>>);
+struct SpanFields(Arc<Mutex<Vec<String>>>);
 
-impl DeliveryFields {
-    fn recorded(&self) -> String {
+impl SpanFields {
+    fn joined(&self) -> String {
         self.0
             .lock()
             .expect("no test thread panics holding the fields")
@@ -60,7 +60,7 @@ impl DeliveryFields {
     }
 }
 
-impl tracing::field::Visit for DeliveryFields {
+impl tracing::field::Visit for SpanFields {
     fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
         self.0
             .lock()
@@ -69,50 +69,87 @@ impl tracing::field::Visit for DeliveryFields {
     }
 }
 
-impl<S> tracing_subscriber::Layer<S> for DeliveryFields
+/// Every `delivery` span this test binary opens, captured by its one global subscriber.
+#[derive(Clone, Default)]
+struct DeliverySpans(Arc<Mutex<Vec<SpanFields>>>);
+
+impl DeliverySpans {
+    fn installed() -> &'static Self {
+        static INSTALLED: OnceLock<DeliverySpans> = OnceLock::new();
+        INSTALLED.get_or_init(|| {
+            let spans = Self::default();
+            tracing::subscriber::set_global_default(
+                tracing_subscriber::registry().with(spans.clone()),
+            )
+            .expect("no other test of this binary sets the global subscriber");
+            spans
+        })
+    }
+
+    fn of_topic(&self, topic: &str) -> String {
+        let field = format!("topic={topic}");
+        self.0
+            .lock()
+            .expect("no test thread panics holding the spans")
+            .iter()
+            .map(SpanFields::joined)
+            .find(|fields| fields.split(' ').any(|recorded| recorded == field))
+            .unwrap_or_default()
+    }
+}
+
+impl<S> tracing_subscriber::Layer<S> for DeliverySpans
 where
     S: tracing::Subscriber + for<'lookup> tracing_subscriber::registry::LookupSpan<'lookup>,
 {
     fn on_new_span(
         &self,
         attributes: &tracing::span::Attributes<'_>,
-        _: &tracing::Id,
-        _: tracing_subscriber::layer::Context<'_, S>,
+        id: &tracing::Id,
+        context: tracing_subscriber::layer::Context<'_, S>,
     ) {
-        if attributes.metadata().name() == "delivery" {
-            attributes.record(&mut self.clone());
+        if attributes.metadata().name() != "delivery" {
+            return;
         }
+        let fields = SpanFields::default();
+        attributes.record(&mut fields.clone());
+        if let Some(span) = context.span(id) {
+            span.extensions_mut().insert(fields.clone());
+        }
+        self.0
+            .lock()
+            .expect("no test thread panics holding the spans")
+            .push(fields);
     }
 
     fn on_record(
         &self,
-        span: &tracing::Id,
+        id: &tracing::Id,
         values: &tracing::span::Record<'_>,
         context: tracing_subscriber::layer::Context<'_, S>,
     ) {
-        if context
-            .span(span)
-            .is_some_and(|span| span.name() == "delivery")
-        {
-            values.record(&mut self.clone());
+        let Some(span) = context.span(id) else {
+            return;
+        };
+        if let Some(fields) = span.extensions().get::<SpanFields>() {
+            values.record(&mut fields.clone());
         }
     }
 }
 
 async fn delivered_under_a_span(topic: &str, handler: impl Handler + 'static) -> String {
     let pool = pool().await;
-    let fields = DeliveryFields::default();
-    let _subscriber =
-        tracing::subscriber::set_default(tracing_subscriber::registry().with(fields.clone()));
+    let spans = DeliverySpans::installed();
     let worker = Worker::new(pool.clone(), LEASE).subscribe(topic, SUBSCRIBER, handler);
     enqueue(&pool, topic, json!({ "principal": "alice-secret" })).await;
+    tracing::callsite::rebuild_interest_cache();
 
     worker
         .deliver_next()
         .await
         .expect("the outbox is reachable");
 
-    fields.recorded()
+    spans.of_topic(topic)
 }
 
 #[tokio::test]
