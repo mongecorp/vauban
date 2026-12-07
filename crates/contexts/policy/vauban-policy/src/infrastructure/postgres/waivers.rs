@@ -5,8 +5,8 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::PrincipalId;
 
-use crate::application::port::{Waivers, WaiversError};
-use crate::domain::{Waiver, WaiverScope};
+use crate::application::port::{WaiverRegister, Waivers, WaiversError};
+use crate::domain::{RegisteredWaiver, Waiver, WaiverEnd, WaiverScope};
 
 pub struct PostgresWaivers {
     pool: PgPool,
@@ -149,6 +149,42 @@ impl Waivers for PostgresWaivers {
         .await
         .map_err(unavailable)?;
         rows.into_iter().map(waiver_of).collect()
+    }
+}
+
+impl WaiverRegister for PostgresWaivers {
+    async fn register(&self) -> Result<Vec<RegisteredWaiver>, WaiversError> {
+        let rows = sqlx::query!(
+            "SELECT id, advisory, scope, artefact, repository, component, authority, justification,
+                    granted_at, expires_at, revoked_at, lapsed_at
+             FROM waiver
+             ORDER BY granted_at DESC, id"
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                let ended = match (row.revoked_at, row.lapsed_at) {
+                    (Some(at), _) => Some(WaiverEnd::Revoked { at }),
+                    (None, Some(at)) => Some(WaiverEnd::Lapsed { at }),
+                    (None, None) => None,
+                };
+                let waiver = waiver_of(WaiverRow {
+                    id: row.id,
+                    advisory: row.advisory,
+                    scope: row.scope,
+                    artefact: row.artefact,
+                    repository: row.repository,
+                    component: row.component,
+                    authority: row.authority,
+                    justification: row.justification,
+                    granted_at: row.granted_at,
+                    expires_at: row.expires_at,
+                })?;
+                Ok(RegisteredWaiver { waiver, ended })
+            })
+            .collect()
     }
 }
 

@@ -1,3 +1,6 @@
+use axum::Router;
+use axum::middleware;
+
 mod audit;
 mod breached_passwords;
 mod decisions;
@@ -6,6 +9,7 @@ mod fresh_proof;
 mod invitations;
 mod provider;
 mod provider_sign_in;
+mod reach;
 mod registry_token;
 mod second_factor;
 mod second_factor_policy;
@@ -13,3 +17,10 @@ mod session;
 mod sign_up;
 mod support;
 mod tokens;
+
+/// The router as `serve` assembles it, behind what applies to every route it serves.
+fn as_assembled(router: Router) -> Router {
+    router.layer(middleware::from_fn(
+        vauban_same_origin::refuse_another_origin,
+    ))
+}

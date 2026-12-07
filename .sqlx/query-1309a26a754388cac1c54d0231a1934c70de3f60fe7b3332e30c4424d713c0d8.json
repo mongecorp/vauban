@@ -1,0 +1,158 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, advisory, scope, artefact, repository, component, authority, justification,\n                    granted_at, expires_at, revoked_at, lapsed_at\n             FROM waiver\n             ORDER BY granted_at DESC, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "advisory",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "advisory"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "scope",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "scope"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "artefact",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "artefact"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "repository",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "repository"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "component",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "component"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "authority",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "authority"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "justification",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "justification"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "granted_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "granted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "revoked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "revoked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "lapsed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "lapsed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "1309a26a754388cac1c54d0231a1934c70de3f60fe7b3332e30c4424d713c0d8"
+}

@@ -81,7 +81,7 @@ async fn install_checking(breaches: impl BreachedPasswords + 'static) -> Install
     )
     .checking_breaches(breaches);
     Install {
-        app: http::router(session).merge(http::sign_up_router(sign_up)),
+        app: crate::as_assembled(http::router(session).merge(http::sign_up_router(sign_up))),
         pool,
         audit,
     }

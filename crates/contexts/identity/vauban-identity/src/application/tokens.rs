@@ -1,7 +1,9 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use vauban_identity_contract::{
-    Action, Audit, Authorisation, AuthorisationError, Decision, Outcome, PrincipalId, Resource,
+    Action, Audit, Authorisation, AuthorisationError, Decision, Outcome, PrincipalId, Reach,
+    Resource,
 };
 
 use super::{
@@ -196,26 +198,32 @@ async fn administering(
     Ok(decision)
 }
 
-/// The declared repositories the principal may read or write, by name, as the authorisation port
-/// decides on each repository's authority.
+/// The declared repositories the principal may read or write, by name, as reached on each
+/// repository's authority.
 pub async fn reachable_repositories(
     directory: &impl RepositoryDirectory,
-    authorisation: &impl Authorisation,
+    reach: &impl Reach,
     principal: PrincipalId,
 ) -> Result<Vec<Reachable>, TokenError> {
     let mut declared = directory.declared().await?;
     declared.sort_by(|left, right| left.1.cmp(&right.1));
+    let readable: HashSet<_> = reach
+        .reached(principal, Action::Read)
+        .await?
+        .into_iter()
+        .collect();
+    let writable: HashSet<_> = reach
+        .reached(principal, Action::Write)
+        .await?
+        .into_iter()
+        .collect();
     let mut reachable = Vec::new();
     for (authority, repository) in declared {
-        let mut actions = Vec::new();
-        for action in [Action::Read, Action::Write] {
-            let decision = authorisation
-                .check(principal, action, Resource::repository(authority))
-                .await?;
-            if decision.outcome() == Outcome::Permitted {
-                actions.push(action);
-            }
-        }
+        let actions: Vec<_> = [(Action::Read, &readable), (Action::Write, &writable)]
+            .into_iter()
+            .filter(|(_, reached)| reached.contains(&authority))
+            .map(|(action, _)| action)
+            .collect();
         if !actions.is_empty() {
             reachable.push(Reachable {
                 repository,

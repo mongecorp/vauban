@@ -3,6 +3,7 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{MatchedPath, Request, State};
 use axum::http::header;
+use axum::middleware;
 use axum::response::IntoResponse;
 use serde::Serialize;
 use tower_http::trace::TraceLayer;
@@ -12,6 +13,7 @@ use vauban_telemetry::Sample;
 
 #[derive(OpenApi)]
 #[openapi(
+    paths(home),
     info(
         title = "Vauban",
         description = "Supply chain and registry. OCI, npm and Maven, with policy enforced \
@@ -25,6 +27,41 @@ use vauban_telemetry::Sample;
 struct ApiDoc;
 
 type Document = Bytes;
+
+const HOME_PATH: &str = "/api";
+
+/// A transition the server offers: the request that takes it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Affordance {
+    #[schema(example = "DELETE")]
+    pub method: &'static str,
+    #[schema(example = "/api/session")]
+    pub href: String,
+}
+
+impl Affordance {
+    pub fn get(href: impl Into<String>) -> Self {
+        Self {
+            method: "GET",
+            href: href.into(),
+        }
+    }
+}
+
+/// What this install serves under `/api`, the same for every caller: the entry to Vauban's own
+/// APIs, so a client never builds a URL.
+#[derive(Debug, Clone, Default, Serialize, ToSchema)]
+pub struct ApiHome {
+    pub affordances: HomeAffordances,
+}
+
+/// One entry per resource this install serves; absent where it serves none.
+#[derive(Debug, Clone, Default, Serialize, ToSchema)]
+pub struct HomeAffordances {
+    /// The waiver register.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waivers: Option<Affordance>,
+}
 
 const REFERENCE_PATH: &str = "/api/reference";
 const DOCUMENT_PATH: &str = "/api/openapi.json";
@@ -50,6 +87,24 @@ async fn health() -> Json<Health> {
         status: "ok",
         version: env!("CARGO_PKG_VERSION"),
     })
+}
+
+/// The entry to Vauban's own APIs.
+#[utoipa::path(
+    get,
+    path = HOME_PATH,
+    tag = "operations",
+    responses((status = 200, description = "What this install serves", body = ApiHome))
+)]
+async fn home(State(home): State<ApiHome>) -> Json<ApiHome> {
+    Json(home)
+}
+
+/// The home route, answering what the composition root says this install serves.
+pub fn home_router(served: ApiHome) -> Router {
+    Router::new()
+        .route(HOME_PATH, axum::routing::get(home))
+        .with_state(served)
 }
 
 /// The OpenAPI document.
@@ -94,8 +149,15 @@ pub fn api(contexts: utoipa::openapi::OpenApi) -> (Router, utoipa::openapi::Open
     )
 }
 
+/// Every route Vauban serves, with what applies to all of them.
+pub fn assembled(router: Router) -> Router {
+    request_spans(router.layer(middleware::from_fn(
+        vauban_same_origin::refuse_another_origin,
+    )))
+}
+
 /// One span per request, named by its method and the route it matched, never the path it asked for.
-pub fn request_spans(router: Router) -> Router {
+fn request_spans(router: Router) -> Router {
     router.layer(
         TraceLayer::new_for_http().make_span_with(|request: &Request<_>| {
             let route = request
