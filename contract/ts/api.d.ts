@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The entry to Vauban's own APIs. */
+        get: operations["home"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/denials/{reference}": {
         parameters: {
             query?: never;
@@ -826,6 +843,13 @@ export interface components {
             /** @example DELETE */
             method: string;
         };
+        /**
+         * @description What this install serves under `/api`, the same for every caller: the entry to Vauban's own
+         *     APIs, so a client never builds a URL.
+         */
+        ApiHome: {
+            affordances: components["schemas"]["HomeAffordances"];
+        };
         /** @description Why a change to the caller's second factors was refused. */
         ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
         ChangeSecondFactorPolicy: {
@@ -914,6 +938,10 @@ export interface components {
             /** @example releases/api */
             name: string;
             state: components["schemas"]["ReleaseState"];
+        };
+        /** @description One entry per resource this install serves; absent where it serves none. */
+        HomeAffordances: {
+            waivers?: components["schemas"]["Affordance"] | null;
         };
         /** @description A pending invitation, never with its secret. */
         InvitationView: {
@@ -1350,6 +1378,26 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    home: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What this install serves */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiHome"];
+                };
+            };
+        };
+    };
     read: {
         parameters: {
             query?: never;

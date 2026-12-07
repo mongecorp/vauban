@@ -1,4 +1,5 @@
 mod advisory_feeds;
+mod api_home;
 mod audited_registry;
 mod composition;
 mod denial_access;
