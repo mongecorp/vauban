@@ -36,6 +36,46 @@ pub struct Waiver {
     pub expires_at: OffsetDateTime,
 }
 
+/// A waiver as the register keeps it: in force, or ended and kept for the record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisteredWaiver {
+    pub waiver: Waiver,
+    pub ended: Option<WaiverEnd>,
+}
+
+/// Where a registered waiver stands at a moment, as the register shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaiverStanding {
+    InForce,
+    /// In force, and lapsing within [`Waiver::NOTICE`].
+    Expiring,
+    /// Past its expiry, before maintenance lapses it: it no longer suppresses.
+    Expired,
+    Ended(WaiverEnd),
+}
+
+impl RegisteredWaiver {
+    pub fn standing(&self, now: OffsetDateTime) -> WaiverStanding {
+        if let Some(ended) = self.ended {
+            return WaiverStanding::Ended(ended);
+        }
+        if self.waiver.expires_at <= now {
+            return WaiverStanding::Expired;
+        }
+        if self.waiver.expires_at <= now + Waiver::NOTICE {
+            return WaiverStanding::Expiring;
+        }
+        WaiverStanding::InForce
+    }
+}
+
+/// How a waiver stopped suppressing: taken back by someone, or lapsed at its expiry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaiverEnd {
+    Revoked { at: OffsetDateTime },
+    Lapsed { at: OffsetDateTime },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum InvalidWaiver {
     #[error("a waiver needs a justification")]
