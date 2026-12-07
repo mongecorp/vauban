@@ -108,6 +108,7 @@ pub(crate) struct OverviewApi<O, S, A> {
 #[utoipa::path(
     get,
     path = OVERVIEW,
+    operation_id = "read_overview",
     tag = "operations",
     responses(
         (status = 200, description = "How the platform is working today", body = OverviewView),

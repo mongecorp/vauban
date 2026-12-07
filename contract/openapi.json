@@ -653,7 +653,7 @@
           "operations"
         ],
         "summary": "How the platform is working today, for the caller.",
-        "operationId": "read",
+        "operationId": "read_overview",
         "responses": {
           "200": {
             "description": "How the platform is working today",
