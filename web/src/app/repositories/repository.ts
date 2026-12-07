@@ -1,0 +1,104 @@
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input } from '@angular/core';
+import { components } from '@contract';
+import { Refusal } from '@shared/refusal';
+import { RepositorySettings } from './repository-settings';
+
+type QuotaView = components['schemas']['QuotaView'];
+type RetentionView = components['schemas']['RetentionView'];
+
+const GIBIBYTE = 1024 ** 3;
+
+/** Repository: one repository's settings, read-only. */
+@Component({
+  selector: 'vb-repository',
+  imports: [Refusal],
+  providers: [RepositorySettings],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <section class="flex max-w-3xl flex-col gap-6 p-6">
+      <header class="flex flex-col gap-1">
+        <h1 class="text-2xl font-semibold break-all">{{ name() }}</h1>
+      </header>
+      @if (settings.refusal(); as refusal) {
+        <vb-refusal [problem]="refusal" />
+      }
+      @if (settings.isUndeclared()) {
+        <p class="text-muted-foreground">No repository you may read is declared as {{ name() }}.</p>
+      }
+      @if (settings.repository(); as repository) {
+        <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
+          <dt class="text-muted-foreground">Kind</dt>
+          <dd>{{ repository.kind }}</dd>
+          <dt class="text-muted-foreground">Ecosystem</dt>
+          <dd>{{ repository.ecosystem }}</dd>
+          <dt class="text-muted-foreground">Enforcement</dt>
+          <dd>{{ repository.isEnforcementEnabled ? 'Enforced' : 'Not enforced' }}</dd>
+          <dt class="text-muted-foreground">Tags</dt>
+          <dd>{{ repository.isImmutable ? 'Immutable' : 'Movable' }}</dd>
+          <dt class="text-muted-foreground">Retention</dt>
+          <dd>{{ retention() }}</dd>
+          <dt class="text-muted-foreground">Quota</dt>
+          <dd>{{ quota() }}</dd>
+          @if (repository.upstream) {
+            <dt class="text-muted-foreground">Upstream</dt>
+            <dd class="break-all">{{ repository.upstream }}</dd>
+          }
+        </dl>
+        @if (repository.kind === 'virtual') {
+          <section aria-labelledby="resolution-order" class="flex flex-col gap-2">
+            <h2 id="resolution-order" class="text-muted-foreground text-xs font-semibold uppercase">
+              Resolution order
+            </h2>
+            <ol class="list-decimal pl-6 text-sm">
+              @for (member of repository.resolutionOrder; track member) {
+                <li>{{ member }}</li>
+              }
+            </ol>
+            <p class="text-muted-foreground text-sm">
+              Local repositories always resolve before remote ones.
+            </p>
+          </section>
+        }
+      }
+    </section>
+  `,
+})
+export class Repository {
+  protected readonly settings = inject(RepositorySettings);
+
+  /** The repository's name, slashes and all, from the route. */
+  readonly name = input.required<string>();
+
+  protected readonly retention = computed(() => retentionOf(this.settings.repository()?.retention));
+  protected readonly quota = computed(() => quotaOf(this.settings.repository()?.quota));
+
+  constructor() {
+    effect(() => void this.settings.load(this.name()));
+  }
+}
+
+function retentionOf(retention: RetentionView | undefined): string {
+  const days = retention?.keepDays;
+  const last = retention?.keepLast;
+  if (days != null && last != null) {
+    return `Kept ${days} days, the last ${last} always`;
+  }
+  if (days != null) {
+    return `Kept ${days} days`;
+  }
+  if (last != null) {
+    return `The last ${last} kept`;
+  }
+  return 'Kept until deleted';
+}
+
+function quotaOf(quota: QuotaView | null | undefined): string {
+  if (!quota) {
+    return 'None';
+  }
+  return `${gibibytes(quota.usedBytes)} of ${gibibytes(quota.limitBytes)} held`;
+}
+
+function gibibytes(bytes: number): string {
+  return `${(bytes / GIBIBYTE).toFixed(1)} GiB`;
+}

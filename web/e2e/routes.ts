@@ -9,6 +9,7 @@ export const ROUTES = [
   '/supply/policies',
   '/supply/waivers',
   '/supply/repositories',
+  '/supply/repositories/journeys/waivers',
   '/supply/audit',
   '/supply/settings',
   '/supply/settings/second-factors',

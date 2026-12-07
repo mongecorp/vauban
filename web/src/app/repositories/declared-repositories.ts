@@ -1,0 +1,65 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { computed, inject, Injectable, signal } from '@angular/core';
+import { components } from '@contract';
+import { ApiHome } from '@core/api-home/api-home';
+import { firstValueFrom } from 'rxjs';
+import { RepositoriesService, RepositoryFilter } from './repositories.service';
+
+type Problem = components['schemas']['Problem'];
+type RepositorySummaryView = components['schemas']['RepositorySummaryView'];
+
+const UNAVAILABLE: Problem = {
+  type: 'about:blank',
+  detail: 'The repositories are unavailable for now. Try again in a moment.',
+  status: 503,
+};
+
+/** The declared repositories the caller may read, narrowed as the server filters them. */
+@Injectable()
+export class DeclaredRepositories {
+  private readonly server = inject(RepositoriesService);
+  private readonly home = inject(ApiHome);
+
+  readonly isServed = computed(() => this.home.affordances().repositories != null);
+  readonly repositories = signal<RepositorySummaryView[] | undefined>(undefined);
+  readonly filter = signal<RepositoryFilter>({});
+  readonly refusal = signal<Problem | undefined>(undefined);
+
+  load(): Promise<void> {
+    return this.narrow({});
+  }
+
+  async narrow(change: RepositoryFilter): Promise<void> {
+    this.filter.update((filter) => ({ ...filter, ...change }));
+    const read = await listed(this.server, this.home, this.filter());
+    if ('problem' in read) {
+      this.refusal.set(read.problem);
+      return;
+    }
+    this.refusal.set(undefined);
+    this.repositories.set(read.repositories);
+  }
+}
+
+/** The repositories the home leads to under a filter, or why they could not be read. */
+export async function listed(
+  server: RepositoriesService,
+  home: ApiHome,
+  filter: RepositoryFilter,
+): Promise<{ readonly repositories: RepositorySummaryView[] } | { readonly problem: Problem }> {
+  const offered = home.affordances().repositories;
+  if (!offered) {
+    return { repositories: [] };
+  }
+  try {
+    return await firstValueFrom(server.list(offered, filter));
+  } catch (refusal) {
+    return { problem: problemOf(refusal) };
+  }
+}
+
+/** The problem a refusal carries, or a neutral one when it carries none. */
+export function problemOf(refusal: unknown): Problem {
+  const problem = refusal instanceof HttpErrorResponse ? (refusal.error as Problem | null) : null;
+  return problem?.detail ? problem : UNAVAILABLE;
+}
