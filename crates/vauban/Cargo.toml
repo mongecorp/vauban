@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+url = "2"
 axum  = { workspace = true }
 clap  = { version = "4", features = ["derive", "env"] }
 serde_json.workspace = true

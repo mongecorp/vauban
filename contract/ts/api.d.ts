@@ -126,6 +126,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/outbound-destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every setting naming a destination Vauban connects to, and where each leads; only an install
+         *     administrator may read them.
+         */
+        get: operations["read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/principals/{name}/second-factors": {
         parameters: {
             query?: never;
@@ -982,6 +1002,7 @@ export interface components {
         };
         /** @description One entry per resource this install serves; absent where it serves none. */
         HomeAffordances: {
+            outboundDestinations?: components["schemas"]["Affordance"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
         };
         /** @description A pending invitation, never with its secret. */
@@ -1048,6 +1069,24 @@ export interface components {
         };
         /** @description What a request without a live session is told: to sign in, or to finish signing in. */
         NoSessionView: components["schemas"]["SignedOutView"] | components["schemas"]["SecondFactorDueView"] | components["schemas"]["SecondFactorEnrolmentDueView"];
+        /** @description Every setting naming a destination Vauban connects to, as serve was given them. */
+        OutboundDestinationsView: {
+            settings: components["schemas"]["OutboundSetting"][];
+        };
+        /**
+         * @description A setting naming a destination, and where it leads as `host:port`: never credentials, a
+         *     path or a query; empty where it is not set.
+         */
+        OutboundSetting: {
+            /**
+             * @example [
+             *       "db.internal:5432"
+             *     ]
+             */
+            destinations: string[];
+            /** @example DATABASE_URL */
+            setting: string;
+        };
         /** @description What `navigator.credentials.get` answered, as WebAuthn encodes it. */
         PasskeyAssertion: Record<string, never>;
         /**
@@ -1765,6 +1804,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every outbound setting and where it leads */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutboundDestinationsView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Who administers the install cannot be decided for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

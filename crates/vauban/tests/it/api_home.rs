@@ -94,3 +94,24 @@ fn the_home_names_no_waiver_register_when_policy_is_not_served() {
 
     assert_eq!(home["affordances"].get("waivers"), None);
 }
+
+#[test]
+fn the_home_leads_to_where_vauban_connects_when_identity_is_served() {
+    let serving = serving(Some(AUDIT));
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(
+        home["affordances"]["outboundDestinations"],
+        json!({ "method": "GET", "href": "/api/outbound-destinations" })
+    );
+}
+
+#[test]
+fn the_home_names_no_outbound_destinations_when_identity_is_not_served() {
+    let serving = serving(None);
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(home["affordances"].get("outboundDestinations"), None);
+}
