@@ -29,7 +29,7 @@ export interface paths {
             cookie?: never;
         };
         /** A page of the audit record; only an install administrator may read it. */
-        get: operations["read"];
+        get: operations["read_audit_records"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1475,7 +1475,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    read_audit_records: {
         parameters: {
             query?: {
                 /**
