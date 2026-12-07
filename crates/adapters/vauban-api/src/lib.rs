@@ -58,6 +58,9 @@ pub struct ApiHome {
 /// One entry per resource this install serves; absent where it serves none.
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
 pub struct HomeAffordances {
+    /// The declared repositories.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repositories: Option<Affordance>,
     /// The waiver register.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waivers: Option<Affordance>,

@@ -3859,6 +3859,17 @@
         "type": "object",
         "description": "One entry per resource this install serves; absent where it serves none.",
         "properties": {
+          "repositories": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The declared repositories."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "waivers": {
             "oneOf": [
               {

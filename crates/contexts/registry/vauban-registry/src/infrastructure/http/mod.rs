@@ -9,7 +9,9 @@ mod repositories;
 mod route;
 mod tags;
 
-pub use repositories::{RepositoriesApi, openapi as repositories_openapi, repositories_router};
+pub use repositories::{
+    REPOSITORIES, RepositoriesApi, openapi as repositories_openapi, repositories_router,
+};
 
 use std::collections::HashMap;
 use std::sync::Arc;

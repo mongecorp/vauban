@@ -76,7 +76,7 @@ use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
 use vauban_registry::infrastructure::http::{
-    self as oci, Oci, RepositoriesApi, repositories_openapi, repositories_router,
+    self as oci, Oci, REPOSITORIES, RepositoriesApi, repositories_openapi, repositories_router,
 };
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresRepositories,
@@ -1045,6 +1045,7 @@ async fn web_session(
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )));
     let served = HomeAffordances {
+        repositories: Some(Affordance::get(REPOSITORIES)),
         waivers: Some(Affordance::get(policy_http::WAIVERS)),
     };
     Ok(match provider_sign_in {
