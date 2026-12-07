@@ -25,7 +25,7 @@ pub async fn rematch_advisories(
         let touched = findings
             .replace_advisories(&changed.advisories, &matched)
             .await?;
-        deltas.rematched(set).await?;
+        deltas.rematched(set, changed.as_of).await?;
         rematched.push(Rematched {
             advisory_set: set,
             touched,

@@ -132,7 +132,7 @@ async fn keep(
          ON CONFLICT (feed, id) DO UPDATE
            SET modified = EXCLUDED.modified, aliases = EXCLUDED.aliases,
                document = EXCLUDED.document, changed_in_set = EXCLUDED.changed_in_set,
-               severity = EXCLUDED.severity
+               severity = EXCLUDED.severity, changed_at = now()
            WHERE advisory.modified < EXCLUDED.modified
          RETURNING id",
         feed,
@@ -195,8 +195,12 @@ async fn insert_range(
 impl AdvisorySetDeltas for PostgresAdvisorySets {
     async fn unmatched(&self) -> Result<Vec<i64>, MatchingError> {
         sqlx::query_scalar!(
-            "SELECT version FROM advisory_set
-             WHERE committed_at IS NOT NULL AND rematched_at IS NULL
+            "SELECT version FROM advisory_set AS set
+             WHERE committed_at IS NOT NULL
+               AND (rematched_at IS NULL
+                    OR EXISTS (SELECT 1 FROM advisory
+                               WHERE advisory.changed_in_set = set.version
+                                 AND advisory.changed_at > set.rematched_at))
              ORDER BY version"
         )
         .fetch_all(&self.pool)
@@ -205,6 +209,10 @@ impl AdvisorySetDeltas for PostgresAdvisorySets {
     }
 
     async fn changed_in(&self, set: i64) -> Result<ChangedAdvisories, MatchingError> {
+        let as_of = sqlx::query_scalar!(r#"SELECT now() AS "as_of!""#)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(unmatched)?;
         let advisories = sqlx::query!(
             "SELECT feed, id FROM advisory WHERE changed_in_set = $1 ORDER BY feed, id",
             set,
@@ -242,13 +250,18 @@ impl AdvisorySetDeltas for PostgresAdvisorySets {
             },
         })
         .collect();
-        Ok(ChangedAdvisories { advisories, ranges })
+        Ok(ChangedAdvisories {
+            advisories,
+            ranges,
+            as_of,
+        })
     }
 
-    async fn rematched(&self, set: i64) -> Result<(), MatchingError> {
+    async fn rematched(&self, set: i64, as_of: OffsetDateTime) -> Result<(), MatchingError> {
         sqlx::query!(
-            "UPDATE advisory_set SET rematched_at = now() WHERE version = $1",
+            "UPDATE advisory_set SET rematched_at = $2 WHERE version = $1",
             set,
+            as_of,
         )
         .execute(&self.pool)
         .await
