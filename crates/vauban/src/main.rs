@@ -50,7 +50,9 @@ use vauban_identity::infrastructure::postgres::{
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
 use vauban_intel::application::{ArtefactMatching, feed_age, sync_advisories};
+use vauban_intel::infrastructure::authorised_feeds_access::AuthorisedFeedsAccess;
 use vauban_intel::infrastructure::components_extracted::ComponentsExtractedHandler;
+use vauban_intel::infrastructure::http::{self as intel_http, AdvisoryFeedsApi};
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::{
@@ -1041,6 +1043,11 @@ async fn web_session(
             PostgresVerdictCache::new(pool.clone()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
+        .merge(intel_http::advisory_feeds_router(AdvisoryFeedsApi::new(
+            PostgresAdvisorySets::new(pool.clone()),
+            AuthorisedFeedsAccess::new(authorisation()),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
         .merge(waivers_router(WaiversApi::new(
             PostgresWaivers::new(pool.clone()),
             AuthorisedWaiverAccess::new(authorisation()),
@@ -1051,6 +1058,7 @@ async fn web_session(
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )));
     let served = HomeAffordances {
+        advisory_feeds: Some(Affordance::get(intel_http::ADVISORY_FEEDS)),
         waivers: Some(Affordance::get(policy_http::WAIVERS)),
     };
     Ok(match provider_sign_in {
@@ -1360,6 +1368,7 @@ fn contexts_openapi() -> utoipa::openapi::OpenApi {
     let mut contexts = session::openapi();
     contexts.merge(composition_http::openapi());
     contexts.merge(policy_http::openapi());
+    contexts.merge(intel_http::openapi());
     contexts
 }
 
