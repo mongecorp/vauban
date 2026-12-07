@@ -142,7 +142,7 @@
           "operations"
         ],
         "summary": "What the frame shows around every screen, for the caller.",
-        "operationId": "read",
+        "operationId": "read_frame",
         "responses": {
           "200": {
             "description": "What the frame shows",
