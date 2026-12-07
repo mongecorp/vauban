@@ -98,6 +98,7 @@ const INTEL: &str = "intel";
 const BACKLOG_PERIOD: Duration = Duration::from_secs(10);
 const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
 
+mod frame;
 mod outbound;
 
 #[derive(clap::Parser)]
@@ -1057,6 +1058,18 @@ async fn web_session(
             AuthorisedFeedsAccess::new(authorisation()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
+        .merge(vauban_api::frame_router(
+            frame::InstallFrame {
+                advisory_sets: PostgresAdvisorySets::new(pool.clone()),
+                findings: PostgresFindings::new(pool.clone()),
+                waivers: PostgresWaivers::new(pool.clone()),
+                policies: PostgresPolicies::new(pool.clone()),
+                registry: PostgresArtefactHoldings::new(pool.clone()),
+                compositions: PostgresCompositionRecords::new(pool.clone()),
+            },
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            AuthorisedAdministration::new(authorisation()),
+        ))
         .merge(vauban_api::outbound_destinations_router(
             outbound::destinations(|setting| std::env::var(setting).ok()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
@@ -1073,6 +1086,7 @@ async fn web_session(
         )));
     let served = HomeAffordances {
         advisory_feeds: Some(Affordance::get(intel_http::ADVISORY_FEEDS)),
+        frame: Some(Affordance::get(vauban_api::FRAME)),
         invitation_acceptances: Some(Affordance::post(session::INVITATION_ACCEPTANCES)),
         invitations: Some(Affordance::get(session::INVITATIONS)),
         outbound_destinations: Some(Affordance::get(vauban_api::OUTBOUND_DESTINATIONS)),

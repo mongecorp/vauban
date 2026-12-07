@@ -11,7 +11,13 @@ use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 use vauban_telemetry::Sample;
 
+mod frame;
 mod outbound_destinations;
+
+pub use frame::{
+    Attention, FRAME, FrameMode, FrameState, FrameStateUnavailable, FrameView, GettingStarted,
+    GettingStartedSteps, frame_router,
+};
 
 pub use outbound_destinations::{
     AdministrationUndecidable, AuthorisedAdministration, InstallAdministration,
@@ -20,7 +26,7 @@ pub use outbound_destinations::{
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(home, outbound_destinations::read),
+    paths(home, frame::read, outbound_destinations::read),
     info(
         title = "Vauban",
         description = "Supply chain and registry. OCI, npm and Maven, with policy enforced \
@@ -76,6 +82,9 @@ pub struct HomeAffordances {
     /// Which advisory feeds the install syncs, and how fresh each is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub advisory_feeds: Option<Affordance>,
+    /// What the frame shows around every screen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame: Option<Affordance>,
     /// Accepting an invitation, by the secret its link carries: offered to a signed-out visitor.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub invitation_acceptances: Option<Affordance>,

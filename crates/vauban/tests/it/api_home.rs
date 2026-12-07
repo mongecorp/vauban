@@ -206,3 +206,24 @@ fn the_home_names_no_outbound_destinations_when_identity_is_not_served() {
 
     assert_eq!(home["affordances"].get("outboundDestinations"), None);
 }
+
+#[test]
+fn the_home_leads_to_the_frame_when_identity_is_served() {
+    let serving = serving(Some(AUDIT));
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(
+        home["affordances"]["frame"],
+        json!({ "method": "GET", "href": "/api/frame" })
+    );
+}
+
+#[test]
+fn the_home_names_no_frame_when_identity_is_not_served() {
+    let serving = serving(None);
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(home["affordances"].get("frame"), None);
+}

@@ -131,7 +131,10 @@ pub(crate) async fn read<S: Sessions, A: InstallAdministration>(
 }
 
 /// The caller a live session names; none without one, and an error when identity cannot say.
-async fn caller(sessions: &impl Sessions, headers: &HeaderMap) -> Result<Option<Caller>, ()> {
+pub(crate) async fn caller(
+    sessions: &impl Sessions,
+    headers: &HeaderMap,
+) -> Result<Option<Caller>, ()> {
     let Some(cookies) = headers
         .get(header::COOKIE)
         .and_then(|value| value.to_str().ok())
@@ -149,7 +152,7 @@ fn unavailable() -> Response {
     )
 }
 
-fn problem(status: StatusCode, kind: &'static str, detail: &'static str) -> Response {
+pub(crate) fn problem(status: StatusCode, kind: &'static str, detail: &'static str) -> Response {
     let body = Problem {
         kind: kind.to_owned(),
         detail,
