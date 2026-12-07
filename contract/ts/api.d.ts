@@ -137,7 +137,7 @@ export interface paths {
          * Every setting naming a destination Vauban connects to, and where each leads; only an install
          *     administrator may read them.
          */
-        get: operations["read"];
+        get: operations["list_outbound_destinations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1808,7 +1808,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    list_outbound_destinations: {
         parameters: {
             query?: never;
             header?: never;
