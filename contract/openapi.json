@@ -3843,6 +3843,17 @@
         "type": "object",
         "description": "One entry per resource this install serves; absent where it serves none.",
         "properties": {
+          "invitationAcceptances": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Accepting an invitation, by the secret its link carries: offered to a signed-out visitor."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "waivers": {
             "oneOf": [
               {

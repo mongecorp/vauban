@@ -1055,6 +1055,7 @@ async fn web_session(
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )));
     let served = HomeAffordances {
+        invitation_acceptances: Some(Affordance::post(session::INVITATION_ACCEPTANCES)),
         waivers: Some(Affordance::get(policy_http::WAIVERS)),
     };
     Ok(match provider_sign_in {

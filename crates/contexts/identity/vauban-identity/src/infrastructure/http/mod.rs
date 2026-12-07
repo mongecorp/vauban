@@ -27,8 +27,8 @@ use vauban_identity_contract::{Audit, Authorisation, Reach};
 
 pub use client_address::{InvalidTrustedProxy, TrustedProxies};
 pub use invitations::{
-    AcceptInvitation, InvitationView, InvitationsView, Invite, IssuedInvitationView,
-    WeakPasswordProblem,
+    ACCEPTANCES as INVITATION_ACCEPTANCES, AcceptInvitation, InvitationView, InvitationsView,
+    Invite, IssuedInvitationView, WeakPasswordProblem,
 };
 pub use passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
 pub use provider_sign_in::CALLBACK as PROVIDER_SIGN_IN_CALLBACK;

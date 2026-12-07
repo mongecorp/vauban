@@ -46,6 +46,13 @@ impl Affordance {
             href: href.into(),
         }
     }
+
+    pub fn post(href: impl Into<String>) -> Self {
+        Self {
+            method: "POST",
+            href: href.into(),
+        }
+    }
 }
 
 /// What this install serves under `/api`, the same for every caller: the entry to Vauban's own
@@ -57,7 +64,11 @@ pub struct ApiHome {
 
 /// One entry per resource this install serves; absent where it serves none.
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct HomeAffordances {
+    /// Accepting an invitation, by the secret its link carries: offered to a signed-out visitor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invitation_acceptances: Option<Affordance>,
     /// The waiver register.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waivers: Option<Affordance>,
