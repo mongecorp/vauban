@@ -44,7 +44,11 @@ fn key(artefact: &ReleasedArtefact) -> VerdictKey {
 fn refused(artefact: &ReleasedArtefact) -> Verdict {
     Verdict::NonCompliant {
         key: key(artefact),
-        denial: Denial::mint("no-critical".to_owned(), "alice".to_owned(), NOW),
+        denial: Box::new(Denial::mint(
+            "no-critical".to_owned(),
+            "alice".to_owned(),
+            NOW,
+        )),
     }
 }
 

@@ -43,11 +43,11 @@ fn key(digest: &str, advisory_set_version: i64) -> VerdictKey {
 fn refused(key: VerdictKey) -> Verdict {
     Verdict::NonCompliant {
         key,
-        denial: Denial::mint(
+        denial: Box::new(Denial::mint(
             "no-critical".to_owned(),
             "alice".to_owned(),
             OffsetDateTime::now_utc(),
-        ),
+        )),
     }
 }
 
