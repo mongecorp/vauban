@@ -93,9 +93,10 @@ Written to be understood on first read, by someone who knows the domain and not 
 - **Read before writing.** The product documents — PRD, SAD, DDD, UX, Getting Started — live in
   the private the product documents. Its README says which one answers
   which question and which wins; read the sections a change touches. Cite them by id (`VFR-n`,
-  `VAC-n`, `VADR-n`, `QS-n`) and never copy them in: this repository will be public. This file
-  and the code win over them on layout and conventions.
-- **Order of work:** the plan, unless the task says otherwise.
+  `VAC-n`, `VADR-n`, `QS-n`) and never copy them in: this repository is public. This file
+  and the code win over them on layout and conventions. Without access to them, the issue a
+  change answers is its brief, and the ids it cites are the ones to cite.
+- **Order of work:** the plan, unless the task or the issue says otherwise.
 - **Test first, every step.** A change is cut into small steps, and each step begins with
   the test cases for the business behaviour it adds — named in the ubiquitous language, at the
   highest layer that can express it — run and seen to fail for the expected reason. Then the
@@ -107,7 +108,8 @@ Written to be understood on first read, by someone who knows the domain and not 
   green and list it under open questions in the pull request; never invent product behaviour.
 - **Documents follow decisions.** When the code proves a document wrong, or a change alters a
   decision, the document is updated in the product documents by its own pull request, from the same
-  thread, each linking the other.
+  thread, each linking the other. Without access to it, the pull request names the decision
+  instead, and the maintainer carries it over.
 - **Secrets never enter Git.** A Secret the cluster must hold is named in the chart values, and
   the pull request that introduces it gives the command that creates it.
 - **Commits:** gitmoji, one concern each, `just ci` green.
