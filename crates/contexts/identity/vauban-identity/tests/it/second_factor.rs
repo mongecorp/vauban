@@ -143,11 +143,13 @@ async fn install_with_settings(keys: &str, public_url: Option<&str>) -> Install 
         PostgresAudit::new(audit.clone()),
     );
     Install {
-        app: http::router(sessions)
-            .merge(http::second_factors_router(second_factors))
-            .merge(http::recovery_router(recovery))
-            .merge(http::passkey_sign_in_router(passkey_sign_in))
-            .merge(http::second_factor_reset_router(reset)),
+        app: crate::as_assembled(
+            http::router(sessions)
+                .merge(http::second_factors_router(second_factors))
+                .merge(http::recovery_router(recovery))
+                .merge(http::passkey_sign_in_router(passkey_sign_in))
+                .merge(http::second_factor_reset_router(reset)),
+        ),
         pool,
         audit,
         client: a_client_of_its_own(),
