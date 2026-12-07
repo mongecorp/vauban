@@ -103,7 +103,9 @@ jobs:
         with: { name: playwright-report, path: web/playwright-report/, retention-days: 7 }
 
   candidates:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    if: >-
+      github.event_name == 'pull_request' && !github.event.pull_request.draft
+      && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
