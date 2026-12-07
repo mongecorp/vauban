@@ -868,13 +868,19 @@ export interface components {
             password: string;
             secret: string;
         };
+        AdvisorySetChangedAdvisoryView: {
+            /** @example npm */
+            feed: string;
+            /** @example GHSA-0000-0000-0001 */
+            id: string;
+        };
         /** @description What an advisory set changed, and the released artefacts that became non-compliant under it. */
         AdvisorySetChangesView: {
             /** Format: int64 */
             advisorySet: number;
             /** @description Released artefacts only: every other verdict is judged when it is asked for. */
             becameNonCompliant: components["schemas"]["BecameNonCompliantView"][];
-            changedAdvisories: components["schemas"]["ChangedAdvisoryView"][];
+            changedAdvisories: components["schemas"]["AdvisorySetChangedAdvisoryView"][];
             /**
              * Format: int64
              * @description The set committed before it: 0 before the first.
@@ -912,12 +918,6 @@ export interface components {
         ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
         ChangeSecondFactorPolicy: {
             isRequired: boolean;
-        };
-        ChangedAdvisoryView: {
-            /** @example npm */
-            feed: string;
-            /** @example GHSA-0000-0000-0001 */
-            id: string;
         };
         /** @description What a waiver would suppress. */
         ConsequenceView: {
@@ -1155,6 +1155,10 @@ export interface components {
             /** @example releases/app */
             target: string;
         };
+        PromotionRefusalLinks: {
+            /** @description The refusal's permanent address. */
+            denial: components["schemas"]["Affordance"];
+        };
         /**
          * @description A promotion policy refused: the rule that fired, the finding behind it, who set the rule and
          *     when.
@@ -1163,7 +1167,7 @@ export interface components {
             advisory?: string | null;
             component?: string | null;
             detail: string;
-            links: components["schemas"]["RefusalLinks"];
+            links: components["schemas"]["PromotionRefusalLinks"];
             path?: string | null;
             /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
             reference: string;
@@ -1201,10 +1205,6 @@ export interface components {
             actions: components["schemas"]["ScopeAction"][];
             /** @example team-a/api */
             repository: string;
-        };
-        RefusalLinks: {
-            /** @description The refusal's permanent address. */
-            denial: components["schemas"]["Affordance"];
         };
         /** @enum {string} */
         ReleaseState: "released" | "quarantined";

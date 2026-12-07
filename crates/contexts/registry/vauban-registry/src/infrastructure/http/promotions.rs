@@ -66,7 +66,7 @@ pub struct Problem {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct RefusalLinks {
+pub struct PromotionRefusalLinks {
     /// The refusal's permanent address.
     denial: Affordance,
 }
@@ -93,7 +93,7 @@ pub struct PromotionRefusedProblem {
     component: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     path: Option<String>,
-    links: RefusalLinks,
+    links: PromotionRefusalLinks,
 }
 
 /// A promotion refused because the artefact cannot be judged yet.
@@ -207,7 +207,7 @@ fn refused(refusal: Refusal) -> Response {
         advisory: refusal.advisory,
         component: refusal.component,
         path: refusal.path,
-        links: RefusalLinks {
+        links: PromotionRefusalLinks {
             denial: Affordance {
                 method: "GET",
                 href,

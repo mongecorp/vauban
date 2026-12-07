@@ -3571,6 +3571,23 @@
           }
         }
       },
+      "AdvisorySetChangedAdvisoryView": {
+        "type": "object",
+        "required": [
+          "feed",
+          "id"
+        ],
+        "properties": {
+          "feed": {
+            "type": "string",
+            "example": "npm"
+          },
+          "id": {
+            "type": "string",
+            "example": "GHSA-0000-0000-0001"
+          }
+        }
+      },
       "AdvisorySetChangesView": {
         "type": "object",
         "description": "What an advisory set changed, and the released artefacts that became non-compliant under it.",
@@ -3595,7 +3612,7 @@
           "changedAdvisories": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ChangedAdvisoryView"
+              "$ref": "#/components/schemas/AdvisorySetChangedAdvisoryView"
             }
           },
           "previous": {
@@ -3692,23 +3709,6 @@
         "properties": {
           "isRequired": {
             "type": "boolean"
-          }
-        }
-      },
-      "ChangedAdvisoryView": {
-        "type": "object",
-        "required": [
-          "feed",
-          "id"
-        ],
-        "properties": {
-          "feed": {
-            "type": "string",
-            "example": "npm"
-          },
-          "id": {
-            "type": "string",
-            "example": "GHSA-0000-0000-0001"
           }
         }
       },
@@ -4365,6 +4365,18 @@
           }
         }
       },
+      "PromotionRefusalLinks": {
+        "type": "object",
+        "required": [
+          "denial"
+        ],
+        "properties": {
+          "denial": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "The refusal's permanent address."
+          }
+        }
+      },
       "PromotionRefusedProblem": {
         "type": "object",
         "description": "A promotion policy refused: the rule that fired, the finding behind it, who set the rule and\nwhen.",
@@ -4395,7 +4407,7 @@
             "type": "string"
           },
           "links": {
-            "$ref": "#/components/schemas/RefusalLinks"
+            "$ref": "#/components/schemas/PromotionRefusalLinks"
           },
           "path": {
             "type": [
@@ -4538,18 +4550,6 @@
           "repository": {
             "type": "string",
             "example": "team-a/api"
-          }
-        }
-      },
-      "RefusalLinks": {
-        "type": "object",
-        "required": [
-          "denial"
-        ],
-        "properties": {
-          "denial": {
-            "$ref": "#/components/schemas/Affordance",
-            "description": "The refusal's permanent address."
           }
         }
       },

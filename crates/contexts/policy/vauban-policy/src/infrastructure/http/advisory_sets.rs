@@ -43,7 +43,7 @@ impl<C, R, D, A, S> AdvisorySetChangesApi<C, R, D, A, S> {
 type Shared<C, R, D, A, S> = State<Arc<AdvisorySetChangesApi<C, R, D, A, S>>>;
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct ChangedAdvisoryView {
+pub struct AdvisorySetChangedAdvisoryView {
     #[schema(example = "npm")]
     feed: String,
     #[schema(example = "GHSA-0000-0000-0001")]
@@ -75,7 +75,7 @@ pub struct AdvisorySetChangesView {
     advisory_set: i64,
     /// The set committed before it: 0 before the first.
     previous: i64,
-    changed_advisories: Vec<ChangedAdvisoryView>,
+    changed_advisories: Vec<AdvisorySetChangedAdvisoryView>,
     /// Released artefacts only: every other verdict is judged when it is asked for.
     became_non_compliant: Vec<BecameNonCompliantView>,
 }
@@ -88,7 +88,7 @@ impl From<AdvisorySetReport> for AdvisorySetChangesView {
             changed_advisories: report
                 .changed
                 .into_iter()
-                .map(|changed| ChangedAdvisoryView {
+                .map(|changed| AdvisorySetChangedAdvisoryView {
                     feed: changed.feed,
                     id: changed.id,
                 })
