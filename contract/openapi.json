@@ -464,6 +464,47 @@
         }
       }
     },
+    "/api/frame": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "What the frame shows around every screen, for the caller.",
+        "operationId": "read",
+        "responses": {
+          "200": {
+            "description": "What the frame shows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "What the frame shows cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/invitation-acceptances": {
       "post": {
         "tags": [
@@ -4829,6 +4870,81 @@
           }
         }
       },
+      "FrameMode": {
+        "type": "string",
+        "description": "Whether this install answers alone or federated with a core.",
+        "enum": [
+          "standalone"
+        ]
+      },
+      "FrameView": {
+        "type": "object",
+        "description": "What the frame shows: the mode and the advisory set to everyone; to an install administrator,\nwhat needs attention too, and Get started until every step is done.",
+        "required": [
+          "mode",
+          "advisorySet"
+        ],
+        "properties": {
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64",
+            "example": 42
+          },
+          "expiringWaivers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many waivers in force lapse within their notice.",
+            "minimum": 0
+          },
+          "findings": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many advisories are found in at least one artefact.",
+            "minimum": 0
+          },
+          "gettingStarted": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GettingStarted"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/FrameMode"
+          }
+        }
+      },
+      "GettingStarted": {
+        "type": "object",
+        "description": "How far the install has come through Get started.",
+        "required": [
+          "done",
+          "of"
+        ],
+        "properties": {
+          "done": {
+            "type": "integer",
+            "format": "int32",
+            "example": 3,
+            "minimum": 0
+          },
+          "of": {
+            "type": "integer",
+            "format": "int32",
+            "example": 5,
+            "minimum": 0
+          }
+        }
+      },
       "GrantWaiver": {
         "type": "object",
         "description": "A waiver to grant: justified, expiring, in a repository the caller may waive in.",
@@ -4926,6 +5042,17 @@
               {
                 "$ref": "#/components/schemas/AffordanceTemplate",
                 "description": "One denial, by the reference a refusal names: the address a CLI error prints."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "frame": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What the frame shows around every screen."
               },
               {
                 "type": "null"
