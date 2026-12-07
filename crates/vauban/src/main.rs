@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use tokio::signal::unix::{SignalKind, signal};
-use vauban_api::{Affordance, ApiHome, HomeAffordances};
+use vauban_api::{Affordance, AffordanceTemplate, ApiHome, HomeAffordances};
 use vauban_composition::contract::{COMPONENTS_EXTRACTED, COMPOSITION_RECORDED};
 use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
 use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
@@ -1044,6 +1044,7 @@ async fn web_session(
         )));
     let served = HomeAffordances {
         waivers: Some(Affordance::get(policy_http::WAIVERS)),
+        denial: Some(AffordanceTemplate::get(policy_http::DENIAL)),
     };
     Ok(match provider_sign_in {
         Some(api) => (routes.merge(session::provider_sign_in_router(api)), served),
