@@ -1,0 +1,77 @@
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { form, FormField, FormRoot, required } from '@angular/forms/signals';
+import { ActivatedRoute } from '@angular/router';
+import { HlmButtonImports } from '@spartan-ng/helm/button';
+import { HlmFieldImports } from '@spartan-ng/helm/field';
+import { HlmInputImports } from '@spartan-ng/helm/input';
+import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
+
+/** Joining by an invitation's link: the secret in its fragment, and a password to choose. */
+@Component({
+  selector: 'vb-join-form',
+  imports: [FormRoot, FormField, HlmButtonImports, HlmFieldImports, HlmInputImports],
+  providers: [InvitationAcceptance],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="flex flex-col gap-6">
+      <div class="flex flex-col items-center gap-1 text-center">
+        <h1 class="text-2xl font-bold">Join Vauban</h1>
+        <p class="text-muted-foreground text-sm text-balance">
+          Choose the password you will sign in with.
+        </p>
+      </div>
+      @if (secret) {
+        <form [formRoot]="joinForm">
+          <hlm-field-group>
+            <hlm-field>
+              <label hlmFieldLabel for="join-password">Choose a password (required)</label>
+              <input
+                hlmInput
+                type="password"
+                id="join-password"
+                autocomplete="new-password"
+                [formField]="joinForm.password"
+              />
+              <hlm-field-description>
+                At least 15 characters; a few words you will remember work well.
+              </hlm-field-description>
+            </hlm-field>
+            @if (refusal(); as refusal) {
+              <div role="alert" class="text-destructive flex flex-col gap-1 text-sm">
+                <p>{{ refusal.detail }}</p>
+                @for (suggestion of refusal.suggestions; track suggestion) {
+                  <p>{{ suggestion }}</p>
+                }
+              </div>
+            }
+            <button hlmBtn type="submit" [disabled]="joinForm().submitting()">Join</button>
+          </hlm-field-group>
+        </form>
+      } @else {
+        <p role="alert" class="text-sm">This link holds no invitation.</p>
+      }
+    </div>
+  `,
+})
+export class JoinForm {
+  private readonly acceptance = inject(InvitationAcceptance);
+
+  /** The invitation's secret: only ever in the link's fragment, never sent to a page server. */
+  protected readonly secret = inject(ActivatedRoute).snapshot.fragment ?? '';
+
+  protected readonly refusal = signal<JoinRefusal | undefined>(undefined);
+
+  public readonly joinForm = form(
+    signal({ password: '' }),
+    (schemaPath) => {
+      required(schemaPath.password, { message: 'A password is required.' });
+    },
+    {
+      submission: {
+        action: async (field) => {
+          this.refusal.set(await this.acceptance.join(this.secret, field().value().password));
+        },
+      },
+    },
+  );
+}

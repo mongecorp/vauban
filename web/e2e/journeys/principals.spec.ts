@@ -29,3 +29,32 @@ test('an administrator invites a person, copies the link once, and withdraws the
     page.getByRole('button', { name: `Withdraw the invitation for ${name}` }),
   ).toBeHidden();
 });
+
+test('a person invited joins by the link, choosing a password, and is signed in', async ({
+  page,
+  browser,
+}) => {
+  const name = `joiner-${Date.now()}`;
+  await page.goto('/supply/settings/principals');
+  await page.getByLabel('Name of the person to invite').fill(name);
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
+  const issued = page.getByText(`The link for ${name} — shown once, here, now`);
+  const proof = page.getByRole('dialog');
+  await expect(issued.or(proof)).toBeVisible();
+  if (await proof.isVisible()) {
+    await proof.getByLabel('Your password (required)').fill(PASSWORD);
+    await proof.getByRole('button', { name: 'Confirm' }).click();
+  }
+  const link = await page.getByText(/http:\/\/localhost:4200\/join#/).textContent();
+
+  const invitee = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const joining = await invitee.newPage();
+  await joining.goto(link!.trim());
+  await expect(joining.getByRole('heading', { level: 1 })).toHaveText('Join Vauban');
+  await joining.getByLabel('Choose a password (required)').fill('violet tractor mumbles quietly');
+  await joining.getByRole('button', { name: 'Join' }).click();
+
+  await expect(joining).toHaveURL(/\/supply$/);
+  await expect(joining.getByRole('button', { name: `Signed in as ${name}` })).toBeVisible();
+  await invitee.close();
+});
