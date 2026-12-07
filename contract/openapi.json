@@ -40,7 +40,7 @@
           "audit"
         ],
         "summary": "A page of the audit record; only an install administrator may read it.",
-        "operationId": "read",
+        "operationId": "read_audit_records",
         "parameters": [
           {
             "name": "actor",

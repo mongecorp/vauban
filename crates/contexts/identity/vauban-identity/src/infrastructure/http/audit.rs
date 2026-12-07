@@ -275,6 +275,7 @@ fn view(filters: &AuditFilters, page: AuditPage) -> AuditRecordPageView {
 /// A page of the audit record; only an install administrator may read it.
 #[utoipa::path(
     get,
+    operation_id = "read_audit_records",
     path = AUDIT,
     tag = "audit",
     params(AuditFilters),
