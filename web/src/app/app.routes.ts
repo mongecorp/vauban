@@ -19,8 +19,8 @@ export const routes: Routes = [
       {
         path: 'start',
         title: 'Get started',
-        loadComponent: unbuilt,
-        data: { trail: 'Get started', heading: 'Get started' },
+        loadComponent: () => import('./get-started/get-started').then((m) => m.GetStarted),
+        data: { trail: 'Get started' },
       },
       {
         path: '',
