@@ -3546,7 +3546,7 @@
           }
         }
       },
-      "CurrentOutcomeView": {
+      "DenialCurrentOutcomeView": {
         "type": "string",
         "enum": [
           "compliant",
@@ -3554,7 +3554,7 @@
           "unevaluable"
         ]
       },
-      "CurrentVerdictView": {
+      "DenialCurrentVerdictView": {
         "type": "object",
         "description": "The artefact's verdict in the same repository as it stands now.",
         "required": [
@@ -3578,7 +3578,7 @@
             ]
           },
           "verdict": {
-            "$ref": "#/components/schemas/CurrentOutcomeView"
+            "$ref": "#/components/schemas/DenialCurrentOutcomeView"
           }
         }
       },
@@ -3603,6 +3603,57 @@
             ]
           }
         }
+      },
+      "DenialStandingView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "stands"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "current",
+              "state"
+            ],
+            "properties": {
+              "current": {
+                "$ref": "#/components/schemas/DenialCurrentVerdictView"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "superseded"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unknown"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Whether the refusal still stands, or the artefact's verdict has since changed.\n`unknown`: no verdict is cached for the artefact now."
       },
       "DenialView": {
         "type": "object",
@@ -3691,7 +3742,7 @@
           "standing": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/StandingView"
+                "$ref": "#/components/schemas/DenialStandingView"
               },
               {
                 "type": "null"
@@ -4894,55 +4945,15 @@
         }
       },
       "StandingView": {
-        "oneOf": [
-          {
-            "type": "object",
-            "required": [
-              "state"
-            ],
-            "properties": {
-              "state": {
-                "type": "string",
-                "enum": [
-                  "stands"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "current",
-              "state"
-            ],
-            "properties": {
-              "current": {
-                "$ref": "#/components/schemas/CurrentVerdictView"
-              },
-              "state": {
-                "type": "string",
-                "enum": [
-                  "superseded"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "state"
-            ],
-            "properties": {
-              "state": {
-                "type": "string",
-                "enum": [
-                  "unknown"
-                ]
-              }
-            }
-          }
-        ],
-        "description": "Whether the refusal still stands, or the artefact's verdict has since changed.\n`unknown`: no verdict is cached for the artefact now."
+        "type": "string",
+        "description": "Where a waiver stands now.",
+        "enum": [
+          "in-force",
+          "expiring",
+          "expired",
+          "revoked",
+          "lapsed"
+        ]
       },
       "SwitchSignUp": {
         "type": "object",

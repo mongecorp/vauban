@@ -466,3 +466,19 @@ fn the_api_document_describes_the_denial_route() {
             .contains_key("/api/denials/{reference}")
     );
 }
+
+#[test]
+fn the_api_document_keeps_a_waiver_s_standing_apart_from_a_denial_s() {
+    let document = serde_json::to_value(vauban_policy::infrastructure::http::openapi())
+        .expect("the API document serialises");
+    let schemas = &document["components"]["schemas"];
+    assert_eq!(
+        (
+            schemas["StandingView"]["enum"]
+                .as_array()
+                .is_some_and(|states| states.contains(&serde_json::json!("in-force"))),
+            schemas["DenialStandingView"].is_object(),
+        ),
+        (true, true)
+    );
+}
