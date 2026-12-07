@@ -882,6 +882,7 @@ export interface components {
         };
         DenialLinks: {
             self: components["schemas"]["Affordance"];
+            waive?: components["schemas"]["WaiveAffordance"] | null;
         };
         /**
          * @description Why something may not pass: the rule that fired, the finding behind it, who set the rule and
@@ -1365,6 +1366,21 @@ export interface components {
         TypedRecoveryCode: {
             /** @example abcd-efgh-ijkm-npqr */
             code: string;
+        };
+        /** @description `POST` a waiver, prefilled with the finding the refusal names; the caller adds why and until when. */
+        WaiveAffordance: {
+            /** @example /api/waivers */
+            href: string;
+            /** @example POST */
+            method: string;
+            prefill: components["schemas"]["WaiverPrefill"];
+        };
+        WaiverPrefill: {
+            /** @example CVE-2026-1234 */
+            advisory: string;
+            /** @example team-a/api */
+            repository: string;
+            scope: components["schemas"]["ScopeView"];
         };
         /** @description A registered waiver. */
         WaiverView: {
