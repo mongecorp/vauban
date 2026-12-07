@@ -1,5 +1,5 @@
 use vauban_identity_contract::{
-    Action, Authorisation, AuthorisationError, Decision, PrincipalId, Resource,
+    Action, Authorisation, AuthorisationError, Decision, PrincipalId, Reach, Resource,
 };
 
 use super::{Grants, IdentityStoreError, Principals};
@@ -42,6 +42,20 @@ impl<G: Grants> Authorisation for LocalAuthorisation<G> {
         } else {
             Decision::denied(actor, action, resource)
         })
+    }
+}
+
+/// By grant alone, held by the actor or by anyone: what is permitted by rule is not reached.
+impl<G: Grants> Reach for LocalAuthorisation<G> {
+    async fn reached(
+        &self,
+        actor: PrincipalId,
+        action: Action,
+    ) -> Result<Vec<uuid::Uuid>, AuthorisationError> {
+        self.grants
+            .repositories_granted(&[actor, PrincipalId::ANONYMOUS], action)
+            .await
+            .map_err(|error| AuthorisationError::Unavailable(Box::new(error)))
     }
 }
 

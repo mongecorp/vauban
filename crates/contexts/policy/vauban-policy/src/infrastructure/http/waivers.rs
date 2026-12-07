@@ -1,0 +1,579 @@
+//! `/api/waivers`: the register an auditor asks for, and granting a waiver with what it would
+//! suppress.
+
+use std::sync::Arc;
+
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+use utoipa::{OpenApi, ToSchema};
+use uuid::Uuid;
+use vauban_identity_contract::{Audit, Authorisation, Caller, Sessions};
+use vauban_intel::contract::ArtefactFindings;
+
+use super::denials::{Affordance, Problem};
+use crate::application::port::{RepositoryNames, WaiverAccess, WaiverRegister, Waivers};
+use crate::application::{
+    self, RegisterError, VisibleWaiver, WaiverError, authority_named, readable_waivers,
+    suppressed_findings, waivable_repositories,
+};
+use crate::domain::{InvalidWaiver, WaiverEnd, WaiverRequest, WaiverScope, WaiverStanding};
+
+pub const WAIVERS: &str = "/api/waivers";
+pub const WAIVER: &str = "/api/waivers/{id}";
+pub const CONSEQUENCES: &str = "/api/waiver-consequences";
+
+/// What the waiver routes answer from.
+pub struct WaiversApi<W, A, N, F, Z, U, S> {
+    waivers: W,
+    access: A,
+    names: N,
+    findings: F,
+    authorisation: Z,
+    audit: U,
+    sessions: S,
+}
+
+impl<W, A, N, F, Z, U, S> WaiversApi<W, A, N, F, Z, U, S> {
+    pub fn new(
+        waivers: W,
+        access: A,
+        names: N,
+        findings: F,
+        authorisation: Z,
+        audit: U,
+        sessions: S,
+    ) -> Self {
+        Self {
+            waivers,
+            access,
+            names,
+            findings,
+            authorisation,
+            audit,
+            sessions,
+        }
+    }
+}
+
+type Shared<W, A, N, F, Z, U, S> = State<Arc<WaiversApi<W, A, N, F, Z, U, S>>>;
+
+/// What a waiver suppresses its advisory within; the finding itself by default.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum ScopeView {
+    Finding { artefact: String, component: String },
+    Artefact { artefact: String },
+    Repository { repository: String },
+    Component { component: String },
+}
+
+impl From<WaiverScope> for ScopeView {
+    fn from(scope: WaiverScope) -> Self {
+        match scope {
+            WaiverScope::Finding {
+                artefact,
+                component,
+            } => Self::Finding {
+                artefact,
+                component,
+            },
+            WaiverScope::Artefact { artefact } => Self::Artefact { artefact },
+            WaiverScope::Repository { repository } => Self::Repository { repository },
+            WaiverScope::Component { component } => Self::Component { component },
+        }
+    }
+}
+
+impl From<ScopeView> for WaiverScope {
+    fn from(scope: ScopeView) -> Self {
+        match scope {
+            ScopeView::Finding {
+                artefact,
+                component,
+            } => Self::Finding {
+                artefact,
+                component,
+            },
+            ScopeView::Artefact { artefact } => Self::Artefact { artefact },
+            ScopeView::Repository { repository } => Self::Repository { repository },
+            ScopeView::Component { component } => Self::Component { component },
+        }
+    }
+}
+
+/// Where a waiver stands now.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum StandingView {
+    InForce,
+    /// In force, and lapsing within seven days.
+    Expiring,
+    /// Past its expiry; it no longer suppresses.
+    Expired,
+    Revoked,
+    Lapsed,
+}
+
+/// A registered waiver.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WaiverView {
+    pub id: Uuid,
+    #[schema(example = "CVE-2026-1234")]
+    pub advisory: String,
+    pub scope: ScopeView,
+    /// The repository it was granted in; null once the registry no longer declares it.
+    pub repository: Option<String>,
+    pub justification: String,
+    /// RFC 3339.
+    pub granted_at: String,
+    /// RFC 3339.
+    pub expires_at: String,
+    pub standing: StandingView,
+    /// When it was revoked or lapsed; RFC 3339.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<String>,
+    /// Present while it is in force and the caller may waive in its repository.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revoke: Option<Affordance>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WaiversAffordances {
+    /// Present when the caller may waive in some repository.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grant: Option<Affordance>,
+    /// What a waiver would suppress, asked before granting it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub consequence: Option<Affordance>,
+}
+
+/// The waivers the caller may read, newest first, and where it may grant one.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WaiversView {
+    pub waivers: Vec<WaiverView>,
+    /// The repositories the caller may waive in.
+    pub grantable: Vec<String>,
+    pub affordances: WaiversAffordances,
+}
+
+/// A waiver to grant: justified, expiring, in a repository the caller may waive in.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GrantWaiver {
+    #[schema(example = "CVE-2026-1234")]
+    pub advisory: String,
+    pub scope: ScopeView,
+    #[schema(example = "team-a/api")]
+    pub repository: String,
+    pub justification: String,
+    /// RFC 3339; within the longest a waiver may last.
+    #[schema(example = "2027-01-05T12:00:00Z")]
+    pub expires_at: String,
+}
+
+/// A waiver considered, before it is granted.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ConsiderWaiver {
+    #[schema(example = "CVE-2026-1234")]
+    pub advisory: String,
+    pub scope: ScopeView,
+    #[schema(example = "team-a/api")]
+    pub repository: String,
+}
+
+/// What a waiver would suppress.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConsequenceView {
+    pub suppressed_findings: usize,
+}
+
+fn problem(status: StatusCode, kind: &str, detail: &'static str) -> Response {
+    let body = Problem {
+        kind: format!("urn:vauban:problem:{kind}"),
+        detail,
+        status: status.as_u16(),
+    };
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/problem+json")],
+        Json(body),
+    )
+        .into_response()
+}
+
+fn unavailable() -> Response {
+    problem(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "waivers-unavailable",
+        "Waivers cannot be read or changed for now.",
+    )
+}
+
+fn refused() -> Response {
+    problem(
+        StatusCode::FORBIDDEN,
+        "waive-refused",
+        "You may not waive in that repository.",
+    )
+}
+
+fn unknown_repository() -> Response {
+    problem(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "repository-unknown",
+        "No declared repository has that name.",
+    )
+}
+
+fn register_refusal(error: RegisterError) -> Response {
+    match error {
+        RegisterError::UnknownRepository(_) => unknown_repository(),
+        RegisterError::NotWaivable => refused(),
+        RegisterError::NotCounted => problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "consequence-not-counted",
+            "What a waiver of that scope would suppress is not counted yet.",
+        ),
+        RegisterError::Unavailable(_) => unavailable(),
+    }
+}
+
+fn waiver_refusal(error: WaiverError) -> Response {
+    match error {
+        WaiverError::Refused => refused(),
+        WaiverError::Invalid(InvalidWaiver::Unjustified) => problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "waiver-unjustified",
+            "A waiver needs a justification.",
+        ),
+        WaiverError::Invalid(InvalidWaiver::BeyondCap) => problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "waiver-beyond-cap",
+            "A waiver may last 90 days at most.",
+        ),
+        WaiverError::Invalid(InvalidWaiver::AlreadyExpired) => problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "waiver-already-expired",
+            "A waiver must expire in the future.",
+        ),
+        _ => unavailable(),
+    }
+}
+
+fn instant(at: OffsetDateTime) -> String {
+    at.format(&Rfc3339)
+        .expect("a kept instant renders as RFC 3339")
+}
+
+fn view(visible: VisibleWaiver, now: OffsetDateTime) -> WaiverView {
+    let standing = visible.registered.standing(now);
+    let waiver = visible.registered.waiver;
+    let (standing, ended_at) = match standing {
+        WaiverStanding::InForce => (StandingView::InForce, None),
+        WaiverStanding::Expiring => (StandingView::Expiring, None),
+        WaiverStanding::Expired => (StandingView::Expired, None),
+        WaiverStanding::Ended(WaiverEnd::Revoked { at }) => (StandingView::Revoked, Some(at)),
+        WaiverStanding::Ended(WaiverEnd::Lapsed { at }) => (StandingView::Lapsed, Some(at)),
+    };
+    WaiverView {
+        revoke: visible.may_revoke.then(|| Affordance {
+            method: "DELETE",
+            href: WAIVER.replace("{id}", &waiver.id.to_string()),
+        }),
+        id: waiver.id,
+        advisory: waiver.advisory,
+        scope: waiver.scope.into(),
+        repository: visible.repository,
+        justification: waiver.justification,
+        granted_at: instant(waiver.granted_at),
+        expires_at: instant(waiver.expires_at),
+        standing,
+        ended_at: ended_at.map(instant),
+    }
+}
+
+/// The session's caller; anonymous without a live session. `None` when identity cannot say.
+async fn caller(sessions: &impl Sessions, headers: &HeaderMap) -> Option<Caller> {
+    let Some(cookies) = headers
+        .get(header::COOKIE)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return Some(Caller::anonymous());
+    };
+    let caller = sessions.caller(cookies).await.ok()?;
+    Some(caller.unwrap_or_else(Caller::anonymous))
+}
+
+/// The waivers the caller may read, and where it may grant one.
+#[utoipa::path(
+    get,
+    path = WAIVERS,
+    tag = "waivers",
+    responses(
+        (status = 200, description = "The register as the caller may read it; without a session, \
+         what anonymous read reaches", body = WaiversView)
+    )
+)]
+pub async fn register<W, A, N, F, Z, U, S>(
+    State(api): Shared<W, A, N, F, Z, U, S>,
+    headers: HeaderMap,
+) -> Response
+where
+    W: WaiverRegister,
+    A: WaiverAccess,
+    N: RepositoryNames,
+    S: Sessions,
+{
+    let Some(caller) = caller(&api.sessions, &headers).await else {
+        return unavailable();
+    };
+    let now = OffsetDateTime::now_utc();
+    let visible = readable_waivers(&api.waivers, &api.access, &api.names, &caller).await;
+    let grantable = waivable_repositories(&api.access, &api.names, &caller).await;
+    let (Ok(visible), Ok(grantable)) = (visible, grantable) else {
+        return unavailable();
+    };
+    let may_grant = !grantable.is_empty();
+    Json(WaiversView {
+        waivers: visible
+            .into_iter()
+            .map(|waiver| view(waiver, now))
+            .collect(),
+        grantable,
+        affordances: WaiversAffordances {
+            grant: may_grant.then(|| Affordance {
+                method: "POST",
+                href: WAIVERS.to_owned(),
+            }),
+            consequence: may_grant.then(|| Affordance {
+                method: "POST",
+                href: CONSEQUENCES.to_owned(),
+            }),
+        },
+    })
+    .into_response()
+}
+
+/// Grants a waiver, audited; justification and expiry are required.
+#[utoipa::path(
+    post,
+    path = WAIVERS,
+    tag = "waivers",
+    request_body = GrantWaiver,
+    responses(
+        (status = 201, description = "Granted", body = WaiverView),
+        (status = 403, description = "The caller may not waive in that repository", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 422, description = "Unjustified, beyond the cap, already expired, or in no \
+         declared repository", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn grant<W, A, N, F, Z, U, S>(
+    State(api): Shared<W, A, N, F, Z, U, S>,
+    headers: HeaderMap,
+    Json(asked): Json<GrantWaiver>,
+) -> Response
+where
+    W: Waivers + WaiverRegister,
+    A: WaiverAccess,
+    N: RepositoryNames,
+    Z: Authorisation,
+    U: Audit,
+    S: Sessions,
+{
+    let Some(caller) = caller(&api.sessions, &headers).await else {
+        return unavailable();
+    };
+    let Ok(expires_at) = OffsetDateTime::parse(&asked.expires_at, &Rfc3339) else {
+        return problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "waiver-expiry-unreadable",
+            "The expiry is not an RFC 3339 instant.",
+        );
+    };
+    let authority = match authority_named(&api.names, &asked.repository).await {
+        Ok(authority) => authority,
+        Err(error) => return register_refusal(error),
+    };
+    let request = WaiverRequest {
+        advisory: asked.advisory,
+        scope: asked.scope.into(),
+        authority,
+        justification: asked.justification,
+        expires_at,
+    };
+    let now = OffsetDateTime::now_utc();
+    let granted = application::grant_waiver(
+        &api.authorisation,
+        &api.audit,
+        &api.waivers,
+        caller.principal(),
+        request,
+        now,
+    )
+    .await;
+    let id = match granted {
+        Ok(id) => id,
+        Err(error) => return waiver_refusal(error),
+    };
+    let Ok(visible) = readable_waivers(&api.waivers, &api.access, &api.names, &caller).await else {
+        return unavailable();
+    };
+    match visible
+        .into_iter()
+        .find(|waiver| waiver.registered.waiver.id == id)
+    {
+        Some(waiver) => (StatusCode::CREATED, Json(view(waiver, now))).into_response(),
+        None => unavailable(),
+    }
+}
+
+/// Revokes a waiver in force, audited; it stays registered as revoked.
+#[utoipa::path(
+    delete,
+    path = WAIVER,
+    tag = "waivers",
+    params(("id" = Uuid, Path, description = "The waiver")),
+    responses(
+        (status = 204, description = "Revoked"),
+        (status = 403, description = "The caller may not waive in its repository", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 404, description = "No waiver in force the caller may read has that id",
+         body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn revoke<W, A, N, F, Z, U, S>(
+    State(api): Shared<W, A, N, F, Z, U, S>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response
+where
+    W: Waivers + WaiverRegister,
+    A: WaiverAccess,
+    N: RepositoryNames,
+    Z: Authorisation,
+    U: Audit,
+    S: Sessions,
+{
+    let Some(caller) = caller(&api.sessions, &headers).await else {
+        return unavailable();
+    };
+    let Ok(visible) = readable_waivers(&api.waivers, &api.access, &api.names, &caller).await else {
+        return unavailable();
+    };
+    let Some(waiver) = visible
+        .into_iter()
+        .find(|waiver| waiver.registered.waiver.id == id && waiver.registered.ended.is_none())
+    else {
+        return problem(
+            StatusCode::NOT_FOUND,
+            "waiver-unknown",
+            "No waiver in force you may read has that id.",
+        );
+    };
+    let revoked = application::revoke_waiver(
+        &api.authorisation,
+        &api.audit,
+        &api.waivers,
+        caller.principal(),
+        id,
+        waiver.registered.waiver.authority,
+        OffsetDateTime::now_utc(),
+    )
+    .await;
+    match revoked {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => waiver_refusal(error),
+    }
+}
+
+/// How many findings a waiver would suppress, asked before granting it.
+#[utoipa::path(
+    post,
+    path = CONSEQUENCES,
+    tag = "waivers",
+    request_body = ConsiderWaiver,
+    responses(
+        (status = 200, description = "The findings it would suppress", body = ConsequenceView),
+        (status = 403, description = "The caller may not waive in that repository", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 422, description = "No declared repository has that name, or a scope whose \
+         consequence is not counted yet", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn consequence<W, A, N, F, Z, U, S>(
+    State(api): Shared<W, A, N, F, Z, U, S>,
+    headers: HeaderMap,
+    Json(asked): Json<ConsiderWaiver>,
+) -> Response
+where
+    A: WaiverAccess,
+    N: RepositoryNames,
+    F: ArtefactFindings,
+    S: Sessions,
+{
+    let Some(caller) = caller(&api.sessions, &headers).await else {
+        return unavailable();
+    };
+    let authority = match authority_named(&api.names, &asked.repository).await {
+        Ok(authority) => authority,
+        Err(error) => return register_refusal(error),
+    };
+    let scope = WaiverScope::from(asked.scope);
+    let counted = suppressed_findings(
+        &api.findings,
+        &api.access,
+        &caller,
+        authority,
+        &asked.advisory,
+        &scope,
+    )
+    .await;
+    match counted {
+        Ok(suppressed_findings) => Json(ConsequenceView {
+            suppressed_findings,
+        })
+        .into_response(),
+        Err(error) => register_refusal(error),
+    }
+}
+
+pub fn waivers_router<W, A, N, F, Z, U, S>(api: WaiversApi<W, A, N, F, Z, U, S>) -> Router
+where
+    W: Waivers + WaiverRegister + 'static,
+    A: WaiverAccess + 'static,
+    N: RepositoryNames + 'static,
+    F: ArtefactFindings + 'static,
+    Z: Authorisation + 'static,
+    U: Audit + 'static,
+    S: Sessions + 'static,
+{
+    Router::new()
+        .route(
+            WAIVERS,
+            get(register::<W, A, N, F, Z, U, S>).post(grant::<W, A, N, F, Z, U, S>),
+        )
+        .route(WAIVER, delete(revoke::<W, A, N, F, Z, U, S>))
+        .route(CONSEQUENCES, post(consequence::<W, A, N, F, Z, U, S>))
+        .with_state(Arc::new(api))
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(register, grant, revoke, consequence),
+    tags((name = "waivers", description = "The waiver register, and granting a waiver with what it would suppress."))
+)]
+struct WaiversDocument;
+
+/// The waiver routes as the API document describes them.
+pub fn openapi() -> utoipa::openapi::OpenApi {
+    WaiversDocument::openapi()
+}
