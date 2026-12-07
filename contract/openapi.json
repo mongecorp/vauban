@@ -4308,25 +4308,6 @@
           }
         }
       },
-      "QuotaView": {
-        "type": "object",
-        "required": [
-          "limitBytes",
-          "usedBytes"
-        ],
-        "properties": {
-          "limitBytes": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "usedBytes": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          }
-        }
-      },
       "ReEnrolmentView": {
         "type": "object",
         "description": "The session began with a recovery code: how many are left, and where to enrol a factor again.",
@@ -4393,6 +4374,46 @@
         "properties": {
           "self": {
             "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "RepositoryQuotaView": {
+        "type": "object",
+        "required": [
+          "limitBytes",
+          "usedBytes"
+        ],
+        "properties": {
+          "limitBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "usedBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "RepositoryRetentionView": {
+        "type": "object",
+        "properties": {
+          "keepDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "keepLast": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -4465,7 +4486,7 @@
           "quota": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/QuotaView",
+                "$ref": "#/components/schemas/RepositoryQuotaView",
                 "description": "Absent without a quota."
               },
               {
@@ -4481,7 +4502,7 @@
             "description": "A virtual repository's members, locals before remotes, as a pull resolves through them."
           },
           "retention": {
-            "$ref": "#/components/schemas/RetentionView"
+            "$ref": "#/components/schemas/RepositoryRetentionView"
           },
           "upstream": {
             "type": [
@@ -4507,27 +4528,6 @@
           "password": {
             "type": "string",
             "format": "password"
-          }
-        }
-      },
-      "RetentionView": {
-        "type": "object",
-        "properties": {
-          "keepDays": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "minimum": 0
-          },
-          "keepLast": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "minimum": 0
           }
         }
       },

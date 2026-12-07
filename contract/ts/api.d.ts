@@ -1120,12 +1120,6 @@ export interface components {
             /** @example urn:vauban:problem:second-factor-proof-required */
             type: string;
         };
-        QuotaView: {
-            /** Format: int64 */
-            limitBytes: number;
-            /** Format: int64 */
-            usedBytes: number;
-        };
         /** @description The session began with a recovery code: how many are left, and where to enrol a factor again. */
         ReEnrolmentView: {
             /** Format: int64 */
@@ -1144,6 +1138,18 @@ export interface components {
         };
         RepositoryLinks: {
             self: components["schemas"]["Affordance"];
+        };
+        RepositoryQuotaView: {
+            /** Format: int64 */
+            limitBytes: number;
+            /** Format: int64 */
+            usedBytes: number;
+        };
+        RepositoryRetentionView: {
+            /** Format: int32 */
+            keepDays?: number | null;
+            /** Format: int32 */
+            keepLast?: number | null;
         };
         /** @description One repository in the list. */
         RepositorySummaryView: {
@@ -1167,10 +1173,10 @@ export interface components {
             links: components["schemas"]["RepositoryLinks"];
             /** @example released/app */
             name: string;
-            quota?: components["schemas"]["QuotaView"] | null;
+            quota?: components["schemas"]["RepositoryQuotaView"] | null;
             /** @description A virtual repository's members, locals before remotes, as a pull resolves through them. */
             resolutionOrder: string[];
-            retention: components["schemas"]["RetentionView"];
+            retention: components["schemas"]["RepositoryRetentionView"];
             /**
              * @description A remote repository's upstream.
              * @example registry-1.docker.io/library
@@ -1182,12 +1188,6 @@ export interface components {
             name: string;
             /** Format: password */
             password: string;
-        };
-        RetentionView: {
-            /** Format: int32 */
-            keepDays?: number | null;
-            /** Format: int32 */
-            keepLast?: number | null;
         };
         /**
          * @description An action a token's scope may name, as the API spells it.

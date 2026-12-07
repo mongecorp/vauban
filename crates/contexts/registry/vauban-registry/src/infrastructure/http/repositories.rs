@@ -77,7 +77,7 @@ pub struct RepositoriesView {
 
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct RetentionView {
+pub struct RepositoryRetentionView {
     #[serde(skip_serializing_if = "Option::is_none")]
     keep_days: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -86,7 +86,7 @@ pub struct RetentionView {
 
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct QuotaView {
+pub struct RepositoryQuotaView {
     limit_bytes: u64,
     used_bytes: u64,
 }
@@ -103,10 +103,10 @@ pub struct RepositoryView {
     ecosystem: &'static str,
     is_enforcement_enabled: bool,
     is_immutable: bool,
-    retention: RetentionView,
+    retention: RepositoryRetentionView,
     /// Absent without a quota.
     #[serde(skip_serializing_if = "Option::is_none")]
-    quota: Option<QuotaView>,
+    quota: Option<RepositoryQuotaView>,
     /// A remote repository's upstream.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "registry-1.docker.io/library")]
@@ -217,11 +217,11 @@ impl From<RepositorySettings> for RepositoryView {
             ecosystem: ecosystem_text(repository.ecosystem()),
             is_enforcement_enabled: repository.is_enforcement_enabled(),
             is_immutable: rules.is_immutable,
-            retention: RetentionView {
+            retention: RepositoryRetentionView {
                 keep_days: rules.keep_days,
                 keep_last: rules.keep_last,
             },
-            quota: rules.quota.map(|limit_bytes| QuotaView {
+            quota: rules.quota.map(|limit_bytes| RepositoryQuotaView {
                 limit_bytes,
                 used_bytes: settings.used_bytes.unwrap_or_default(),
             }),
