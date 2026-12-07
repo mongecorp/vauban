@@ -92,7 +92,7 @@ pub struct DenialView {
     #[serde(skip_serializing_if = "Option::is_none")]
     advisory_set: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    standing: Option<StandingView>,
+    standing: Option<DenialStandingView>,
     links: DenialLinks,
 }
 
@@ -100,17 +100,17 @@ pub struct DenialView {
 /// `unknown`: no verdict is cached for the artefact now.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(tag = "state", rename_all = "kebab-case")]
-pub enum StandingView {
+pub enum DenialStandingView {
     Stands,
-    Superseded { current: CurrentVerdictView },
+    Superseded { current: DenialCurrentVerdictView },
     Unknown,
 }
 
 /// The artefact's verdict in the same repository as it stands now.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct CurrentVerdictView {
-    verdict: CurrentOutcomeView,
+pub struct DenialCurrentVerdictView {
+    verdict: DenialCurrentOutcomeView,
     advisory_set: i64,
     /// The refusal now in force, when the verdict refuses again.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -119,13 +119,13 @@ pub struct CurrentVerdictView {
 
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
-pub enum CurrentOutcomeView {
+pub enum DenialCurrentOutcomeView {
     Compliant,
     NonCompliant,
     Unevaluable,
 }
 
-impl From<Standing> for StandingView {
+impl From<Standing> for DenialStandingView {
     fn from(standing: Standing) -> Self {
         match standing {
             Standing::Stands => Self::Stands,
@@ -137,14 +137,15 @@ impl From<Standing> for StandingView {
     }
 }
 
-impl From<CurrentVerdict> for CurrentVerdictView {
+impl From<CurrentVerdict> for DenialCurrentVerdictView {
     fn from(current: CurrentVerdict) -> Self {
         let (verdict, denial) = match current.outcome {
-            CurrentOutcome::Compliant => (CurrentOutcomeView::Compliant, None),
-            CurrentOutcome::NonCompliant(reference) => {
-                (CurrentOutcomeView::NonCompliant, Some(link_to(&reference)))
-            }
-            CurrentOutcome::Unevaluable => (CurrentOutcomeView::Unevaluable, None),
+            CurrentOutcome::Compliant => (DenialCurrentOutcomeView::Compliant, None),
+            CurrentOutcome::NonCompliant(reference) => (
+                DenialCurrentOutcomeView::NonCompliant,
+                Some(link_to(&reference)),
+            ),
+            CurrentOutcome::Unevaluable => (DenialCurrentOutcomeView::Unevaluable, None),
         };
         Self {
             verdict,
@@ -180,7 +181,7 @@ impl From<ReadDenial> for DenialView {
             repository: judged.as_ref().map(|judged| judged.repository.clone()),
             artefact: judged.as_ref().map(|judged| judged.artefact.clone()),
             advisory_set: judged.as_ref().map(|judged| judged.advisory_set),
-            standing: standing.map(StandingView::from),
+            standing: standing.map(DenialStandingView::from),
             links: DenialLinks {
                 own: link_to(&denial.reference),
             },
