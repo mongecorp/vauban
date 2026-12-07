@@ -3929,6 +3929,14 @@
             "description": "Seconds since the Unix epoch.",
             "minimum": 0
           },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The page that opens the invitation, the secret only in its fragment; absent where no\npublic URL is set.",
+            "example": "https://vauban.example/join#3q2l7Vx9mZJ0aQh8sYw1kR5nT6uE4oPd"
+          },
           "name": {
             "type": "string",
             "example": "sam"

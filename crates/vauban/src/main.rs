@@ -1007,6 +1007,10 @@ async fn web_session(
         PostgresPendingSessions::new(pool.clone()),
         PostgresSecondFactorPolicy::new(pool.clone()),
     );
+    let invitations = match settings.public_url.as_deref() {
+        Some(public_url) => invitations.linking_at(public_url),
+        None => invitations,
+    };
     let sign_up = SignUpApi::new(
         PostgresSessions::new(pool.clone()),
         lifetime,

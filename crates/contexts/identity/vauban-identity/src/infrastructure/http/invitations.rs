@@ -46,6 +46,11 @@ pub struct IssuedInvitationView {
     #[schema(example = "sam")]
     pub name: String,
     pub secret: String,
+    /// The page that opens the invitation, the secret only in its fragment; absent where no
+    /// public URL is set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "https://vauban.example/join#3q2l7Vx9mZJ0aQh8sYw1kR5nT6uE4oPd")]
+    pub link: Option<String>,
     /// Seconds since the Unix epoch.
     pub expires_at: u64,
     pub accept: Affordance,
@@ -192,6 +197,10 @@ pub async fn invite<S: Sessions, I: Invitations, H, T, Z: Authorisation, A: Audi
             StatusCode::CREATED,
             Json(IssuedInvitationView {
                 name: name.to_string(),
+                link: api
+                    .public_url
+                    .as_ref()
+                    .map(|public_url| format!("{public_url}/join#{}", issued.secret.to_text())),
                 secret: issued.secret.to_text(),
                 expires_at: epoch_seconds(SystemTime::now() + crate::domain::INVITATION_LIFETIME),
                 accept: Affordance::post(ACCEPTANCES),
