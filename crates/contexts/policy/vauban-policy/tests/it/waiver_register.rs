@@ -5,6 +5,7 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 use vauban_identity_contract::PrincipalId;
 use vauban_policy::application::port::{WaiverRegister, Waivers};
+use vauban_policy::contract::ExpiringWaivers;
 use vauban_policy::domain::{RegisteredWaiver, Waiver, WaiverEnd, WaiverRequest, WaiverScope};
 use vauban_policy::infrastructure::postgres::PostgresWaivers;
 
@@ -228,4 +229,86 @@ async fn a_lapsed_waiver_stays_registered_with_when_it_lapsed() {
             .and_then(|registered| registered.ended),
         Some(WaiverEnd::Lapsed { at: NOW })
     );
+}
+
+/// A moment of its own, far past every other test's waivers, so a count around it is this test's.
+fn a_moment_of_its_own() -> OffsetDateTime {
+    let days = i64::from(Uuid::now_v7().as_u128() as u16);
+    datetime!(2100-01-01 00:00 UTC) + Duration::days(days)
+}
+
+/// A waiver granted the day before `now`, expiring at `expires_at`.
+fn granted_at_until(now: OffsetDateTime, expires_at: OffsetDateTime) -> Waiver {
+    Waiver::grant(
+        WaiverRequest {
+            advisory: format!("CVE-{}", Uuid::now_v7().simple()),
+            scope: WaiverScope::Artefact {
+                artefact: format!("sha256:{}", Uuid::now_v7().simple()),
+            },
+            authority: uuid::Uuid::nil(),
+            justification: "Not reachable from the service".to_owned(),
+            expires_at,
+        },
+        now - Duration::days(1),
+    )
+    .expect("a justified waiver within the cap")
+}
+
+#[tokio::test]
+async fn counts_the_waivers_lapsing_within_the_notice() {
+    let waivers = waivers().await;
+    let now = a_moment_of_its_own();
+    let before = waivers.waivers_expiring(now).await.unwrap();
+
+    waivers
+        .keep(&granted_at_until(now, now + Duration::days(2)), alice())
+        .await
+        .unwrap();
+    waivers
+        .keep(&granted_at_until(now, now + Duration::days(30)), alice())
+        .await
+        .unwrap();
+
+    assert_eq!(waivers.waivers_expiring(now).await.unwrap(), before + 1);
+}
+
+#[tokio::test]
+async fn a_waiver_lapsing_exactly_at_the_end_of_the_notice_is_counted() {
+    let waivers = waivers().await;
+    let now = a_moment_of_its_own();
+    let before = waivers.waivers_expiring(now).await.unwrap();
+
+    waivers
+        .keep(&granted_at_until(now, now + Waiver::NOTICE), alice())
+        .await
+        .unwrap();
+
+    assert_eq!(waivers.waivers_expiring(now).await.unwrap(), before + 1);
+}
+
+#[tokio::test]
+async fn a_waiver_expiring_exactly_now_is_not_counted() {
+    let waivers = waivers().await;
+    let now = a_moment_of_its_own();
+    let before = waivers.waivers_expiring(now).await.unwrap();
+
+    waivers
+        .keep(&granted_at_until(now, now), alice())
+        .await
+        .unwrap();
+
+    assert_eq!(waivers.waivers_expiring(now).await.unwrap(), before);
+}
+
+#[tokio::test]
+async fn a_revoked_waiver_is_not_counted() {
+    let waivers = waivers().await;
+    let now = a_moment_of_its_own();
+    let before = waivers.waivers_expiring(now).await.unwrap();
+    let waiver = granted_at_until(now, now + Duration::days(2));
+    waivers.keep(&waiver, alice()).await.unwrap();
+
+    waivers.revoke(waiver.id, alice(), now).await.unwrap();
+
+    assert_eq!(waivers.waivers_expiring(now).await.unwrap(), before);
 }
