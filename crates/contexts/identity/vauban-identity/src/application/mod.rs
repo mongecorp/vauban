@@ -1,3 +1,4 @@
+mod audit_reading;
 mod authorise;
 mod due_enrolment;
 mod exchange;
@@ -21,6 +22,9 @@ mod sign_up;
 mod tokens;
 mod totp_enrolment;
 
+pub use audit_reading::{
+    AUDIT_PAGE, AuditPage, AuditQuery, AuditReading, AuditReadingError, NamedRecord,
+};
 pub use authorise::{
     Holder, LocalAuthorisation, appoint_install_administrator, declare_repository_grants,
 };
@@ -47,14 +51,15 @@ pub use passkey_enrolment::{
 };
 pub use password_choice::{ChoiceError, PasswordChoice};
 pub use port::{
-    BreachedPasswords, EnrolledTotp, Filing, Grants, HeldCredential, HeldPasskey,
-    HeldPasskeyCeremony, HeldPendingSession, HeldProviderSignIn, HeldSession, HeldToken,
-    IdentityProvider, IdentityStoreError, Invitations, LiveToken, OpenInvitation,
-    PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, Passwords, PasswordsBusy, PendingInvitation,
-    PendingRequest, PendingSessions, Principals, ProviderCreation, ProviderError,
-    ProviderPrincipal, ProviderPrincipals, ProviderSignIns, ReEnrolment, RecoveryCodes,
-    RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset,
-    SecondStepProof, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
+    AuditNames, AuditRecords, BreachedPasswords, EnrolledTotp, Filing, Grants, HeldCredential,
+    HeldPasskey, HeldPasskeyCeremony, HeldPendingSession, HeldProviderSignIn, HeldSession,
+    HeldToken, IdentityProvider, IdentityStoreError, Invitations, KeptRecord, LiveToken,
+    OpenInvitation, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, Passwords, PasswordsBusy,
+    PendingInvitation, PendingRequest, PendingSessions, Principals, ProviderCreation,
+    ProviderError, ProviderPrincipal, ProviderPrincipals, ProviderSignIns, ReEnrolment,
+    RecordFilter, RecordPlace, RecordTarget, RecoveryCodes, RepositoryDirectory,
+    SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset, SecondStepProof, Sessions,
+    SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
 pub use provider_sign_in::{
     ProviderReturn, ProviderSignInError, ProviderSignInStores, begin_provider_sign_in,

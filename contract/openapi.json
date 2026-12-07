@@ -34,6 +34,282 @@
         }
       }
     },
+    "/api/audit": {
+      "get": {
+        "tags": [
+          "audit"
+        ],
+        "summary": "A page of the audit record; only an install administrator may read it.",
+        "operationId": "read",
+        "parameters": [
+          {
+            "name": "actor",
+            "in": "query",
+            "description": "A principal's exact name.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "example": "sam"
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "description": "`read`, `write`, `promote`, `administer`, `waive` or `set_policy`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "description": "`permitted` or `denied`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "description": "A repository's name, an artefact's digest, a principal's name or a waiver's id.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Recorded at or after this moment, RFC 3339.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Recorded before this moment, RFC 3339.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page to answer, as a previous answer's `next` names it.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the records the filters select, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A moment that is not RFC 3339, or not a page this answered",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audit/export": {
+      "get": {
+        "tags": [
+          "audit"
+        ],
+        "summary": "Every record the filters select, as CSV with the screen's columns and names, streamed page by\npage; only an install administrator may export it.",
+        "operationId": "export",
+        "parameters": [
+          {
+            "name": "actor",
+            "in": "query",
+            "description": "A principal's exact name.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "example": "sam"
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "description": "`read`, `write`, `promote`, `administer`, `waive` or `set_policy`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "description": "`permitted` or `denied`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "description": "A repository's name, an artefact's digest, a principal's name or a waiver's id.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Recorded at or after this moment, RFC 3339.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Recorded before this moment, RFC 3339.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page to answer, as a previous answer's `next` names it.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every record the filters select, newest first",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A moment that is not RFC 3339",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/denials/{reference}": {
       "get": {
         "tags": [
@@ -3459,6 +3735,135 @@
           }
         }
       },
+      "AuditRecordView": {
+        "type": "object",
+        "description": "One record: references with the names they carry now, and enumerated codes.",
+        "required": [
+          "id",
+          "recordedAt",
+          "actor",
+          "authority",
+          "delegation",
+          "action",
+          "event",
+          "outcome"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "example": "write"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/NamedReference"
+          },
+          "artefact": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "authority": {
+            "$ref": "#/components/schemas/NamedReference"
+          },
+          "decisionReference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delegation": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedReference"
+            }
+          },
+          "event": {
+            "type": "string",
+            "description": "What happened, from an enumerated set.",
+            "example": "manifest_deleted"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "type": "string",
+            "example": "permitted"
+          },
+          "principal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NamedReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recordedAt": {
+            "type": "string",
+            "description": "RFC 3339."
+          },
+          "repository": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NamedReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "token": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NamedReference",
+                "description": "The Vauban token the action was taken through, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waiver": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "AuditView": {
+        "type": "object",
+        "description": "A page of the audit record, newest first.",
+        "required": [
+          "records",
+          "export"
+        ],
+        "properties": {
+          "export": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "Every record these filters select, as CSV."
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditRecordView"
+            }
+          }
+        }
+      },
       "ChangeRefusedView": {
         "oneOf": [
           {
@@ -3710,6 +4115,17 @@
         "type": "object",
         "description": "One entry per resource this install serves; absent where it serves none.",
         "properties": {
+          "audit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The audit record."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "waivers": {
             "oneOf": [
               {
@@ -3892,6 +4308,25 @@
           },
           "token": {
             "$ref": "#/components/schemas/TokenView"
+          }
+        }
+      },
+      "NamedReference": {
+        "type": "object",
+        "description": "A reference, and the name it carries now; no name when nothing is named by it any more.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -5144,6 +5579,10 @@
     {
       "name": "sign-up",
       "description": "Joining by a request an administrator approves."
+    },
+    {
+      "name": "audit",
+      "description": "The audit record, read and exported as it stands."
     },
     {
       "name": "lineage",

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::future::Future;
 use std::time::{Duration, SystemTime};
 
@@ -742,4 +743,80 @@ pub enum ProviderError {
     Unreachable(String),
     #[error("the identity provider's ID token was refused: {0}")]
     TokenRefused(String),
+}
+
+/// An audit record as kept: references and enumerated codes only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptRecord {
+    pub id: uuid::Uuid,
+    pub recorded_at: time::OffsetDateTime,
+    pub actor: uuid::Uuid,
+    pub authority: uuid::Uuid,
+    pub delegation: Vec<uuid::Uuid>,
+    pub token: Option<uuid::Uuid>,
+    pub action: String,
+    pub code: String,
+    pub outcome: String,
+    pub repository: Option<uuid::Uuid>,
+    pub artefact: Option<String>,
+    pub principal: Option<uuid::Uuid>,
+    pub waiver: Option<uuid::Uuid>,
+    pub decision_reference: Option<String>,
+}
+
+/// Where a page of the record ends: its last record's moment, then its id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordPlace {
+    pub recorded_at: time::OffsetDateTime,
+    pub id: uuid::Uuid,
+}
+
+/// Which records to read, by reference; each field left empty reads them all.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RecordFilter {
+    pub actor: Option<uuid::Uuid>,
+    pub action: Option<String>,
+    pub outcome: Option<String>,
+    pub target: Option<RecordTarget>,
+    pub from: Option<time::OffsetDateTime>,
+    pub to: Option<time::OffsetDateTime>,
+}
+
+/// What a record may be about: any one of these it names matches.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RecordTarget {
+    pub repository: Option<uuid::Uuid>,
+    pub artefact: Option<String>,
+    pub principal: Option<uuid::Uuid>,
+    pub waiver: Option<uuid::Uuid>,
+}
+
+/// The audit record, read as the audit writer, which may read what it wrote.
+pub trait AuditRecords: Send + Sync {
+    /// Newest first, after `place` when given, at most `limit`.
+    fn page(
+        &self,
+        filter: &RecordFilter,
+        after: Option<RecordPlace>,
+        limit: i64,
+    ) -> impl Future<Output = Result<Vec<KeptRecord>, IdentityStoreError>> + Send;
+}
+
+/// What the audit record's references to principals and tokens are named now.
+pub trait AuditNames: Send + Sync {
+    fn principal_named(
+        &self,
+        name: &str,
+    ) -> impl Future<Output = Result<Option<uuid::Uuid>, IdentityStoreError>> + Send;
+
+    fn principals(
+        &self,
+        ids: &[uuid::Uuid],
+    ) -> impl Future<Output = Result<HashMap<uuid::Uuid, String>, IdentityStoreError>> + Send;
+
+    /// Revoked tokens included: they keep their name.
+    fn tokens(
+        &self,
+        ids: &[uuid::Uuid],
+    ) -> impl Future<Output = Result<HashMap<uuid::Uuid, String>, IdentityStoreError>> + Send;
 }
