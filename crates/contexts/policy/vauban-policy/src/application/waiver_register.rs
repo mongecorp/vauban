@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use uuid::Uuid;
 use vauban_identity_contract::Caller;
 use vauban_intel::contract::ArtefactFindings;
@@ -69,16 +71,20 @@ pub async fn waivable_repositories(
     names: &impl RepositoryNames,
     caller: &Caller,
 ) -> Result<Vec<String>, RegisterError> {
-    let mut waivable = Vec::new();
-    for (authority, name) in names.declared().await.map_err(unavailable)? {
-        if access
-            .may_waive(caller, authority)
-            .await
-            .map_err(unavailable)?
-        {
-            waivable.push(name);
-        }
-    }
+    let reached: HashSet<Uuid> = access
+        .waivable(caller)
+        .await
+        .map_err(unavailable)?
+        .into_iter()
+        .collect();
+    let mut waivable: Vec<String> = names
+        .declared()
+        .await
+        .map_err(unavailable)?
+        .into_iter()
+        .filter(|(authority, _)| reached.contains(authority))
+        .map(|(_, name)| name)
+        .collect();
     waivable.sort();
     Ok(waivable)
 }
