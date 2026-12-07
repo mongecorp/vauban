@@ -130,9 +130,11 @@ async fn install() -> Install {
         PostgresAudit::new(audit.clone()),
     );
     Install {
-        app: http::router(sessions)
-            .merge(http::enrolment_router(enrolment))
-            .merge(http::second_factor_policy_router(policy)),
+        app: crate::as_assembled(
+            http::router(sessions)
+                .merge(http::enrolment_router(enrolment))
+                .merge(http::second_factor_policy_router(policy)),
+        ),
         pool,
         audit,
         client: a_client_of_its_own(),
@@ -227,11 +229,13 @@ async fn install_where_a_second_factor_is(is_required: bool) -> Install {
     )
     .following_second_factor_policy(Fixed { is_required });
     Install {
-        app: http::router(sessions)
-            .merge(http::enrolment_router(enrolment))
-            .merge(http::invitations_router(invitations))
-            .merge(http::passkey_sign_in_router(passkey_sign_in))
-            .merge(http::second_factors_router(second_factors)),
+        app: crate::as_assembled(
+            http::router(sessions)
+                .merge(http::enrolment_router(enrolment))
+                .merge(http::invitations_router(invitations))
+                .merge(http::passkey_sign_in_router(passkey_sign_in))
+                .merge(http::second_factors_router(second_factors)),
+        ),
         pool,
         audit,
         client: a_client_of_its_own(),

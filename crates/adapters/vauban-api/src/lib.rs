@@ -3,6 +3,7 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{MatchedPath, Request, State};
 use axum::http::header;
+use axum::middleware;
 use axum::response::IntoResponse;
 use serde::Serialize;
 use tower_http::trace::TraceLayer;
@@ -148,8 +149,15 @@ pub fn api(contexts: utoipa::openapi::OpenApi) -> (Router, utoipa::openapi::Open
     )
 }
 
+/// Every route Vauban serves, with what applies to all of them.
+pub fn assembled(router: Router) -> Router {
+    request_spans(router.layer(middleware::from_fn(
+        vauban_same_origin::refuse_another_origin,
+    )))
+}
+
 /// One span per request, named by its method and the route it matched, never the path it asked for.
-pub fn request_spans(router: Router) -> Router {
+fn request_spans(router: Router) -> Router {
     router.layer(
         TraceLayer::new_for_http().make_span_with(|request: &Request<_>| {
             let route = request
