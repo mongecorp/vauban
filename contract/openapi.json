@@ -3843,6 +3843,50 @@
         "type": "object",
         "description": "One entry per resource this install serves; absent where it serves none.",
         "properties": {
+          "invitations": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The invitations not yet accepted, and inviting a person."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "secondFactorPolicy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Whether the install requires a second factor of every local principal."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "serviceAccounts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The service accounts."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signUpRequests": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Whether sign-up is open, and the requests waiting."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "waivers": {
             "oneOf": [
               {
