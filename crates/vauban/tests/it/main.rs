@@ -1,4 +1,5 @@
 mod advisory_feeds;
+mod api_home;
 mod audited_registry;
 mod composition;
 mod denial_access;
@@ -9,9 +10,11 @@ mod lineage_reading;
 mod matching;
 mod preflight;
 mod repository_reading;
+mod same_origin;
 mod telemetry;
 mod termination;
 mod waiver_lapse;
 mod waiver_lifecycle;
+mod waivers_api;
 mod work;
 mod work_resilience;

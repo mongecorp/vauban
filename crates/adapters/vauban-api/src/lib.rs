@@ -3,6 +3,7 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{MatchedPath, Request, State};
 use axum::http::header;
+use axum::middleware;
 use axum::response::IntoResponse;
 use serde::Serialize;
 use tower_http::trace::TraceLayer;
@@ -12,6 +13,7 @@ use vauban_telemetry::Sample;
 
 #[derive(OpenApi)]
 #[openapi(
+    paths(home),
     info(
         title = "Vauban",
         description = "Supply chain and registry. OCI, npm and Maven, with policy enforced \
@@ -25,6 +27,41 @@ use vauban_telemetry::Sample;
 struct ApiDoc;
 
 type Document = Bytes;
+
+const HOME_PATH: &str = "/api";
+
+/// A transition the server offers: the request that takes it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Affordance {
+    #[schema(example = "DELETE")]
+    pub method: &'static str,
+    #[schema(example = "/api/session")]
+    pub href: String,
+}
+
+impl Affordance {
+    pub fn get(href: impl Into<String>) -> Self {
+        Self {
+            method: "GET",
+            href: href.into(),
+        }
+    }
+}
+
+/// What this install serves under `/api`, the same for every caller: the entry to Vauban's own
+/// APIs, so a client never builds a URL.
+#[derive(Debug, Clone, Default, Serialize, ToSchema)]
+pub struct ApiHome {
+    pub affordances: HomeAffordances,
+}
+
+/// One entry per resource this install serves; absent where it serves none.
+#[derive(Debug, Clone, Default, Serialize, ToSchema)]
+pub struct HomeAffordances {
+    /// The waiver register.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waivers: Option<Affordance>,
+}
 
 const REFERENCE_PATH: &str = "/api/reference";
 const DOCUMENT_PATH: &str = "/api/openapi.json";
@@ -50,6 +87,24 @@ async fn health() -> Json<Health> {
         status: "ok",
         version: env!("CARGO_PKG_VERSION"),
     })
+}
+
+/// The entry to Vauban's own APIs.
+#[utoipa::path(
+    get,
+    path = HOME_PATH,
+    tag = "operations",
+    responses((status = 200, description = "What this install serves", body = ApiHome))
+)]
+async fn home(State(home): State<ApiHome>) -> Json<ApiHome> {
+    Json(home)
+}
+
+/// The home route, answering what the composition root says this install serves.
+pub fn home_router(served: ApiHome) -> Router {
+    Router::new()
+        .route(HOME_PATH, axum::routing::get(home))
+        .with_state(served)
 }
 
 /// The OpenAPI document.
@@ -94,8 +149,15 @@ pub fn api(contexts: utoipa::openapi::OpenApi) -> (Router, utoipa::openapi::Open
     )
 }
 
+/// Every route Vauban serves, with what applies to all of them.
+pub fn assembled(router: Router) -> Router {
+    request_spans(router.layer(middleware::from_fn(
+        vauban_same_origin::refuse_another_origin,
+    )))
+}
+
 /// One span per request, named by its method and the route it matched, never the path it asked for.
-pub fn request_spans(router: Router) -> Router {
+fn request_spans(router: Router) -> Router {
     router.layer(
         TraceLayer::new_for_http().make_span_with(|request: &Request<_>| {
             let route = request
@@ -272,9 +334,18 @@ mod tests {
         );
     }
 
-    /// Every field of every span opened, as `name=value`.
+    /// One `request` span's fields, as `name=value`.
     #[derive(Clone, Default)]
     struct SpanFields(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+    impl SpanFields {
+        fn joined(&self) -> String {
+            self.0
+                .lock()
+                .expect("no test thread panics holding the fields")
+                .join(" ")
+        }
+    }
 
     impl tracing::field::Visit for SpanFields {
         fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
@@ -285,24 +356,60 @@ mod tests {
         }
     }
 
-    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for SpanFields {
+    /// Every `request` span this test binary opens, captured by its one global subscriber.
+    #[derive(Clone, Default)]
+    struct RequestSpans(std::sync::Arc<std::sync::Mutex<Vec<SpanFields>>>);
+
+    impl RequestSpans {
+        fn installed() -> &'static Self {
+            use tracing_subscriber::layer::SubscriberExt;
+            static INSTALLED: std::sync::OnceLock<RequestSpans> = std::sync::OnceLock::new();
+            INSTALLED.get_or_init(|| {
+                let spans = Self::default();
+                tracing::subscriber::set_global_default(
+                    tracing_subscriber::registry().with(spans.clone()),
+                )
+                .expect("no other test of this binary sets the global subscriber");
+                spans
+            })
+        }
+
+        fn of_route(&self, route: &str) -> String {
+            let field = format!("route={route:?}");
+            self.0
+                .lock()
+                .expect("no test thread panics holding the spans")
+                .iter()
+                .map(SpanFields::joined)
+                .find(|fields| fields.split(' ').any(|recorded| recorded == field))
+                .unwrap_or_default()
+        }
+    }
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for RequestSpans {
         fn on_new_span(
             &self,
             attributes: &tracing::span::Attributes<'_>,
             _: &tracing::Id,
             _: tracing_subscriber::layer::Context<'_, S>,
         ) {
-            attributes.record(&mut self.clone());
+            if attributes.metadata().name() != "request" {
+                return;
+            }
+            let fields = SpanFields::default();
+            attributes.record(&mut fields.clone());
+            self.0
+                .lock()
+                .expect("no test thread panics holding the spans")
+                .push(fields);
         }
     }
 
     #[tokio::test]
     async fn a_request_span_names_the_route_never_the_path_asked_for() {
-        use tracing_subscriber::layer::SubscriberExt;
-        let fields = SpanFields::default();
-        let _subscriber =
-            tracing::subscriber::set_default(tracing_subscriber::registry().with(fields.clone()));
+        let spans = RequestSpans::installed();
         let routes = Router::new().route("/things/{name}", axum::routing::get(|| async { "" }));
+        tracing::callsite::rebuild_interest_cache();
 
         request_spans(routes)
             .oneshot(
@@ -314,7 +421,7 @@ mod tests {
             .await
             .expect("response");
 
-        let recorded = fields.0.lock().expect("fields").join(" ");
+        let recorded = spans.of_route("/things/{name}");
         assert!(recorded.contains("route=\"/things/{name}\""), "{recorded}");
         assert!(!recorded.contains("alice-secret"), "{recorded}");
     }
