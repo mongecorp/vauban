@@ -6,6 +6,7 @@ mod fresh_proof;
 mod invitations;
 mod provider;
 mod provider_sign_in;
+mod reach;
 mod registry_token;
 mod second_factor;
 mod second_factor_policy;

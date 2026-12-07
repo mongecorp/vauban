@@ -9,7 +9,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use vauban_identity_contract::{Action, Audit, Authorisation, PrincipalId, Resource};
+use vauban_identity_contract::{Action, Audit, Authorisation, PrincipalId, Reach, Resource};
 
 use super::second_factors::{ChangeRefusedView, fresh_proof_required};
 use super::session::{Affordance, Problem};
@@ -346,7 +346,7 @@ where
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn list<S: Sessions, P, K: Tokens, Z: Authorisation, A, D: RepositoryDirectory>(
+pub async fn list<S: Sessions, P, K: Tokens, Z: Reach, A, D: RepositoryDirectory>(
     State(api): State<Shared<S, P, K, Z, A, D>>,
     headers: HeaderMap,
 ) -> Response {
