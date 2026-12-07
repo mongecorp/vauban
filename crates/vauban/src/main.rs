@@ -94,12 +94,28 @@ const DELIVERY_LEASE: Duration = Duration::from_secs(15 * 60);
 /// The contexts that subscribe to outbox topics, by name: an event leaves once each has it.
 const COMPOSITION: &str = "composition";
 const INTEL: &str = "intel";
+
+/// Each outbox subscriber `work` delivers to, with its topics, as `Worker::subscribers` lists them:
+/// what serve reads the outbox age of.
+fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
+    vec![
+        (
+            COMPOSITION,
+            vec![
+                ARTEFACT_INGESTED.to_owned(),
+                COMPOSITION_RECORDED.to_owned(),
+            ],
+        ),
+        (INTEL, vec![COMPONENTS_EXTRACTED.to_owned()]),
+    ]
+}
 /// How often `work` reads the outbox backlog it exports.
 const BACKLOG_PERIOD: Duration = Duration::from_secs(10);
 const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
 
 mod frame;
 mod outbound;
+mod overview;
 
 #[derive(clap::Parser)]
 #[command(name = "vauban", version)]
@@ -608,6 +624,11 @@ async fn work(
         );
     let worker = Arc::new(worker);
     let subscribers = worker.subscribers();
+    assert_eq!(
+        subscribers,
+        outbox_subscribers(),
+        "serve reads the outbox age of every subscriber work delivers to"
+    );
     let backlog = Arc::new(Mutex::new(observed_samples(&pool, &subscribers).await?));
     let listener = tokio::net::TcpListener::bind(listen).await?;
     let stopping = termination();
@@ -1068,6 +1089,11 @@ async fn web_session(
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             AuthorisedAdministration::new(authorisation()),
         ))
+        .merge(vauban_api::overview_router(
+            overview::InstallOverview::new(pool.clone(), outbox_subscribers()),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            AuthorisedAdministration::new(authorisation()),
+        ))
         .merge(vauban_api::outbound_destinations_router(
             outbound::destinations(|setting| std::env::var(setting).ok()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
@@ -1089,6 +1115,7 @@ async fn web_session(
         invitation_acceptances: Some(Affordance::post(session::INVITATION_ACCEPTANCES)),
         invitations: Some(Affordance::get(session::INVITATIONS)),
         outbound_destinations: Some(Affordance::get(vauban_api::OUTBOUND_DESTINATIONS)),
+        overview: Some(Affordance::get(vauban_api::OVERVIEW)),
         principals: Some(Affordance::get(session::PRINCIPALS)),
         second_factor_policy: Some(Affordance::get(session::SECOND_FACTOR_POLICY)),
         service_accounts: Some(Affordance::get(session::SERVICE_ACCOUNTS)),

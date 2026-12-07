@@ -248,3 +248,24 @@ fn the_home_names_no_getting_started_when_identity_is_not_served() {
 
     assert_eq!(home["affordances"].get("gettingStarted"), None);
 }
+
+#[test]
+fn the_home_leads_to_the_overview_when_identity_is_served() {
+    let serving = serving(Some(AUDIT));
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(
+        home["affordances"]["overview"],
+        json!({ "method": "GET", "href": "/api/overview" })
+    );
+}
+
+#[test]
+fn the_home_names_no_overview_when_identity_is_not_served() {
+    let serving = serving(None);
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(home["affordances"].get("overview"), None);
+}
