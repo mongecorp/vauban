@@ -2,7 +2,7 @@ use sqlx::PgPool;
 
 use super::store_error;
 use crate::application::{Grants, IdentityStoreError};
-use vauban_identity_contract::{PrincipalId, Resource};
+use vauban_identity_contract::{Action, PrincipalId, Resource};
 
 use crate::domain::Grant;
 use crate::infrastructure::action_codes::action_from_code;
@@ -92,5 +92,22 @@ impl Grants for PostgresGrants {
                     .map_err(|error| IdentityStoreError(error.to_string()))
             })
             .collect()
+    }
+
+    async fn repositories_granted(
+        &self,
+        holders: &[PrincipalId],
+        action: Action,
+    ) -> Result<Vec<uuid::Uuid>, IdentityStoreError> {
+        let holders: Vec<_> = holders.iter().map(|holder| holder.as_uuid()).collect();
+        sqlx::query_scalar!(
+            r#"SELECT DISTINCT repository AS "repository!" FROM permission_grant
+               WHERE principal_id = ANY($1) AND action = $2 AND repository IS NOT NULL"#,
+            &holders,
+            action.code()
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(store_error)
     }
 }
