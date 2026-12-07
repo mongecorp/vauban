@@ -25,8 +25,7 @@ export const routes: Routes = [
       {
         path: '',
         title: 'Overview',
-        loadComponent: unbuilt,
-        data: { heading: 'Overview', question: 'How is my platform working today?' },
+        loadComponent: () => import('./overview/overview').then((m) => m.Overview),
       },
       {
         path: 'artefacts',
