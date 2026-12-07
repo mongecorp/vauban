@@ -148,12 +148,19 @@ export class OwnFactors {
     return issued;
   }
 
-  /** Proves the second factor with a code, sent with the change held. */
+  /** Proves the second factor with a code, then sends the change held again. */
   async proveWithCode(code: string): Promise<void> {
-    const retried = this.proofAsked()?.refusal.affordances.proveWithTotp;
-    if (retried) {
-      this.settleOrRefuse(await this.send(retried, { code }));
+    const offered = this.proofAsked()?.refusal.affordances.proveWithTotp;
+    const held = this.held;
+    if (!offered || !held) {
+      return;
     }
+    const proven = await this.send(offered, { code });
+    if ('problem' in proven) {
+      this.proofRefusal.set(proven.problem.detail);
+      return;
+    }
+    this.settleOrRefuse(await this.send(held.offered));
   }
 
   /** Proves the second factor with the browser's passkey, then sends the change held again. */
