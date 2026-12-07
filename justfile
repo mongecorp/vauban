@@ -288,6 +288,30 @@ ci: (disk "before") lint licence-check crate-rules chart-check check-sql api-che
 disk moment:
     @echo "── disk {{ moment }}: $(df -h --output=used,avail / | tail -1 | xargs) used/free; target $(du -sh target 2>/dev/null | cut -f1 || echo 0)"
 
+# Every build output `ci` no longer uses, so the Rust cache CI saves stops growing (#153).
+prune-build: (disk "before pruning")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    live=$(mktemp)
+    trap 'rm -f "$live"' EXIT
+    { cargo clippy --workspace --all-targets --message-format=json -- -D warnings
+      cargo check --workspace --all-targets --message-format=json
+      cargo test --workspace --no-run --message-format=json
+      cargo test -p vauban-composition --test it --no-run --message-format=json
+      cargo build --bin vauban --message-format=json
+    } 2>/dev/null | jq -r '
+        (select(.reason == "compiler-artifact") | .filenames[], (.executable // empty)),
+        (select(.reason == "build-script-executed") | .out_dir)' \
+      | grep -oE '[-][0-9a-f]{16}([./]|$)' | tr -d './-' | sort -u > "$live"
+    for unit in target/debug/deps/* target/debug/build/* target/debug/.fingerprint/*; do
+      hash=$(basename "$unit" | grep -oE '[-][0-9a-f]{16}([.]|$)' | tr -d '.-' || true)
+      [[ -n "$hash" ]] && grep -qxF "$hash" "$live" && continue
+      rm -rf "$unit"
+    done
+    rm -rf target/debug/incremental
+    just disk "after pruning"
+    echo "── target/debug/deps: $(find target/debug/deps -maxdepth 1 -type f | wc -l) files"
+
 # ── development ──────────────────────────────────────────────────────────────
 hooks:
     git config core.hooksPath .githooks
