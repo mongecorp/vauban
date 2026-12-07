@@ -191,7 +191,7 @@ export interface paths {
             cookie?: never;
         };
         /** The install's principals, a page at a time; only an install administrator may list them. */
-        get: operations["list"];
+        get: operations["list_principals"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2094,7 +2094,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_principals: {
         parameters: {
             query?: {
                 /** @description The page to answer, as a previous answer's `next` names it. */

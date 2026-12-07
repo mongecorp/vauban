@@ -602,7 +602,7 @@
           "principals"
         ],
         "summary": "The install's principals, a page at a time; only an install administrator may list them.",
-        "operationId": "list",
+        "operationId": "list_principals",
         "parameters": [
           {
             "name": "after",
