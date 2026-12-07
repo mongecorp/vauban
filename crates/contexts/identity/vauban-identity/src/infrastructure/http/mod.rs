@@ -32,7 +32,7 @@ pub use invitations::{
     WeakPasswordProblem,
 };
 pub use passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
-pub use principals::{PrincipalAffordances, PrincipalView, PrincipalsView};
+pub use principals::{PATH as PRINCIPALS, PrincipalAffordances, PrincipalView, PrincipalsView};
 pub use provider_sign_in::CALLBACK as PROVIDER_SIGN_IN_CALLBACK;
 pub use recovery_code::TypedRecoveryCode;
 pub use second_factor_policy::{
