@@ -872,16 +872,31 @@ export interface components {
             name: string;
         };
         /** @enum {string} */
-        CurrentOutcomeView: "compliant" | "non-compliant" | "unevaluable";
+        DenialCurrentOutcomeView: "compliant" | "non-compliant" | "unevaluable";
         /** @description The artefact's verdict in the same repository as it stands now. */
-        CurrentVerdictView: {
+        DenialCurrentVerdictView: {
             /** Format: int64 */
             advisorySet: number;
             denial?: components["schemas"]["Affordance"] | null;
-            verdict: components["schemas"]["CurrentOutcomeView"];
+            verdict: components["schemas"]["DenialCurrentOutcomeView"];
         };
         DenialLinks: {
             self: components["schemas"]["Affordance"];
+        };
+        /**
+         * @description Whether the refusal still stands, or the artefact's verdict has since changed.
+         *     `unknown`: no verdict is cached for the artefact now.
+         */
+        DenialStandingView: {
+            /** @enum {string} */
+            state: "stands";
+        } | {
+            current: components["schemas"]["DenialCurrentVerdictView"];
+            /** @enum {string} */
+            state: "superseded";
+        } | {
+            /** @enum {string} */
+            state: "unknown";
         };
         /**
          * @description Why something may not pass: the rule that fired, the finding behind it, who set the rule and
@@ -916,7 +931,7 @@ export interface components {
             ruleModifiedAt: string;
             /** @example critical */
             severity?: string | null;
-            standing?: components["schemas"]["StandingView"] | null;
+            standing?: components["schemas"]["DenialStandingView"] | null;
         };
         /** @description The passkey enrolled. */
         EnrolledPasskeyView: {
@@ -1295,20 +1310,10 @@ export interface components {
             type: string;
         };
         /**
-         * @description Whether the refusal still stands, or the artefact's verdict has since changed.
-         *     `unknown`: no verdict is cached for the artefact now.
+         * @description Where a waiver stands now.
+         * @enum {string}
          */
-        StandingView: {
-            /** @enum {string} */
-            state: "stands";
-        } | {
-            current: components["schemas"]["CurrentVerdictView"];
-            /** @enum {string} */
-            state: "superseded";
-        } | {
-            /** @enum {string} */
-            state: "unknown";
-        };
+        StandingView: "in-force" | "expiring" | "expired" | "revoked" | "lapsed";
         SwitchSignUp: {
             isOpen: boolean;
         };
