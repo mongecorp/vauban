@@ -1,7 +1,7 @@
 use time::OffsetDateTime;
 use time::macros::datetime;
 use vauban_intel::application::feed_age;
-use vauban_intel::application::port::{AdvisorySets, AdvisorySetsError};
+use vauban_intel::application::port::{AdvisorySets, AdvisorySetsError, FeedRefresh};
 use vauban_intel::domain::Advisory;
 
 const NOW: OffsetDateTime = datetime!(2026-12-05 12:00 UTC);
@@ -29,6 +29,12 @@ impl AdvisorySets for Refreshed {
     }
     async fn least_recent_refresh(&self) -> Result<Option<OffsetDateTime>, AdvisorySetsError> {
         Ok(self.0)
+    }
+    async fn refreshes(&self) -> Result<Vec<FeedRefresh>, AdvisorySetsError> {
+        Ok(Vec::new())
+    }
+    async fn current_committed_at(&self) -> Result<Option<OffsetDateTime>, AdvisorySetsError> {
+        Ok(None)
     }
 }
 
