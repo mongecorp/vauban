@@ -999,6 +999,7 @@ export interface components {
         };
         /** @description One entry per resource this install serves; absent where it serves none. */
         HomeAffordances: {
+            invitationAcceptances?: components["schemas"]["Affordance"] | null;
             invitations?: components["schemas"]["Affordance"] | null;
             principals?: components["schemas"]["Affordance"] | null;
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;

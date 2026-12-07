@@ -28,8 +28,8 @@ use vauban_identity_contract::{Audit, Authorisation, Reach};
 
 pub use client_address::{InvalidTrustedProxy, TrustedProxies};
 pub use invitations::{
-    AcceptInvitation, INVITATIONS, InvitationView, InvitationsView, Invite, IssuedInvitationView,
-    WeakPasswordProblem,
+    ACCEPTANCES as INVITATION_ACCEPTANCES, AcceptInvitation, INVITATIONS, InvitationView,
+    InvitationsView, Invite, IssuedInvitationView, WeakPasswordProblem,
 };
 pub use passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
 pub use principals::{PATH as PRINCIPALS, PrincipalAffordances, PrincipalView, PrincipalsView};

@@ -1061,6 +1061,7 @@ async fn web_session(
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )));
     let served = HomeAffordances {
+        invitation_acceptances: Some(Affordance::post(session::INVITATION_ACCEPTANCES)),
         invitations: Some(Affordance::get(session::INVITATIONS)),
         principals: Some(Affordance::get(session::PRINCIPALS)),
         second_factor_policy: Some(Affordance::get(session::SECOND_FACTOR_POLICY)),
