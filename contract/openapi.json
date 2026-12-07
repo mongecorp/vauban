@@ -513,7 +513,7 @@
         "tags": [
           "repositories"
         ],
-        "operationId": "list",
+        "operationId": "list_repositories",
         "parameters": [
           {
             "name": "kind",
@@ -601,7 +601,7 @@
         "tags": [
           "repositories"
         ],
-        "operationId": "read",
+        "operationId": "read_repository",
         "parameters": [
           {
             "name": "name",

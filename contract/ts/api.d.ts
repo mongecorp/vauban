@@ -153,7 +153,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list"];
+        get: operations["list_repositories"];
         put?: never;
         post?: never;
         delete?: never;
@@ -169,7 +169,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["read"];
+        get: operations["read_repository"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1899,7 +1899,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_repositories: {
         parameters: {
             query?: {
                 /** @description `local`, `remote` or `virtual`. */
@@ -1955,7 +1955,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    read_repository: {
         parameters: {
             query?: never;
             header?: never;

@@ -328,6 +328,7 @@ async fn caller(sessions: &impl Sessions, headers: &HeaderMap) -> Result<Caller,
 #[utoipa::path(
     get,
     path = REPOSITORIES,
+    operation_id = "list_repositories",
     tag = "repositories",
     params(ListQuery),
     responses(
@@ -373,6 +374,7 @@ where
 #[utoipa::path(
     get,
     path = "/api/repositories/{name}",
+    operation_id = "read_repository",
     tag = "repositories",
     params(("name" = String, Path, description = "The repository's name, slashes and all")),
     responses(
