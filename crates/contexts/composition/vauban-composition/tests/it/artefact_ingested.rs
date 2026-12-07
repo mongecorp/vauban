@@ -12,10 +12,11 @@ use support::{
     DPKG_STATUS, Entry, IMAGE_INDEX, IMAGE_MANIFEST, MemoryStore, image_manifest, layer, manifest,
     position_digest,
 };
+use time::{Duration, OffsetDateTime};
 use vauban_composition::application::port::{CompositionRecords, ExtractComposition};
 use vauban_composition::contract::{
     ArtefactCompositions, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED, COMPOSITION_UNDETERMINED,
-    CompositionQuality, Licence, UnknownReason,
+    CompositionActivity, CompositionQuality, Licence, UnknownReason,
 };
 use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
 use vauban_composition::infrastructure::{
@@ -432,5 +433,41 @@ async fn a_component_first_recorded_undetermined_takes_the_licence_a_later_artef
     assert_eq!(
         occurrences[0].component.licence,
         Licence::Expression("Zlib".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn an_image_recorded_undetermined_after_the_moment_is_counted() {
+    let pool = pool().await;
+    let since = OffsetDateTime::now_utc() - Duration::minutes(1);
+    let before = compositions(&pool)
+        .undetermined_since(since)
+        .await
+        .expect("readable");
+    let pushed = pushed_image(&[layer(&[Entry::File("hello", b"\x7fELF")])]);
+
+    deliver(&pushed, &pool).await;
+
+    let after = compositions(&pool)
+        .undetermined_since(since)
+        .await
+        .expect("readable");
+    assert!(after > before, "{after} after, {before} before");
+}
+
+#[tokio::test]
+async fn no_undetermined_composition_is_counted_from_a_moment_still_to_come() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File("hello", b"\x7fELF")])]);
+    deliver(&pushed, &pool).await;
+
+    let later = OffsetDateTime::now_utc() + Duration::days(1);
+
+    assert_eq!(
+        compositions(&pool)
+            .undetermined_since(later)
+            .await
+            .expect("readable"),
+        0
     );
 }
