@@ -5149,6 +5149,7 @@ dependencies = [
  "tracing-subscriber",
  "utoipa",
  "utoipa-axum",
+ "vauban-same-origin",
  "vauban-telemetry",
 ]
 
@@ -5242,6 +5243,7 @@ dependencies = [
  "utoipa",
  "uuid",
  "vauban-identity-contract",
+ "vauban-same-origin",
  "vauban-storage",
  "vauban-telemetry",
  "vauban-tls",
@@ -5364,6 +5366,15 @@ dependencies = [
  "vauban-storage",
  "vauban-telemetry",
  "vauban-tls",
+]
+
+[[package]]
+name = "vauban-same-origin"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "tokio",
+ "tower",
 ]
 
 [[package]]

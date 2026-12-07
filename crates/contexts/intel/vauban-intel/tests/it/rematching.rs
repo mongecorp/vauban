@@ -312,3 +312,40 @@ async fn a_commit_whose_delta_never_ran_is_matched_by_the_next_run() {
 
     assert_eq!(findings_of(&pool, &artefact).await, vec!["GHSA-1"]);
 }
+
+#[tokio::test]
+async fn an_advisory_recorded_into_a_set_after_its_delta_ran_is_matched_by_the_next_run() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (artefact, corpus) = holding(&package);
+    let set = committed(
+        &pool,
+        &unique("feed"),
+        &[advisory(
+            "GHSA-0",
+            &unique("pkg"),
+            "1.0.1",
+            "2026-12-01T00:00:00Z",
+        )],
+    )
+    .await;
+    rematched(&pool, &corpus).await;
+    PostgresAdvisorySets::new(pool.clone())
+        .record(
+            set,
+            &feed,
+            &[advisory(
+                "GHSA-LATE",
+                &package,
+                "1.0.1",
+                "2026-12-01T00:00:00Z",
+            )],
+        )
+        .await
+        .expect("a sync that opened the set before its commit still writes into it");
+
+    rematched(&pool, &corpus).await;
+
+    assert_eq!(findings_of(&pool, &artefact).await, vec!["GHSA-LATE"]);
+}

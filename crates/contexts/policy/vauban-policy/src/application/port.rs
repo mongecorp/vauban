@@ -6,7 +6,9 @@ use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_storage::contract::Digest;
 
 use super::JudgingError;
-use crate::domain::{Denial, DenialRef, Policy, Provenance, Verdict, VerdictKey, Waiver};
+use crate::domain::{
+    Denial, DenialRef, Policy, Provenance, RegisteredWaiver, Verdict, VerdictKey, Waiver,
+};
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
 pub trait VerdictCache: Send + Sync {
@@ -112,6 +114,12 @@ pub trait Waivers: Send + Sync {
         now: OffsetDateTime,
         window: Duration,
     ) -> impl Future<Output = Result<Vec<Waiver>, WaiversError>> + Send;
+}
+
+/// The waiver register as an auditor reads it: every waiver ever granted.
+pub trait WaiverRegister: Send + Sync {
+    /// The ended ones kept with how they ended, newest first.
+    fn register(&self) -> impl Future<Output = Result<Vec<RegisteredWaiver>, WaiversError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -223,3 +231,33 @@ pub struct BecameNonCompliant {
 #[derive(Debug, thiserror::Error)]
 #[error("re-evaluation's record is unavailable: {0}")]
 pub struct ReevaluationsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// Whether a caller may read a repository's waivers, or waive in it, on its authority.
+pub trait WaiverAccess: Send + Sync {
+    fn may_read(
+        &self,
+        caller: &Caller,
+        authority: Uuid,
+    ) -> impl Future<Output = Result<bool, WaiverAccessError>> + Send;
+
+    fn may_waive(
+        &self,
+        caller: &Caller,
+        authority: Uuid,
+    ) -> impl Future<Output = Result<bool, WaiverAccessError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("who may read or waive cannot be decided: {0}")]
+pub struct WaiverAccessError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// The registry's declared repositories, by authority and name: what a waiver is granted in.
+pub trait RepositoryNames: Send + Sync {
+    fn declared(
+        &self,
+    ) -> impl Future<Output = Result<Vec<(Uuid, String)>, RepositoryNamesError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the repositories' names are unavailable: {0}")]
+pub struct RepositoryNamesError(#[source] pub Box<dyn std::error::Error + Send + Sync>);

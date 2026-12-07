@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::time::{Duration, SystemTime};
 
-use vauban_identity_contract::{PrincipalId, Resource};
+use vauban_identity_contract::{Action, PrincipalId, Resource};
 
 use super::{HeldFactorKinds, SignedInPrincipal};
 use crate::domain::{
@@ -478,6 +478,13 @@ pub trait Grants: Send + Sync {
         &self,
         resource: Resource,
     ) -> impl Future<Output = Result<Vec<Grant>, IdentityStoreError>> + Send;
+
+    /// The repositories on which any of `holders` is granted `action`.
+    fn repositories_granted(
+        &self,
+        holders: &[PrincipalId],
+        action: Action,
+    ) -> impl Future<Output = Result<Vec<uuid::Uuid>, IdentityStoreError>> + Send;
 }
 
 /// Every password check is in use; the caller may try again shortly.

@@ -10,6 +10,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use tokio::signal::unix::{SignalKind, signal};
+use vauban_api::{Affordance, ApiHome, HomeAffordances};
 use vauban_composition::contract::{COMPONENTS_EXTRACTED, COMPOSITION_RECORDED};
 use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
 use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
@@ -56,18 +57,21 @@ use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings,
 };
 use vauban_outbox::Worker;
+use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
 use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, PullEnforcement, ReleasedArtefact, expiring_waivers,
     lapse_waivers, reevaluate_released,
 };
 use vauban_policy::infrastructure::http::{
-    self as policy_http, AdvisorySetChangesApi, DenialsApi, advisory_set_changes_router,
-    denials_router,
+    self as policy_http, AdvisorySetChangesApi, DenialsApi, WaiversApi,
+    advisory_set_changes_router, denials_router, waivers_router,
 };
 use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresPolicies, PostgresReevaluations, PostgresVerdictCache, PostgresWaivers,
 };
-use vauban_policy::infrastructure::{AuthorisedDenialAccess, NothingVerified};
+use vauban_policy::infrastructure::{
+    AuthorisedDenialAccess, AuthorisedWaiverAccess, NothingVerified,
+};
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
 use vauban_registry::application::{ReferrerAttachment, apply_retention, declare_repositories};
@@ -526,6 +530,7 @@ async fn serve(
     identity: IdentitySettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut app: Router = vauban_api::router(contexts_openapi());
+    let mut home = ApiHome::default();
     if registry.oci_enabled && registry.durable.database_url.is_none() {
         return Err(required(None, "DATABASE_URL").unwrap_err().into());
     }
@@ -534,11 +539,14 @@ async fn serve(
         let pool = registry.durable.pool().await?;
         let audit_url = registry.audit_database_url.as_deref();
         app = app.merge(lineage(pool.clone(), identity.lifetime.lifetime()));
-        app = app.merge(web_session(pool, identity, audit_url).await?);
+        let (session_routes, served) = web_session(pool, identity, audit_url).await?;
+        app = app.merge(session_routes);
+        home.affordances = served;
         if registry.oci_enabled {
             app = app.merge(oci_registry(registry, proxies).await?);
         }
     }
+    app = app.merge(vauban_api::home_router(home));
 
     let listener = tokio::net::TcpListener::bind(listen).await?;
     let stopping = termination();
@@ -546,7 +554,7 @@ async fn serve(
 
     axum::serve(
         listener,
-        vauban_api::request_spans(app).into_make_service_with_connect_info::<SocketAddr>(),
+        vauban_api::assembled(app).into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(stopping)
     .await?;
@@ -850,7 +858,7 @@ async fn web_session(
     pool: PgPool,
     settings: IdentitySettings,
     audit_url: Option<&str>,
-) -> Result<Router, Box<dyn std::error::Error>> {
+) -> Result<(Router, HomeAffordances), Box<dyn std::error::Error>> {
     let principals = PostgresPrincipals::new(pool.clone());
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     let passwords = Argon2Passwords::new(cores);
@@ -898,7 +906,7 @@ async fn web_session(
             "vauban serve: tokens, invitations, sign-up, second factors, their policy and their \
              reset, and the identity provider are off until VAUBAN_AUDIT_DATABASE_URL is set"
         );
-        return Ok(session::router(session_api));
+        return Ok((session::router(session_api), HomeAffordances::default()));
     };
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(url).await?);
     let authorisation = || {
@@ -1056,7 +1064,7 @@ async fn web_session(
         passwords,
         PostgresSignInThrottle::new(pool.clone()),
         authorisation(),
-        audit,
+        audit.clone(),
         settings.trusted_proxies,
     )
     .checking_breaches(corpus());
@@ -1082,10 +1090,22 @@ async fn web_session(
             PostgresDenials::new(pool.clone()),
             AuthorisedDenialAccess::new(authorisation()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
+        .merge(waivers_router(WaiversApi::new(
+            PostgresWaivers::new(pool.clone()),
+            AuthorisedWaiverAccess::new(authorisation()),
+            DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+            PostgresFindings::new(pool.clone()),
+            authorisation(),
+            audit,
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )));
+    let served = HomeAffordances {
+        waivers: Some(Affordance::get(policy_http::WAIVERS)),
+    };
     Ok(match provider_sign_in {
-        Some(api) => routes.merge(session::provider_sign_in_router(api)),
-        None => routes,
+        Some(api) => (routes.merge(session::provider_sign_in_router(api)), served),
+        None => (routes, served),
     })
 }
 
@@ -1114,6 +1134,20 @@ impl RepositoryDirectory for DeclaredRepositories {
 
     async fn declared(&self) -> Result<Vec<(uuid::Uuid, String)>, IdentityStoreError> {
         let declared = self.0.declared().await.map_err(directory_error)?;
+        Ok(declared
+            .into_iter()
+            .map(|(id, name)| (id.as_uuid(), name.to_string()))
+            .collect())
+    }
+}
+
+impl RepositoryNames for DeclaredRepositories {
+    async fn declared(&self) -> Result<Vec<(uuid::Uuid, String)>, RepositoryNamesError> {
+        let declared = self
+            .0
+            .declared()
+            .await
+            .map_err(|error| RepositoryNamesError(Box::new(error)))?;
         Ok(declared
             .into_iter()
             .map(|(id, name)| (id.as_uuid(), name.to_string()))
