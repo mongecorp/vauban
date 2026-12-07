@@ -265,6 +265,31 @@ describe('Waivers', () => {
     );
   });
 
+  it('fills the grant form with the finding a denial handed over', async () => {
+    history.replaceState(
+      {
+        prefill: {
+          advisory: 'CVE-2026-4321',
+          scope: { kind: 'finding', artefact: ARTEFACT, component: OPENSSL },
+          repository: 'team-b/web',
+        },
+      },
+      '',
+    );
+    const fixture = await opened();
+    history.replaceState(null, '');
+    type('Justification (required)', 'Not reachable');
+    fixture.detectChanges();
+
+    const asked = await reviewed(fixture);
+
+    expect(asked).toEqual({
+      advisory: 'CVE-2026-4321',
+      scope: { kind: 'finding', artefact: ARTEFACT, component: OPENSSL },
+      repository: 'team-b/web',
+    });
+  });
+
   it('revokes a waiver as offered', async () => {
     const fixture = await opened();
 

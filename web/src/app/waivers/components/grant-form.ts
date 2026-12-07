@@ -10,6 +10,7 @@ import { WaiverRegister } from '../waiver-register.service';
 type Affordance = components['schemas']['Affordance'];
 type ConsiderWaiver = components['schemas']['ConsiderWaiver'];
 type Problem = components['schemas']['Problem'];
+type WaiverPrefill = components['schemas']['WaiverPrefill'];
 
 /** How far a waiver reaches: the one finding by default, or every finding in the artefact. */
 type Breadth = 'finding' | 'artefact';
@@ -157,12 +158,15 @@ export class GrantForm {
   protected readonly isGranting = signal(false);
   protected readonly refusal = signal<Problem | undefined>(undefined);
 
+  /** The finding a denial handed over when it opened this screen, if one did. */
+  private readonly handedOver = handedOverFinding(history.state);
+
   public readonly grantForm = form(
     signal({
-      repository: '',
-      advisory: '',
-      artefact: '',
-      component: '',
+      repository: this.handedOver?.repository ?? '',
+      advisory: this.handedOver?.advisory ?? '',
+      artefact: this.handedOver?.artefact ?? '',
+      component: this.handedOver?.component ?? '',
       justification: '',
       expiresOn: daysFromToday(DAYS_BEFORE_EXPIRY),
     }),
@@ -237,4 +241,20 @@ function daysFromToday(days: number): string {
   const day = new Date();
   day.setUTCDate(day.getUTCDate() + days);
   return day.toISOString().slice(0, 10);
+}
+
+/** The finding of the prefill a denial's `waive` link carried, from the navigation's state. */
+function handedOverFinding(
+  state: unknown,
+): { repository: string; advisory: string; artefact: string; component: string } | undefined {
+  const prefill = (state as { prefill?: WaiverPrefill } | null)?.prefill;
+  if (prefill?.scope.kind !== 'finding') {
+    return undefined;
+  }
+  return {
+    repository: prefill.repository,
+    advisory: prefill.advisory,
+    artefact: prefill.scope.artefact,
+    component: prefill.scope.component,
+  };
 }
