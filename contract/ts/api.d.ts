@@ -264,7 +264,7 @@ export interface paths {
             cookie?: never;
         };
         /** How the platform is working today, for the caller. */
-        get: operations["read"];
+        get: operations["read_overview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2699,7 +2699,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    read_overview: {
         parameters: {
             query?: never;
             header?: never;
