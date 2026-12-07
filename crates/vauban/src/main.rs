@@ -96,6 +96,9 @@ const INTEL: &str = "intel";
 const BACKLOG_PERIOD: Duration = Duration::from_secs(10);
 const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
 
+#[cfg(test)]
+mod outbound;
+
 #[derive(clap::Parser)]
 #[command(name = "vauban", version)]
 enum Cmd {
