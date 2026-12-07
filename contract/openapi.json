@@ -975,6 +975,47 @@
         }
       }
     },
+    "/api/overview": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "How the platform is working today, for the caller.",
+        "operationId": "read",
+        "responses": {
+          "200": {
+            "description": "How the platform is working today",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The overview cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/principals": {
       "get": {
         "tags": [
@@ -5202,6 +5243,17 @@
               }
             ]
           },
+          "overview": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "How the platform is working today."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "principals": {
             "oneOf": [
               {
@@ -5499,6 +5551,98 @@
           "setting": {
             "type": "string",
             "example": "DATABASE_URL"
+          }
+        }
+      },
+      "OverviewChanges": {
+        "type": "object",
+        "description": "What changed since yesterday, and the waivers lapsing within their notice.",
+        "required": [
+          "ingested",
+          "compositionUndetermined",
+          "waiversExpiring"
+        ],
+        "properties": {
+          "compositionUndetermined": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "ingested": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "waiversExpiring": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "OverviewHealth": {
+        "type": "object",
+        "required": [
+          "feed",
+          "outbox"
+        ],
+        "properties": {
+          "feed": {
+            "$ref": "#/components/schemas/OverviewSignal"
+          },
+          "outbox": {
+            "$ref": "#/components/schemas/OverviewSignal"
+          }
+        }
+      },
+      "OverviewSignal": {
+        "type": "object",
+        "description": "A correctness signal against the threshold it is alerted at.",
+        "required": [
+          "thresholdSeconds",
+          "isBreaching"
+        ],
+        "properties": {
+          "ageSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Null where there is nothing to measure yet, such as a feed that never synced.",
+            "example": 840,
+            "minimum": 0
+          },
+          "isBreaching": {
+            "type": "boolean"
+          },
+          "thresholdSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "example": 86400,
+            "minimum": 0
+          }
+        }
+      },
+      "OverviewView": {
+        "type": "object",
+        "description": "How the platform is working today: the health strip, and what changed to an install\nadministrator.",
+        "required": [
+          "health"
+        ],
+        "properties": {
+          "health": {
+            "$ref": "#/components/schemas/OverviewHealth"
+          },
+          "sinceYesterday": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OverviewChanges"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

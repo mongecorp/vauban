@@ -14,12 +14,17 @@ use vauban_telemetry::Sample;
 mod frame;
 mod getting_started;
 mod outbound_destinations;
+mod overview;
 
 pub use frame::{
     Attention, FRAME, FrameMode, FrameState, FrameStateUnavailable, FrameView, GettingStarted,
     GettingStartedSteps, frame_router,
 };
 pub use getting_started::{GETTING_STARTED, GettingStartedView, getting_started_router};
+pub use overview::{
+    CHANGES_WINDOW, OVERVIEW, OverviewState, OverviewStateUnavailable, OverviewView,
+    PlatformChanges, PlatformHealth, overview_router,
+};
 
 pub use outbound_destinations::{
     AdministrationUndecidable, AuthorisedAdministration, InstallAdministration,
@@ -28,7 +33,7 @@ pub use outbound_destinations::{
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(home, frame::read, getting_started::read, outbound_destinations::read),
+    paths(home, frame::read, getting_started::read, outbound_destinations::read, overview::read),
     info(
         title = "Vauban",
         description = "Supply chain and registry. OCI, npm and Maven, with policy enforced \
@@ -121,6 +126,9 @@ pub struct HomeAffordances {
     /// Every setting naming a destination Vauban connects to, and where each leads.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outbound_destinations: Option<Affordance>,
+    /// How the platform is working today.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overview: Option<Affordance>,
     /// The install's principals, a page at a time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub principals: Option<Affordance>,
