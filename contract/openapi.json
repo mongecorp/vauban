@@ -511,7 +511,7 @@
           "operations"
         ],
         "summary": "Each Get started step, done once the install's state shows it; only an install administrator\nmay read them.",
-        "operationId": "read",
+        "operationId": "read_getting_started",
         "responses": {
           "200": {
             "description": "Each Get started step",

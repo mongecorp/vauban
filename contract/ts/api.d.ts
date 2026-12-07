@@ -138,7 +138,7 @@ export interface paths {
          * Each Get started step, done once the install's state shows it; only an install administrator
          *     may read them.
          */
-        get: operations["read"];
+        get: operations["read_getting_started"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2262,7 +2262,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    read_getting_started: {
         parameters: {
             query?: never;
             header?: never;

@@ -39,6 +39,7 @@ pub(crate) struct GettingStartedApi<F, S, A> {
 #[utoipa::path(
     get,
     path = GETTING_STARTED,
+    operation_id = "read_getting_started",
     tag = "operations",
     responses(
         (status = 200, description = "Each Get started step", body = GettingStartedView),
