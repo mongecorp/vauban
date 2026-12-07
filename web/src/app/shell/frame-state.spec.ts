@@ -1,9 +1,14 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { DOCUMENT } from '@angular/core';
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { FrameState } from './frame-state';
+
+@Component({ template: '' })
+class Screen {}
 
 const FRAME = { method: 'GET', href: '/api/frame' };
 
@@ -21,7 +26,12 @@ describe('FrameState', () => {
 
   async function served(affordances: object) {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), FrameState],
+      providers: [
+        provideRouter([{ path: '**', component: Screen }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        FrameState,
+      ],
     });
     server = TestBed.inject(HttpTestingController);
     const loading = TestBed.inject(ApiHome).load();
@@ -113,5 +123,52 @@ describe('FrameState', () => {
 
     server.expectNone(FRAME.href);
     expect(frame.view()).toBeUndefined();
+  });
+
+  async function landedOn(url: string) {
+    await TestBed.inject(Router).navigateByUrl(url);
+  }
+
+  it('takes a landing on the overview to Get started while it is incomplete', async () => {
+    await served({ frame: FRAME });
+    await landedOn('/supply');
+
+    frame.start();
+    await answered();
+
+    expect(TestBed.inject(Router).url).toBe('/supply/start');
+  });
+
+  it('leaves the overview alone once Get started is complete', async () => {
+    await served({ frame: FRAME });
+    await landedOn('/supply');
+
+    frame.start();
+    await answered({ ...NEEDING_ATTENTION, gettingStarted: undefined });
+
+    expect(TestBed.inject(Router).url).toBe('/supply');
+  });
+
+  it('leaves any other screen alone', async () => {
+    await served({ frame: FRAME });
+    await landedOn('/supply/findings');
+
+    frame.start();
+    await answered();
+
+    expect(TestBed.inject(Router).url).toBe('/supply/findings');
+  });
+
+  it('takes only the landing to Get started, not a later return to the overview', async () => {
+    await served({ frame: FRAME });
+    await landedOn('/supply/findings');
+    frame.start();
+    await answered();
+
+    await landedOn('/supply');
+    await vi.advanceTimersByTimeAsync(30_000);
+    await answered();
+
+    expect(TestBed.inject(Router).url).toBe('/supply');
   });
 });
