@@ -190,11 +190,58 @@ curl -sf -o /dev/null -H "authorization: Bearer $bearer" -H "content-type: appli
   --data-binary "@$blob" "$base/v2/airgap/local/blobs/uploads/?digest=$digest"
 curl -sf -o "$traces/pulled" -H "authorization: Bearer $bearer" "$base/v2/airgap/local/blobs/$digest"
 cmp -s "$blob" "$traces/pulled" || { echo "FAIL: the blob did not come back as pushed" >&2; exit 1; }
+
+# An image, pushed and pulled back by tag: a layer holding a package database, so work has a
+# composition to record.
+push_blob() {
+  local file=$1 digest
+  digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+  curl -sf -o /dev/null -H "authorization: Bearer $bearer" -H "content-type: application/octet-stream" \
+    --data-binary "@$file" "$base/v2/airgap/local/blobs/uploads/?digest=$digest"
+  echo "$digest"
+}
+mkdir -p "$traces/rootfs/var/lib/dpkg"
+printf 'Package: zlib1g\nStatus: install ok installed\nVersion: 1.3\nArchitecture: amd64\n' \
+  >"$traces/rootfs/var/lib/dpkg/status"
+tar -C "$traces/rootfs" -cf "$traces/layer" var
+printf '{"architecture":"amd64","os":"linux","rootfs":{"type":"layers","diff_ids":["sha256:%s"]}}' \
+  "$(sha256sum "$traces/layer" | cut -d' ' -f1)" >"$traces/config"
+layer_digest=$(push_blob "$traces/layer")
+config_digest=$(push_blob "$traces/config")
+jq -cn --arg config "$config_digest" --argjson config_size "$(stat -c %s "$traces/config")" \
+  --arg layer "$layer_digest" --argjson layer_size "$(stat -c %s "$traces/layer")" '{
+    schemaVersion: 2, mediaType: "application/vnd.oci.image.manifest.v1+json",
+    config: {mediaType: "application/vnd.oci.image.config.v1+json", digest: $config, size: $config_size},
+    layers: [{mediaType: "application/vnd.oci.image.layer.v1.tar", digest: $layer, size: $layer_size}]
+  }' >"$traces/manifest"
+image="sha256:$(sha256sum "$traces/manifest" | cut -d' ' -f1)"
+curl -sf -o /dev/null -X PUT -H "authorization: Bearer $bearer" \
+  -H "content-type: application/vnd.oci.image.manifest.v1+json" \
+  --data-binary "@$traces/manifest" "$base/v2/airgap/local/manifests/airgap"
+pulled_image=$(curl -sf -D - -o /dev/null -H "authorization: Bearer $bearer" \
+  -H "accept: application/vnd.oci.image.manifest.v1+json" "$base/v2/airgap/local/manifests/airgap" |
+  sed -n 's/^docker-content-digest: \(.*\)\r$/\1/Ip')
+[[ $pulled_image == "$image" ]] || { echo "FAIL: the image came back as '$pulled_image', not $image" >&2; exit 1; }
 stop_serving
 check serve
 
-traced work timeout --signal=TERM 5 ./target/debug/vauban work --listen "127.0.0.1:${WORK_PORT}" >/dev/null || true
+# Work drains the deliveries the suites before left, oldest first, then records the image.
+composition_of() { psql "$DATABASE_URL" -Atc "SELECT quality FROM artefact_composition WHERE artefact_digest = '$1'"; }
+strace -f -qq -yy -e trace=connect -o "$traces/work" \
+  ./target/debug/vauban work --listen "127.0.0.1:${WORK_PORT}" >/dev/null &
+working=$!
+started=$SECONDS
+until [[ -n $(composition_of "$image") ]] || ((SECONDS - started > 300)); do sleep 1; done
+echo "  work reached the image after $((SECONDS - started)) s"
+pkill -TERM -P "$working" 2>/dev/null || true
+wait "$working" 2>/dev/null || true
 check work
+recorded=$(composition_of "$image")
+if [[ -n $recorded ]]; then
+  echo "  work recorded the pushed image's composition ($recorded) with egress traced"
+else
+  echo "FAIL: work recorded no composition for the pushed image $image" >&2; failures=$((failures + 1))
+fi
 
 traced maintain ./target/debug/vauban maintain >/dev/null
 check maintain

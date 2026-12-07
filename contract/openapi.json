@@ -3759,6 +3759,42 @@
           }
         }
       },
+      "DenialCurrentOutcomeView": {
+        "type": "string",
+        "enum": [
+          "compliant",
+          "non-compliant",
+          "unevaluable"
+        ]
+      },
+      "DenialCurrentVerdictView": {
+        "type": "object",
+        "description": "The artefact's verdict in the same repository as it stands now.",
+        "required": [
+          "verdict",
+          "advisorySet"
+        ],
+        "properties": {
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "denial": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The refusal now in force, when the verdict refuses again."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/DenialCurrentOutcomeView"
+          }
+        }
+      },
       "DenialLinks": {
         "type": "object",
         "required": [
@@ -3769,6 +3805,57 @@
             "$ref": "#/components/schemas/Affordance"
           }
         }
+      },
+      "DenialStandingView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "stands"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "current",
+              "state"
+            ],
+            "properties": {
+              "current": {
+                "$ref": "#/components/schemas/DenialCurrentVerdictView"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "superseded"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unknown"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Whether the refusal still stands, or the artefact's verdict has since changed.\n`unknown`: no verdict is cached for the artefact now."
       },
       "DenialView": {
         "type": "object",
@@ -3788,11 +3875,33 @@
             ],
             "description": "Absent for a rule judging no advisory."
           },
+          "advisorySet": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The advisory set it was judged against."
+          },
+          "artefact": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The artefact's digest."
+          },
           "component": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "fixedVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version that fixes the finding, as known when it was judged."
           },
           "links": {
             "$ref": "#/components/schemas/DenialLinks"
@@ -3807,6 +3916,13 @@
             "type": "string",
             "example": "dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6"
           },
+          "repository": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The repository it was judged for. Absent, like what follows, for a denial kept before it\nwas recorded."
+          },
           "rule": {
             "type": "string",
             "example": "no-critical"
@@ -3817,6 +3933,23 @@
           "ruleModifiedAt": {
             "type": "string",
             "description": "RFC 3339."
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "critical"
+          },
+          "standing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DenialStandingView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

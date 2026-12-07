@@ -114,6 +114,24 @@ pub struct Oci<R, M, S, T, G, E = Unenforced> {
     trail: T,
     access: G,
     enforcement: E,
+    /// Where people reach Vauban, under which a refusal's denial has its page.
+    public_url: Option<String>,
+}
+
+impl<R, M, S, T, G, E> Oci<R, M, S, T, G, E> {
+    /// The same protocol, printing each refusal's address under `public_url`.
+    pub fn addressing_denials_at(self, public_url: &str) -> Self {
+        Self {
+            public_url: Some(public_url.trim_end_matches('/').to_owned()),
+            ..self
+        }
+    }
+
+    /// The page of the denial under `reference`, where people reach Vauban.
+    fn denial_address(&self, reference: &str) -> Option<String> {
+        let public_url = self.public_url.as_ref()?;
+        Some(format!("{public_url}/supply/denials/{reference}"))
+    }
 }
 
 impl<R, M, S, T, G> Oci<R, M, S, T, G> {
@@ -133,6 +151,7 @@ impl<R, M, S, T, G> Oci<R, M, S, T, G> {
             trail,
             access,
             enforcement: Unenforced,
+            public_url: None,
         }
     }
 
@@ -146,6 +165,7 @@ impl<R, M, S, T, G> Oci<R, M, S, T, G> {
             trail: self.trail,
             access: self.access,
             enforcement,
+            public_url: self.public_url,
         }
     }
 }
