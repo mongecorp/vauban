@@ -22,6 +22,13 @@ pub trait ArtefactCompositions: Send + Sync {
     ) -> impl Future<Output = Result<i64, ReadModelError>> + Send;
 }
 
+/// Composition's part in how far an install has come: whether any artefact's composition is
+/// recorded, as Get started ticks "review its composition".
+pub trait CompositionProgress: Send + Sync {
+    fn has_recorded_composition(&self)
+    -> impl Future<Output = Result<bool, ReadModelError>> + Send;
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("the composition read model is unavailable: {0}")]
 pub struct ReadModelError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
