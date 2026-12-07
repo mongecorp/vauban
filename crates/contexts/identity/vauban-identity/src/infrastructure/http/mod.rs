@@ -25,7 +25,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{delete, get, post, put};
 use utoipa::OpenApi;
-use vauban_identity_contract::{Audit, Authorisation};
+use vauban_identity_contract::{Audit, Authorisation, Reach};
 
 pub use client_address::{InvalidTrustedProxy, TrustedProxies};
 pub use invitations::{
@@ -782,7 +782,7 @@ where
     S: Sessions + 'static,
     P: Principals + 'static,
     K: Tokens + 'static,
-    Z: Authorisation + 'static,
+    Z: Authorisation + Reach + 'static,
     A: Audit + 'static,
     D: RepositoryDirectory + 'static,
 {
