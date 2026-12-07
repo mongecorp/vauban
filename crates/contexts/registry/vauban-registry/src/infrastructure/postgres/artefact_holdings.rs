@@ -1,9 +1,12 @@
 //! Which repositories hold an artefact, read from their manifests.
 
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
-use crate::contract::{ArtefactHoldings, Holding, HoldingsError};
+use crate::contract::{
+    ArtefactHoldings, Holding, HoldingsError, IngestActivity, IngestActivityUnavailable,
+};
 
 pub struct PostgresArtefactHoldings {
     pool: PgPool,
@@ -45,5 +48,21 @@ impl ArtefactHoldings for PostgresArtefactHoldings {
                 })
             })
             .collect()
+    }
+}
+
+impl IngestActivity for PostgresArtefactHoldings {
+    async fn artefacts_ingested_since(
+        &self,
+        since: OffsetDateTime,
+    ) -> Result<u64, IngestActivityUnavailable> {
+        let ingested = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "ingested!" FROM artefact WHERE created_at >= $1"#,
+            since,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| IngestActivityUnavailable(Box::new(error)))?;
+        Ok(u64::try_from(ingested).expect("a count is never negative"))
     }
 }
