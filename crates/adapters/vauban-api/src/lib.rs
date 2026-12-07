@@ -12,6 +12,7 @@ use vauban_telemetry::Sample;
 
 #[derive(OpenApi)]
 #[openapi(
+    paths(home),
     info(
         title = "Vauban",
         description = "Supply chain and registry. OCI, npm and Maven, with policy enforced \
@@ -25,6 +26,41 @@ use vauban_telemetry::Sample;
 struct ApiDoc;
 
 type Document = Bytes;
+
+const HOME_PATH: &str = "/api";
+
+/// A transition the server offers: the request that takes it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Affordance {
+    #[schema(example = "DELETE")]
+    pub method: &'static str,
+    #[schema(example = "/api/session")]
+    pub href: String,
+}
+
+impl Affordance {
+    pub fn get(href: impl Into<String>) -> Self {
+        Self {
+            method: "GET",
+            href: href.into(),
+        }
+    }
+}
+
+/// What this install serves under `/api`, the same for every caller: the entry to Vauban's own
+/// APIs, so a client never builds a URL (D-49).
+#[derive(Debug, Clone, Default, Serialize, ToSchema)]
+pub struct ApiHome {
+    pub affordances: HomeAffordances,
+}
+
+/// One entry per resource this install serves; absent where it serves none.
+#[derive(Debug, Clone, Default, Serialize, ToSchema)]
+pub struct HomeAffordances {
+    /// The waiver register.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waivers: Option<Affordance>,
+}
 
 const REFERENCE_PATH: &str = "/api/reference";
 const DOCUMENT_PATH: &str = "/api/openapi.json";
@@ -50,6 +86,24 @@ async fn health() -> Json<Health> {
         status: "ok",
         version: env!("CARGO_PKG_VERSION"),
     })
+}
+
+/// The entry to Vauban's own APIs.
+#[utoipa::path(
+    get,
+    path = HOME_PATH,
+    tag = "operations",
+    responses((status = 200, description = "What this install serves", body = ApiHome))
+)]
+async fn home(State(home): State<ApiHome>) -> Json<ApiHome> {
+    Json(home)
+}
+
+/// The home route, answering what the composition root says this install serves.
+pub fn home_router(served: ApiHome) -> Router {
+    Router::new()
+        .route(HOME_PATH, axum::routing::get(home))
+        .with_state(served)
 }
 
 /// The OpenAPI document.
