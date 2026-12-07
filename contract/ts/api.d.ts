@@ -887,15 +887,28 @@ export interface components {
         ApiHome: {
             affordances: components["schemas"]["HomeAffordances"];
         };
+        /** @description A page of the audit record, newest first. */
+        AuditRecordPageView: {
+            /** @description Every record these filters select, as CSV. */
+            export: components["schemas"]["Affordance"];
+            next?: components["schemas"]["Affordance"] | null;
+            records: components["schemas"]["AuditRecordView"][];
+        };
+        /** @description A reference, and the name it carries now; no name when nothing is named by it any more. */
+        AuditRecordReference: {
+            /** Format: uuid */
+            id: string;
+            name?: string | null;
+        };
         /** @description One record: references with the names they carry now, and enumerated codes. */
         AuditRecordView: {
             /** @example write */
             action: string;
-            actor: components["schemas"]["NamedReference"];
+            actor: components["schemas"]["AuditRecordReference"];
             artefact?: string | null;
-            authority: components["schemas"]["NamedReference"];
+            authority: components["schemas"]["AuditRecordReference"];
             decisionReference?: string | null;
-            delegation: components["schemas"]["NamedReference"][];
+            delegation: components["schemas"]["AuditRecordReference"][];
             /**
              * @description What happened, from an enumerated set.
              * @example manifest_deleted
@@ -905,20 +918,13 @@ export interface components {
             id: string;
             /** @example permitted */
             outcome: string;
-            principal?: components["schemas"]["NamedReference"] | null;
+            principal?: components["schemas"]["AuditRecordReference"] | null;
             /** @description RFC 3339. */
             recordedAt: string;
-            repository?: components["schemas"]["NamedReference"] | null;
-            token?: components["schemas"]["NamedReference"] | null;
+            repository?: components["schemas"]["AuditRecordReference"] | null;
+            token?: components["schemas"]["AuditRecordReference"] | null;
             /** Format: uuid */
             waiver?: string | null;
-        };
-        /** @description A page of the audit record, newest first. */
-        AuditView: {
-            /** @description Every record these filters select, as CSV. */
-            export: components["schemas"]["Affordance"];
-            next?: components["schemas"]["Affordance"] | null;
-            records: components["schemas"]["AuditRecordView"][];
         };
         /** @description Why a change to the caller's second factors was refused. */
         ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
@@ -1075,12 +1081,6 @@ export interface components {
         MintedTokenView: {
             secret: string;
             token: components["schemas"]["TokenView"];
-        };
-        /** @description A reference, and the name it carries now; no name when nothing is named by it any more. */
-        NamedReference: {
-            /** Format: uuid */
-            id: string;
-            name?: string | null;
         };
         /** @description What a request without a live session is told: to sign in, or to finish signing in. */
         NoSessionView: components["schemas"]["SignedOutView"] | components["schemas"]["SecondFactorDueView"] | components["schemas"]["SecondFactorEnrolmentDueView"];
@@ -1508,7 +1508,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AuditView"];
+                    "application/json": components["schemas"]["AuditRecordPageView"];
                 };
             };
             /** @description A moment that is not RFC 3339, or not a page this answered */

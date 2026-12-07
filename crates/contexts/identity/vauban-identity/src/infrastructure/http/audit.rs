@@ -50,7 +50,7 @@ pub struct AuditFilters {
 
 /// A page of the audit record, newest first.
 #[derive(Serialize, ToSchema)]
-pub struct AuditView {
+pub struct AuditRecordPageView {
     pub records: Vec<AuditRecordView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<Affordance>,
@@ -65,12 +65,12 @@ pub struct AuditRecordView {
     pub id: uuid::Uuid,
     /// RFC 3339.
     pub recorded_at: String,
-    pub actor: NamedReference,
-    pub authority: NamedReference,
-    pub delegation: Vec<NamedReference>,
+    pub actor: AuditRecordReference,
+    pub authority: AuditRecordReference,
+    pub delegation: Vec<AuditRecordReference>,
     /// The Vauban token the action was taken through, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub token: Option<NamedReference>,
+    pub token: Option<AuditRecordReference>,
     #[schema(example = "write")]
     pub action: String,
     /// What happened, from an enumerated set.
@@ -79,11 +79,11 @@ pub struct AuditRecordView {
     #[schema(example = "permitted")]
     pub outcome: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub repository: Option<NamedReference>,
+    pub repository: Option<AuditRecordReference>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artefact: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub principal: Option<NamedReference>,
+    pub principal: Option<AuditRecordReference>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiver: Option<uuid::Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -92,7 +92,7 @@ pub struct AuditRecordView {
 
 /// A reference, and the name it carries now; no name when nothing is named by it any more.
 #[derive(Serialize, ToSchema)]
-pub struct NamedReference {
+pub struct AuditRecordReference {
     pub id: uuid::Uuid,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -227,8 +227,8 @@ fn place_of(cursor: &str) -> Result<RecordPlace, Problem> {
     Ok(RecordPlace { recorded_at, id })
 }
 
-fn reference(id: uuid::Uuid, name: Option<String>) -> NamedReference {
-    NamedReference { id, name }
+fn reference(id: uuid::Uuid, name: Option<String>) -> AuditRecordReference {
+    AuditRecordReference { id, name }
 }
 
 fn record_view(named: NamedRecord) -> AuditRecordView {
@@ -259,9 +259,9 @@ fn record_view(named: NamedRecord) -> AuditRecordView {
     }
 }
 
-fn view(filters: &AuditFilters, page: AuditPage) -> AuditView {
+fn view(filters: &AuditFilters, page: AuditPage) -> AuditRecordPageView {
     let parameters = filter_string(filters);
-    AuditView {
+    AuditRecordPageView {
         next: page.next.map(|place| {
             let mut continued = parameters.clone();
             continued.push(format!("after={}", cursor_of(place)));
@@ -279,7 +279,7 @@ fn view(filters: &AuditFilters, page: AuditPage) -> AuditView {
     tag = "audit",
     params(AuditFilters),
     responses(
-        (status = 200, description = "A page of the records the filters select, newest first", body = AuditView),
+        (status = 200, description = "A page of the records the filters select, newest first", body = AuditRecordPageView),
         (status = 400, description = "A moment that is not RFC 3339, or not a page this answered", body = Problem,
          content_type = "application/problem+json"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
@@ -328,7 +328,7 @@ fn csv_field(value: &str) -> String {
 }
 
 /// A reference as the screen shows it: its name, or its id when nothing is named by it.
-fn shown(reference: &NamedReference) -> String {
+fn shown(reference: &AuditRecordReference) -> String {
     reference
         .name
         .clone()

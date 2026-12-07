@@ -134,7 +134,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuditView"
+                  "$ref": "#/components/schemas/AuditRecordPageView"
                 }
               }
             }
@@ -3735,106 +3735,7 @@
           }
         }
       },
-      "AuditRecordView": {
-        "type": "object",
-        "description": "One record: references with the names they carry now, and enumerated codes.",
-        "required": [
-          "id",
-          "recordedAt",
-          "actor",
-          "authority",
-          "delegation",
-          "action",
-          "event",
-          "outcome"
-        ],
-        "properties": {
-          "action": {
-            "type": "string",
-            "example": "write"
-          },
-          "actor": {
-            "$ref": "#/components/schemas/NamedReference"
-          },
-          "artefact": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "authority": {
-            "$ref": "#/components/schemas/NamedReference"
-          },
-          "decisionReference": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "delegation": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/NamedReference"
-            }
-          },
-          "event": {
-            "type": "string",
-            "description": "What happened, from an enumerated set.",
-            "example": "manifest_deleted"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "outcome": {
-            "type": "string",
-            "example": "permitted"
-          },
-          "principal": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NamedReference"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "recordedAt": {
-            "type": "string",
-            "description": "RFC 3339."
-          },
-          "repository": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NamedReference"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "token": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NamedReference",
-                "description": "The Vauban token the action was taken through, if any."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "waiver": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          }
-        }
-      },
-      "AuditView": {
+      "AuditRecordPageView": {
         "type": "object",
         "description": "A page of the audit record, newest first.",
         "required": [
@@ -3861,6 +3762,124 @@
             "items": {
               "$ref": "#/components/schemas/AuditRecordView"
             }
+          }
+        }
+      },
+      "AuditRecordReference": {
+        "type": "object",
+        "description": "A reference, and the name it carries now; no name when nothing is named by it any more.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AuditRecordView": {
+        "type": "object",
+        "description": "One record: references with the names they carry now, and enumerated codes.",
+        "required": [
+          "id",
+          "recordedAt",
+          "actor",
+          "authority",
+          "delegation",
+          "action",
+          "event",
+          "outcome"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "example": "write"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/AuditRecordReference"
+          },
+          "artefact": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "authority": {
+            "$ref": "#/components/schemas/AuditRecordReference"
+          },
+          "decisionReference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delegation": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditRecordReference"
+            }
+          },
+          "event": {
+            "type": "string",
+            "description": "What happened, from an enumerated set.",
+            "example": "manifest_deleted"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "type": "string",
+            "example": "permitted"
+          },
+          "principal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AuditRecordReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recordedAt": {
+            "type": "string",
+            "description": "RFC 3339."
+          },
+          "repository": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AuditRecordReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "token": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AuditRecordReference",
+                "description": "The Vauban token the action was taken through, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waiver": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -4308,25 +4327,6 @@
           },
           "token": {
             "$ref": "#/components/schemas/TokenView"
-          }
-        }
-      },
-      "NamedReference": {
-        "type": "object",
-        "description": "A reference, and the name it carries now; no name when nothing is named by it any more.",
-        "required": [
-          "id"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ]
           }
         }
       },
