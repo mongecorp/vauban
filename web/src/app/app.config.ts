@@ -7,6 +7,7 @@ import {
 } from '@angular/core';
 import { provideRouter, TitleStrategy, withComponentInputBinding } from '@angular/router';
 import { routes } from './app.routes';
+import { ApiHome } from '@core/api-home/api-home';
 import { AppTitleStrategy } from '@core/configuration/title-strategy';
 import { endsSessionOnUnauthorized } from '@core/session/session-ended.interceptor';
 import { Session } from '@core/session/session';
@@ -20,5 +21,6 @@ export const appConfig: ApplicationConfig = {
     { provide: TitleStrategy, useClass: AppTitleStrategy },
     provideAppInitializer(() => void inject(Theme)),
     provideAppInitializer(() => inject(Session).load()),
+    provideAppInitializer(() => inject(ApiHome).load()),
   ],
 };

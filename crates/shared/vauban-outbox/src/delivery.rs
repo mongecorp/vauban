@@ -97,14 +97,16 @@ impl Worker {
     }
 
     /// Delivers events until `stopping` completes, backing off while the outbox is unreachable. A
-    /// delivery stopped mid-handler is released, so another worker takes it at once.
+    /// delivery stopped mid-claim or mid-handler is released, so another worker takes it at once.
     pub async fn run_until(&self, stopping: impl Future<Output = ()>) {
         tokio::pin!(stopping);
         let mut backoff = FIRST_BACKOFF;
         loop {
+            let claiming = self.claim_next();
+            tokio::pin!(claiming);
             let next = tokio::select! {
-                () = &mut stopping => return,
-                next = self.claim_next() => next,
+                () = &mut stopping => return self.release_once_claimed(claiming).await,
+                next = &mut claiming => next,
             };
             let pause = match next {
                 Ok(None) => {
@@ -130,6 +132,16 @@ impl Worker {
                 () = &mut stopping => return,
                 () = tokio::time::sleep(pause) => {}
             }
+        }
+    }
+
+    /// Lets a claim already under way finish, then gives back what it claimed.
+    async fn release_once_claimed(
+        &self,
+        claiming: impl Future<Output = Result<Option<Claimed>, OutboxError>>,
+    ) {
+        if let Ok(Some(claimed)) = claiming.await {
+            self.release(&claimed).await;
         }
     }
 
