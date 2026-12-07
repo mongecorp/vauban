@@ -52,6 +52,17 @@ const MINTED = {
   secret: 'vbt_3q2l7Vx9mZJ0aQh8sYw1kR5nT6uE4oPd',
 };
 
+const PROVE_WITH_CODE = { method: 'POST', href: '/offered/session-proof' };
+
+function proofRequired() {
+  return {
+    type: 'urn:vauban:problem:second-factor-proof-required',
+    detail: 'Type the code your authenticator shows now to confirm this change.',
+    status: 403,
+    affordances: { proveWithTotp: PROVE_WITH_CODE },
+  };
+}
+
 const OK = { status: 200, statusText: 'OK' };
 const CREATED = { status: 201, statusText: 'Created' };
 const NO_CONTENT = { status: 204, statusText: 'No Content' };
@@ -233,18 +244,71 @@ describe('GetSetUp', () => {
     await settled(fixture);
     server.expectOne({ method: 'POST', url: MINT.href }).flush(
       {
-        type: 'urn:vauban:problem:second-factor-proof-required',
-        detail: 'Confirm your password to change your credentials.',
-        status: 403,
-        affordances: {},
+        type: 'urn:vauban:problem:token-invalid',
+        detail: 'A token expires within a year, and its scope names declared repositories.',
+        status: 422,
       },
-      FORBIDDEN,
+      { status: 422, statusText: 'Unprocessable Entity' },
     );
     await settled(fixture);
 
     expect(document.querySelector('[role="alert"]')?.textContent).toContain(
-      'Confirm your password to change your credentials.',
+      'A token expires within a year, and its scope names declared repositories.',
     );
     expect(text(fixture)).not.toContain('vbt_');
+  });
+
+  function dialog() {
+    return document.querySelector('[role="dialog"]');
+  }
+
+  async function proven(fixture: ComponentFixture<GetSetUp>) {
+    type('Code from your authenticator app (required)', '654321');
+    control('Confirm')!.click();
+    await settled(fixture);
+    const proof = server.expectOne({ method: 'POST', url: PROVE_WITH_CODE.href });
+    proof.flush(null, NO_CONTENT);
+    await settled(fixture);
+    return proof.request.body;
+  }
+
+  it('asks for a fresh proof when minting needs one, and mints once it is given', async () => {
+    const fixture = await opened();
+    type('Name (required)', 'build-box');
+    control('Create token')!.click();
+    await settled(fixture);
+    server.expectOne({ method: 'POST', url: MINT.href }).flush(proofRequired(), FORBIDDEN);
+    await settled(fixture);
+    expect(dialog()?.textContent).toContain('Prove it is you');
+
+    const proof = await proven(fixture);
+    server.expectOne({ method: 'POST', url: MINT.href }).flush(MINTED, CREATED);
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: TOKENS.href }).flush(tokens(), OK);
+    await settled(fixture);
+
+    expect(proof).toEqual({ code: '654321' });
+    expect(dialog()).toBeNull();
+    expect(text(fixture)).toContain(MINTED.secret);
+  });
+
+  it('asks for a fresh proof when revoking needs one, and revokes once it is given', async () => {
+    const fixture = await opened();
+    control('Revoke jordan-laptop')!.click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'DELETE', url: LAPTOP.affordances.revoke.href })
+      .flush(proofRequired(), FORBIDDEN);
+    await settled(fixture);
+
+    await proven(fixture);
+    server
+      .expectOne({ method: 'DELETE', url: LAPTOP.affordances.revoke.href })
+      .flush(null, NO_CONTENT);
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: TOKENS.href }).flush(tokens(), OK);
+    await settled(fixture);
+
+    expect(dialog()).toBeNull();
   });
 });

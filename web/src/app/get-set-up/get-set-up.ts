@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit } from '@angular/core';
+import { FreshProof } from '@core/fresh-proof/fresh-proof';
+import { FreshProofDialog } from '@shared/fresh-proof-dialog';
 import { Refusal } from '@shared/refusal';
 import { MintForm } from './components/mint-form';
 import { Snippet } from './components/snippet';
@@ -8,8 +10,8 @@ import { OwnTokens } from './own-tokens.service';
 /** Get set up: mint a token, copy the login that uses it, see what it reaches. */
 @Component({
   selector: 'vb-get-set-up',
-  imports: [MintForm, Refusal, Snippet, TokenRow],
-  providers: [OwnTokens],
+  imports: [FreshProofDialog, MintForm, Refusal, Snippet, TokenRow],
+  providers: [FreshProof, OwnTokens],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="flex max-w-3xl flex-col gap-8 p-6">
@@ -74,6 +76,13 @@ import { OwnTokens } from './own-tokens.service';
           </ul>
         </section>
       }
+      <vb-fresh-proof-dialog
+        [asked]="own.proof.asked()"
+        [refusal]="own.proof.refusal()"
+        (code)="own.proof.proveWithCode($event)"
+        (passkey)="own.proof.proveWithPasskey()"
+        (cancelled)="own.proof.cancel()"
+      />
     </section>
   `,
 })

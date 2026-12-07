@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
+import { FreshProof, Send } from '@core/fresh-proof/fresh-proof';
 import { Session } from '@core/session/session';
 import { firstValueFrom } from 'rxjs';
 import { GetSetUpService } from './get-set-up.service';
@@ -26,6 +27,7 @@ const UNAVAILABLE: Problem = {
 export class OwnTokens {
   private readonly server = inject(GetSetUpService);
   private readonly session = inject(Session);
+  readonly proof = inject(FreshProof);
 
   readonly tokens = signal<PersonalTokensView | undefined>(undefined);
   /** The token just minted, with its secret: held here only, never stored or logged. */
@@ -53,7 +55,15 @@ export class OwnTokens {
   }
 
   async mint(offered: Affordance, request: MintToken): Promise<Problem | undefined> {
-    const sent = await this.send<MintedTokenView>(offered, request);
+    const sent = await this.proof.change<MintedTokenView>(
+      this.sender,
+      offered,
+      `To create the token ${request.name}.`,
+      request,
+    );
+    if ('isCancelled' in sent) {
+      return undefined;
+    }
     if ('problem' in sent) {
       return sent.problem;
     }
@@ -67,13 +77,22 @@ export class OwnTokens {
     if (!offered) {
       return undefined;
     }
-    const sent = await this.send<null>(offered);
+    const sent = await this.proof.change<null>(
+      this.sender,
+      offered,
+      `To revoke the token ${token.name}.`,
+    );
+    if ('isCancelled' in sent) {
+      return undefined;
+    }
     if ('problem' in sent) {
       return sent.problem;
     }
     await this.load();
     return undefined;
   }
+
+  private readonly sender: Send = (offered, body) => this.send(offered, body);
 
   private async send<T>(offered: Affordance, body?: object): Promise<Sent<T>> {
     try {
