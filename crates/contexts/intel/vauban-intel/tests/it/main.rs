@@ -9,3 +9,6 @@ mod ordering_properties;
 mod osv_download;
 mod osv_normalisation;
 mod version_ordering;
+
+/// The advisory set is one for the whole install, so every test that opens one takes its turn.
+static THE_ADVISORY_SET: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
