@@ -231,11 +231,14 @@ async fn a_lapsed_waiver_stays_registered_with_when_it_lapsed() {
     );
 }
 
-/// A moment of its own, far past every other test's waivers, so a count around it is this test's.
-fn a_moment_of_its_own() -> OffsetDateTime {
-    let days = i64::from(Uuid::now_v7().as_u128() as u16);
-    datetime!(2100-01-01 00:00 UTC) + Duration::days(days)
+/// A moment of its own, far past every other test's waivers and ten notices from any other
+/// count's, so a count around it is this test's.
+fn a_moment_of_its_own(slot: i32) -> OffsetDateTime {
+    datetime!(2100-01-01 00:00 UTC) + Waiver::NOTICE * (10 * slot)
 }
+
+/// Before every other test's waivers, so lapsing up to it lapses only this test's.
+const LONG_AGO: OffsetDateTime = datetime!(1900-01-01 00:00 UTC);
 
 /// A waiver granted the day before `now`, expiring at `expires_at`.
 fn granted_at_until(now: OffsetDateTime, expires_at: OffsetDateTime) -> Waiver {
@@ -256,8 +259,9 @@ fn granted_at_until(now: OffsetDateTime, expires_at: OffsetDateTime) -> Waiver {
 
 #[tokio::test]
 async fn counts_the_waivers_lapsing_within_the_notice() {
+    let _turn = THE_WAIVER_SET.lock().await;
     let waivers = waivers().await;
-    let now = a_moment_of_its_own();
+    let now = a_moment_of_its_own(1);
     let before = waivers.waivers_expiring(now).await.unwrap();
 
     waivers
@@ -274,8 +278,9 @@ async fn counts_the_waivers_lapsing_within_the_notice() {
 
 #[tokio::test]
 async fn a_waiver_lapsing_exactly_at_the_end_of_the_notice_is_counted() {
+    let _turn = THE_WAIVER_SET.lock().await;
     let waivers = waivers().await;
-    let now = a_moment_of_its_own();
+    let now = a_moment_of_its_own(2);
     let before = waivers.waivers_expiring(now).await.unwrap();
 
     waivers
@@ -288,8 +293,9 @@ async fn a_waiver_lapsing_exactly_at_the_end_of_the_notice_is_counted() {
 
 #[tokio::test]
 async fn a_waiver_expiring_exactly_now_is_not_counted() {
+    let _turn = THE_WAIVER_SET.lock().await;
     let waivers = waivers().await;
-    let now = a_moment_of_its_own();
+    let now = a_moment_of_its_own(3);
     let before = waivers.waivers_expiring(now).await.unwrap();
 
     waivers
@@ -302,13 +308,30 @@ async fn a_waiver_expiring_exactly_now_is_not_counted() {
 
 #[tokio::test]
 async fn a_revoked_waiver_is_not_counted() {
+    let _turn = THE_WAIVER_SET.lock().await;
     let waivers = waivers().await;
-    let now = a_moment_of_its_own();
+    let now = a_moment_of_its_own(4);
     let before = waivers.waivers_expiring(now).await.unwrap();
     let waiver = granted_at_until(now, now + Duration::days(2));
     waivers.keep(&waiver, alice()).await.unwrap();
 
     waivers.revoke(waiver.id, alice(), now).await.unwrap();
+
+    assert_eq!(waivers.waivers_expiring(now).await.unwrap(), before);
+}
+
+#[tokio::test]
+async fn a_lapsed_waiver_is_not_counted() {
+    let _turn = THE_WAIVER_SET.lock().await;
+    let waivers = waivers().await;
+    let now = LONG_AGO;
+    let before = waivers.waivers_expiring(now).await.unwrap();
+    waivers
+        .keep(&granted_at_until(now, now + Duration::days(2)), alice())
+        .await
+        .unwrap();
+
+    waivers.lapse(now + Duration::days(3)).await.unwrap();
 
     assert_eq!(waivers.waivers_expiring(now).await.unwrap(), before);
 }
