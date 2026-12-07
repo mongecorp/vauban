@@ -91,6 +91,7 @@ pub struct Problem {
 #[utoipa::path(
     get,
     path = OUTBOUND_DESTINATIONS,
+    operation_id = "list_outbound_destinations",
     tag = "operations",
     responses(
         (status = 200, description = "Every outbound setting and where it leads", body = OutboundDestinationsView),

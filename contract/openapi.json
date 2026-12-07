@@ -551,7 +551,7 @@
           "operations"
         ],
         "summary": "Every setting naming a destination Vauban connects to, and where each leads; only an install\nadministrator may read them.",
-        "operationId": "read",
+        "operationId": "list_outbound_destinations",
         "responses": {
           "200": {
             "description": "Every outbound setting and where it leads",
