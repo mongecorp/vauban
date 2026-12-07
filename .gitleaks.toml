@@ -1,0 +1,13 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Lockfiles: package names, not secrets"
+paths = ['''(^|/)(Cargo\.lock|pnpm-lock\.yaml)$''']
+
+[[allowlists]]
+description = "Test fixtures"
+regexes = [
+  '''^cm9ib3Q6czNjcmV0$''',
+  '''^vbt_3q2l7Vx9mZJ0aQh8sYw1kR5nT6uE4oPd$''',
+]

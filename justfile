@@ -73,6 +73,10 @@ chart-check:
       --values deploy/chart/lint-values-gateway.yaml
     ./tests/chart/run.sh
 
+# Every commit on every branch scanned for a secret; .gitleaks.toml names the fixtures that look like one.
+secret-check:
+    gitleaks git --log-opts="--all" --redact --no-banner .
+
 # ── the architecture checks ────────────────────────────────────────────
 licence-check:
     cargo deny check licenses advisories bans

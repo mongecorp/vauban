@@ -64,6 +64,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then `web-check` the SPA's |
 | `publish` · `release <tag>` | CI on `main` and on a version tag: `candidates` for this tree, re-tagged with the commit or the version, the chart pushed to GHCR, then all three signed and verified offline. Argo CD rolls out `main`'s |
 | `prune-candidates` | nightly: delete candidate images nobody has pushed to for 14 days |
+| `secret-check` | nightly: every commit on every branch scanned for a secret by gitleaks |
 | `pg-floor` | the oldest PostgreSQL major supported; CI runs the gates against it |
 
 `web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm e2e` — see [web/README.md](./web/README.md).
