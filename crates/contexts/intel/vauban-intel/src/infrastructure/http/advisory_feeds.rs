@@ -82,6 +82,7 @@ pub struct Problem {
 #[utoipa::path(
     get,
     path = ADVISORY_FEEDS,
+    operation_id = "read_advisory_feeds",
     tag = "advisory-feeds",
     responses(
         (status = 200, description = "The feeds and the current advisory set", body = AdvisoryFeedsView),

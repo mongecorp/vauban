@@ -59,6 +59,7 @@ pub struct PrincipalAffordances {
 #[utoipa::path(
     get,
     path = PATH,
+    operation_id = "list_principals",
     tag = "principals",
     params(PrincipalsQuery),
     responses(

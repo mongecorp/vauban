@@ -32,7 +32,7 @@ export interface paths {
          * Which feeds the install syncs and how fresh each is; only an install administrator may read
          *     them.
          */
-        get: operations["read"];
+        get: operations["read_advisory_feeds"];
         put?: never;
         post?: never;
         delete?: never;
@@ -65,7 +65,7 @@ export interface paths {
             cookie?: never;
         };
         /** What the frame shows around every screen, for the caller. */
-        get: operations["read"];
+        get: operations["read_frame"];
         put?: never;
         post?: never;
         delete?: never;
@@ -194,7 +194,7 @@ export interface paths {
          * Every setting naming a destination Vauban connects to, and where each leads; only an install
          *     administrator may read them.
          */
-        get: operations["read"];
+        get: operations["list_outbound_destinations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -211,7 +211,7 @@ export interface paths {
             cookie?: never;
         };
         /** The install's principals, a page at a time; only an install administrator may list them. */
-        get: operations["list"];
+        get: operations["list_principals"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1671,7 +1671,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    read_advisory_feeds: {
         parameters: {
             query?: never;
             header?: never;
@@ -1759,7 +1759,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    read_frame: {
         parameters: {
             query?: never;
             header?: never;
@@ -2133,7 +2133,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    list_outbound_destinations: {
         parameters: {
             query?: never;
             header?: never;
@@ -2180,7 +2180,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_principals: {
         parameters: {
             query?: {
                 /** @description The page to answer, as a previous answer's `next` names it. */
