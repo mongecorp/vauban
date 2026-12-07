@@ -1,0 +1,129 @@
+//! `/api/principals`: the install's principals, by name, for an administrator to act on (UX
+//! §5.10 Settings,).
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use vauban_identity_contract::Authorisation;
+
+use super::session::{Affordance, Problem};
+use super::{PrincipalsApi, cookie};
+use crate::application::{
+    self, ListedPrincipal, PrincipalDirectory, PrincipalListingError, PrincipalPage, Sessions,
+};
+
+pub const PATH: &str = "/api/principals";
+
+/// The principals route's state, as every request shares it.
+type Shared<S, D, Z> = Arc<PrincipalsApi<S, D, Z>>;
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PrincipalsQuery {
+    /// The page to answer, as a previous answer's `next` names it.
+    pub after: Option<String>,
+}
+
+/// A page of the install's principals, by name, and how to read the next.
+#[derive(Serialize, ToSchema)]
+pub struct PrincipalsView {
+    pub principals: Vec<PrincipalView>,
+    /// Absent on the last page.
+    pub next: Option<Affordance>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct PrincipalView {
+    #[schema(example = "jordan")]
+    pub name: String,
+    /// `person` or `service`.
+    #[schema(example = "person")]
+    pub kind: &'static str,
+    pub affordances: PrincipalAffordances,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PrincipalAffordances {
+    /// Removes a person's second factors and recovery codes; a service account has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reset_factors: Option<Affordance>,
+}
+
+/// The install's principals, a page at a time; only an install administrator may list them.
+#[utoipa::path(
+    get,
+    path = PATH,
+    tag = "principals",
+    params(PrincipalsQuery),
+    responses(
+        (status = 200, description = "A page of principals, by name", body = PrincipalsView),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "The caller does not administer the install", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 503, description = "Principals cannot be read for now", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn list<S: Sessions, D: PrincipalDirectory, Z: Authorisation>(
+    State(api): State<Shared<S, D, Z>>,
+    Query(query): Query<PrincipalsQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(secret) = cookie::secret_of(&headers) else {
+        return Problem::session_required().into_response();
+    };
+    let session = match application::read_live_session(&api.sessions, api.lifetime, &secret).await {
+        Ok(Some(session)) => session,
+        Ok(None) => return Problem::session_required().into_response(),
+        Err(_) => return Problem::unavailable().into_response(),
+    };
+    let page = application::list_principals(
+        &api.directory,
+        &api.authorisation,
+        session.principal.id,
+        query.after.as_deref(),
+    )
+    .await;
+    match page {
+        Ok(page) => Json(view_of(page)).into_response(),
+        Err(PrincipalListingError::NotAdministrator) => Problem::new(
+            StatusCode::FORBIDDEN,
+            "not-install-administrator",
+            "Only an install administrator may do this.",
+        )
+        .into_response(),
+        Err(PrincipalListingError::Store(_) | PrincipalListingError::Authorisation(_)) => {
+            Problem::unavailable().into_response()
+        }
+    }
+}
+
+fn view_of(page: PrincipalPage) -> PrincipalsView {
+    PrincipalsView {
+        principals: page.principals.into_iter().map(principal_view).collect(),
+        next: page
+            .next_after
+            .map(|after| Affordance::get(format!("{PATH}?after={after}"))),
+    }
+}
+
+fn principal_view(principal: ListedPrincipal) -> PrincipalView {
+    let name = principal.name.to_string();
+    let reset_factors = (!principal.is_service_account)
+        .then(|| Affordance::delete(super::second_factor_reset::PATH.replace("{name}", &name)));
+    PrincipalView {
+        kind: if principal.is_service_account {
+            "service"
+        } else {
+            "person"
+        },
+        name,
+        affordances: PrincipalAffordances { reset_factors },
+    }
+}
