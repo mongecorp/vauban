@@ -191,6 +191,13 @@ pub trait WaiverAccess: Send + Sync {
         caller: &Caller,
         authority: Uuid,
     ) -> impl Future<Output = Result<bool, WaiverAccessError>> + Send;
+
+    /// The authorities the caller may waive under, in one read: what to offer, never what to
+    /// decide on (D-50).
+    fn waivable(
+        &self,
+        caller: &Caller,
+    ) -> impl Future<Output = Result<Vec<Uuid>, WaiverAccessError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]

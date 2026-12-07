@@ -20,7 +20,7 @@ use vauban_identity_contract::{
     Sessions,
 };
 use vauban_intel::contract::{ArtefactFindings, FindingsUnavailable, PublishedFinding};
-use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
+use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError, WaiverAccess};
 use vauban_policy::infrastructure::AuthorisedWaiverAccess;
 use vauban_policy::infrastructure::http::{WaiversApi, waivers_router};
 use vauban_policy::infrastructure::postgres::PostgresWaivers;
@@ -410,4 +410,27 @@ async fn a_repository_waiver_s_consequence_is_not_counted_yet() {
             json!("urn:vauban:problem:consequence-not-counted")
         )
     );
+}
+
+#[tokio::test]
+async fn a_credential_scoped_short_of_waive_is_offered_nowhere_to_grant() {
+    let pool = pool().await;
+    let authority = Uuid::now_v7();
+    let principal = PrincipalId::from_uuid(Uuid::now_v7());
+    let grant = Grant::new(principal, Action::Waive, Resource::repository(authority))
+        .expect("waive can be granted");
+    PostgresGrants::new(pool.clone())
+        .give(&grant)
+        .await
+        .expect("the grant is kept");
+    let access = AuthorisedWaiverAccess::new(LocalAuthorisation::new(PostgresGrants::new(pool)));
+    let reading_only = Caller::scoped(
+        principal,
+        vec![(Resource::repository(authority), Action::Read)],
+    );
+
+    let unscoped = access.waivable(&Caller::unscoped(principal)).await.unwrap();
+    let scoped = access.waivable(&reading_only).await.unwrap();
+
+    assert_eq!((unscoped, scoped), (vec![authority], vec![]));
 }
