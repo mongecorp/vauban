@@ -340,6 +340,7 @@ where
 #[utoipa::path(
     get,
     path = TOKENS,
+    operation_id = "list_tokens",
     tag = "tokens",
     responses(
         (status = 200, description = "The caller's tokens, never their secrets", body = PersonalTokensView),
@@ -458,6 +459,7 @@ async fn answer_minted<S: Sessions, P, K, Z, A, D: RepositoryDirectory>(
 #[utoipa::path(
     delete,
     path = TOKEN,
+    operation_id = "revoke_token",
     tag = "tokens",
     params(("id" = uuid::Uuid, Path, description = "The token")),
     responses(
