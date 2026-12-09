@@ -138,11 +138,12 @@ fn reference() -> Router {
 /// The operations routes, and the document describing them together with what the contexts
 /// answer under `/api`.
 pub fn api(contexts: utoipa::openapi::OpenApi) -> (Router, utoipa::openapi::OpenApi) {
-    let (router, mut spec) = OpenApiRouter::<Document>::with_openapi(ApiDoc::openapi())
+    let (router, own) = OpenApiRouter::<Document>::with_openapi(ApiDoc::openapi())
         .routes(routes!(health))
         .routes(routes!(openapi_document))
         .split_for_parts();
-    spec.merge(contexts);
+    let spec = vauban_openapi::fold([own, contexts])
+        .expect("no context defines a schema differently from the API's own or declares one of its operation ids");
 
     let document = spec.to_json().expect("the document serialises");
 
