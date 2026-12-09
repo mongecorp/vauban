@@ -17,6 +17,12 @@ export const routes: Routes = [
     loadComponent: () => import('./shell/frame').then((m) => m.Frame),
     children: [
       {
+        path: 'start',
+        title: 'Get started',
+        loadComponent: unbuilt,
+        data: { trail: 'Get started', heading: 'Get started' },
+      },
+      {
         path: '',
         title: 'Overview',
         loadComponent: unbuilt,
@@ -75,8 +81,13 @@ export const routes: Routes = [
           {
             path: '',
             title: 'Settings',
-            loadComponent: unbuilt,
-            data: { heading: 'Settings' },
+            loadComponent: () => import('./settings/settings').then((m) => m.Settings),
+          },
+          {
+            path: 'feeds',
+            title: 'Feeds',
+            loadComponent: () => import('./feeds/feeds').then((m) => m.Feeds),
+            data: { trail: 'Feeds' },
           },
           {
             path: 'principals',

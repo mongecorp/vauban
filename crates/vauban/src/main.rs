@@ -91,7 +91,8 @@ use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
 use vauban_registry::infrastructure::http::{
-    self as oci, Oci, Promotions, RepositoriesApi, repositories_openapi, repositories_router,
+    self as oci, Oci, Promotions, REPOSITORIES, RepositoriesApi, repositories_openapi,
+    repositories_router,
 };
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresPullLog, PostgresRepositories,
@@ -117,6 +118,7 @@ const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
 /// How often serve writes the pulls it held.
 const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
 
+mod frame;
 mod outbound;
 
 #[derive(clap::Parser)]
@@ -1154,6 +1156,18 @@ async fn web_session(
             PostgresVerdictCache::new(pool.clone()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
+        .merge(vauban_api::frame_router(
+            frame::InstallFrame {
+                advisory_sets: PostgresAdvisorySets::new(pool.clone()),
+                findings: PostgresFindings::new(pool.clone()),
+                waivers: PostgresWaivers::new(pool.clone()),
+                policies: PostgresPolicies::new(pool.clone()),
+                registry: PostgresArtefactHoldings::new(pool.clone()),
+                compositions: PostgresCompositionRecords::new(pool.clone()),
+            },
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            AuthorisedAdministration::new(authorisation()),
+        ))
         .merge(vauban_api::outbound_destinations_router(
             outbound::destinations(|setting| std::env::var(setting).ok()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
@@ -1189,10 +1203,12 @@ async fn web_session(
     let served = HomeAffordances {
         advisory_feeds: Some(Affordance::get(intel_http::ADVISORY_FEEDS)),
         audit: Some(Affordance::get(session::AUDIT)),
+        frame: Some(Affordance::get(vauban_api::FRAME)),
         invitation_acceptances: Some(Affordance::post(session::INVITATION_ACCEPTANCES)),
         invitations: Some(Affordance::get(session::INVITATIONS)),
         outbound_destinations: Some(Affordance::get(vauban_api::OUTBOUND_DESTINATIONS)),
         principals: Some(Affordance::get(session::PRINCIPALS)),
+        repositories: Some(Affordance::get(REPOSITORIES)),
         second_factor_policy: Some(Affordance::get(session::SECOND_FACTOR_POLICY)),
         service_accounts: Some(Affordance::get(session::SERVICE_ACCOUNTS)),
         sign_up_requests: Some(Affordance::get(session::SIGN_UP_REQUESTS)),

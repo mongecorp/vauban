@@ -1,0 +1,36 @@
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { SettingsAreas } from './settings-areas';
+
+/** Settings: the areas this install offers to set. */
+@Component({
+  selector: 'vb-settings',
+  imports: [RouterLink],
+  providers: [SettingsAreas],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <section class="flex max-w-3xl flex-col gap-6 p-6">
+      <header class="flex flex-col gap-1">
+        <h1 class="text-2xl font-semibold">Settings</h1>
+        <p class="text-muted-foreground">How this install is set up.</p>
+      </header>
+      <ul class="divide-y rounded-md border">
+        @for (area of settings.areas(); track area.path) {
+          <li class="flex flex-col gap-1 p-3">
+            <a class="font-medium underline-offset-4 hover:underline" [routerLink]="area.path">{{
+              area.name
+            }}</a>
+            <p class="text-muted-foreground text-sm">{{ area.purpose }}</p>
+          </li>
+        } @empty {
+          <li class="text-muted-foreground p-3 text-sm">
+            This install offers nothing to set here.
+          </li>
+        }
+      </ul>
+    </section>
+  `,
+})
+export class Settings {
+  protected readonly settings = inject(SettingsAreas);
+}

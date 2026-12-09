@@ -1,0 +1,40 @@
+import { computed, inject, Injectable } from '@angular/core';
+import { ApiHome } from '@core/api-home/api-home';
+
+/** A Settings area, and what it is for. */
+export interface SettingsArea {
+  readonly name: string;
+  readonly path: string;
+  readonly purpose: string;
+}
+
+/** The Settings areas this install offers: each one the home leads to any of the reads of. */
+@Injectable()
+export class SettingsAreas {
+  private readonly home = inject(ApiHome);
+
+  readonly areas = computed<SettingsArea[]>(() => {
+    const offered = this.home.affordances();
+    const areas: SettingsArea[] = [];
+    if (
+      offered.invitations ||
+      offered.signUpRequests ||
+      offered.secondFactorPolicy ||
+      offered.principals
+    ) {
+      areas.push({
+        name: 'Principals',
+        path: '/supply/settings/principals',
+        purpose: 'Who joins the install, and how everyone signs in.',
+      });
+    }
+    if (offered.advisoryFeeds || offered.outboundDestinations) {
+      areas.push({
+        name: 'Feeds',
+        path: '/supply/settings/feeds',
+        purpose: 'Where advisories come from, and every destination Vauban connects to.',
+      });
+    }
+    return areas;
+  });
+}
