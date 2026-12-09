@@ -27,8 +27,13 @@ updates:
        patterns: ["opentelemetry*", "tracing-opentelemetry"]
      cargo-minor:
        update-types: ["minor", "patch"]
+       exclude-patterns: ["opentelemetry*", "tracing-opentelemetry"]
      cargo-major:
        update-types: ["major"]
+       exclude-patterns: ["opentelemetry*", "tracing-opentelemetry"]
+   ignore:
+     - dependency-name: "tower-http"
+       versions: ["0.7.x"]
 
  - package-ecosystem: "npm"
    directory: "/web"
