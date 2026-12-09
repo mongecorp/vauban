@@ -132,6 +132,7 @@ airgap-test:
     ./tests/airgap/run.sh
 
 release-test:
+    ./tests/release/tag.sh
     ./tests/release/images.sh
     CRANE_IMAGE={{ CRANE_IMAGE }} ./tests/release/run.sh
 
@@ -276,8 +277,12 @@ publish build_number:
     {{ just_executable() }} promote "sha-$(git rev-parse --short=12 HEAD)" "$version-main.{{ build_number }}"
 
 # A version tag's release, under its version.
-release tag:
+release tag: (version-tag tag)
     {{ just_executable() }} promote "{{ tag }}" "{{ trim_start_match(tag, "v") }}"
+
+# Refuses any name but a version tag, before a release puts it in a command.
+version-tag tag:
+    @[[ {{ quote(tag) }} =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "not a version tag: "{{ quote(tag) }} >&2; exit 1; }
 
 # Builds this tree's images, then pushes the chart, each signed and verified offline before the next.
 promote tag chart_version: release-test (release-images tag) (web-check REGISTRY + "/vauban-web:" + tag)
