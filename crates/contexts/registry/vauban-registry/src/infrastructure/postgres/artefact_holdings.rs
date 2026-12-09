@@ -5,6 +5,7 @@ use vauban_storage::contract::Digest;
 
 use crate::contract::{
     ArtefactHoldings, Holding, HoldingsError, Progress, ProgressUnavailable, RegistryProgress,
+    RepositoryHoldings,
 };
 
 pub struct PostgresArtefactHoldings {
@@ -33,6 +34,34 @@ impl ArtefactHoldings for PostgresArtefactHoldings {
               WHERE a.digest = ANY($1)
               ORDER BY a.digest, r.name"#,
             &digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(Holding {
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    repository: row.repository,
+                    authority: row.authority,
+                    is_released: row.is_immutable,
+                })
+            })
+            .collect()
+    }
+}
+
+impl RepositoryHoldings for PostgresArtefactHoldings {
+    async fn held_under(&self, authority: &str) -> Result<Vec<Holding>, HoldingsError> {
+        let rows = sqlx::query!(
+            r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable
+               FROM repository declared
+               JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
+               JOIN manifest m ON m.repository_id = r.id
+               JOIN artefact a ON a.id = m.artefact_id
+              WHERE declared.name = $1 AND declared.declared_by IS NULL
+              ORDER BY r.name, a.digest"#,
+            authority,
         )
         .fetch_all(&self.pool)
         .await

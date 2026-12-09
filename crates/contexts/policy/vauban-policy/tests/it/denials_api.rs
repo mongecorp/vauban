@@ -99,7 +99,9 @@ impl Denials for Kept {
 /// Lets read whoever it is told to, and remembers who asked.
 struct Readers {
     may_read: bool,
+    may_waive: bool,
     asked_by: Mutex<Vec<PrincipalId>>,
+    asked_to_waive: Mutex<Vec<Uuid>>,
 }
 
 impl DenialAccess for &'static Readers {
@@ -109,6 +111,14 @@ impl DenialAccess for &'static Readers {
             .expect("the readers are not poisoned")
             .push(caller.principal());
         Ok(self.may_read)
+    }
+
+    async fn may_waive(&self, _: &Caller, authority: Uuid) -> Result<bool, DenialAccessError> {
+        self.asked_to_waive
+            .lock()
+            .expect("the readers are not poisoned")
+            .push(authority);
+        Ok(self.may_waive)
     }
 }
 
@@ -128,7 +138,19 @@ impl Sessions for Session {
 fn readers(may_read: bool) -> &'static Readers {
     Box::leak(Box::new(Readers {
         may_read,
+        may_waive: false,
         asked_by: Mutex::default(),
+        asked_to_waive: Mutex::default(),
+    }))
+}
+
+/// Readers who may also waive in the denial's repository.
+fn waivers() -> &'static Readers {
+    Box::leak(Box::new(Readers {
+        may_read: true,
+        may_waive: true,
+        asked_by: Mutex::default(),
+        asked_to_waive: Mutex::default(),
     }))
 }
 
@@ -304,6 +326,75 @@ async fn a_denial_kept_before_it_named_its_artefact_has_no_standing() {
     let reference = denial.reference.as_str().to_owned();
     let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
     assert_eq!(body.get("standing"), None);
+}
+
+#[tokio::test]
+async fn offers_whoever_may_waive_a_waiver_of_the_finding_prefilled() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, waivers(), &reference, Some(SESSION)).await;
+    assert_eq!(
+        body["links"]["waive"],
+        serde_json::json!({
+            "method": "POST",
+            "href": "/api/waivers",
+            "prefill": {
+                "advisory": "CVE-2026-1234",
+                "scope": {
+                    "kind": "finding",
+                    "artefact": ARTEFACT,
+                    "component": "pkg:deb/debian/openssl@3.0.1",
+                },
+                "repository": "team/app",
+            },
+        })
+    );
+}
+
+#[tokio::test]
+async fn whether_one_may_waive_is_asked_of_the_denial_s_authority() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let access = waivers();
+    get(denial, access, &reference, Some(SESSION)).await;
+    assert_eq!(
+        *access
+            .asked_to_waive
+            .lock()
+            .expect("the readers are not poisoned"),
+        vec![Uuid::from_u128(42)]
+    );
+}
+
+#[tokio::test]
+async fn offers_no_waiver_to_whoever_may_not_waive() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body["links"].get("waive"), None);
+}
+
+#[tokio::test]
+async fn offers_no_waiver_of_a_refusal_naming_no_finding() {
+    let denial = Denial {
+        advisory: None,
+        component: None,
+        ..judged()
+    };
+    let reference = denial.reference.as_str().to_owned();
+    let access = waivers();
+    let (_, body) = get(denial, access, &reference, Some(SESSION)).await;
+    assert_eq!(
+        (
+            body["links"].get("waive"),
+            access
+                .asked_to_waive
+                .lock()
+                .expect("the readers are not poisoned")
+                .len()
+        ),
+        (None, 0)
+    );
 }
 
 #[tokio::test]

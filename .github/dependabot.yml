@@ -17,20 +17,33 @@ updates:
    directory: "/"
    schedule:
      interval: weekly
+   cooldown:
+     default-days: 3
    commit-message:
      prefix: "🤖"
-   open-pull-requests-limit: 10
+   open-pull-requests-limit: 5
    groups:
+     opentelemetry:
+       patterns: ["opentelemetry*", "tracing-opentelemetry"]
      cargo-minor:
        update-types: ["minor", "patch"]
+       exclude-patterns: ["opentelemetry*", "tracing-opentelemetry"]
+     cargo-major:
+       update-types: ["major"]
+       exclude-patterns: ["opentelemetry*", "tracing-opentelemetry"]
+   ignore:
+     - dependency-name: "tower-http"
+       versions: ["0.7.x"]
 
  - package-ecosystem: "npm"
    directory: "/web"
    schedule:
      interval: weekly
+   cooldown:
+     default-days: 3
    commit-message:
      prefix: "🤖"
-   open-pull-requests-limit: 10
+   open-pull-requests-limit: 5
    groups:
      angular:
        patterns:
@@ -43,3 +56,32 @@ updates:
          - "@ng-icons/*"
      web-minor:
        update-types: ["minor", "patch"]
+     web-major:
+       update-types: ["major"]
+
+ - package-ecosystem: "github-actions"
+   directory: "/"
+   schedule:
+     interval: weekly
+   cooldown:
+     default-days: 3
+   commit-message:
+     prefix: "🤖"
+   groups:
+     actions:
+       patterns: ["*"]
+
+ - package-ecosystem: "docker"
+   directories: ["/", "/web"]
+   schedule:
+     interval: weekly
+   cooldown:
+     default-days: 3
+   commit-message:
+     prefix: "🤖"
+   open-pull-requests-limit: 3
+   ignore:
+     - dependency-name: "rust"
+       update-types: ["version-update:semver-major", "version-update:semver-minor"]
+     - dependency-name: "node"
+       update-types: ["version-update:semver-major"]
