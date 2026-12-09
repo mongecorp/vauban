@@ -3,10 +3,13 @@
 mod blobs;
 mod error;
 mod manifests;
+mod promotions;
 mod referrers;
 mod remote;
 mod route;
 mod tags;
+
+pub use promotions::{Promotions, openapi, promotions_router};
 
 use std::collections::HashMap;
 use std::sync::Arc;

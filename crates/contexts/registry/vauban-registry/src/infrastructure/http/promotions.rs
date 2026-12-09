@@ -1,0 +1,310 @@
+//! `/api/promotions`: an artefact asked into another repository, through policy.
+
+use std::sync::Arc;
+
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+use time::format_description::well_known::Rfc3339;
+use utoipa::{OpenApi, ToSchema};
+use vauban_policy_contract::{PromotionGate, Refusal, Unevaluable};
+
+use crate::application::port::{Asking, AuditTrail, Manifests, Repositories, RepositoryAccess};
+use crate::application::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
+
+pub const PROMOTIONS: &str = "/api/promotions";
+
+/// What the promotion route answers from.
+pub type Promotions<R, M, T, A, G> = PromoteArtefact<R, M, T, A, G>;
+
+type Shared<R, M, T, A, G> = State<Arc<Promotions<R, M, T, A, G>>>;
+
+/// An artefact to move from `source` into `target`, tagged `tag` there.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct PromotionBody {
+    #[schema(example = "team/app")]
+    source: String,
+    #[schema(example = "releases/app")]
+    target: String,
+    #[schema(example = "sha256:0d5f…")]
+    digest: String,
+    #[schema(example = "1.4.2")]
+    tag: String,
+}
+
+/// A transition the server offers: the request that takes it.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Affordance {
+    #[schema(example = "DELETE")]
+    pub method: &'static str,
+    #[schema(example = "/api/session")]
+    pub href: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PromotedLinks {
+    /// The artefact as its target serves it.
+    manifest: Affordance,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PromotedView {
+    links: PromotedLinks,
+}
+
+/// An RFC 9457 problem: a stable `type`, and a `detail` a person can read.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Problem {
+    #[serde(rename = "type")]
+    #[schema(example = "urn:vauban:problem:session-required")]
+    pub kind: String,
+    pub detail: &'static str,
+    pub status: u16,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PromotionRefusalLinks {
+    /// The refusal's permanent address.
+    denial: Affordance,
+}
+
+/// A promotion policy refused: the rule that fired, the finding behind it, who set the rule and
+/// when.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PromotionRefusedProblem {
+    #[serde(rename = "type")]
+    #[schema(example = "urn:vauban:problem:promotion-refused")]
+    kind: &'static str,
+    detail: &'static str,
+    status: u16,
+    #[schema(example = "dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6")]
+    reference: String,
+    rule: String,
+    rule_author: String,
+    /// RFC 3339.
+    rule_modified_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    advisory: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    component: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
+    links: PromotionRefusalLinks,
+}
+
+/// A promotion refused because the artefact cannot be judged yet.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PromotionUnevaluableProblem {
+    #[serde(rename = "type")]
+    #[schema(example = "urn:vauban:problem:promotion-unevaluable")]
+    kind: &'static str,
+    detail: &'static str,
+    status: u16,
+    #[schema(example = "composition-unknown")]
+    reason: &'static str,
+}
+
+#[utoipa::path(
+    post,
+    path = PROMOTIONS,
+    operation_id = "promote_artefact",
+    tag = "promotions",
+    request_body = PromotionBody,
+    responses(
+        (status = 201, description = "The artefact is in its target, under its tag", body = PromotedView),
+        (status = 400, description = "A name, digest or tag that is not well formed", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "A bearer token that names nobody", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Policy refused the artefact for its target", body = PromotionRefusedProblem, content_type = "application/problem+json"),
+        (status = 404, description = "No artefact the caller may promote is known there", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The tag is held on another artefact in an immutable target, or the target is full", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "Policy or access could not be asked, so nothing is promoted", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn promote<R, M, T, A, G>(
+    State(promotions): Shared<R, M, T, A, G>,
+    headers: HeaderMap,
+    Json(body): Json<PromotionBody>,
+) -> Response
+where
+    R: Repositories,
+    M: Manifests,
+    T: AuditTrail,
+    A: RepositoryAccess,
+    G: PromotionGate,
+{
+    let Some(request) = request(&body) else {
+        return problem(
+            StatusCode::BAD_REQUEST,
+            "promotion-invalid",
+            "The source, target, digest or tag is not well formed.",
+        );
+    };
+    let caller = match promotions.access.caller(bearer(&headers)).await {
+        Asking::As(caller) => caller,
+        Asking::Nobody => {
+            return problem(
+                StatusCode::UNAUTHORIZED,
+                "token-invalid",
+                "The bearer token names nobody: it expired, was revoked, or is not this install's.",
+            );
+        }
+        Asking::Undecidable => return unavailable(),
+    };
+    match promotions.promote(&caller, &request).await {
+        Ok(Promotion::Promoted) => promoted(&request),
+        Ok(Promotion::Refused(refusal)) => refused(refusal),
+        Ok(Promotion::Unevaluable(reason)) => unevaluable(reason),
+        Err(error) => failed(error),
+    }
+}
+
+fn request(body: &PromotionBody) -> Option<PromotionRequest> {
+    Some(PromotionRequest {
+        source: body.source.parse().ok()?,
+        target: body.target.parse().ok()?,
+        digest: body.digest.parse().ok()?,
+        tag: body.tag.parse().ok()?,
+    })
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+}
+
+fn promoted(request: &PromotionRequest) -> Response {
+    let href = format!("/v2/{}/manifests/{}", request.target, request.digest);
+    let view = PromotedView {
+        links: PromotedLinks {
+            manifest: Affordance {
+                method: "GET",
+                href,
+            },
+        },
+    };
+    (StatusCode::CREATED, Json(view)).into_response()
+}
+
+fn refused(refusal: Refusal) -> Response {
+    let href = format!("/api/denials/{}", refusal.reference.as_str());
+    let status = StatusCode::FORBIDDEN;
+    let body = PromotionRefusedProblem {
+        kind: "urn:vauban:problem:promotion-refused",
+        detail: "Policy refuses this artefact for the target repository.",
+        status: status.as_u16(),
+        reference: refusal.reference.as_str().to_owned(),
+        rule: refusal.rule,
+        rule_author: refusal.rule_author,
+        rule_modified_at: refusal
+            .rule_modified_at
+            .format(&Rfc3339)
+            .expect("a kept instant renders as RFC 3339"),
+        advisory: refusal.advisory,
+        component: refusal.component,
+        path: refusal.path,
+        links: PromotionRefusalLinks {
+            denial: Affordance {
+                method: "GET",
+                href,
+            },
+        },
+    };
+    problem_response(status, body)
+}
+
+fn unevaluable(reason: Unevaluable) -> Response {
+    let status = StatusCode::FORBIDDEN;
+    let body = PromotionUnevaluableProblem {
+        kind: "urn:vauban:problem:promotion-unevaluable",
+        detail: "The artefact cannot be judged yet, so it is not promoted.",
+        status: status.as_u16(),
+        reason: match reason {
+            Unevaluable::CompositionUnknown => "composition-unknown",
+            Unevaluable::CompositionPartial => "composition-partial",
+            Unevaluable::ProvenanceUnverifiable => "provenance-unverifiable",
+            Unevaluable::PolicyInputsUnavailable => "policy-inputs-unavailable",
+        },
+    };
+    problem_response(status, body)
+}
+
+fn failed(error: PromotionError) -> Response {
+    match error {
+        PromotionError::NotFound => problem(
+            StatusCode::NOT_FOUND,
+            "promotion-unknown",
+            "No artefact you may promote is known there.",
+        ),
+        PromotionError::TagImmutable(_) => problem(
+            StatusCode::CONFLICT,
+            "tag-immutable",
+            "The target is immutable and holds this tag on another artefact.",
+        ),
+        PromotionError::QuotaExceeded => problem(
+            StatusCode::CONFLICT,
+            "quota-exceeded",
+            "The promotion would take the target past its quota.",
+        ),
+        error => {
+            tracing::error!(%error, "an artefact could not be promoted");
+            unavailable()
+        }
+    }
+}
+
+fn unavailable() -> Response {
+    problem(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "promotions-unavailable",
+        "Promotion cannot be decided for now, so nothing is promoted.",
+    )
+}
+
+fn problem(status: StatusCode, kind: &str, detail: &'static str) -> Response {
+    let body = Problem {
+        kind: format!("urn:vauban:problem:{kind}"),
+        detail,
+        status: status.as_u16(),
+    };
+    problem_response(status, body)
+}
+
+fn problem_response(status: StatusCode, body: impl Serialize) -> Response {
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/problem+json")],
+        Json(body),
+    )
+        .into_response()
+}
+
+pub fn promotions_router<R, M, T, A, G>(promotions: Promotions<R, M, T, A, G>) -> Router
+where
+    R: Repositories + 'static,
+    M: Manifests + 'static,
+    T: AuditTrail + 'static,
+    A: RepositoryAccess + 'static,
+    G: PromotionGate + 'static,
+{
+    Router::new()
+        .route(PROMOTIONS, post(promote::<R, M, T, A, G>))
+        .with_state(Arc::new(promotions))
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(promote),
+    tags((name = "promotions", description = "An artefact moved into another repository when policy, judging it there, lets it."))
+)]
+struct PromotionsDocument;
+
+/// The promotion route as the API document describes it.
+pub fn openapi() -> utoipa::openapi::OpenApi {
+    PromotionsDocument::openapi()
+}

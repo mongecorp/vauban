@@ -10,4 +10,5 @@ publish.workspace = true
 
 [dependencies]
 time = "0.3"
+uuid.workspace = true
 vauban-storage.workspace = true

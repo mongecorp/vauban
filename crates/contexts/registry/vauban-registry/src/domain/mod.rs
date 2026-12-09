@@ -1,3 +1,4 @@
+mod kept_manifest;
 mod pushed_manifest;
 mod referrer;
 mod repository;
@@ -11,6 +12,7 @@ mod tag_name;
 mod upstream;
 mod upstream_outcome;
 
+pub use kept_manifest::KeptManifest;
 pub use pushed_manifest::PushedManifest;
 pub use referrer::Referrer;
 pub use repository::{Repository, RepositoryId, RepositoryKind};

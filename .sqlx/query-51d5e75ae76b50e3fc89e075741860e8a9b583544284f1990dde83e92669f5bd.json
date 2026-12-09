@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT blob_digest FROM manifest_reference\n             WHERE repository_id = $1 AND artefact_id = $2 AND blob_digest <> $3\n             ORDER BY blob_digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "blob_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "manifest_reference",
+            "name": "blob_digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "51d5e75ae76b50e3fc89e075741860e8a9b583544284f1990dde83e92669f5bd"
+}

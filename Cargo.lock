@@ -5276,6 +5276,7 @@ name = "vauban-policy-contract"
 version = "0.1.0"
 dependencies = [
  "time",
+ "uuid",
  "vauban-storage",
 ]
 
@@ -5306,6 +5307,7 @@ dependencies = [
  "tokio-util",
  "tower",
  "tracing",
+ "utoipa",
  "uuid",
  "vauban-ecosystem",
  "vauban-identity-contract",

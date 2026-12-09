@@ -4,7 +4,7 @@ use vauban_identity_contract::{Action, Caller};
 use vauban_storage::contract::Digest;
 
 use crate::domain::{
-    HeldManifest, PushedManifest, Referrer, Repository, RepositoryId, RepositoryName,
+    HeldManifest, KeptManifest, PushedManifest, Referrer, Repository, RepositoryId, RepositoryName,
     RepositoryRules, TagMove, TagName, UpstreamOutcome,
 };
 
@@ -63,6 +63,22 @@ pub trait AuditTrail: Send + Sync {
         repository: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
+
+    /// `actor` promoted `digest` into `target`.
+    fn promoted(
+        &self,
+        actor: &Caller,
+        target: &Repository,
+        digest: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
+    /// Policy refused `actor`'s promotion of `digest` into `target`.
+    fn promotion_refused(
+        &self,
+        actor: &Caller,
+        target: &Repository,
+        digest: &Digest,
+    ) -> impl Future<Output = ()> + Send;
 }
 
 /// Who is asking and what they may do: what the registry needs of identity and authorisation, in
@@ -115,6 +131,20 @@ pub trait Manifests: Send + Sync {
         &self,
         manifest: &PushedManifest,
     ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// Records manifests another repository already holds, in order, without a new
+    /// `artefact.ingested`: all of them or none.
+    fn promote(
+        &self,
+        manifests: &[PushedManifest],
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// The manifest `repository` holds under `digest`, if it holds one.
+    fn kept(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Option<KeptManifest>, ManifestsError>> + Send;
 
     /// Removes the manifest from `repository` with the tags on it; false when it was never there.
     fn delete(

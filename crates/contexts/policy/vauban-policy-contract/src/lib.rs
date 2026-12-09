@@ -2,4 +2,7 @@
 
 mod enforcement;
 
-pub use enforcement::{DenialReference, Enforcement, PullDecision, Refusal, RefusalKind};
+pub use enforcement::{
+    DenialReference, Enforcement, PromotionDecision, PromotionGate, PullDecision, Refusal,
+    RefusalKind, Unevaluable,
+};

@@ -1,6 +1,7 @@
 use std::future::Future;
 
 use time::OffsetDateTime;
+use uuid::Uuid;
 use vauban_storage::contract::Digest;
 
 /// Policy as the registry asks it, at the points where an artefact may be refused.
@@ -12,6 +13,37 @@ pub trait Enforcement: Send + Sync {
         repository: &str,
         digest: &Digest,
     ) -> impl Future<Output = PullDecision> + Send;
+}
+
+/// Policy as the registry asks it before an artefact enters a repository, failing closed.
+pub trait PromotionGate: Send + Sync {
+    /// Whether `digest`, pushed at `pushed_at`, may enter `repository`, governed by `authority`.
+    fn on_promotion(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+    ) -> impl Future<Output = PromotionDecision> + Send;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PromotionDecision {
+    Promote,
+    Refuse(Refusal),
+    /// Refused because the artefact cannot be judged yet.
+    RefuseUnevaluable(Unevaluable),
+    /// Refused because policy could not be asked.
+    RefuseUnavailable,
+}
+
+/// Why an artefact cannot be judged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unevaluable {
+    CompositionUnknown,
+    CompositionPartial,
+    ProvenanceUnverifiable,
+    PolicyInputsUnavailable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -9,7 +9,9 @@ use vauban_storage::contract::Digest;
 
 use std::time::Duration;
 
-use crate::domain::{HeldManifest, PushedManifest, Referrer, RepositoryName, TagMove, TagName};
+use crate::domain::{
+    HeldManifest, KeptManifest, PushedManifest, Referrer, RepositoryName, TagMove, TagName,
+};
 
 pub struct PostgresManifests {
     pool: PgPool,
@@ -26,6 +28,55 @@ impl Manifests for PostgresManifests {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         record(&mut transaction, manifest).await?;
         transaction.commit().await.map_err(unavailable)
+    }
+
+    async fn promote(&self, manifests: &[PushedManifest]) -> Result<(), ManifestsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        for manifest in manifests {
+            keep(&mut transaction, manifest).await?;
+        }
+        transaction.commit().await.map_err(unavailable)
+    }
+
+    async fn kept(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> Result<Option<KeptManifest>, ManifestsError> {
+        let Some(row) = sqlx::query!(
+            "SELECT manifest.repository_id, manifest.artefact_id, manifest.media_type, manifest.pushed_at
+             FROM manifest
+             JOIN artefact ON artefact.id = manifest.artefact_id
+             JOIN repository ON repository.id = manifest.repository_id
+             WHERE repository.name = $1 AND artefact.digest = $2",
+            repository.to_string(),
+            digest.to_string(),
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?
+        else {
+            return Ok(None);
+        };
+        let references = sqlx::query_scalar!(
+            "SELECT blob_digest FROM manifest_reference
+             WHERE repository_id = $1 AND artefact_id = $2 AND blob_digest <> $3
+             ORDER BY blob_digest",
+            row.repository_id,
+            row.artefact_id,
+            digest.to_string(),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(Some(KeptManifest {
+            media_type: row.media_type,
+            references: references
+                .iter()
+                .map(|reference| reference.parse().map_err(unavailable))
+                .collect::<Result<_, _>>()?,
+            pushed_at: row.pushed_at,
+        }))
     }
 
     async fn delete(
@@ -301,6 +352,23 @@ async fn record(
     transaction: &mut PgConnection,
     manifest: &PushedManifest,
 ) -> Result<(), ManifestsError> {
+    keep(transaction, manifest).await?;
+    let ingested = ArtefactIngested {
+        repository: manifest.repository.to_string(),
+        digest: manifest.digest.to_string(),
+        media_type: manifest.media_type.clone(),
+        pushed_by: Some(manifest.pushed_by.as_uuid().to_string()),
+    };
+    vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
+        .await
+        .map_err(unavailable)
+}
+
+/// The manifest, its references, its tag and its place among its subject's referrers.
+async fn keep(
+    transaction: &mut PgConnection,
+    manifest: &PushedManifest,
+) -> Result<(), ManifestsError> {
     let digest = manifest.digest.to_string();
     let repository = manifest.repository.to_string();
     let quota = quota_held(transaction, &repository).await?;
@@ -390,15 +458,7 @@ async fn record(
         .await
         .map_err(unavailable)?;
     }
-    let ingested = ArtefactIngested {
-        repository,
-        digest,
-        media_type: manifest.media_type.clone(),
-        pushed_by: Some(manifest.pushed_by.as_uuid().to_string()),
-    };
-    vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
-        .await
-        .map_err(unavailable)
+    Ok(())
 }
 
 /// Counts the manifest and everything it points at, in digest order so that concurrent pushes
