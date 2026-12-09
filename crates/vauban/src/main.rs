@@ -34,9 +34,9 @@ use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::http::{
     self as session, EnrolmentApi, InvitationsApi, PROVIDER_SIGN_IN_CALLBACK, PasskeySignInApi,
-    ProviderSignInApi, RecoveryApi, RegistryTokenApi, SecondFactorPolicyApi, SecondFactorResetApi,
-    SecondFactorsApi, SessionApi, SessionCaller, SessionProofApi, SignUpApi, TokensApi,
-    TrustedProxies,
+    PrincipalsApi, ProviderSignInApi, RecoveryApi, RegistryTokenApi, SecondFactorPolicyApi,
+    SecondFactorResetApi, SecondFactorsApi, SessionApi, SessionCaller, SessionProofApi, SignUpApi,
+    TokensApi, TrustedProxies,
 };
 use vauban_identity::infrastructure::openid_provider::OpenIdProvider;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
@@ -1050,6 +1050,12 @@ async fn web_session(
         .merge(session::enrolment_router(enrolment))
         .merge(session::recovery_router(recovery))
         .merge(session::passkey_sign_in_router(passkey_sign_in))
+        .merge(session::principals_router(PrincipalsApi::new(
+            PostgresSessions::new(pool.clone()),
+            lifetime,
+            PostgresPrincipals::new(pool.clone()),
+            authorisation(),
+        )))
         .merge(session::second_factor_reset_router(reset))
         .merge(session::second_factor_policy_router(policy))
         .merge(denials_router(DenialsApi::new(

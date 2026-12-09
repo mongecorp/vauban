@@ -48,6 +48,23 @@ pub trait Principals: Send + Sync {
     ) -> impl Future<Output = Result<Vec<PrincipalName>, IdentityStoreError>> + Send;
 }
 
+/// A principal as the install's list names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedPrincipal {
+    pub name: PrincipalName,
+    pub is_service_account: bool,
+}
+
+/// The install's active principals, read in name order.
+pub trait PrincipalDirectory: Send + Sync {
+    /// At most `limit` principals named after `after`, or from the first when it is `None`.
+    fn listed_after(
+        &self,
+        after: Option<&str>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<ListedPrincipal>, IdentityStoreError>> + Send;
+}
+
 /// Where tokens are kept, by owner; a revoked token keeps its row and its name.
 pub trait Tokens: Send + Sync {
     /// Keeps a token, or answers `None` when its owner already holds one by that name.

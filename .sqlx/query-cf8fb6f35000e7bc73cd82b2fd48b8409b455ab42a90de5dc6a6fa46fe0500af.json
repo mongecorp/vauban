@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name, kind = 'service' AS \"is_service_account!\"\n             FROM principal\n             WHERE state = 'active' AND ($1::text IS NULL OR name COLLATE \"C\" > $1)\n             ORDER BY name COLLATE \"C\"\n             LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "principal",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "is_service_account!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "cf8fb6f35000e7bc73cd82b2fd48b8409b455ab42a90de5dc6a6fa46fe0500af"
+}
