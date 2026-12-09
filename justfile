@@ -75,9 +75,13 @@ chart-check:
       --values deploy/chart/lint-values-gateway.yaml
     ./tests/chart/run.sh
 
-# Every commit on every branch scanned for a secret; .gitleaks.toml names the fixtures that look like one.
-secret-check:
-    gitleaks git --log-opts="--all" --redact --no-banner .
+# The commits in `range` scanned for a secret, every branch's by default; .gitleaks.toml names the fixtures that look like one.
+secret-check range="--all":
+    gitleaks git --log-opts={{ quote(range) }} --redact --no-banner .
+
+# What secret-check refuses and passes, against throwaway repositories.
+secret-check-test:
+    ./tests/secrets/run.sh
 
 # The locked dependencies against today's advisories and yanks, which change without a commit.
 advisories:
@@ -308,7 +312,7 @@ promote tag chart_version: release-test (release-images tag) (web-check REGISTRY
     {{ just_executable() }} attest-provenance "$chart"
     {{ just_executable() }} release-verify "$chart"
 
-ci: (disk "before") lint licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after")
+ci: (disk "before") lint secret-check-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after")
 
 # The disk in use and the build output's share of it, for reading CI's peak from its log (#153).
 disk moment:
