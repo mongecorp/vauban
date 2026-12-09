@@ -126,3 +126,18 @@ async fn a_repository_reached_below_a_declared_one_is_not_listed() {
             .any(|repository| repository.id() == below.id())
     );
 }
+
+#[tokio::test]
+async fn a_repository_enforces_policy_once_enforcement_is_enabled() {
+    let repositories = PostgresRepositories::new(pool().await);
+    let repository = Repository::local(unique_name(), Ecosystem::Oci);
+    repositories.create(&repository).await.unwrap();
+
+    repositories
+        .enable_enforcement(repository.name())
+        .await
+        .unwrap();
+
+    let found = repositories.find(repository.name()).await.unwrap();
+    assert!(found.expect("kept").is_enforcement_enabled());
+}

@@ -1,6 +1,7 @@
 mod artefact_holdings;
 mod attach_referrer;
 mod declare_repositories;
+mod enforcement_api;
 mod ingest_activity;
 mod oci;
 mod oci_access;

@@ -32,7 +32,7 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
         action: Action,
         repository: &Repository,
         code: AuditCode,
-        digest: &Digest,
+        artefact: Option<&Digest>,
     ) {
         let resource = Resource::repository(repository.authority().as_uuid());
         let decision = match self.authorisation.check(actor, action, resource).await {
@@ -44,7 +44,7 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
         };
         let event = AuditEvent {
             code,
-            artefact: Some(digest.clone()),
+            artefact: artefact.cloned(),
             principal: None,
             waiver: None,
             token,
@@ -63,7 +63,7 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
             Action::Write,
             repository,
             AuditCode::TagMoveRefused,
-            digest,
+            Some(digest),
         )
         .await;
     }
@@ -75,7 +75,7 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
             Action::Write,
             repository,
             AuditCode::ManifestDeleted,
-            digest,
+            Some(digest),
         )
         .await;
     }
@@ -87,7 +87,7 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
             Action::Write,
             repository,
             AuditCode::ManifestExpired,
-            digest,
+            Some(digest),
         )
         .await;
     }
@@ -99,7 +99,7 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
             Action::Promote,
             target,
             AuditCode::Promoted,
-            digest,
+            Some(digest),
         )
         .await;
     }
@@ -111,7 +111,19 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
             Action::Promote,
             target,
             AuditCode::PromotionRefused,
-            digest,
+            Some(digest),
+        )
+        .await;
+    }
+
+    async fn enforcement_enabled(&self, actor: &Caller, repository: &Repository) {
+        self.account(
+            actor.principal(),
+            actor.token(),
+            Action::SetPolicy,
+            repository,
+            AuditCode::EnforcementEnabled,
+            None,
         )
         .await;
     }

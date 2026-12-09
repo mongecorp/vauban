@@ -1437,6 +1437,139 @@
         }
       }
     },
+    "/api/repository-enforcement/{name}": {
+      "get": {
+        "tags": [
+          "repositories"
+        ],
+        "operationId": "preview_repository_enforcement",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The repository's name, slashes and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What enforcing policy would refuse among what the repository holds now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnforcementImpactView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not set the repository's policy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No repository the caller may read is declared under this name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The impact cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "repositories"
+        ],
+        "operationId": "enable_repository_enforcement",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The repository's name, slashes and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The repository enforces policy on every pull"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not set the repository's policy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No repository the caller may read is declared under this name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Repositories cannot be changed for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/second-factor-policy": {
       "get": {
         "tags": [
@@ -4976,6 +5109,67 @@
           }
         }
       },
+      "EnforcementImpactView": {
+        "type": "object",
+        "description": "What enforcing policy would do to what the repository holds now. `pulledRecently`, `released`\nand `neither` split `refused`, each refused artefact counted once, in that order.",
+        "required": [
+          "advisorySet",
+          "judged",
+          "refused",
+          "refusedByRule",
+          "servedUnevaluated",
+          "released",
+          "neither"
+        ],
+        "properties": {
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The advisory set the artefacts were judged against."
+          },
+          "judged": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "neither": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "pulledRecently": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Refused and pulled in the last seven days; absent when the pulls could not be read.",
+            "minimum": 0
+          },
+          "refused": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "refusedByRule": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleCountView"
+            }
+          },
+          "released": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "servedUnevaluated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Served without a verdict, as a pull fails open: never counted as refused.",
+            "minimum": 0
+          }
+        }
+      },
       "EnrolledPasskeyView": {
         "type": "object",
         "description": "The passkey enrolled.",
@@ -6294,6 +6488,28 @@
           "self"
         ],
         "properties": {
+          "enableEnforcement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Making the repository enforce policy: offered to who may set its policy, until it does."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enforcementImpact": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What enforcing policy would refuse: offered with `enableEnforcement`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "self": {
             "$ref": "#/components/schemas/Affordance"
           }
@@ -6468,6 +6684,24 @@
           "password": {
             "type": "string",
             "format": "password"
+          }
+        }
+      },
+      "RuleCountView": {
+        "type": "object",
+        "required": [
+          "rule",
+          "artefacts"
+        ],
+        "properties": {
+          "artefacts": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "rule": {
+            "type": "string",
+            "example": "no-critical"
           }
         }
       },
