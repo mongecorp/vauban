@@ -12,13 +12,10 @@ signatures, attestations — and derives the verdict against the advisory set as
 moment the question is asked*. An advisory published this morning changes the answer for ten
 thousand artefacts this morning, with no blob re-read and no rescan queue.
 
-Three properties follow, and each is enforced rather than intended:
+Two properties follow, and each is enforced rather than intended:
 
 - **Verified offline.** Signature and provenance verification completes with egress blocked; feeds
   are a mirror the operator hosts. `just airgap-test` fails if anything reaches the network.
-- **Standalone first, federated by configuration.** Identity, authorisation and audit are reached
-  through ports with two implementations. Joining a core changes configuration, not code, and
-  not the image. `just crate-rules` fails if any crate but the binary names the federation adapter.
 - **Unevaluable is a state.** `Verdict` is a three-variant sum type and `NonCompliant` cannot be
   constructed without a `Denial`. An outage never looks like a policy refusal.
 
@@ -64,6 +61,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then `web-check` the SPA's |
 | `publish` · `release <tag>` | CI on `main` and on a version tag: `candidates` for this tree, re-tagged with the commit or the version, the chart pushed to GHCR, then all three signed and verified offline. Argo CD rolls out `main`'s |
 | `prune-candidates` | nightly: delete candidate images nobody has pushed to for 14 days |
+| `secret-check` | nightly: every commit on every branch scanned for a secret by gitleaks |
 | `pg-floor` | the oldest PostgreSQL major supported; CI runs the gates against it |
 
 `web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm e2e` — see [web/README.md](./web/README.md).
@@ -71,7 +69,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 Three roles, not one: `deploy/local/initdb/` creates them, and only `vauban_migration` holds
 DDL. `just migrate` runs the binary, not the sqlx CLI, so CI proves the path production takes.
 
-The devcontainer at `../.devcontainer/` serves both repositories.
+The devcontainer in `.devcontainer/` has every tool the gates need.
 
 ## Installing
 
@@ -193,8 +191,8 @@ kubectl -n vauban create secret generic vauban-otlp \
 One edge sends `serve.pathPrefixes` (`/api`, `/v2`) to `serve` and every other path to the SPA:
 the Ingress (`ingress.*`) or, in its place, the Gateway API (`gateway.*`). With `gateway.className`
 the chart brings its own Gateway, terminating TLS with `gateway.tlsSecret`; with
-`gateway.parentRef` it attaches an HTTPRoute to an existing Gateway instead — the core's when
-federated, or a shared one — whose listener then owns TLS. Either edge meets
+`gateway.parentRef` it attaches an HTTPRoute to an existing Gateway instead, a shared
+one, whose listener then owns TLS. Either edge meets
 [the edge's prerequisites](#the-edge-in-front-of-vauban); with `gateway.parentRef`, that Gateway's.
 
 **Optional: routing blobs by digest.** Each `serve` replica keeps its own read cache, so a hot
@@ -367,11 +365,11 @@ crates/
 │     ├─ application/    use cases, in-ports and out-ports
 │     └─ infrastructure/ out-port implementations: sqlx, object storage, HTTP clients
 ├─ shared/               vauban-outbox · vauban-telemetry — crosscutting, and not contexts
-├─ adapters/             vauban-api (axum + utoipa) · vauban-federation (the core).
+├─ adapters/             vauban-api (axum + utoipa) · vauban-federation.
 │                        Only the binary may depend on either
 ├─ architecture/         the rules below, as tests
 └─ vauban/src/main.rs    the binary and the composition root: the four subcommands, and the
-                         only file that chooses a local or a federated adapter
+                         only file that chooses an adapter
 contract/                openapi.json generated from the axum handlers, plus the generated
                          TypeScript client. Committed, diff-checked, never hand-edited
 migrations/              sqlx, forward-only, N-1 compatible. Embedded in the binary; empty
@@ -430,7 +428,7 @@ otherwise decay into a convention:
 
 | Gate | Fails when |
 | --- | --- |
-| `licence-check` | Any `core-*` crate appears in the resolved Cargo graph, or any `@core/*` package in the npm tree — the EUPL boundary, checked rather than intended |
+| `licence-check` | A dependency's licence is not compatible with the EUPL, or a dependency carries a known advisory |
 | `crate-rules` | Any cross-ring edge appears in the table above |
 | `e2e` | An accessibility violation on any route, a broken journey, a verdict rendered without its advisory set, or state signalled by colour alone |
 | `api-check` | `contract/` is stale against the handlers, or the diff against the last released spec is breaking |
@@ -444,6 +442,11 @@ once the tokens are a deliberate palette rather than the scaffold's.
 
 Two more are ordinary hygiene with teeth: `check-sql` re-prepares the committed `.sqlx/` metadata and
 fails on a diff, so a query that drifts from the schema fails the build rather than the deploy.
+
+## Contributing
+
+Start from an issue and read [CONTRIBUTING.md](./CONTRIBUTING.md). A vulnerability goes
+through [SECURITY.md](./SECURITY.md), never in an issue.
 
 ## Licence
 
