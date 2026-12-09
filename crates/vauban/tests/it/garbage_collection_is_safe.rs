@@ -36,6 +36,10 @@ impl AuditTrail for Unaccounted {
     async fn manifest_deleted(&self, _: &Caller, _: &Repository, _: &Digest) {}
 
     async fn manifest_expired(&self, _: &Repository, _: &Digest) {}
+
+    async fn promoted(&self, _: &Caller, _: &Repository, _: &Digest) {}
+
+    async fn promotion_refused(&self, _: &Caller, _: &Repository, _: &Digest) {}
 }
 
 /// Access is not what this test is about: anyone may do anything.

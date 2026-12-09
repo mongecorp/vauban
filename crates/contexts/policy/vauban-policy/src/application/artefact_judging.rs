@@ -5,7 +5,9 @@ use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, PublishedFind
 use vauban_storage::contract::Digest;
 
 use super::port::{Policies, ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers};
+use super::pull_enforcement::refusal;
 use crate::domain::{ArtefactFacts, Finding, Severity, UnevaluableReason, Verdict, VerdictKey};
+use vauban_policy_contract::{PromotionDecision, PromotionGate, Unevaluable};
 
 /// An artefact judged against a repository's policy, as every input stands now.
 pub struct ArtefactJudging<K, C, O, F, A, P, W, E> {
@@ -108,6 +110,48 @@ where
             artefact,
         };
         Ok(policy.for_repository(repository).judge(key, &facts, now))
+    }
+}
+
+impl<K, C, O, F, A, P, W, E> PromotionGate for ArtefactJudging<K, C, O, F, A, P, W, E>
+where
+    K: VerdictKeys,
+    C: VerdictCache,
+    O: ArtefactCompositions,
+    F: ArtefactFindings,
+    A: CurrentAdvisorySet,
+    P: Policies,
+    W: Waivers,
+    E: ProvenanceEvidence,
+{
+    async fn on_promotion(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+    ) -> PromotionDecision {
+        let now = OffsetDateTime::now_utc();
+        match self
+            .judge(repository, authority, digest, pushed_at, now)
+            .await
+        {
+            Ok(Verdict::Compliant { .. }) => PromotionDecision::Promote,
+            Ok(Verdict::NonCompliant { denial, .. }) => PromotionDecision::Refuse(refusal(*denial)),
+            Ok(Verdict::Unevaluable { reason, .. }) => {
+                PromotionDecision::RefuseUnevaluable(unevaluable(reason))
+            }
+            Err(_) => PromotionDecision::RefuseUnavailable,
+        }
+    }
+}
+
+fn unevaluable(reason: UnevaluableReason) -> Unevaluable {
+    match reason {
+        UnevaluableReason::CompositionUnknown => Unevaluable::CompositionUnknown,
+        UnevaluableReason::CompositionPartial => Unevaluable::CompositionPartial,
+        UnevaluableReason::ProvenanceUnverifiable => Unevaluable::ProvenanceUnverifiable,
+        UnevaluableReason::PolicyInputsUnavailable => Unevaluable::PolicyInputsUnavailable,
     }
 }
 
