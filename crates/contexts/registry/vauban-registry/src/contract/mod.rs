@@ -1,12 +1,14 @@
 mod artefact_activity;
 mod artefact_holdings;
 mod attach_referrer;
+mod registry_progress;
 
 use serde::{Deserialize, Serialize};
 
 pub use artefact_activity::{ActivityError, ArtefactActivity};
 pub use artefact_holdings::{ArtefactHoldings, Holding, HoldingsError, RepositoryHoldings};
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
+pub use registry_progress::{Progress, ProgressUnavailable, RegistryProgress};
 
 /// The outbox topic of [`ArtefactIngested`].
 pub const ARTEFACT_INGESTED: &str = "artefact.ingested";

@@ -54,7 +54,7 @@ impl<K: VerdictKeys, C: VerdictCache> Enforcement for PullEnforcement<K, C> {
     }
 }
 
-fn refusal(denial: Denial) -> Refusal {
+pub(super) fn refusal(denial: Denial) -> Refusal {
     Refusal {
         kind: RefusalKind::NonCompliant,
         reference: DenialReference::new(denial.reference.as_str().to_owned()),

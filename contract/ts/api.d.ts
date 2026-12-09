@@ -41,6 +41,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A page of the audit record; only an install administrator may read it. */
+        get: operations["read_audit_records"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audit/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every record the filters select, as CSV with the screen's columns and names, streamed page by
+         *     page; only an install administrator may export it.
+         */
+        get: operations["export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/denials/{reference}": {
         parameters: {
             query?: never;
@@ -178,6 +215,22 @@ export interface paths {
          *     sessions.
          */
         delete: operations["reset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/promotions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["promote_artefact"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -924,6 +977,45 @@ export interface components {
         ApiHome: {
             affordances: components["schemas"]["HomeAffordances"];
         };
+        /** @description A page of the audit record, newest first. */
+        AuditRecordPageView: {
+            /** @description Every record these filters select, as CSV. */
+            export: components["schemas"]["Affordance"];
+            next?: components["schemas"]["Affordance"] | null;
+            records: components["schemas"]["AuditRecordView"][];
+        };
+        /** @description A reference, and the name it carries now; no name when nothing is named by it any more. */
+        AuditRecordReference: {
+            /** Format: uuid */
+            id: string;
+            name?: string | null;
+        };
+        /** @description One record: references with the names they carry now, and enumerated codes. */
+        AuditRecordView: {
+            /** @example write */
+            action: string;
+            actor: components["schemas"]["AuditRecordReference"];
+            artefact?: string | null;
+            authority: components["schemas"]["AuditRecordReference"];
+            decisionReference?: string | null;
+            delegation: components["schemas"]["AuditRecordReference"][];
+            /**
+             * @description What happened, from an enumerated set.
+             * @example manifest_deleted
+             */
+            event: string;
+            /** Format: uuid */
+            id: string;
+            /** @example permitted */
+            outcome: string;
+            principal?: components["schemas"]["AuditRecordReference"] | null;
+            /** @description RFC 3339. */
+            recordedAt: string;
+            repository?: components["schemas"]["AuditRecordReference"] | null;
+            token?: components["schemas"]["AuditRecordReference"] | null;
+            /** Format: uuid */
+            waiver?: string | null;
+        };
         /** @description Why a change to the caller's second factors was refused. */
         ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
         ChangeSecondFactorPolicy: {
@@ -1058,6 +1150,7 @@ export interface components {
         /** @description One entry per resource this install serves; absent where it serves none. */
         HomeAffordances: {
             advisoryFeeds?: components["schemas"]["Affordance"] | null;
+            audit?: components["schemas"]["Affordance"] | null;
             denial?: components["schemas"]["AffordanceTemplate"] | null;
             invitations?: components["schemas"]["Affordance"] | null;
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;
@@ -1211,6 +1304,49 @@ export interface components {
             /** Format: int32 */
             status: number;
             /** @example urn:vauban:problem:session-required */
+            type: string;
+        };
+        PromotedLinks: {
+            /** @description The artefact as its target serves it. */
+            manifest: components["schemas"]["Affordance"];
+        };
+        PromotedView: {
+            links: components["schemas"]["PromotedLinks"];
+        };
+        /** @description An artefact to move from `source` into `target`, tagged `tag` there. */
+        PromotionBody: {
+            /** @example sha256:0d5f… */
+            digest: string;
+            /** @example team/app */
+            source: string;
+            /** @example 1.4.2 */
+            tag: string;
+            /** @example releases/app */
+            target: string;
+        };
+        PromotionRefusalLinks: {
+            /** @description The refusal's permanent address. */
+            denial: components["schemas"]["Affordance"];
+        };
+        /**
+         * @description A promotion policy refused: the rule that fired, the finding behind it, who set the rule and
+         *     when.
+         */
+        PromotionRefusedProblem: {
+            advisory?: string | null;
+            component?: string | null;
+            detail: string;
+            links: components["schemas"]["PromotionRefusalLinks"];
+            path?: string | null;
+            /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
+            reference: string;
+            rule: string;
+            ruleAuthor: string;
+            /** @description RFC 3339. */
+            ruleModifiedAt: string;
+            /** Format: int32 */
+            status: number;
+            /** @example urn:vauban:problem:promotion-refused */
             type: string;
         };
         ProofAffordances: {
@@ -1591,6 +1727,136 @@ export interface operations {
             };
             /** @description The feeds cannot be read for now */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_audit_records: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A principal's exact name.
+                 * @example sam
+                 */
+                actor?: string | null;
+                /** @description `read`, `write`, `promote`, `administer`, `waive` or `set_policy`. */
+                action?: string | null;
+                /** @description `permitted` or `denied`. */
+                outcome?: string | null;
+                /** @description A repository's name, an artefact's digest, a principal's name or a waiver's id. */
+                target?: string | null;
+                /** @description Recorded at or after this moment, RFC 3339. */
+                from?: string | null;
+                /** @description Recorded before this moment, RFC 3339. */
+                to?: string | null;
+                /** @description The page to answer, as a previous answer's `next` names it. */
+                after?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the records the filters select, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditRecordPageView"];
+                };
+            };
+            /** @description A moment that is not RFC 3339, or not a page this answered */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not an install administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    export: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A principal's exact name.
+                 * @example sam
+                 */
+                actor?: string | null;
+                /** @description `read`, `write`, `promote`, `administer`, `waive` or `set_policy`. */
+                action?: string | null;
+                /** @description `permitted` or `denied`. */
+                outcome?: string | null;
+                /** @description A repository's name, an artefact's digest, a principal's name or a waiver's id. */
+                target?: string | null;
+                /** @description Recorded at or after this moment, RFC 3339. */
+                from?: string | null;
+                /** @description Recorded before this moment, RFC 3339. */
+                to?: string | null;
+                /** @description The page to answer, as a previous answer's `next` names it. */
+                after?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every record the filters select, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description A moment that is not RFC 3339 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not an install administrator */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2019,6 +2285,84 @@ export interface operations {
             };
             /** @description No principal of that name */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    promote_artefact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromotionBody"];
+            };
+        };
+        responses: {
+            /** @description The artefact is in its target, under its tag */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotedView"];
+                };
+            };
+            /** @description A name, digest or tag that is not well formed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A bearer token that names nobody */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Policy refused the artefact for its target */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PromotionRefusedProblem"];
+                };
+            };
+            /** @description No artefact the caller may promote is known there */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The tag is held on another artefact in an immutable target, or the target is full */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Policy or access could not be asked, so nothing is promoted */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
