@@ -111,7 +111,7 @@ Written to be understood on first read, by someone who knows the domain and not 
 - **Pull requests:** one concern, branched from `main`, titled with a gitmoji and an imperative
   summary, opened once `just ci` is green. Before opening, read the diff as its reviewer: cut
   what the change does not need, rename what needs explaining. The description, in a few lines:
-  what changed, why (with ids), how it was tested, open questions, and what must be done or
+  what changed, why (the issue), how it was tested, open questions, and what must be done or
   checked in the cluster after merge.
 
 ## Commands
