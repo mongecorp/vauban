@@ -50,7 +50,7 @@ where
                 )
                 .await
                 .map_err(unavailable)?;
-            match pull_decision(Some(verdict)) {
+            match pull_decision(Some(verdict.decision())) {
                 PullDecision::Refuse(refusal) => {
                     *by_rule.entry(refusal.rule).or_default() += 1;
                     refused.push(holding);

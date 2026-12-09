@@ -10,7 +10,7 @@ pub use artefact_facts::{ArtefactFacts, Finding, Provenance};
 pub use denial::{Denial, DenialRef, Judged};
 pub use policy::{AuthoredRule, InvalidPolicy, Policy};
 pub use rule::{Rule, Severity};
-pub use verdict::{UnevaluableReason, Verdict, VerdictKey};
+pub use verdict::{Decision, UnevaluableReason, Verdict, VerdictKey};
 pub use waiver::{
     InvalidWaiver, RegisteredWaiver, Waiver, WaiverEnd, WaiverRequest, WaiverScope, WaiverStanding,
 };
