@@ -139,6 +139,38 @@ pub trait FindingsByAdvisory: Send + Sync {
     ) -> impl Future<Output = Result<Vec<String>, MatchingError>> + Send;
 }
 
+/// What advisories file their ranges under: an ecosystem and a package in it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PackageKey {
+    pub ecosystem: String,
+    pub package: String,
+}
+
+/// Every range kept, read a few whole packages at a time.
+pub trait RangesInOrder: Send + Sync {
+    /// The ranges filed under the `packages` keys that follow `after`, in key order.
+    fn following(
+        &self,
+        after: Option<&PackageKey>,
+        packages: i64,
+    ) -> impl Future<Output = Result<Vec<FiledRange>, MatchingError>> + Send;
+}
+
+/// Rebuilds of the finding projection: requested, written beside the projection in use, then
+/// swapped in.
+pub trait FindingsRebuilds: Send + Sync {
+    /// The latest rebuild requested and not yet answered.
+    fn requested(&self) -> impl Future<Output = Result<Option<i64>, MatchingError>> + Send;
+
+    /// Starts an empty projection beside the one in use.
+    fn begin(&self) -> impl Future<Output = Result<(), MatchingError>> + Send;
+
+    fn keep(&self, findings: &[Finding]) -> impl Future<Output = Result<(), MatchingError>> + Send;
+
+    /// Puts the new projection in use, answering every request up to `request`.
+    fn swap(&self, request: i64) -> impl Future<Output = Result<(), MatchingError>> + Send;
+}
+
 /// Turns at the finding projection: matching at ingest takes one beside any other, a delta takes
 /// one alone, so neither replaces findings the other read before they changed.
 pub trait MatchingTurns: Send + Sync {
