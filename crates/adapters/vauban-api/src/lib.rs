@@ -140,7 +140,7 @@ pub fn api(contexts: utoipa::openapi::OpenApi) -> (Router, utoipa::openapi::Open
         .routes(routes!(openapi_document))
         .split_for_parts();
     let spec = vauban_openapi::fold([own, contexts])
-        .expect("no context's schema shares a name with the API's own, defined differently");
+        .expect("no context defines a schema differently from the API's own or declares one of its operation ids");
 
     let document = spec.to_json().expect("the document serialises");
 

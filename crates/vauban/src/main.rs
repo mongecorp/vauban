@@ -1362,7 +1362,7 @@ fn contexts_openapi() -> utoipa::openapi::OpenApi {
         composition_http::openapi(),
         policy_http::openapi(),
     ])
-    .expect("no two contexts' schemas share a name with different definitions")
+    .expect("no two contexts define a schema differently or declare the same operation id")
 }
 
 /// Which artefacts contain a component, answered to a signed-in caller as far as it may read.
