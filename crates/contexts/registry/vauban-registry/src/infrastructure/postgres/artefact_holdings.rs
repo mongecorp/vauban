@@ -5,8 +5,8 @@ use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
 use crate::contract::{
-    ArtefactHoldings, Holding, HoldingsError, IngestActivity, IngestActivityUnavailable,
-    RepositoryHoldings,
+    ArtefactHoldings, Holding, HoldingsError, IngestActivity, IngestActivityUnavailable, Progress,
+    ProgressUnavailable, RegistryProgress, RepositoryHoldings,
 };
 
 pub struct PostgresArtefactHoldings {
@@ -77,6 +77,25 @@ impl RepositoryHoldings for PostgresArtefactHoldings {
                 })
             })
             .collect()
+    }
+}
+
+impl RegistryProgress for PostgresArtefactHoldings {
+    async fn progress(&self) -> Result<Progress, ProgressUnavailable> {
+        let row = sqlx::query!(
+            r#"SELECT
+                 EXISTS (SELECT 1 FROM repository WHERE declared_by IS NULL) AS "has_declared_repository!",
+                 EXISTS (SELECT 1 FROM manifest) AS "has_held_artefact!",
+                 EXISTS (SELECT 1 FROM repository WHERE is_enforcement_enabled) AS "has_enforcing_repository!""#
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| ProgressUnavailable(Box::new(error)))?;
+        Ok(Progress {
+            has_declared_repository: row.has_declared_repository,
+            has_held_artefact: row.has_held_artefact,
+            has_enforcing_repository: row.has_enforcing_repository,
+        })
     }
 }
 
