@@ -8,7 +8,9 @@ use crate::application::port::{
     AdvisoryReference, AdvisorySetDeltas, AdvisorySets, AdvisorySetsError, ChangedAdvisories,
     FiledRange, MatchingError,
 };
-use crate::contract::{AdvisorySetUnavailable, CurrentAdvisorySet};
+use crate::contract::{
+    AdvisorySetChanges, AdvisorySetUnavailable, ChangedAdvisory, CurrentAdvisorySet, SetChanges,
+};
 use crate::domain::{Advisory, AdvisoryRange, UpperBound};
 
 pub struct PostgresAdvisorySets {
@@ -67,6 +69,13 @@ impl AdvisorySets for PostgresAdvisorySets {
         advisories: &[Advisory],
     ) -> Result<(), AdvisorySetsError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query!(
+            "SELECT version FROM advisory_set WHERE version = $1 FOR SHARE",
+            set
+        )
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
         for advisory in advisories {
             keep(&mut transaction, set, feed, advisory).await?;
         }
@@ -127,12 +136,13 @@ async fn keep(
     let document: serde_json::Value =
         serde_json::from_slice(&advisory.document).map_err(unavailable)?;
     let changed = sqlx::query_scalar!(
-        "INSERT INTO advisory (feed, id, modified, aliases, document, changed_in_set, severity)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "INSERT INTO advisory
+                (feed, id, modified, aliases, document, changed_in_set, severity, changed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, clock_timestamp())
          ON CONFLICT (feed, id) DO UPDATE
            SET modified = EXCLUDED.modified, aliases = EXCLUDED.aliases,
                document = EXCLUDED.document, changed_in_set = EXCLUDED.changed_in_set,
-               severity = EXCLUDED.severity, changed_at = now()
+               severity = EXCLUDED.severity, changed_at = EXCLUDED.changed_at
            WHERE advisory.modified < EXCLUDED.modified
          RETURNING id",
         feed,
@@ -192,6 +202,35 @@ async fn insert_range(
     Ok(())
 }
 
+impl AdvisorySetChanges for PostgresAdvisorySets {
+    async fn of(&self, version: i64) -> Result<Option<SetChanges>, AdvisorySetUnavailable> {
+        let unreadable = |error: sqlx::Error| AdvisorySetUnavailable(Box::new(error));
+        let Some(previous) = sqlx::query_scalar!(
+            r#"SELECT (SELECT coalesce(max(earlier.version), 0) FROM advisory_set AS earlier
+                       WHERE earlier.committed_at IS NOT NULL AND earlier.version < set.version)
+                      AS "previous!"
+               FROM advisory_set AS set
+               WHERE set.version = $1 AND set.committed_at IS NOT NULL"#,
+            version,
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unreadable)?
+        else {
+            return Ok(None);
+        };
+        let changed = sqlx::query_as!(
+            ChangedAdvisory,
+            "SELECT feed, id FROM advisory WHERE changed_in_set = $1 ORDER BY feed, id",
+            version,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        Ok(Some(SetChanges { previous, changed }))
+    }
+}
+
 impl AdvisorySetDeltas for PostgresAdvisorySets {
     async fn unmatched(&self) -> Result<Vec<i64>, MatchingError> {
         sqlx::query_scalar!(
@@ -209,15 +248,23 @@ impl AdvisorySetDeltas for PostgresAdvisorySets {
     }
 
     async fn changed_in(&self, set: i64) -> Result<ChangedAdvisories, MatchingError> {
-        let as_of = sqlx::query_scalar!(r#"SELECT now() AS "as_of!""#)
-            .fetch_one(&self.pool)
+        let mut transaction = self.pool.begin().await.map_err(unmatched)?;
+        sqlx::query!(
+            "SELECT version FROM advisory_set WHERE version = $1 FOR UPDATE",
+            set
+        )
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(unmatched)?;
+        let as_of = sqlx::query_scalar!(r#"SELECT clock_timestamp() AS "as_of!""#)
+            .fetch_one(&mut *transaction)
             .await
             .map_err(unmatched)?;
         let advisories = sqlx::query!(
             "SELECT feed, id FROM advisory WHERE changed_in_set = $1 ORDER BY feed, id",
             set,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *transaction)
         .await
         .map_err(unmatched)?
         .into_iter()
@@ -234,7 +281,7 @@ impl AdvisorySetDeltas for PostgresAdvisorySets {
              WHERE advisory.changed_in_set = $1",
             set,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *transaction)
         .await
         .map_err(unmatched)?
         .into_iter()
@@ -250,6 +297,7 @@ impl AdvisorySetDeltas for PostgresAdvisorySets {
             },
         })
         .collect();
+        transaction.commit().await.map_err(unmatched)?;
         Ok(ChangedAdvisories {
             advisories,
             ranges,

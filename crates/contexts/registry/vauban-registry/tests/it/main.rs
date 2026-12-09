@@ -1,6 +1,7 @@
 mod artefact_holdings;
 mod attach_referrer;
 mod declare_repositories;
+mod ingest_activity;
 mod oci;
 mod oci_access;
 mod oci_delete;
@@ -13,6 +14,7 @@ mod oci_quota;
 mod oci_referrers;
 mod oci_remote;
 mod oci_virtual;
+mod promotion;
 mod pull_activity;
 mod reference_counts;
 mod repositories;

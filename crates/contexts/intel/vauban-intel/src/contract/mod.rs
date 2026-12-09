@@ -1,5 +1,7 @@
 mod advisory_set;
 mod findings;
 
-pub use advisory_set::{AdvisorySetUnavailable, CurrentAdvisorySet};
-pub use findings::{ArtefactFindings, FindingsUnavailable, PublishedFinding};
+pub use advisory_set::{
+    AdvisorySetChanges, AdvisorySetUnavailable, ChangedAdvisory, CurrentAdvisorySet, SetChanges,
+};
+pub use findings::{ArtefactFindings, FindingsCount, FindingsUnavailable, PublishedFinding};
