@@ -2,6 +2,7 @@ mod advisory_set_changes_api;
 mod artefact_judging;
 mod denial_reading;
 mod denials_api;
+mod enforcement_preview;
 mod judging;
 mod nothing_verified;
 mod policy_text;

@@ -13,8 +13,8 @@ use vauban_intel::contract::{
 };
 use vauban_policy::application::ArtefactJudging;
 use vauban_policy::application::port::{
-    Evidence, Policies, PoliciesError, ProvenanceEvidence, ProvenanceEvidenceError, VerdictCache,
-    VerdictCacheError, VerdictKeys, VerdictKeysError, Waivers, WaiversError,
+    Evidence, ForeseeVerdict, Policies, PoliciesError, ProvenanceEvidence, ProvenanceEvidenceError,
+    VerdictCache, VerdictCacheError, VerdictKeys, VerdictKeysError, Waivers, WaiversError,
 };
 use vauban_policy::domain::{
     AuthoredRule, Policy, Rule, Severity, UnevaluableReason, Verdict, VerdictKey, Waiver,
@@ -449,4 +449,37 @@ async fn refuses_to_promote_when_an_input_cannot_be_read() {
         promotion(&judging).await,
         PromotionDecision::RefuseUnavailable
     );
+}
+
+#[tokio::test]
+async fn foreseeing_a_verdict_keeps_none() {
+    let cache = Cache::default();
+
+    let verdict = judging(&cache, above_high(), vec![critical_finding()])
+        .foresee(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(
+        (
+            refusing_rule(&verdict),
+            cache.kept.lock().expect("the cache is not poisoned").len()
+        ),
+        (Some("the-rule"), 0)
+    );
+}
+
+#[tokio::test]
+async fn foreseeing_answers_with_the_verdict_cached_under_the_current_key() {
+    let cache = Cache {
+        held: Some(Verdict::Compliant { key: key() }),
+        ..Cache::default()
+    };
+
+    let verdict = judging(&cache, above_high(), vec![critical_finding()])
+        .foresee(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(verdict, Verdict::Compliant { key: key() });
 }
