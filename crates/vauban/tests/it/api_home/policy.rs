@@ -1,0 +1,45 @@
+use serde_json::json;
+
+use super::{AUDIT, json_at, serving};
+
+#[test]
+fn the_home_leads_to_the_waiver_register_when_policy_is_served() {
+    let serving = serving(Some(AUDIT));
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(
+        home["affordances"]["waivers"],
+        json!({ "method": "GET", "href": "/api/waivers" })
+    );
+}
+
+#[test]
+fn the_home_names_no_waiver_register_when_policy_is_not_served() {
+    let serving = serving(None);
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(home["affordances"].get("waivers"), None);
+}
+
+#[test]
+fn the_home_offers_the_template_a_denial_s_address_is_expanded_from() {
+    let serving = serving(Some(AUDIT));
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(
+        home["affordances"]["denial"],
+        json!({ "method": "GET", "href": "/api/denials/{reference}" })
+    );
+}
+
+#[test]
+fn the_home_offers_no_denial_template_when_policy_is_not_served() {
+    let serving = serving(None);
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(home["affordances"].get("denial"), None);
+}
