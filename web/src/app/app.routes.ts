@@ -79,6 +79,12 @@ export const routes: Routes = [
             data: { heading: 'Settings' },
           },
           {
+            path: 'principals',
+            title: 'Principals',
+            loadComponent: () => import('./principals/principals').then((m) => m.Principals),
+            data: { trail: 'Principals' },
+          },
+          {
             path: 'second-factors',
             title: 'Your second factors',
             loadComponent: () =>

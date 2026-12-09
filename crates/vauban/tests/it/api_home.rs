@@ -106,6 +106,10 @@ fn the_home_leads_to_what_an_administrator_settles_when_identity_is_served() {
         json!({ "method": "GET", "href": "/api/invitations" })
     );
     assert_eq!(
+        home["affordances"]["principals"],
+        json!({ "method": "GET", "href": "/api/principals" })
+    );
+    assert_eq!(
         home["affordances"]["secondFactorPolicy"],
         json!({ "method": "GET", "href": "/api/second-factor-policy" })
     );
@@ -127,6 +131,7 @@ fn the_home_names_nothing_to_administer_when_identity_is_not_served() {
 
     for administered in [
         "invitations",
+        "principals",
         "secondFactorPolicy",
         "serviceAccounts",
         "signUpRequests",

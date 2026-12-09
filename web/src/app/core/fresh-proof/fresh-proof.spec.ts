@@ -91,6 +91,25 @@ describe('FreshProof', () => {
     expect(await change).toEqual({ answer: 'removed' });
   });
 
+  it('sends the held change again once a password proves the session of one holding no factor', async () => {
+    const asking = {
+      ...PROOF_REQUIRED,
+      affordances: { proveWithPassword: PROVE_WITH_CODE },
+    };
+    queue(REMOVE.href, { problem: asking }, { answer: 'invited' });
+    queue(PROVE_WITH_CODE.href, { answer: null });
+    const change = proof.change(send, REMOVE, 'To invite alex.');
+    await Promise.resolve();
+
+    await proof.proveWithPassword('correct horse battery staple');
+
+    expect(await change).toEqual({ answer: 'invited' });
+    expect(sent[1]).toEqual({
+      href: PROVE_WITH_CODE.href,
+      body: { password: 'correct horse battery staple' },
+    });
+  });
+
   it('keeps the change held, and says why, when the proof is refused', async () => {
     queue(REMOVE.href, { problem: PROOF_REQUIRED });
     queue(PROVE_WITH_CODE.href, { problem: WRONG_CODE });

@@ -2,6 +2,7 @@
 export const ROUTES = [
   '/login',
   '/signup',
+  '/join',
   '/supply',
   '/supply/artefacts',
   '/supply/affected',
@@ -11,6 +12,7 @@ export const ROUTES = [
   '/supply/repositories',
   '/supply/audit',
   '/supply/settings',
+  '/supply/settings/principals',
   '/supply/settings/second-factors',
   '/supply/settings/tokens',
 ] as const;

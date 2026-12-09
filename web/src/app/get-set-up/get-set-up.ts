@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit } from '@angular/core';
 import { Refusal } from '@shared/refusal';
 import { MintForm } from './components/mint-form';
-import { Snippet } from './components/snippet';
+import { Snippet } from '@shared/snippet';
 import { TokenRow } from './components/token-row';
 import { OwnTokens } from './own-tokens.service';
 
