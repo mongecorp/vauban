@@ -2,7 +2,7 @@
 
 ## Why
 
-<!-- The issue, and the ids it cites (VFR-n, VADR-n, QS-n). -->
+<!-- The issue it answers. -->
 
 ## How it was tested
 

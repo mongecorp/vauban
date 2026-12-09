@@ -5,8 +5,7 @@ Vauban is EUPL-1.2, and what you contribute is licensed under it too.
 ## Before you start
 
 - **Start from an issue.** It is the brief: for a change in what Vauban does, wait until the
-  maintainer confirms it there. The product documents that settle such questions are private,
-  so the issue carries their answer and the ids to cite.
+  maintainer confirms it there.
 - **A vulnerability never goes in an issue.** See [SECURITY.md](./SECURITY.md).
 
 ## Set up
