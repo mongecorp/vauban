@@ -22,7 +22,14 @@ type Problem = components['schemas']['Problem'];
       @if (problem().type !== 'about:blank') {
         <p class="flex flex-wrap items-center gap-2">
           <code class="font-mono text-xs">{{ problem().type }}</code>
-          <button hlmBtn variant="link" size="sm" type="button" (click)="copy()">
+          <button
+            hlmBtn
+            variant="link"
+            size="sm"
+            type="button"
+            class="text-destructive"
+            (click)="copy()"
+          >
             Copy error code
           </button>
         </p>
