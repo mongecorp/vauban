@@ -110,6 +110,9 @@ pub struct HomeAffordances {
     /// The install's principals, a page at a time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub principals: Option<Affordance>,
+    /// The declared repositories.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repositories: Option<Affordance>,
     /// Whether the install requires a second factor of every local principal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub second_factor_policy: Option<Affordance>,

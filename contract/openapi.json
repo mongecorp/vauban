@@ -4976,6 +4976,17 @@
               }
             ]
           },
+          "repositories": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The declared repositories."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "secondFactorPolicy": {
             "oneOf": [
               {
