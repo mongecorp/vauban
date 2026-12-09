@@ -1,0 +1,232 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ApiHome } from '@core/api-home/api-home';
+import { Policies } from './policies';
+
+const POLICY = { method: 'GET', href: '/api/policy' };
+const PREVIEW = { method: 'POST', href: '/api/policy-previews' };
+const SAVE = { method: 'PUT', href: '/api/policy' };
+
+const WORST_FINDINGS = {
+  id: 'worst-findings',
+  kind: 'severity_threshold',
+  parameters: [{ name: 'minimum', value: 'critical' }],
+  author: 'bob',
+  modifiedAt: '2026-12-01T09:00:00Z',
+  disabledFor: ['staging/app'],
+};
+
+const SIGNED = {
+  id: 'signed',
+  kind: 'signature_required',
+  parameters: [],
+  author: 'alice',
+  modifiedAt: '2026-12-09T10:00:00Z',
+  disabledFor: [],
+};
+
+const TEXT = '[[rules]]\nid = "worst-findings"\n';
+const DRAFT = '[[rules]]\nid = "signed"\n';
+
+function policy(overrides: object = {}) {
+  return {
+    version: 3,
+    rules: [WORST_FINDINGS],
+    text: TEXT,
+    affordances: { preview: PREVIEW, save: SAVE },
+    ...overrides,
+  };
+}
+
+function impact(overrides: object = {}) {
+  return {
+    advisorySet: 42,
+    judged: 20,
+    refused: 4,
+    refusedByRule: [{ rule: 'signed', artefacts: 4 }],
+    servedUnevaluated: 2,
+    pulledRecently: 1,
+    released: 2,
+    neither: 1,
+    refusedByRepository: [{ repository: 'released/app', artefacts: 4 }],
+    rules: [SIGNED],
+    ...overrides,
+  };
+}
+
+const OK = { status: 200, statusText: 'OK' };
+
+describe('Policies', () => {
+  let server: HttpTestingController;
+
+  beforeEach(async () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    server = TestBed.inject(HttpTestingController);
+    const loading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({ affordances: { policy: POLICY } });
+    await loading;
+  });
+
+  afterEach(() => server.verify());
+
+  async function settled(fixture: ComponentFixture<Policies>) {
+    await new Promise((answered) => setTimeout(answered));
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  async function opened(answer: object = policy()) {
+    const fixture = TestBed.createComponent(Policies);
+    fixture.detectChanges();
+    server.expectOne({ method: 'GET', url: POLICY.href }).flush(answer, OK);
+    await settled(fixture);
+    return fixture;
+  }
+
+  function page(fixture: ComponentFixture<Policies>): string {
+    return ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+  }
+
+  function textPane(fixture: ComponentFixture<Policies>): HTMLTextAreaElement {
+    return (fixture.nativeElement as HTMLElement).querySelector('textarea') as HTMLTextAreaElement;
+  }
+
+  function button(name: string): HTMLButtonElement | undefined {
+    return Array.from(document.querySelectorAll('button')).find(
+      (candidate) => candidate.textContent?.trim() === name,
+    );
+  }
+
+  function dialog(): string {
+    return (document.querySelector('[role="dialog"]')?.textContent ?? '').replace(/\s+/g, ' ');
+  }
+
+  async function drafted(fixture: ComponentFixture<Policies>, answer: object = impact()) {
+    const pane = textPane(fixture);
+    pane.value = DRAFT;
+    pane.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    button('Save…')?.click();
+    const previewed = server.expectOne({ method: 'POST', url: PREVIEW.href });
+    previewed.flush(answer, OK);
+    await settled(fixture);
+    return previewed;
+  }
+
+  it('reads the policy in force through the link the home offers', async () => {
+    const fixture = await opened();
+
+    expect(textPane(fixture).value).toBe(TEXT);
+  });
+
+  it('lists each rule with what it asks and who last changed it', async () => {
+    const fixture = await opened();
+
+    expect(page(fixture)).toContain('worst-findings');
+    expect(page(fixture)).toContain('severity_threshold');
+    expect(page(fixture)).toContain('minimum: critical');
+    expect(page(fixture)).toContain('Last changed by bob on 2026-12-01 09:00 UTC');
+    expect(page(fixture)).toContain('Not inherited by staging/app');
+  });
+
+  it('offers no saving to a person who may not set policy', async () => {
+    const fixture = await opened(policy({ affordances: {} }));
+
+    expect(button('Save…')).toBeUndefined();
+    expect(textPane(fixture).readOnly).toBe(true);
+  });
+
+  it('releases focus from the text pane on Escape', async () => {
+    const fixture = await opened();
+    const pane = textPane(fixture);
+    pane.focus();
+
+    pane.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    expect(document.activeElement).not.toBe(pane);
+  });
+
+  it('shows what the draft would refuse before saving it, not a typed confirmation', async () => {
+    const fixture = await opened();
+
+    const previewed = await drafted(fixture);
+
+    expect(previewed.request.body).toBe(DRAFT);
+    expect(dialog()).toContain('This draft would refuse 4 of the 20 artefacts held');
+    expect(dialog()).toContain('released/app: 4');
+    expect(dialog()).toContain('signed: 4');
+    expect(dialog()).toContain(
+      '2 could not be judged and would still be served, as a pull is when policy cannot judge it',
+    );
+    expect(document.querySelector('[role="dialog"] input')).toBeNull();
+  });
+
+  it('shows the draft’s rules as the server reads them', async () => {
+    const fixture = await opened();
+
+    await drafted(fixture);
+
+    expect(page(fixture)).toContain('signed');
+    expect(page(fixture)).toContain('Last changed by alice on 2026-12-09 10:00 UTC');
+  });
+
+  it('saves the draft over the version it was read at, then reads the policy again', async () => {
+    const fixture = await opened();
+    await drafted(fixture);
+
+    button('Save policy')?.click();
+    const saved = server.expectOne({ method: 'PUT', url: SAVE.href });
+    saved.flush(null, { status: 204, statusText: 'No Content' });
+    await settled(fixture);
+    server
+      .expectOne({ method: 'GET', url: POLICY.href })
+      .flush(policy({ version: 4, rules: [SIGNED], text: DRAFT }), OK);
+    await settled(fixture);
+
+    expect(saved.request.body).toBe(DRAFT);
+    expect(saved.request.headers.get('If-Match')).toBe('"3"');
+    expect(textPane(fixture).value).toBe(DRAFT);
+  });
+
+  it('says so when the policy changed since the draft was read', async () => {
+    const fixture = await opened();
+    await drafted(fixture);
+
+    button('Save policy')?.click();
+    server.expectOne({ method: 'PUT', url: SAVE.href }).flush(
+      {
+        type: 'urn:vauban:problem:policy-changed-meanwhile',
+        detail: 'The policy changed since this draft was read; read it again.',
+        status: 412,
+      },
+      { status: 412, statusText: 'Precondition Failed' },
+    );
+    await settled(fixture);
+
+    expect(dialog()).toContain('The policy changed since this draft was read; read it again.');
+  });
+
+  it('says why a draft that is not a policy cannot be previewed', async () => {
+    const fixture = await opened();
+    const pane = textPane(fixture);
+    pane.value = 'rules = 3';
+    pane.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    button('Save…')?.click();
+    server.expectOne({ method: 'POST', url: PREVIEW.href }).flush(
+      {
+        type: 'urn:vauban:problem:policy-unreadable',
+        detail: 'The draft is not a policy Vauban can read.',
+        status: 422,
+      },
+      { status: 422, statusText: 'Unprocessable Entity' },
+    );
+    await settled(fixture);
+
+    expect(page(fixture)).toContain('The draft is not a policy Vauban can read.');
+  });
+});
