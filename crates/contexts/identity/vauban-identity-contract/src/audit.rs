@@ -1,5 +1,6 @@
 use std::future::Future;
 
+use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
 use crate::{Decision, PrincipalId};
@@ -17,6 +18,8 @@ pub enum AuditCode {
     PasskeyRemoved,
     PasskeyRenamed,
     PasskeyUsed,
+    Promoted,
+    PromotionRefused,
     ProviderPrincipalCreated,
     ProviderSignInRefused,
     RecoveryCodeUsed,
@@ -53,6 +56,8 @@ impl AuditCode {
             Self::PasskeyRemoved => "passkey_removed",
             Self::PasskeyRenamed => "passkey_renamed",
             Self::PasskeyUsed => "passkey_used",
+            Self::Promoted => "promoted",
+            Self::PromotionRefused => "promotion_refused",
             Self::ProviderPrincipalCreated => "provider_principal_created",
             Self::ProviderSignInRefused => "provider_sign_in_refused",
             Self::RecoveryCodeUsed => "recovery_code_used",
@@ -99,6 +104,15 @@ pub trait Audit: Send + Sync {
         decision: &Decision,
         event: AuditEvent,
     ) -> impl Future<Output = Result<(), AuditError>> + Send;
+}
+
+/// How often one event was recorded, for the figures shown to an install administrator.
+pub trait AuditTally: Send + Sync {
+    fn count(
+        &self,
+        code: AuditCode,
+        since: OffsetDateTime,
+    ) -> impl Future<Output = Result<u64, AuditError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
