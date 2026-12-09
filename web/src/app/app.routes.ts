@@ -17,6 +17,12 @@ export const routes: Routes = [
     loadComponent: () => import('./shell/frame').then((m) => m.Frame),
     children: [
       {
+        path: 'start',
+        title: 'Get started',
+        loadComponent: unbuilt,
+        data: { trail: 'Get started', heading: 'Get started' },
+      },
+      {
         path: '',
         title: 'Overview',
         loadComponent: unbuilt,

@@ -26,7 +26,25 @@ test('the rail lists the nine entries of the information architecture, in order'
   await page.goto('/supply');
 
   const rail = page.getByRole('navigation', { name: 'Supply' });
-  await expect(rail.getByRole('link')).toHaveText(RAIL.map(([label]) => label));
+  await expect(rail.getByRole('link')).toContainText(RAIL.map(([label]) => label));
+});
+
+test('the rail tells an administrator, in words, what needs attention', async ({ page }) => {
+  await page.goto('/supply');
+
+  const rail = page.getByRole('navigation', { name: 'Supply' });
+  await expect(rail.getByRole('link', { name: /^Findings/ })).toHaveText(
+    /^Findings \d+ advisories found$/,
+  );
+  await expect(rail.getByRole('link', { name: /^Waivers/ })).toHaveText(
+    /^Waivers \d+ expiring soon$/,
+  );
+});
+
+test('the frame says the install stands alone, and on which advisory set', async ({ page }) => {
+  await page.goto('/supply');
+
+  await expect(page.getByText(/Standalone · advisory set \d+/)).toBeVisible();
 });
 
 for (const [label, path] of RAIL) {
