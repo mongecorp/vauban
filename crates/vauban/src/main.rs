@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use tokio::signal::unix::{SignalKind, signal};
-use vauban_api::{Affordance, ApiHome, HomeAffordances};
+use vauban_api::{Affordance, AffordanceTemplate, ApiHome, HomeAffordances};
 use vauban_composition::contract::{COMPONENTS_EXTRACTED, COMPOSITION_RECORDED};
 use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
 use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
@@ -49,7 +49,7 @@ use vauban_identity::infrastructure::postgres::{
 };
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
-use vauban_intel::application::{ArtefactMatching, feed_age, sync_advisories};
+use vauban_intel::application::{ArtefactMatching, feed_age, rematch_advisories, sync_advisories};
 use vauban_intel::infrastructure::components_extracted::ComponentsExtractedHandler;
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
@@ -1052,6 +1052,7 @@ async fn web_session(
         )));
     let served = HomeAffordances {
         waivers: Some(Affordance::get(policy_http::WAIVERS)),
+        denial: Some(AffordanceTemplate::get(policy_http::DENIAL)),
     };
     Ok(match provider_sign_in {
         Some(api) => (routes.merge(session::provider_sign_in_router(api)), served),
@@ -1226,7 +1227,7 @@ async fn tidy_sign_in(
     Ok(())
 }
 
-/// Reseals every TOTP secret under the newest key, so an older key can leave the ring.
+/// Brings every configured advisory feed up to date, as one advisory set.
 async fn sync_advisory_feeds(
     durable: &DurableSettings,
     settings: &AdvisorySettings,
@@ -1243,7 +1244,8 @@ async fn sync_advisory_feeds(
             .into_bundle(&settings.advisory_feeds, mirror)
             .await?;
     }
-    let sets = PostgresAdvisorySets::new(durable.pool().await?);
+    let pool = durable.pool().await?;
+    let sets = PostgresAdvisorySets::new(pool.clone());
     let report = sync_advisories(
         &sets,
         &MirrorBundle::new(mirror),
@@ -1255,9 +1257,23 @@ async fn sync_advisory_feeds(
         "vauban maintain: advisory set {} current, {} records were not OSV",
         report.advisory_set, report.rejected
     );
+    let rematched = rematch_advisories(
+        &sets,
+        &PostgresCompositionRecords::new(pool.clone()),
+        &PostgresFindings::new(pool),
+    )
+    .await?;
+    for set in rematched {
+        println!(
+            "vauban maintain: advisory set {} matched, findings changed for {} artefacts",
+            set.advisory_set,
+            set.touched.len()
+        );
+    }
     Ok(())
 }
 
+/// Reseals every TOTP secret under the newest key, so an older key can leave the ring.
 async fn reseal_totp(
     durable: &DurableSettings,
     totp: &TotpSettings,
@@ -1357,10 +1373,12 @@ fn dump_openapi() -> Result<(), Box<dyn std::error::Error>> {
 
 /// What the contexts answer under `/api`, as their documents describe it.
 fn contexts_openapi() -> utoipa::openapi::OpenApi {
-    let mut contexts = session::openapi();
-    contexts.merge(composition_http::openapi());
-    contexts.merge(policy_http::openapi());
-    contexts
+    vauban_openapi::fold([
+        session::openapi(),
+        composition_http::openapi(),
+        policy_http::openapi(),
+    ])
+    .expect("no two contexts define a schema differently or declare the same operation id")
 }
 
 /// Which artefacts contain a component, answered to a signed-in caller as far as it may read.
