@@ -121,7 +121,7 @@ crate-rules:
     if [[ -n "$found" ]]; then echo "$found"; exit 1; fi
 
 # OS package databases match their distribution's own tooling, image by image.
-golden-corpus corpus="target/golden-corpus":
+golden-corpus corpus=(cache_directory() / "vauban-golden-corpus"):
     crates/contexts/composition/vauban-composition/tests/golden/fetch-corpus.sh {{ corpus }}
     EXTRACTION_CORPUS={{ absolute_path(corpus) }} cargo test -p vauban-composition --test it golden_corpus:: -- --ignored
 
