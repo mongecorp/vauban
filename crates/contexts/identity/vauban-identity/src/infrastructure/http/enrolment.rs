@@ -97,6 +97,7 @@ fn refused(error: DueEnrolmentError) -> Response {
 #[utoipa::path(
     post,
     path = session::ENROL_TOTP,
+    operation_id = "begin_totp_enrolment",
     tag = "session",
     responses(
         (status = 201, description = "The factor awaits its first code", body = TotpEnrolmentView),
@@ -145,6 +146,7 @@ pub async fn begin_totp<Q: PendingSessions, S, T, F: TotpFactors, K: Passkeys, R
 #[utoipa::path(
     post,
     path = TOTP_CONFIRMATION,
+    operation_id = "confirm_totp_enrolment",
     tag = "session",
     params(("id" = uuid::Uuid, Path, description = "The factor awaiting its first code")),
     request_body = TotpCode,
@@ -213,6 +215,7 @@ pub async fn confirm_totp<
 #[utoipa::path(
     post,
     path = session::ENROL_PASSKEY,
+    operation_id = "begin_passkey_enrolment",
     tag = "session",
     responses(
         (status = 200, description = "A registration in flight for five minutes", body = PasskeyRegistrationView),
@@ -265,6 +268,7 @@ pub async fn begin_passkey<
 #[utoipa::path(
     post,
     path = PASSKEY_REGISTRATION,
+    operation_id = "finish_passkey_enrolment",
     tag = "session",
     request_body = PasskeyCredential,
     responses(
