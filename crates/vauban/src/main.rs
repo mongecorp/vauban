@@ -10,7 +10,9 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use tokio::signal::unix::{SignalKind, signal};
-use vauban_api::{Affordance, AffordanceTemplate, ApiHome, HomeAffordances};
+use vauban_api::{
+    Affordance, AffordanceTemplate, ApiHome, AuthorisedAdministration, HomeAffordances,
+};
 use vauban_composition::contract::{COMPONENTS_EXTRACTED, COMPOSITION_RECORDED};
 use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
 use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
@@ -113,7 +115,6 @@ const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
 /// How often serve writes the pulls it held.
 const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
 
-#[cfg(test)]
 mod outbound;
 
 #[derive(clap::Parser)]
@@ -1150,6 +1151,11 @@ async fn web_session(
             PostgresVerdictCache::new(pool.clone()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
+        .merge(vauban_api::outbound_destinations_router(
+            outbound::destinations(|setting| std::env::var(setting).ok()),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            AuthorisedAdministration::new(authorisation()),
+        ))
         .merge(intel_http::advisory_feeds_router(AdvisoryFeedsApi::new(
             PostgresAdvisorySets::new(pool.clone()),
             AuthorisedFeedsAccess::new(authorisation()),
@@ -1182,6 +1188,7 @@ async fn web_session(
         audit: Some(Affordance::get(session::AUDIT)),
         invitation_acceptances: Some(Affordance::post(session::INVITATION_ACCEPTANCES)),
         invitations: Some(Affordance::get(session::INVITATIONS)),
+        outbound_destinations: Some(Affordance::get(vauban_api::OUTBOUND_DESTINATIONS)),
         principals: Some(Affordance::get(session::PRINCIPALS)),
         repositories: Some(Affordance::get(REPOSITORIES)),
         second_factor_policy: Some(Affordance::get(session::SECOND_FACTOR_POLICY)),

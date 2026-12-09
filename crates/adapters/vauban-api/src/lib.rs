@@ -11,9 +11,16 @@ use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 use vauban_telemetry::Sample;
 
+mod outbound_destinations;
+
+pub use outbound_destinations::{
+    AdministrationUndecidable, AuthorisedAdministration, InstallAdministration,
+    OUTBOUND_DESTINATIONS, OutboundDestinationsView, OutboundSetting, outbound_destinations_router,
+};
+
 #[derive(OpenApi)]
 #[openapi(
-    paths(home),
+    paths(home, outbound_destinations::read),
     info(
         title = "Vauban",
         description = "Supply chain and registry. OCI, npm and Maven, with policy enforced \
@@ -97,6 +104,9 @@ pub struct HomeAffordances {
     /// The invitations not yet accepted, and inviting a person.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub invitations: Option<Affordance>,
+    /// Every setting naming a destination Vauban connects to, and where each leads.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outbound_destinations: Option<Affordance>,
     /// The install's principals, a page at a time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub principals: Option<Affordance>,
