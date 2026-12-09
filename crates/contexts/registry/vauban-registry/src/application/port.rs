@@ -4,8 +4,8 @@ use vauban_identity_contract::{Action, Caller, PrincipalId};
 use vauban_storage::contract::Digest;
 
 use crate::domain::{
-    HeldManifest, PushedManifest, Referrer, Repository, RepositoryName, RepositoryRules, TagMove,
-    TagName,
+    HeldManifest, PushedManifest, Referrer, Repository, RepositoryId, RepositoryName,
+    RepositoryRules, TagMove, TagName, UpstreamOutcome,
 };
 
 /// Where repositories are kept, found by name.
@@ -29,6 +29,13 @@ pub trait Repositories: Send + Sync {
         &self,
         name: &RepositoryName,
         rules: RepositoryRules,
+    ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
+
+    /// Records what asking the remote's upstream came to, writing only when that changes.
+    fn record_upstream(
+        &self,
+        authority: RepositoryId,
+        outcome: UpstreamOutcome,
     ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
 }
 
