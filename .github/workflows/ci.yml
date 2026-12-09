@@ -41,10 +41,11 @@ jobs:
         with: { tool: sqlx-cli@0.9.0 }
 
       - name: install oasdiff
-        env: { OASDIFF_VERSION: 1.29.1 }
+        env: { OASDIFF_VERSION: 1.29.1, OASDIFF_SHA256: 541f7c66c933495fceef24eaf5c48aa66c19069f366f7bd0a60a6a4820c5e533 }
         run: |
           curl -sSfL --retry 5 --retry-all-errors -o /tmp/oasdiff.tar.gz \
             "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          echo "${OASDIFF_SHA256}  /tmp/oasdiff.tar.gz" | sha256sum --check --strict
           tar -xzf /tmp/oasdiff.tar.gz -C /tmp oasdiff
           sudo install -m755 /tmp/oasdiff /usr/local/bin/oasdiff
 
