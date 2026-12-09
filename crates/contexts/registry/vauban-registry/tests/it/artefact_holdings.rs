@@ -5,7 +5,7 @@ use crate::oci;
 
 use axum::http::{Method, StatusCode};
 use oci::{OCI_MANIFEST, Registry};
-use vauban_registry::contract::{ArtefactHoldings, Holding, RepositoryHoldings};
+use vauban_registry::contract::{ArtefactHoldings, Holding, RegistryProgress, RepositoryHoldings};
 use vauban_storage::contract::Digest;
 
 fn digest(text: &str) -> Digest {
@@ -210,4 +210,47 @@ async fn a_holding_under_a_declared_repository_says_when_it_received_the_artefac
 
     let age = time::OffsetDateTime::now_utc() - held[0].pushed_at;
     assert_eq!(age.whole_days(), 40);
+}
+
+#[tokio::test]
+async fn once_an_image_is_pushed_a_repository_is_declared_and_an_artefact_held() {
+    let registry =
+        Registry::declaring_all(&[format!("progress/{}", uuid::Uuid::now_v7().simple())]).await;
+
+    registry.pushed_manifest("1.0").await;
+
+    let progress = registry
+        .holdings()
+        .progress()
+        .await
+        .expect("the progress is readable");
+    assert_eq!(
+        (progress.has_declared_repository, progress.has_held_artefact),
+        (true, true)
+    );
+}
+
+#[tokio::test]
+async fn once_a_repository_enforces_policy_the_install_is_enforcing() {
+    let name = format!("progress/{}", uuid::Uuid::now_v7().simple());
+    let registry = Registry::declaring_all(std::slice::from_ref(&name)).await;
+
+    let url = std::env::var("DATABASE_URL")
+        .unwrap_or_else(|_| "postgres://vauban_app:app_pw@localhost:5432/vauban".to_owned());
+    sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
+        .bind(&name)
+        .execute(
+            &sqlx::PgPool::connect(&url)
+                .await
+                .expect("the migrated database"),
+        )
+        .await
+        .expect("the repository enforces policy");
+
+    let progress = registry
+        .holdings()
+        .progress()
+        .await
+        .expect("the progress is readable");
+    assert!(progress.has_enforcing_repository);
 }
