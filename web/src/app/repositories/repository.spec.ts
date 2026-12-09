@@ -10,6 +10,7 @@ const SELF = { method: 'GET', href: '/api/repositories/released/app' };
 const IMPACT = { method: 'GET', href: '/api/repository-enforcement/released/app' };
 const ENABLE = { method: 'PUT', href: '/api/repository-enforcement/released/app' };
 const ENFORCEABLE = { self: SELF, enforcementImpact: IMPACT, enableEnforcement: ENABLE };
+const INHERITED = { method: 'GET', href: '/api/policy/repositories/released/app' };
 
 function impact(overrides: object = {}) {
   return {
@@ -193,6 +194,47 @@ describe('Repository', () => {
     );
     expect(order).toEqual(['released/app', 'docker-hub']);
     expect(text(fixture)).toContain('Local repositories always resolve before remote ones.');
+  });
+
+  it('lists the policy rules the repository inherits, as the server answers them', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ links: { self: SELF, inheritedRules: INHERITED } }),
+    );
+    server.expectOne({ method: 'GET', url: INHERITED.href }).flush(
+      {
+        rules: [
+          {
+            id: 'worst-findings',
+            kind: 'severity_threshold',
+            parameters: [{ name: 'minimum', value: 'critical' }],
+            author: 'bob',
+            modifiedAt: '2026-12-01T09:00:00Z',
+            disabledFor: [],
+          },
+        ],
+      },
+      OK,
+    );
+    await settled(fixture);
+
+    const inherited = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll(
+        '[aria-labelledby="inherited-rules"] li',
+      ),
+    ).map((rule) => rule.textContent?.replace(/\s+/g, ' ').trim());
+    expect(inherited).toEqual(['worst-findings — severity_threshold, minimum: critical']);
+  });
+
+  it('says a repository that inherits no rule serves every artefact', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ links: { self: SELF, inheritedRules: INHERITED } }),
+    );
+    server.expectOne({ method: 'GET', url: INHERITED.href }).flush({ rules: [] }, OK);
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('No policy rule applies: every artefact is served.');
   });
 
   it('says no repository is declared under a name the list does not hold', async () => {
