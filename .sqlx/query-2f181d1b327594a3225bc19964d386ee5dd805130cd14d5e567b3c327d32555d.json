@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT token.id, token.name, token.kind,\n                      EXTRACT(EPOCH FROM token.expires_at)::float8 AS \"expires!\",\n                      EXTRACT(EPOCH FROM token.revoked_at)::float8 AS revoked,\n                      array_remove(array_agg(token_scope.repository), NULL) AS \"repositories!\",\n                      array_remove(array_agg(token_scope.action), NULL) AS \"actions!\"\n               FROM token LEFT JOIN token_scope ON token_scope.token_id = token.id\n               WHERE token.owner_id = $1\n               GROUP BY token.id\n               ORDER BY token.created_at DESC",
+  "query": "SELECT id, name, kind,\n                      EXTRACT(EPOCH FROM expires_at)::float8 AS \"expires!\",\n                      EXTRACT(EPOCH FROM revoked_at)::float8 AS revoked\n               FROM token\n               WHERE owner_id = $1\n               ORDER BY created_at DESC",
   "describe": {
     "columns": [
       {
@@ -47,18 +47,6 @@
         "name": "revoked",
         "type_info": "Float8",
         "origin": "Expression"
-      },
-      {
-        "ordinal": 5,
-        "name": "repositories!",
-        "type_info": "UuidArray",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 6,
-        "name": "actions!",
-        "type_info": "TextArray",
-        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -71,10 +59,8 @@
       false,
       false,
       null,
-      null,
-      null,
       null
     ]
   },
-  "hash": "42422c73cbab0580ddea013fbf56a3b7dc0bd0f6f18eb567c40cfe2aa5f77e70"
+  "hash": "2f181d1b327594a3225bc19964d386ee5dd805130cd14d5e567b3c327d32555d"
 }

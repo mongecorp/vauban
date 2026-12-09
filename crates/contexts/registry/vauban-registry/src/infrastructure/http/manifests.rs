@@ -55,7 +55,7 @@ where
     let pushed = match pushed.await {
         Err(OciError::TagImmutable) => {
             oci.trail
-                .tag_move_refused(who.principal(), &repository, &digest_of(&bytes))
+                .tag_move_refused(&who.caller(), &repository, &digest_of(&bytes))
                 .await;
             return Err(OciError::TagImmutable);
         }
@@ -165,7 +165,7 @@ where
         return Err(OciError::ManifestUnknown);
     }
     oci.trail
-        .manifest_deleted(who.principal(), &repository, &digest)
+        .manifest_deleted(&who.caller(), &repository, &digest)
         .await;
     Ok(StatusCode::ACCEPTED.into_response())
 }

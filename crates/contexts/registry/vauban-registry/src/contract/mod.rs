@@ -5,7 +5,7 @@ mod attach_referrer;
 use serde::{Deserialize, Serialize};
 
 pub use artefact_activity::{ActivityError, ArtefactActivity};
-pub use artefact_holdings::{ArtefactHoldings, Holding, HoldingsError};
+pub use artefact_holdings::{ArtefactHoldings, Holding, HoldingsError, RepositoryHoldings};
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
 
 /// The outbox topic of [`ArtefactIngested`].
