@@ -87,6 +87,11 @@ secret-check-test:
 shell-check:
     git ls-files -z '*.sh' .githooks | xargs -0 shellcheck --severity=warning
 
+# Every workflow checked for what breaks it (actionlint) and for what makes it unsafe (zizmor).
+workflow-check:
+    actionlint
+    zizmor --offline --min-severity=low .github/workflows
+
 # The locked dependencies against today's advisories and yanks, which change without a commit.
 advisories:
     cargo deny check advisories
@@ -316,7 +321,7 @@ promote tag chart_version: release-test (release-images tag) (web-check REGISTRY
     {{ just_executable() }} attest-provenance "$chart"
     {{ just_executable() }} release-verify "$chart"
 
-ci: (disk "before") lint shell-check secret-check-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after")
+ci: (disk "before") lint shell-check workflow-check secret-check-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after")
 
 # The disk in use and the build output's share of it, for reading CI's peak from its log (#153).
 disk moment:
