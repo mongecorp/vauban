@@ -42,6 +42,8 @@ lint:
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets -- -D warnings
     cd web && pnpm exec prettier --check "src/**/*.{ts,html,css}"
+    ./tests/lint/colours.test.sh
+    ./tests/lint/colours.sh web/src
 
 test:
     cargo test --workspace
