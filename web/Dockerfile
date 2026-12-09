@@ -10,7 +10,7 @@ COPY . ./
 COPY --from=contract api.d.ts /contract/ts/api.d.ts
 RUN pnpm build
 
-FROM nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
+FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
 
 LABEL org.opencontainers.image.source="https://github.com/mongecorp/vauban" \
       org.opencontainers.image.licenses="EUPL-1.2"
