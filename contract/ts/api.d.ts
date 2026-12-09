@@ -110,6 +110,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/frame": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the frame shows around every screen, for the caller. */
+        get: operations["read_frame"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/getting-started": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each Get started step, done once the install's state shows it; only an install administrator
+         *     may read them.
+         */
+        get: operations["read_getting_started"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/invitation-acceptances": {
         parameters: {
             query?: never;
@@ -1219,6 +1256,65 @@ export interface components {
             /** @example Work laptop */
             name: string;
         };
+        /**
+         * @description Whether this install answers alone or federated with a core.
+         * @enum {string}
+         */
+        FrameMode: "standalone";
+        /**
+         * @description What the frame shows: the mode and the advisory set to everyone; to an install administrator,
+         *     what needs attention too, and Get started until every step is done.
+         */
+        FrameView: {
+            /**
+             * Format: int64
+             * @example 42
+             */
+            advisorySet: number;
+            /**
+             * Format: int64
+             * @description How many waivers in force lapse within their notice.
+             */
+            expiringWaivers?: number | null;
+            /**
+             * Format: int64
+             * @description How many advisories are found in at least one artefact.
+             */
+            findings?: number | null;
+            gettingStarted?: components["schemas"]["GettingStarted"] | null;
+            mode: components["schemas"]["FrameMode"];
+        };
+        /** @description How far the install has come through Get started. */
+        GettingStarted: {
+            /**
+             * Format: int32
+             * @example 3
+             */
+            done: number;
+            /**
+             * Format: int32
+             * @example 5
+             */
+            of: number;
+        };
+        /** @description Each Get started step, done once the install's state shows it. */
+        GettingStartedSteps: {
+            isArtefactPushed: boolean;
+            isCompositionReviewed: boolean;
+            isEnforcementTurnedOn: boolean;
+            isPolicySet: boolean;
+            isRepositoryCreated: boolean;
+        };
+        /** @description Each Get started step, and where a registry client pushes to. */
+        GettingStartedView: {
+            /**
+             * @description Where a registry client logs in and pushes, from the install's public URL; null when it
+             *     names none.
+             * @example vauban.example
+             */
+            registry?: string | null;
+            steps: components["schemas"]["GettingStartedSteps"];
+        };
         /** @description A waiver to grant: justified, expiring, in a repository the caller may waive in. */
         GrantWaiver: {
             /** @example CVE-2026-1234 */
@@ -1252,6 +1348,8 @@ export interface components {
             advisoryFeeds?: components["schemas"]["Affordance"] | null;
             audit?: components["schemas"]["Affordance"] | null;
             denial?: components["schemas"]["AffordanceTemplate"] | null;
+            frame?: components["schemas"]["Affordance"] | null;
+            gettingStarted?: components["schemas"]["Affordance"] | null;
             invitationAcceptances?: components["schemas"]["Affordance"] | null;
             invitations?: components["schemas"]["Affordance"] | null;
             outboundDestinations?: components["schemas"]["Affordance"] | null;
@@ -2116,6 +2214,91 @@ export interface operations {
                 };
             };
             /** @description Denials cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_frame: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the frame shows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FrameView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description What the frame shows cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_getting_started: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Each Get started step */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GettingStartedView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The steps cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -464,6 +464,98 @@
         }
       }
     },
+    "/api/frame": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "What the frame shows around every screen, for the caller.",
+        "operationId": "read_frame",
+        "responses": {
+          "200": {
+            "description": "What the frame shows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "What the frame shows cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/getting-started": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Each Get started step, done once the install's state shows it; only an install administrator\nmay read them.",
+        "operationId": "read_getting_started",
+        "responses": {
+          "200": {
+            "description": "Each Get started step",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GettingStartedView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The steps cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/invitation-acceptances": {
       "post": {
         "tags": [
@@ -4829,6 +4921,129 @@
           }
         }
       },
+      "FrameMode": {
+        "type": "string",
+        "description": "Whether this install answers alone or federated with a core.",
+        "enum": [
+          "standalone"
+        ]
+      },
+      "FrameView": {
+        "type": "object",
+        "description": "What the frame shows: the mode and the advisory set to everyone; to an install administrator,\nwhat needs attention too, and Get started until every step is done.",
+        "required": [
+          "mode",
+          "advisorySet"
+        ],
+        "properties": {
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64",
+            "example": 42
+          },
+          "expiringWaivers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many waivers in force lapse within their notice.",
+            "minimum": 0
+          },
+          "findings": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many advisories are found in at least one artefact.",
+            "minimum": 0
+          },
+          "gettingStarted": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GettingStarted"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/FrameMode"
+          }
+        }
+      },
+      "GettingStarted": {
+        "type": "object",
+        "description": "How far the install has come through Get started.",
+        "required": [
+          "done",
+          "of"
+        ],
+        "properties": {
+          "done": {
+            "type": "integer",
+            "format": "int32",
+            "example": 3,
+            "minimum": 0
+          },
+          "of": {
+            "type": "integer",
+            "format": "int32",
+            "example": 5,
+            "minimum": 0
+          }
+        }
+      },
+      "GettingStartedSteps": {
+        "type": "object",
+        "description": "Each Get started step, done once the install's state shows it.",
+        "required": [
+          "isRepositoryCreated",
+          "isArtefactPushed",
+          "isCompositionReviewed",
+          "isPolicySet",
+          "isEnforcementTurnedOn"
+        ],
+        "properties": {
+          "isArtefactPushed": {
+            "type": "boolean"
+          },
+          "isCompositionReviewed": {
+            "type": "boolean"
+          },
+          "isEnforcementTurnedOn": {
+            "type": "boolean"
+          },
+          "isPolicySet": {
+            "type": "boolean"
+          },
+          "isRepositoryCreated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GettingStartedView": {
+        "type": "object",
+        "description": "Each Get started step, and where a registry client pushes to.",
+        "required": [
+          "steps"
+        ],
+        "properties": {
+          "registry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where a registry client logs in and pushes, from the install's public URL; null when it\nnames none.",
+            "example": "vauban.example"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/GettingStartedSteps"
+          }
+        }
+      },
       "GrantWaiver": {
         "type": "object",
         "description": "A waiver to grant: justified, expiring, in a repository the caller may waive in.",
@@ -4926,6 +5141,28 @@
               {
                 "$ref": "#/components/schemas/AffordanceTemplate",
                 "description": "One denial, by the reference a refusal names: the address a CLI error prints."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "frame": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What the frame shows around every screen."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gettingStarted": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Each Get started step, done once the install's state shows it."
               },
               {
                 "type": "null"
