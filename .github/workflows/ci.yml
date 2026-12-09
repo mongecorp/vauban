@@ -79,7 +79,8 @@ jobs:
           until [[ -e "$RUNNER_TEMP/room-made" ]]; do sleep 1; done
           df -h /
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: install the toolchain rust-toolchain.toml names
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
 
