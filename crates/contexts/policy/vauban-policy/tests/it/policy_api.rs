@@ -349,3 +349,20 @@ async fn asks_a_signed_out_visitor_to_sign_in() {
 
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn refuses_a_deeply_nested_draft_as_unreadable() {
+    let install = Install::new(true);
+    let nested = format!("rules = {}{}", "[".repeat(10_000), "]".repeat(10_000));
+
+    let (status, _, problem) = install.save(Some("\"3\""), nested).await;
+
+    assert_eq!(
+        (status, problem["type"].as_str(), install.kept.version()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("urn:vauban:problem:policy-unreadable"),
+            VERSION
+        )
+    );
+}
