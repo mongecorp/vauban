@@ -92,7 +92,19 @@ jobs:
       - run: cd web && pnpm install --frozen-lockfile
       - run: cd web && pnpm exec playwright install --with-deps chromium
 
+      # The golden corpus is pinned by digest: fetched once per corpus.lock, never again from Docker Hub.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/vauban-golden-corpus
+          key: golden-corpus-${{ hashFiles('crates/contexts/composition/vauban-composition/tests/golden/corpus.lock') }}
+
       - run: just ci
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: ~/.cache/vauban-golden-corpus
+          key: golden-corpus-${{ hashFiles('crates/contexts/composition/vauban-composition/tests/golden/corpus.lock') }}
 
       # Only what this run built is cached, so the cache main saves stops growing (#153).
       - run: just prune-build
