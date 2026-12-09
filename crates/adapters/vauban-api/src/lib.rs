@@ -544,8 +544,8 @@ mod tests {
     #[test]
     fn contexts_describing_a_component_alike_but_for_its_examples_share_it() {
         let merged = openapi([
-            describing_by_example("Affordance", "href", "/api/session"),
-            describing_by_example("Affordance", "href", "/api/lineage"),
+            describing_by_example("Reference", "href", "/api/denials/dn_1"),
+            describing_by_example("Reference", "href", "/api/denials/dn_2"),
         ]);
 
         assert!(merged.is_ok());
