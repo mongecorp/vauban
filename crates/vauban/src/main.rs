@@ -1181,6 +1181,7 @@ async fn web_session(
         audit: Some(Affordance::get(session::AUDIT)),
         invitation_acceptances: Some(Affordance::post(session::INVITATION_ACCEPTANCES)),
         invitations: Some(Affordance::get(session::INVITATIONS)),
+        principals: Some(Affordance::get(session::PRINCIPALS)),
         second_factor_policy: Some(Affordance::get(session::SECOND_FACTOR_POLICY)),
         service_accounts: Some(Affordance::get(session::SERVICE_ACCOUNTS)),
         sign_up_requests: Some(Affordance::get(session::SIGN_UP_REQUESTS)),

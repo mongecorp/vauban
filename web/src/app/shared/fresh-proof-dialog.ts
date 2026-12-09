@@ -53,6 +53,30 @@ import { ProofAsked } from '@core/fresh-proof/fresh-proof';
                 <button hlmBtn type="submit" [disabled]="codeForm().submitting()">Confirm</button>
               </form>
             }
+            @if (asked.refusal.affordances.proveWithPassword) {
+              <form [formRoot]="passwordForm" class="flex flex-col gap-3">
+                <hlm-field>
+                  <label hlmFieldLabel for="proof-password">Your password (required)</label>
+                  <input
+                    hlmInput
+                    type="password"
+                    id="proof-password"
+                    autocomplete="current-password"
+                    [formField]="passwordForm.password"
+                  />
+                  @if (passwordForm.password().touched()) {
+                    @for (error of passwordForm.password().errors(); track error) {
+                      <hlm-field-error [validator]="error.kind">{{
+                        error.message
+                      }}</hlm-field-error>
+                    }
+                  }
+                </hlm-field>
+                <button hlmBtn type="submit" [disabled]="passwordForm().submitting()">
+                  Confirm
+                </button>
+              </form>
+            }
             @if (asked.refusal.affordances.proveWithPasskey) {
               <button hlmBtn variant="outline" type="button" (click)="passkey.emit()">
                 Use a passkey
@@ -79,6 +103,8 @@ export class FreshProofDialog {
   public readonly refusal = input<string | undefined>();
   /** A code typed to prove the second factor. */
   public readonly code = output<string>();
+  /** The password of a principal holding no second factor, typed to prove the session. */
+  public readonly password = output<string>();
   public readonly passkey = output<void>();
   public readonly cancelled = output<void>();
 
@@ -92,6 +118,20 @@ export class FreshProofDialog {
       submission: {
         action: async (field) => {
           this.code.emit(field().value().code);
+        },
+      },
+    },
+  );
+
+  public readonly passwordForm = form(
+    signal({ password: '' }),
+    (schemaPath) => {
+      required(schemaPath.password, { message: 'Your password is required.' });
+    },
+    {
+      submission: {
+        action: async (field) => {
+          this.password.emit(field().value().password);
         },
       },
     },
