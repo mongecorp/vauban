@@ -34,7 +34,8 @@ case $implementation in
       -e RUSTFS_ACCESS_KEY="$VAUBAN_TEST_S3_ACCESS_KEY_ID" \
       -e RUSTFS_SECRET_KEY="$VAUBAN_TEST_S3_SECRET_ACCESS_KEY" "$image")
     trap 'docker stop "$container" >/dev/null' EXIT
-    export VAUBAN_TEST_S3_ENDPOINT="http://$(docker port "$container" 9000/tcp | head -1)"
+    VAUBAN_TEST_S3_ENDPOINT="http://$(docker port "$container" 9000/tcp | head -1)"
+    export VAUBAN_TEST_S3_ENDPOINT
     # RustFS answers 503 for a moment after it listens.
     until_created
     ;;
@@ -50,7 +51,8 @@ case $implementation in
         "run dir = /var/run/ceph" "rgw frontends = beast port=7480" >/etc/ceph/ceph.conf
       exec radosgw -d --no-mon-config -n client.rgw')
     trap 'docker stop "$container" >/dev/null' EXIT
-    export VAUBAN_TEST_S3_ENDPOINT="http://$(docker port "$container" 7480/tcp | head -1)"
+    VAUBAN_TEST_S3_ENDPOINT="http://$(docker port "$container" 7480/tcp | head -1)"
+    export VAUBAN_TEST_S3_ENDPOINT
     for _ in $(seq 30); do curl -s -o /dev/null "$VAUBAN_TEST_S3_ENDPOINT/" && break; sleep 1; done
     docker exec "$container" radosgw-admin -n client.rgw --no-mon-config user create --uid=vauban \
       --display-name=vauban --access-key="$VAUBAN_TEST_S3_ACCESS_KEY_ID" \
