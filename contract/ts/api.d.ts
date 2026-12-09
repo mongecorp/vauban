@@ -155,7 +155,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["promote"];
+        post: operations["promote_artefact"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1876,7 +1876,7 @@ export interface operations {
             };
         };
     };
-    promote: {
+    promote_artefact: {
         parameters: {
             query?: never;
             header?: never;

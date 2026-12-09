@@ -513,7 +513,7 @@
         "tags": [
           "promotions"
         ],
-        "operationId": "promote",
+        "operationId": "promote_artefact",
         "requestBody": {
           "content": {
             "application/json": {
