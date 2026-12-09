@@ -77,6 +77,11 @@ chart-check:
 secret-check:
     gitleaks git --log-opts="--all" --redact --no-banner .
 
+# The locked dependencies against today's advisories and yanks, which change without a commit.
+advisories:
+    cargo deny check advisories
+    cd web && pnpm audit --prod --audit-level high
+
 # ── the architecture checks ────────────────────────────────────────────
 licence-check:
     cargo deny check licenses advisories bans
