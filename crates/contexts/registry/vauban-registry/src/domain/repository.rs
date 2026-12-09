@@ -97,10 +97,12 @@ impl Repository {
         }
     }
 
-    /// The same repository, reached below `declared` and answering to its authority.
+    /// The same repository, reached below `declared`, answering to its authority and enforcing
+    /// as it does.
     pub fn below(self, declared: &Repository) -> Self {
         Self {
             declared_by: Some(declared.authority()),
+            is_enforcement_enabled: declared.is_enforcement_enabled,
             ..self
         }
     }
@@ -211,6 +213,20 @@ mod tests {
         let declared = dockerhub();
         let middle = local_repository().below(&declared);
         assert_eq!(local_repository().below(&middle).authority(), declared.id());
+    }
+
+    #[test]
+    fn a_repository_below_a_declared_one_enforces_as_the_declared_one_does() {
+        let declared = Repository::restore(
+            RepositoryId(uuid::Uuid::now_v7()),
+            "dockerhub".parse().unwrap(),
+            RepositoryKind::Remote,
+            Ecosystem::Oci,
+            true,
+            Some("registry-1.docker.io".parse().unwrap()),
+            Vec::new(),
+        );
+        assert!(local_repository().below(&declared).is_enforcement_enabled());
     }
 
     #[test]
