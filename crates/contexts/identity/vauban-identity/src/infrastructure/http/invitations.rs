@@ -206,6 +206,7 @@ pub async fn invite<S: Sessions, I: Invitations, H, T, Z: Authorisation, A: Audi
 #[utoipa::path(
     get,
     path = INVITATIONS,
+    operation_id = "list_invitations",
     tag = "invitations",
     responses(
         (status = 200, description = "The pending invitations", body = InvitationsView),

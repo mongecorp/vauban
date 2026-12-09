@@ -70,17 +70,17 @@ pub enum ReleaseState {
 /// A transition the server offers: the request that takes it.
 #[derive(Serialize, ToSchema)]
 pub struct Affordance {
-    #[schema(example = "GET")]
+    #[schema(example = "DELETE")]
     pub method: &'static str,
-    #[schema(example = "/api/lineage?purl=pkg%3Anpm%2Frxjs&after=WyJw…")]
+    #[schema(example = "/api/session")]
     pub href: String,
 }
 
-/// What went wrong, as RFC 9457 describes it.
+/// An RFC 9457 problem: a stable `type`, and a `detail` a person can read.
 #[derive(Serialize, ToSchema)]
 pub struct Problem {
     #[serde(rename = "type")]
-    #[schema(example = "urn:vauban:problem:not-a-purl")]
+    #[schema(example = "urn:vauban:problem:session-required")]
     pub kind: String,
     pub detail: &'static str,
     pub status: u16,

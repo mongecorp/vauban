@@ -520,6 +520,7 @@ pub(super) fn come_back_after(wait: Duration, problem: Problem) -> Response {
 #[utoipa::path(
     get,
     path = PATH,
+    operation_id = "read_session",
     tag = "session",
     responses(
         (status = 200, description = "The signed-in principal", body = SessionView),

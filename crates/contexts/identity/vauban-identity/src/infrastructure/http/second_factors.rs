@@ -352,6 +352,7 @@ fn factor_href(template: &str, id: uuid::Uuid) -> String {
 #[utoipa::path(
     get,
     path = SECOND_FACTORS,
+    operation_id = "list_second_factors",
     tag = "second-factors",
     responses(
         (status = 200, description = "The caller's second factors, never their secrets", body = SecondFactorsView),
@@ -414,6 +415,7 @@ pub async fn list<S: Sessions, F: TotpFactors, Z, A, R: RecoveryCodes, T, P: Pas
 #[utoipa::path(
     post,
     path = TOTP_FACTORS,
+    operation_id = "begin_totp_second_factor",
     tag = "second-factors",
     request_body(content = Option<TotpCode>,
         description = "A current code, when the caller holds a factor and its second step is not fresh"),
@@ -475,6 +477,7 @@ pub async fn begin_totp<
 #[utoipa::path(
     post,
     path = TOTP_CONFIRMATION,
+    operation_id = "confirm_totp_second_factor",
     tag = "second-factors",
     params(("id" = uuid::Uuid, Path, description = "The factor awaiting its first code")),
     request_body = TotpCode,
@@ -754,6 +757,7 @@ pub(super) fn passkey_refused(error: PasskeyEnrolmentError, retried: Affordance)
 #[utoipa::path(
     post,
     path = PASSKEYS,
+    operation_id = "begin_passkey_second_factor",
     tag = "second-factors",
     request_body(content = Option<TotpCode>,
         description = "A current code, when the caller holds a factor and its second step is not fresh"),
@@ -816,6 +820,7 @@ pub async fn begin_passkey<
 #[utoipa::path(
     post,
     path = PASSKEY_REGISTRATION,
+    operation_id = "finish_passkey_second_factor",
     tag = "second-factors",
     request_body = PasskeyCredential,
     responses(

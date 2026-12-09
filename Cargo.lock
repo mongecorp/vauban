@@ -5124,6 +5124,7 @@ dependencies = [
  "vauban-identity",
  "vauban-identity-contract",
  "vauban-intel",
+ "vauban-openapi",
  "vauban-outbox",
  "vauban-policy",
  "vauban-policy-contract",
@@ -5149,6 +5150,7 @@ dependencies = [
  "tracing-subscriber",
  "utoipa",
  "utoipa-axum",
+ "vauban-openapi",
  "vauban-same-origin",
  "vauban-telemetry",
 ]
@@ -5281,6 +5283,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vauban-openapi"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "utoipa",
+]
+
+[[package]]
 name = "vauban-outbox"
 version = "0.1.0"
 dependencies = [
@@ -5315,6 +5326,7 @@ dependencies = [
  "vauban-composition",
  "vauban-identity-contract",
  "vauban-intel",
+ "vauban-openapi",
  "vauban-policy-contract",
  "vauban-storage",
  "vauban-telemetry",

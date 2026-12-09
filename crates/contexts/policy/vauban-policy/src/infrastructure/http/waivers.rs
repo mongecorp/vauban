@@ -440,6 +440,7 @@ where
 #[utoipa::path(
     delete,
     path = WAIVER,
+    operation_id = "revoke_waiver",
     tag = "waivers",
     params(("id" = Uuid, Path, description = "The waiver")),
     responses(
