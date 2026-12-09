@@ -4,7 +4,9 @@ use vauban_composition::contract::ArtefactCompositions;
 use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, PublishedFinding};
 use vauban_storage::contract::Digest;
 
-use super::port::{Policies, ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers};
+use super::port::{
+    JudgeArtefact, Policies, ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers,
+};
 use super::pull_enforcement::refusal;
 use crate::domain::{ArtefactFacts, Finding, Severity, UnevaluableReason, Verdict, VerdictKey};
 use vauban_policy_contract::{PromotionDecision, PromotionGate, Unevaluable};
@@ -110,6 +112,29 @@ where
             artefact,
         };
         Ok(policy.for_repository(repository).judge(key, &facts, now))
+    }
+}
+
+impl<K, C, O, F, A, P, W, E> JudgeArtefact for ArtefactJudging<K, C, O, F, A, P, W, E>
+where
+    K: VerdictKeys,
+    C: VerdictCache,
+    O: ArtefactCompositions,
+    F: ArtefactFindings,
+    A: CurrentAdvisorySet,
+    P: Policies,
+    W: Waivers,
+    E: ProvenanceEvidence,
+{
+    async fn judge(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        ArtefactJudging::judge(self, repository, authority, digest, pushed_at, now).await
     }
 }
 

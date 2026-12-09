@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO became_non_compliant\n               (advisory_set_version, repository, artefact_digest, authority, denial_ref)\n             VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "af7a3a17fb0429c69152f4aeb9772d5800fe19e1ae6e0c3b113dd659a5e9ee4b"
+}

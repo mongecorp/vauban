@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT coalesce(max(earlier.version), 0) FROM advisory_set AS earlier\n                       WHERE earlier.committed_at IS NOT NULL AND earlier.version < set.version)\n                      AS \"previous!\"\n               FROM advisory_set AS set\n               WHERE set.version = $1 AND set.committed_at IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "previous!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6952ea6d26c34bc1b5680770ceef246a2d12908ff620e8fafde2415e24c8da90"
+}

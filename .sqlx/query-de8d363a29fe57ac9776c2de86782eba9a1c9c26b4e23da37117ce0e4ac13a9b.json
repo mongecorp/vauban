@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT repository, artefact_digest, authority, denial_ref\n             FROM became_non_compliant WHERE advisory_set_version = $1\n             ORDER BY repository, artefact_digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "repository",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "became_non_compliant",
+            "name": "repository"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "artefact_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "became_non_compliant",
+            "name": "artefact_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "authority",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "became_non_compliant",
+            "name": "authority"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "denial_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "became_non_compliant",
+            "name": "denial_ref"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "de8d363a29fe57ac9776c2de86782eba9a1c9c26b4e23da37117ce0e4ac13a9b"
+}

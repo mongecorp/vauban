@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT state FROM verdict\n             WHERE repository = $1 AND artefact_digest = $2 AND advisory_set_version < $3\n             ORDER BY advisory_set_version DESC, policy_version DESC, waiver_set_version DESC,\n                      artefact_facts_version DESC\n             LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "state"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bd72655d0bcd4d912fbbb3f0c8451356d2eb341cd1a9045899ad1284193bfaab"
+}

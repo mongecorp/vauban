@@ -27,7 +27,7 @@ impl ArtefactHoldings for PostgresArtefactHoldings {
         let digests: Vec<String> = digests.iter().map(Digest::to_string).collect();
         let rows = sqlx::query!(
             r#"SELECT a.digest, r.name AS repository,
-                    coalesce(r.declared_by, r.id) AS "authority!", r.is_immutable
+                    coalesce(r.declared_by, r.id) AS "authority!", r.is_immutable, m.pushed_at
                FROM artefact a
                JOIN manifest m ON m.artefact_id = a.id
                JOIN repository r ON r.id = m.repository_id
@@ -45,6 +45,7 @@ impl ArtefactHoldings for PostgresArtefactHoldings {
                     repository: row.repository,
                     authority: row.authority,
                     is_released: row.is_immutable,
+                    pushed_at: row.pushed_at,
                 })
             })
             .collect()
@@ -54,7 +55,8 @@ impl ArtefactHoldings for PostgresArtefactHoldings {
 impl RepositoryHoldings for PostgresArtefactHoldings {
     async fn held_under(&self, authority: &str) -> Result<Vec<Holding>, HoldingsError> {
         let rows = sqlx::query!(
-            r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable
+            r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
+                    m.pushed_at
                FROM repository declared
                JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
                JOIN manifest m ON m.repository_id = r.id
@@ -73,6 +75,7 @@ impl RepositoryHoldings for PostgresArtefactHoldings {
                     repository: row.repository,
                     authority: row.authority,
                     is_released: row.is_immutable,
+                    pushed_at: row.pushed_at,
                 })
             })
             .collect()

@@ -110,6 +110,23 @@ async fn an_artefact_no_repository_holds_has_no_holding() {
     assert_eq!(holdings(&registry, &[unheld]).await, []);
 }
 
+#[tokio::test]
+async fn a_holding_says_when_its_repository_received_the_artefact() {
+    let name = format!("holdings/{}", uuid::Uuid::now_v7().simple());
+    let registry = Registry::declaring_all(std::slice::from_ref(&name)).await;
+    let (_, pushed) = registry.pushed_manifest("1.0").await;
+    registry.backdate(&pushed, 40).await;
+
+    let held = registry
+        .holdings()
+        .held(&[digest(&pushed)])
+        .await
+        .expect("the holdings are readable");
+
+    let age = time::OffsetDateTime::now_utc() - held[0].pushed_at;
+    assert_eq!(age.whole_days(), 40);
+}
+
 async fn held_under(registry: &Registry, authority: &str) -> Vec<(String, String)> {
     let mut held: Vec<_> = registry
         .holdings()
@@ -177,6 +194,22 @@ async fn a_name_nothing_is_declared_under_holds_nothing() {
     let registry = Registry::start().await;
 
     assert_eq!(held_under(&registry, "nowhere/declared").await, Vec::new());
+}
+
+#[tokio::test]
+async fn a_holding_under_a_declared_repository_says_when_it_received_the_artefact() {
+    let registry = Registry::start().await;
+    let (_, pushed) = registry.pushed_manifest("1.0").await;
+    registry.backdate(&pushed, 40).await;
+
+    let held = registry
+        .holdings()
+        .held_under(&registry.name)
+        .await
+        .expect("the holdings are readable");
+
+    let age = time::OffsetDateTime::now_utc() - held[0].pushed_at;
+    assert_eq!(age.whole_days(), 40);
 }
 
 #[tokio::test]

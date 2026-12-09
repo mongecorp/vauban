@@ -196,3 +196,82 @@ async fn maintain_matches_an_imported_advisory_against_the_artefacts_already_rec
             .expect("findings are readable");
     assert_eq!(found, vec!["GHSA-1"]);
 }
+
+/// A repository declared `immutable`, holding `artefact` as released.
+async fn released_in_a_repository_of_its_own(artefact: &str) -> String {
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database");
+    let repository = format!("releases/{}", Uuid::now_v7().simple());
+    let (repository_id, artefact_id) = (Uuid::now_v7(), Uuid::now_v7());
+    sqlx::query(
+        "INSERT INTO repository (id, name, kind, ecosystem, is_immutable)
+         VALUES ($1, $2, 'local', 'oci', true)",
+    )
+    .bind(repository_id)
+    .bind(&repository)
+    .execute(&pool)
+    .await
+    .expect("the repository is kept");
+    sqlx::query("INSERT INTO artefact (id, digest) VALUES ($1, $2)")
+        .bind(artefact_id)
+        .bind(artefact)
+        .execute(&pool)
+        .await
+        .expect("the artefact is kept");
+    sqlx::query(
+        "INSERT INTO manifest (repository_id, artefact_id, media_type)
+         VALUES ($1, $2, 'application/vnd.oci.image.manifest.v1+json')",
+    )
+    .bind(repository_id)
+    .bind(artefact_id)
+    .execute(&pool)
+    .await
+    .expect("the manifest is kept");
+    repository
+}
+
+#[tokio::test]
+async fn maintain_judges_at_once_a_released_artefact_whose_findings_the_sync_changed() {
+    let feed = format!("test-{}", Uuid::now_v7().simple());
+    let package = format!("pkg-{}", Uuid::now_v7().simple());
+    let artefact = recorded_holding(&package).await;
+    let repository = released_in_a_repository_of_its_own(&artefact).await;
+    let bundle = bundle_holding(
+        &feed,
+        &format!(
+            r#"{{ "id": "GHSA-1", "modified": "2026-11-30T10:00:00Z",
+                  "affected": [{{ "package": {{ "ecosystem": "npm", "name": "{package}" }},
+                                  "ranges": [{{ "type": "SEMVER",
+                                                "events": [{{ "introduced": "0" }}, {{ "fixed": "1.0.1" }}] }}] }}] }}"#
+        ),
+    );
+
+    Command::new(env!("CARGO_BIN_EXE_vauban"))
+        .arg("maintain")
+        .env("DATABASE_URL", database_url())
+        .env("VAUBAN_ADVISORY_FEEDS", &feed)
+        .env("VAUBAN_ADVISORY_MIRROR", bundle.path())
+        .status()
+        .expect("vauban maintain runs");
+
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database");
+    let judged: Vec<String> = sqlx::query_scalar(
+        "SELECT state FROM verdict
+         WHERE repository = $1 AND artefact_digest = $2
+           AND advisory_set_version = (SELECT max(version) FROM advisory_set
+                                       WHERE committed_at IS NOT NULL)",
+    )
+    .bind(&repository)
+    .bind(&artefact)
+    .fetch_all(&pool)
+    .await
+    .expect("verdicts are readable");
+    assert_eq!(
+        judged.len(),
+        1,
+        "judged once, under the advisory set now current"
+    );
+}
