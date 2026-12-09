@@ -65,6 +65,17 @@ impl Repositories for PostgresRepositories {
         rows.into_iter().map(restored).collect()
     }
 
+    async fn enable_enforcement(&self, name: &RepositoryName) -> Result<(), RepositoriesError> {
+        sqlx::query!(
+            "UPDATE repository SET is_enforcement_enabled = true WHERE name = $1",
+            name.to_string(),
+        )
+        .execute(&self.pool)
+        .await
+        .map(|_| ())
+        .map_err(unavailable)
+    }
+
     async fn record_upstream(
         &self,
         authority: RepositoryId,

@@ -40,6 +40,12 @@ pub trait Repositories: Send + Sync {
         authority: RepositoryId,
         outcome: UpstreamOutcome,
     ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
+
+    /// Makes a repository already kept enforce policy on every pull.
+    fn enable_enforcement(
+        &self,
+        name: &RepositoryName,
+    ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
 }
 
 /// Which repositories a caller may read: the authorities to list, and whether one may be shown.
@@ -50,6 +56,15 @@ pub trait RepositoryReading: Send + Sync {
     ) -> impl Future<Output = Result<Vec<RepositoryId>, ReadingError>> + Send;
 
     fn may_read(
+        &self,
+        caller: &Caller,
+        authority: RepositoryId,
+    ) -> impl Future<Output = Result<bool, ReadingError>> + Send;
+}
+
+/// Whether a caller may set the policy a repository enforces.
+pub trait PolicySetting: Send + Sync {
+    fn may_set_policy(
         &self,
         caller: &Caller,
         authority: RepositoryId,
@@ -111,6 +126,12 @@ pub trait AuditTrail: Send + Sync {
         actor: &Caller,
         target: &Repository,
         digest: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+    /// `actor` made `repository` enforce policy.
+    fn enforcement_enabled(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
     ) -> impl Future<Output = ()> + Send;
 }
 

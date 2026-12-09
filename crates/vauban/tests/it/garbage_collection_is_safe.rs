@@ -40,6 +40,8 @@ impl AuditTrail for Unaccounted {
     async fn promoted(&self, _: &Caller, _: &Repository, _: &Digest) {}
 
     async fn promotion_refused(&self, _: &Caller, _: &Repository, _: &Digest) {}
+
+    async fn enforcement_enabled(&self, _: &Caller, _: &Repository) {}
 }
 
 /// Access is not what this test is about: anyone may do anything.

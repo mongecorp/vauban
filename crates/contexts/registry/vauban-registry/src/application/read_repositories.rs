@@ -5,7 +5,8 @@ use std::collections::HashSet;
 use vauban_identity_contract::Caller;
 
 use super::port::{
-    ReadingError, Repositories, RepositoriesError, RepositoryReading, RepositoryUsage, UsageError,
+    PolicySetting, ReadingError, Repositories, RepositoriesError, RepositoryReading,
+    RepositoryUsage, UsageError,
 };
 use crate::domain::{
     Repository, RepositoryFilter, RepositoryKind, RepositoryName, ResolutionOrder,
@@ -29,6 +30,8 @@ pub struct RepositorySettings {
     pub used_bytes: Option<u64>,
     /// A virtual repository's members, in the order a pull resolves through them.
     pub resolution_order: Vec<RepositoryName>,
+    /// Whether the caller may make it enforce policy: they may set its policy, and it does not yet.
+    pub can_enable_enforcement: bool,
 }
 
 /// The declared repositories the caller may read that the filter admits, by name, as read on
@@ -55,6 +58,7 @@ pub async fn readable_repository(
     repositories: &impl Repositories,
     reading: &impl RepositoryReading,
     usage: &impl RepositoryUsage,
+    setting: &impl PolicySetting,
     caller: &Caller,
     name: &RepositoryName,
 ) -> Result<Option<RepositorySettings>, ReadRepositoriesError> {
@@ -69,10 +73,14 @@ pub async fn readable_repository(
         None => None,
     };
     let resolution_order = resolution_order(repositories, &repository).await?;
+    let can_enable_enforcement = !repository.is_enforcement_enabled()
+        && repository.declared_by().is_none()
+        && setting.may_set_policy(caller, repository.id()).await?;
     Ok(Some(RepositorySettings {
         repository,
         used_bytes,
         resolution_order,
+        can_enable_enforcement,
     }))
 }
 

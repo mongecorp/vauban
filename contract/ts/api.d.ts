@@ -375,6 +375,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/repository-enforcement/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["preview_repository_enforcement"];
+        put: operations["enable_repository_enforcement"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/second-factor-policy": {
         parameters: {
             query?: never;
@@ -1271,6 +1287,36 @@ export interface components {
             severity?: string | null;
             standing?: components["schemas"]["DenialStandingView"] | null;
         };
+        /**
+         * @description What enforcing policy would do to what the repository holds now. `pulledRecently`, `released`
+         *     and `neither` split `refused`, each refused artefact counted once, in that order.
+         */
+        EnforcementImpactView: {
+            /**
+             * Format: int64
+             * @description The advisory set the artefacts were judged against.
+             */
+            advisorySet: number;
+            /** Format: int64 */
+            judged: number;
+            /** Format: int64 */
+            neither: number;
+            /**
+             * Format: int64
+             * @description Refused and pulled in the last seven days; absent when the pulls could not be read.
+             */
+            pulledRecently?: number | null;
+            /** Format: int64 */
+            refused: number;
+            refusedByRule: components["schemas"]["RuleCountView"][];
+            /** Format: int64 */
+            released: number;
+            /**
+             * Format: int64
+             * @description Served without a verdict, as a pull fails open: never counted as refused.
+             */
+            servedUnevaluated: number;
+        };
         /** @description The passkey enrolled. */
         EnrolledPasskeyView: {
             /** Format: uuid */
@@ -1708,6 +1754,8 @@ export interface components {
             repositories: components["schemas"]["RepositorySummaryView"][];
         };
         RepositoryLinks: {
+            enableEnforcement?: components["schemas"]["Affordance"] | null;
+            enforcementImpact?: components["schemas"]["Affordance"] | null;
             self: components["schemas"]["Affordance"];
         };
         RepositoryQuotaView: {
@@ -1765,6 +1813,12 @@ export interface components {
             name: string;
             /** Format: password */
             password: string;
+        };
+        RuleCountView: {
+            /** Format: int64 */
+            artefacts: number;
+            /** @example no-critical */
+            rule: string;
         };
         RuleRefusalsView: {
             /** Format: int64 */
@@ -3127,6 +3181,122 @@ export interface operations {
                 };
             };
             /** @description Repositories cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    preview_repository_enforcement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The repository's name, slashes and all */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What enforcing policy would refuse among what the repository holds now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnforcementImpactView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller may not set the repository's policy */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No repository the caller may read is declared under this name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The impact cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    enable_repository_enforcement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The repository's name, slashes and all */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The repository enforces policy on every pull */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller may not set the repository's policy */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No repository the caller may read is declared under this name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Repositories cannot be changed for now */
             503: {
                 headers: {
                     [name: string]: unknown;

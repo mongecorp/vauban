@@ -9,7 +9,8 @@ use uuid::Uuid;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_registry::application::port::{
-    ReadingError, Repositories, RepositoriesError, RepositoryReading, RepositoryUsage, UsageError,
+    PolicySetting, ReadingError, Repositories, RepositoriesError, RepositoryReading,
+    RepositoryUsage, UsageError,
 };
 use vauban_registry::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, UpstreamOutcome,
@@ -113,6 +114,10 @@ impl Repositories for Kept {
     ) -> Result<(), RepositoriesError> {
         unreachable!("listing records no upstream outcome")
     }
+
+    async fn enable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("listing enforces nothing")
+    }
 }
 
 /// The caller may read the repositories given, and nothing else.
@@ -124,6 +129,19 @@ impl RepositoryReading for Readable {
     }
 
     async fn may_read(&self, _: &Caller, authority: RepositoryId) -> Result<bool, ReadingError> {
+        Ok(self.0.contains(&authority))
+    }
+}
+
+/// The caller may set the policy of the repositories given, and of nothing else.
+struct Settable(Vec<RepositoryId>);
+
+impl PolicySetting for Settable {
+    async fn may_set_policy(
+        &self,
+        _: &Caller,
+        authority: RepositoryId,
+    ) -> Result<bool, ReadingError> {
         Ok(self.0.contains(&authority))
     }
 }
@@ -152,10 +170,23 @@ async fn get(
     uri: &str,
     cookie: Option<&str>,
 ) -> (StatusCode, Value) {
+    get_settable(kept, readable, &[], uri, cookie).await
+}
+
+/// As [`get`], by a person who may also set the policy of the repositories `settable` names.
+async fn get_settable(
+    kept: Vec<Repository>,
+    readable: &[u128],
+    settable: &[u128],
+    uri: &str,
+    cookie: Option<&str>,
+) -> (StatusCode, Value) {
     let readable = Readable(readable.iter().map(|n| id(*n)).collect());
+    let settable = Settable(settable.iter().map(|n| id(*n)).collect());
     let router = repositories_router(RepositoriesApi::new(
         Kept(kept),
         readable,
+        settable,
         Holding(4096),
         Session,
     ));
@@ -350,4 +381,66 @@ async fn a_repository_the_caller_may_not_read_is_as_unknown_as_one_never_declare
 
     assert_eq!((hidden, &hidden_problem), (missing, &missing_problem));
     assert_eq!(hidden, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_repository_offers_its_enforcement_preview_and_enabling_to_who_may_set_its_policy() {
+    let kept = vec![local(1, "released/app")];
+
+    let (_, repository) = get_settable(
+        kept,
+        &[1],
+        &[1],
+        "/api/repositories/released/app",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(
+        (
+            &repository["links"]["enforcementImpact"],
+            &repository["links"]["enableEnforcement"]
+        ),
+        (
+            &json!({ "method": "GET", "href": "/api/repository-enforcement/released/app" }),
+            &json!({ "method": "PUT", "href": "/api/repository-enforcement/released/app" })
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_repository_offers_no_enabling_to_who_may_not_set_its_policy() {
+    let kept = vec![local(1, "released/app")];
+
+    let (_, repository) = get(kept, &[1], "/api/repositories/released/app", Some(SESSION)).await;
+
+    assert_eq!(
+        (
+            repository["links"].get("enforcementImpact"),
+            repository["links"].get("enableEnforcement")
+        ),
+        (None, None)
+    );
+}
+
+#[tokio::test]
+async fn a_repository_that_enforces_offers_no_enabling() {
+    let kept = vec![enforced(1, "released/app")];
+
+    let (_, repository) = get_settable(
+        kept,
+        &[1],
+        &[1],
+        "/api/repositories/released/app",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(
+        (
+            repository["links"].get("enforcementImpact"),
+            repository["links"].get("enableEnforcement")
+        ),
+        (None, None)
+    );
 }

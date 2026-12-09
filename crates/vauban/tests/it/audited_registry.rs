@@ -230,3 +230,33 @@ async fn a_refused_promotion_is_audited_against_the_promoter_s_promote_decision(
         )]
     );
 }
+
+#[tokio::test]
+async fn enforcing_policy_on_a_repository_is_audited_against_who_set_it() {
+    let pool = audit_writer().await;
+    let grants = grants().await;
+    let repository = released();
+    let setter = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+    let resource = Resource::repository(repository.authority().as_uuid());
+    grants
+        .give(&Grant::new(setter, Action::SetPolicy, resource).expect("policy can be granted"))
+        .await
+        .expect("the grant is kept");
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(grants),
+        PostgresAudit::new(pool.clone()),
+    );
+    trail
+        .enforcement_enabled(&Caller::unscoped(setter), &repository)
+        .await;
+    assert_eq!(
+        recorded_for(&pool, &repository).await,
+        [(
+            setter.as_uuid(),
+            "set_policy".to_owned(),
+            "enforcement_enabled".to_owned(),
+            None,
+            "permitted".to_owned(),
+        )]
+    );
+}

@@ -234,6 +234,10 @@ impl AuditTrail for RecordingTrail {
             digest: digest.to_string(),
         });
     }
+
+    async fn enforcement_enabled(&self, _: &Caller, _: &Repository) {
+        unreachable!("the registry's protocol enforces nothing")
+    }
 }
 
 /// A promotion gate answering as a test decides, remembering what it was asked.

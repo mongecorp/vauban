@@ -1,6 +1,7 @@
 //! The OCI distribution protocol at `/v2`, verbatim.
 
 mod blobs;
+mod enforcement;
 mod error;
 mod manifests;
 mod promotions;
@@ -10,6 +11,9 @@ mod repositories;
 mod route;
 mod tags;
 
+pub use enforcement::{
+    EnforcementApi, openapi as repository_enforcement_openapi, repository_enforcement_router,
+};
 pub use promotions::{Promotions, openapi, promotions_router};
 pub use repositories::{
     REPOSITORIES, RepositoriesApi, openapi as repositories_openapi, repositories_router,
