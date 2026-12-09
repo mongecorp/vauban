@@ -17,20 +17,28 @@ updates:
    directory: "/"
    schedule:
      interval: weekly
+   cooldown:
+     default-days: 3
    commit-message:
      prefix: "🤖"
-   open-pull-requests-limit: 10
+   open-pull-requests-limit: 5
    groups:
+     opentelemetry:
+       patterns: ["opentelemetry*", "tracing-opentelemetry"]
      cargo-minor:
        update-types: ["minor", "patch"]
+     cargo-major:
+       update-types: ["major"]
 
  - package-ecosystem: "npm"
    directory: "/web"
    schedule:
      interval: weekly
+   cooldown:
+     default-days: 3
    commit-message:
      prefix: "🤖"
-   open-pull-requests-limit: 10
+   open-pull-requests-limit: 5
    groups:
      angular:
        patterns:
@@ -43,11 +51,15 @@ updates:
          - "@ng-icons/*"
      web-minor:
        update-types: ["minor", "patch"]
+     web-major:
+       update-types: ["major"]
 
  - package-ecosystem: "github-actions"
    directory: "/"
    schedule:
      interval: weekly
+   cooldown:
+     default-days: 3
    commit-message:
      prefix: "🤖"
    groups:
@@ -58,5 +70,13 @@ updates:
    directories: ["/", "/web"]
    schedule:
      interval: weekly
+   cooldown:
+     default-days: 3
    commit-message:
      prefix: "🤖"
+   open-pull-requests-limit: 3
+   ignore:
+     - dependency-name: "rust"
+       update-types: ["version-update:semver-major", "version-update:semver-minor"]
+     - dependency-name: "node"
+       update-types: ["version-update:semver-major"]
