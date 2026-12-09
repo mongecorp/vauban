@@ -1,0 +1,325 @@
+//! A requested rebuild matches every advisory kept against the whole corpus, writes the new
+//! findings beside those in use and swaps them in.
+
+use crate::THE_ADVISORY_SET;
+
+use sqlx::PgPool;
+use uuid::Uuid;
+use vauban_composition::contract::{
+    ArtefactCompositions, ArtefactOccurrence, Component, CompositionQuality, Licence, Occurrence,
+    PackageName, PackageOccurrences, ReadModelError,
+};
+use vauban_intel::application::port::{AdvisorySets, Findings, MatchArtefact};
+use vauban_intel::application::{ArtefactMatching, Rebuilt, rebuild_findings};
+use vauban_intel::domain::{Advisory, Finding};
+use vauban_intel::infrastructure::postgres::{
+    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings, PostgresFindingsRebuilds,
+    PostgresMatchingTurns,
+};
+
+const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
+
+async fn connect(variable: &str, default: &str) -> PgPool {
+    let url = std::env::var(variable).unwrap_or_else(|_| default.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+async fn app() -> PgPool {
+    connect("DATABASE_URL", APP).await
+}
+
+async fn migration() -> PgPool {
+    connect("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await
+}
+
+fn unique(prefix: &str) -> String {
+    format!("{prefix}-{}", Uuid::now_v7().simple())
+}
+
+fn digest() -> String {
+    format!("sha256:{:0>64}", Uuid::now_v7().simple().to_string())
+}
+
+/// Composition's record of the corpus: every occurrence it holds answers any package named.
+struct Corpus(Vec<ArtefactOccurrence>);
+
+impl PackageOccurrences for Corpus {
+    async fn named(&self, _: &[PackageName]) -> Result<Vec<ArtefactOccurrence>, ReadModelError> {
+        Ok(self.0.clone())
+    }
+}
+
+/// An artefact holding the npm package `package` at 1.0.0, as composition records it.
+fn holding(package: &str) -> (String, Corpus) {
+    let artefact = digest();
+    let occurrence = ArtefactOccurrence {
+        artefact_digest: artefact.clone(),
+        occurrence: Occurrence {
+            component: Component {
+                purl: format!("pkg:npm/{package}@1.0.0"),
+                purl_type: "npm".to_owned(),
+                namespace: None,
+                name: package.to_owned(),
+                version: "1.0.0".to_owned(),
+                licence: Licence::Undetermined,
+                source: None,
+            },
+            path: format!("/app/node_modules/{package}/package.json"),
+            layer: digest(),
+        },
+    };
+    (artefact, Corpus(vec![occurrence]))
+}
+
+/// Commits `id` of a feed of its own on `package`, affecting every version before 1.0.1.
+async fn kept_affecting(pool: &PgPool, id: &str, package: &str) {
+    let json = format!(
+        r#"{{ "id": "{id}", "modified": "2026-12-01T00:00:00Z",
+              "affected": [{{ "package": {{ "ecosystem": "npm", "name": "{package}" }},
+                              "ranges": [{{ "type": "SEMVER",
+                                            "events": [{{ "introduced": "0" }}, {{ "fixed": "1.0.1" }}] }}] }}] }}"#
+    );
+    let sets = PostgresAdvisorySets::new(pool.clone());
+    let set = sets.open().await.expect("a set opens");
+    sets.record(
+        set,
+        &unique("feed"),
+        &[Advisory::from_osv(json.as_bytes()).expect("an OSV record")],
+    )
+    .await
+    .expect("the advisory is kept");
+    sets.commit(set).await.expect("the set commits");
+}
+
+/// A finding no advisory kept would give: what a rebuild must not carry over.
+async fn stale_finding_of(pool: &PgPool, artefact: &str) {
+    PostgresFindings::new(pool.clone())
+        .replace(
+            artefact,
+            &[Finding {
+                artefact_digest: artefact.to_owned(),
+                component_purl: "pkg:npm/gone@1.0.0".to_owned(),
+                path: "/app/node_modules/gone/package.json".to_owned(),
+                feed: unique("feed"),
+                advisory_id: "GHSA-GONE".to_owned(),
+                severity: None,
+                fixed_version: None,
+            }],
+        )
+        .await
+        .expect("the finding is kept");
+}
+
+async fn requested(migration: &PgPool) {
+    sqlx::query("INSERT INTO findings_rebuild DEFAULT VALUES")
+        .execute(migration)
+        .await
+        .expect("a rebuild is requested");
+}
+
+async fn none_requested(migration: &PgPool) {
+    sqlx::query("UPDATE findings_rebuild SET rebuilt_at = now() WHERE rebuilt_at IS NULL")
+        .execute(migration)
+        .await
+        .expect("every request is answered");
+}
+
+async fn rebuilt(app: &PgPool, migration: &PgPool, corpus: &Corpus) -> Option<Rebuilt> {
+    rebuild_findings(
+        &PostgresFindingsRebuilds::new(migration.clone()),
+        &PostgresAdvisoryRanges::new(app.clone()),
+        corpus,
+        &PostgresMatchingTurns::new(app.clone()),
+    )
+    .await
+    .expect("every input is readable")
+}
+
+async fn findings_of(pool: &PgPool, artefact: &str) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT advisory_id FROM finding WHERE artefact_digest = $1 ORDER BY advisory_id",
+    )
+    .bind(artefact)
+    .fetch_all(pool)
+    .await
+    .expect("findings are readable")
+}
+
+#[tokio::test]
+async fn a_rebuild_finds_what_every_kept_advisory_finds_and_nothing_else() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let (artefact, corpus) = holding(&package);
+    kept_affecting(&app, "GHSA-1", &package).await;
+    stale_finding_of(&app, &artefact).await;
+    requested(&migration).await;
+
+    rebuilt(&app, &migration, &corpus).await;
+
+    assert_eq!(findings_of(&app, &artefact).await, vec!["GHSA-1"]);
+}
+
+#[tokio::test]
+async fn nothing_is_rebuilt_without_a_request() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let (artefact, corpus) = holding(&unique("pkg"));
+    none_requested(&migration).await;
+    stale_finding_of(&app, &artefact).await;
+
+    let rebuild = rebuilt(&app, &migration, &corpus).await;
+
+    assert_eq!(
+        (rebuild, findings_of(&app, &artefact).await),
+        (None, vec!["GHSA-GONE".to_owned()])
+    );
+}
+
+#[tokio::test]
+async fn a_request_is_answered_by_one_rebuild() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let (_, corpus) = holding(&unique("pkg"));
+    requested(&migration).await;
+    requested(&migration).await;
+
+    let first = rebuilt(&app, &migration, &corpus).await;
+    let second = rebuilt(&app, &migration, &corpus).await;
+
+    assert_eq!((first.is_some(), second), (true, None));
+}
+
+#[tokio::test]
+async fn the_app_still_replaces_and_reads_findings_after_a_rebuild() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let (artefact, corpus) = holding(&unique("pkg"));
+    requested(&migration).await;
+    rebuilt(&app, &migration, &corpus).await;
+
+    stale_finding_of(&app, &artefact).await;
+
+    assert_eq!(findings_of(&app, &artefact).await, vec!["GHSA-GONE"]);
+}
+
+#[tokio::test]
+async fn the_projection_keeps_its_index_names_after_a_rebuild() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let (_, corpus) = holding(&unique("pkg"));
+    requested(&migration).await;
+
+    rebuilt(&app, &migration, &corpus).await;
+
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT indexname::text FROM pg_indexes WHERE tablename = 'finding' ORDER BY indexname",
+    )
+    .fetch_all(&app)
+    .await
+    .expect("the catalogue is readable");
+    assert_eq!(indexes, vec!["finding_advisory", "finding_pkey"]);
+}
+
+/// Composition's record of one artefact, read by matching at ingest.
+struct Recorded(Vec<Occurrence>);
+
+impl ArtefactCompositions for Recorded {
+    async fn quality(&self, _: &str) -> Result<Option<CompositionQuality>, ReadModelError> {
+        Ok(Some(CompositionQuality::Complete))
+    }
+    async fn occurrences(&self, _: &str) -> Result<Vec<Occurrence>, ReadModelError> {
+        Ok(self.0.clone())
+    }
+    async fn facts_version(&self, _: &str) -> Result<i64, ReadModelError> {
+        Ok(1)
+    }
+}
+
+/// The corpus as a rebuild reads it while the artefact it holds is being recorded: the first
+/// read sets matching at ingest going and answers from before the artefact was there; later
+/// reads see it.
+struct RecordedDuringTheRebuild {
+    pool: PgPool,
+    holding: ArtefactOccurrence,
+    ingest: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
+}
+
+impl RecordedDuringTheRebuild {
+    async fn ingested(&self) {
+        let ingest = self.ingest.lock().expect("unpoisoned").take();
+        ingest
+            .expect("the rebuild read the corpus")
+            .await
+            .expect("the ingest matches");
+    }
+}
+
+impl PackageOccurrences for RecordedDuringTheRebuild {
+    async fn named(&self, _: &[PackageName]) -> Result<Vec<ArtefactOccurrence>, ReadModelError> {
+        if self.ingest.lock().expect("unpoisoned").is_some() {
+            return Ok(vec![self.holding.clone()]);
+        }
+        let matching = ArtefactMatching {
+            compositions: Recorded(vec![self.holding.occurrence.clone()]),
+            ranges: PostgresAdvisoryRanges::new(self.pool.clone()),
+            findings: PostgresFindings::new(self.pool.clone()),
+            turns: PostgresMatchingTurns::new(self.pool.clone()),
+        };
+        let digest = self.holding.artefact_digest.clone();
+        let ingest = tokio::spawn(async move {
+            matching
+                .match_artefact(&digest)
+                .await
+                .expect("matching at ingest reads its inputs");
+        });
+        for _ in 0..500 {
+            if ingest.is_finished() || waiting_on_a_lock(&self.pool).await {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        *self.ingest.lock().expect("unpoisoned") = Some(ingest);
+        Ok(Vec::new())
+    }
+}
+
+async fn waiting_on_a_lock(pool: &PgPool) -> bool {
+    sqlx::query_scalar(
+        "SELECT count(*) > 0 FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("activity is readable")
+}
+
+#[tokio::test]
+async fn an_artefact_matched_at_ingest_during_a_rebuild_keeps_its_finding() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let (artefact, corpus) = holding(&package);
+    kept_affecting(&app, "GHSA-1", &package).await;
+    requested(&migration).await;
+    let corpus = RecordedDuringTheRebuild {
+        pool: app.clone(),
+        holding: corpus.0[0].clone(),
+        ingest: std::sync::Mutex::new(None),
+    };
+
+    rebuild_findings(
+        &PostgresFindingsRebuilds::new(migration.clone()),
+        &PostgresAdvisoryRanges::new(app.clone()),
+        &corpus,
+        &PostgresMatchingTurns::new(app.clone()),
+    )
+    .await
+    .expect("every input is readable");
+    corpus.ingested().await;
+
+    assert_eq!(findings_of(&app, &artefact).await, vec!["GHSA-1"]);
+}

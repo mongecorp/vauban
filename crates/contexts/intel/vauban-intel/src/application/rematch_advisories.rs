@@ -2,7 +2,7 @@ use vauban_composition::contract::{PackageName, PackageOccurrences};
 
 use super::match_artefact::finding;
 use super::port::{
-    AdvisorySetDeltas, ChangedAdvisories, FindingsByAdvisory, MatchingError, MatchingTurns,
+    AdvisorySetDeltas, FiledRange, FindingsByAdvisory, MatchingError, MatchingTurns,
 };
 use crate::domain::{Candidate, Finding, package_named};
 
@@ -25,7 +25,7 @@ pub async fn rematch_advisories(
     for set in deltas.unmatched().await? {
         let _turn = turns.exclusive().await?;
         let changed = deltas.changed_in(set).await?;
-        let matched = matched(occurrences, &changed).await?;
+        let matched = matched(occurrences, &changed.ranges).await?;
         let touched = findings
             .replace_advisories(&changed.advisories, &matched)
             .await?;
@@ -38,14 +38,12 @@ pub async fn rematch_advisories(
     Ok(rematched)
 }
 
-/// What the changed advisories find: candidates selected by package, containment decided per
-/// ecosystem.
-async fn matched(
+/// What `ranges` find: candidates selected by package, containment decided per ecosystem.
+pub(super) async fn matched(
     occurrences: &impl PackageOccurrences,
-    changed: &ChangedAdvisories,
+    ranges: &[FiledRange],
 ) -> Result<Vec<Finding>, MatchingError> {
-    let mut packages: Vec<PackageName> = changed
-        .ranges
+    let mut packages: Vec<PackageName> = ranges
         .iter()
         .filter_map(|filed| package_named(&filed.range.ecosystem, &filed.range.package))
         .collect();
@@ -54,7 +52,7 @@ async fn matched(
     let mut matched = Vec::new();
     for found in occurrences.named(&packages).await? {
         let candidate = Candidate::from(&found.occurrence.component);
-        for filed in &changed.ranges {
+        for filed in ranges {
             if filed.range.affects(&candidate) {
                 matched.push(finding(&found.artefact_digest, &found.occurrence, filed));
             }
