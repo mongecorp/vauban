@@ -3699,9 +3699,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.47"
+version = "0.23.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ac0e747c10d93d873fd4c50b26ef47ad92d1bfb48f6922003bb514070f6e88c"
+checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
 dependencies = [
  "aws-lc-rs",
  "log",
@@ -3790,9 +3790,9 @@ dependencies = [
 
 [[package]]
 name = "scalar_api_reference"
-version = "0.2.34"
+version = "0.2.36"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f3ef97f03dc1bbf78b46a23f4cab80b1eaa89ef51708d09a1be426e9d9cac08"
+checksum = "0c41d98450610a58fc48aa2841996409dbd5a96951e044b0ad3295a8532ccb5a"
 dependencies = [
  "axum",
  "axum-extra",
@@ -5124,6 +5124,7 @@ dependencies = [
  "vauban-identity",
  "vauban-identity-contract",
  "vauban-intel",
+ "vauban-openapi",
  "vauban-outbox",
  "vauban-policy",
  "vauban-policy-contract",
@@ -5149,6 +5150,7 @@ dependencies = [
  "tracing-subscriber",
  "utoipa",
  "utoipa-axum",
+ "vauban-openapi",
  "vauban-same-origin",
  "vauban-telemetry",
 ]
@@ -5281,6 +5283,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vauban-openapi"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "utoipa",
+]
+
+[[package]]
 name = "vauban-outbox"
 version = "0.1.0"
 dependencies = [
@@ -5315,6 +5326,7 @@ dependencies = [
  "vauban-composition",
  "vauban-identity-contract",
  "vauban-intel",
+ "vauban-openapi",
  "vauban-policy-contract",
  "vauban-storage",
  "vauban-telemetry",
