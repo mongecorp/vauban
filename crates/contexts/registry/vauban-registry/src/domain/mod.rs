@@ -1,3 +1,4 @@
+mod kept_manifest;
 mod pushed_manifest;
 mod referrer;
 mod repository;
@@ -9,7 +10,9 @@ mod retention;
 mod tag_move;
 mod tag_name;
 mod upstream;
+mod upstream_outcome;
 
+pub use kept_manifest::KeptManifest;
 pub use pushed_manifest::PushedManifest;
 pub use referrer::Referrer;
 pub use repository::{Repository, RepositoryId, RepositoryKind};
@@ -21,3 +24,4 @@ pub use retention::{HeldManifest, expired};
 pub use tag_move::TagMove;
 pub use tag_name::{InvalidTagName, TagName};
 pub use upstream::{InvalidUpstream, Upstream};
+pub use upstream_outcome::UpstreamOutcome;

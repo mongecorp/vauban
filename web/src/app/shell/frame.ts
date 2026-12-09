@@ -30,7 +30,11 @@ import { Topbar } from './components/topbar/topbar';
             <vb-rail />
           </div>
         </hlm-sidebar>
-        <main hlmSidebarInset class="min-h-0 overflow-y-auto">
+        <main
+          hlmSidebarInset
+          tabindex="0"
+          class="focus-visible:ring-ring/50 min-h-0 overflow-y-auto outline-none focus-visible:ring-3 focus-visible:ring-inset"
+        >
           <vb-re-enrolment-banner />
           <router-outlet />
         </main>

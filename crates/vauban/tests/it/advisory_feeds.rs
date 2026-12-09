@@ -3,6 +3,11 @@ use std::process::Command;
 
 use sqlx::PgPool;
 use uuid::Uuid;
+use vauban_composition::application::port::CompositionRecords;
+use vauban_composition::contract::{CompositionQuality, Licence};
+use vauban_composition::domain::{Component, Composition, Occurrence, PackageType};
+use vauban_composition::infrastructure::PostgresCompositionRecords;
+use vauban_storage::contract::Digest;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
@@ -12,6 +17,14 @@ fn database_url() -> String {
 
 /// A bundle laid out as OSV publishes it, holding one record for `feed`.
 fn bundle_for(feed: &str, advisory: &str) -> tempfile::TempDir {
+    bundle_holding(
+        feed,
+        &format!(r#"{{ "id": "{advisory}", "modified": "2026-11-30T10:00:00Z", "affected": [] }}"#),
+    )
+}
+
+/// The same, holding `record` as it is written.
+fn bundle_holding(feed: &str, record: &str) -> tempfile::TempDir {
     let root = tempfile::tempdir().expect("a temporary directory");
     std::fs::create_dir(root.path().join(feed)).expect("a feed directory");
     let file = std::fs::File::create(root.path().join(feed).join("all.zip")).expect("an archive");
@@ -19,11 +32,7 @@ fn bundle_for(feed: &str, advisory: &str) -> tempfile::TempDir {
     archive
         .start_file("record.json", zip::write::SimpleFileOptions::default())
         .expect("an entry");
-    write!(
-        archive,
-        r#"{{ "id": "{advisory}", "modified": "2026-11-30T10:00:00Z", "affected": [] }}"#
-    )
-    .expect("a record");
+    archive.write_all(record.as_bytes()).expect("a record");
     archive.finish().expect("a finished archive");
     root
 }
@@ -116,4 +125,74 @@ async fn maintain_imports_the_configured_feeds_from_the_mirror_bundle() {
         .await
         .expect("advisories are readable");
     assert_eq!(kept, Some(advisory));
+}
+
+/// An artefact composition recorded holding the npm package `package` at 1.0.0.
+async fn recorded_holding(package: &str) -> String {
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database");
+    let digest = |seed: Uuid| -> Digest {
+        format!("sha256:{:0>64}", seed.simple().to_string())
+            .parse()
+            .expect("a well-formed digest")
+    };
+    let artefact = digest(Uuid::now_v7());
+    let composition = Composition {
+        quality: CompositionQuality::Complete,
+        occurrences: vec![Occurrence {
+            component: Component {
+                package_type: PackageType::Npm,
+                namespace: None,
+                name: package.to_owned(),
+                version: "1.0.0".to_owned(),
+                architecture: None,
+                distro: None,
+                licence: Licence::Undetermined,
+                source: None,
+            },
+            path: format!("/app/node_modules/{package}/package.json"),
+            layer: digest(Uuid::now_v7()),
+        }],
+    };
+    PostgresCompositionRecords::new(pool)
+        .record("team/app", &artefact, &composition)
+        .await
+        .expect("the composition is recorded");
+    artefact.to_string()
+}
+
+#[tokio::test]
+async fn maintain_matches_an_imported_advisory_against_the_artefacts_already_recorded() {
+    let feed = format!("test-{}", Uuid::now_v7().simple());
+    let package = format!("pkg-{}", Uuid::now_v7().simple());
+    let artefact = recorded_holding(&package).await;
+    let bundle = bundle_holding(
+        &feed,
+        &format!(
+            r#"{{ "id": "GHSA-1", "modified": "2026-11-30T10:00:00Z",
+                  "affected": [{{ "package": {{ "ecosystem": "npm", "name": "{package}" }},
+                                  "ranges": [{{ "type": "SEMVER",
+                                                "events": [{{ "introduced": "0" }}, {{ "fixed": "1.0.1" }}] }}] }}] }}"#
+        ),
+    );
+
+    Command::new(env!("CARGO_BIN_EXE_vauban"))
+        .arg("maintain")
+        .env("DATABASE_URL", database_url())
+        .env("VAUBAN_ADVISORY_FEEDS", &feed)
+        .env("VAUBAN_ADVISORY_MIRROR", bundle.path())
+        .status()
+        .expect("vauban maintain runs");
+
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database");
+    let found: Vec<String> =
+        sqlx::query_scalar("SELECT advisory_id FROM finding WHERE artefact_digest = $1")
+            .bind(&artefact)
+            .fetch_all(&pool)
+            .await
+            .expect("findings are readable");
+    assert_eq!(found, vec!["GHSA-1"]);
 }

@@ -30,6 +30,7 @@ vauban-identity-contract  = { path = "crates/contexts/identity/vauban-identity-c
 vauban-api                = { path = "crates/adapters/vauban-api" }
 vauban-federation         = { path = "crates/adapters/vauban-federation" }
 vauban-outbox             = { path = "crates/shared/vauban-outbox" }
+vauban-openapi            = { path = "crates/shared/vauban-openapi" }
 vauban-preflight          = { path = "crates/shared/vauban-preflight" }
 vauban-same-origin        = { path = "crates/shared/vauban-same-origin" }
 vauban-telemetry          = { path = "crates/shared/vauban-telemetry" }
@@ -44,11 +45,11 @@ uuid       = { version = "1",  features = ["v7", "serde"] }
 thiserror  = { version = "2" }
 tracing    = { version = "0.1" }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "registry", "std", "ansi"] }
-tracing-opentelemetry = { version = "0.32", default-features = false }
-opentelemetry = { version = "0.31", default-features = false, features = ["trace"] }
-opentelemetry_sdk = { version = "0.31", default-features = false, features = ["trace"] }
-opentelemetry-otlp = { version = "0.31", default-features = false, features = ["http-proto", "trace"] }
-opentelemetry-http = { version = "0.31", default-features = false }
+tracing-opentelemetry = { version = "0.34", default-features = false }
+opentelemetry = { version = "0.33", default-features = false, features = ["trace"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "trace"] }
+opentelemetry-http = { version = "0.33", default-features = false }
 tower-http = { version = "0.6", default-features = false, features = ["trace"] }
 
 [profile.dev]

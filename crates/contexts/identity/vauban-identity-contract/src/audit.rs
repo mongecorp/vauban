@@ -17,6 +17,8 @@ pub enum AuditCode {
     PasskeyRemoved,
     PasskeyRenamed,
     PasskeyUsed,
+    Promoted,
+    PromotionRefused,
     ProviderPrincipalCreated,
     ProviderSignInRefused,
     RecoveryCodeUsed,
@@ -53,6 +55,8 @@ impl AuditCode {
             Self::PasskeyRemoved => "passkey_removed",
             Self::PasskeyRenamed => "passkey_renamed",
             Self::PasskeyUsed => "passkey_used",
+            Self::Promoted => "promoted",
+            Self::PromotionRefused => "promotion_refused",
             Self::ProviderPrincipalCreated => "provider_principal_created",
             Self::ProviderSignInRefused => "provider_sign_in_refused",
             Self::RecoveryCodeUsed => "recovery_code_used",
@@ -87,6 +91,8 @@ pub struct AuditEvent {
     pub principal: Option<PrincipalId>,
     /// The waiver acted on, for an event about one.
     pub waiver: Option<uuid::Uuid>,
+    /// The Vauban token the actor presented, for an action taken through one.
+    pub token: Option<uuid::Uuid>,
 }
 
 /// The append-only record of who did what, on whose authority, and how it ended.
