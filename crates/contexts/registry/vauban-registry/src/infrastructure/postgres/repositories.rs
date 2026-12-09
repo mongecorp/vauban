@@ -6,7 +6,7 @@ use vauban_ecosystem::contract::Ecosystem;
 use crate::application::port::{Repositories, RepositoriesError};
 use crate::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, Upstream,
-    UpstreamOutcome,
+    UpstreamOutcome, UpstreamStanding,
 };
 
 const UNIQUE_VIOLATION: &str = "23505";
@@ -63,6 +63,23 @@ impl Repositories for PostgresRepositories {
         .await
         .map_err(unavailable)?;
         rows.into_iter().map(restored).collect()
+    }
+
+    async fn upstream_standing(
+        &self,
+        authority: RepositoryId,
+    ) -> Result<UpstreamStanding, RepositoriesError> {
+        let recorded = sqlx::query!(
+            "SELECT upstream_reached_at, upstream_failed_at FROM repository WHERE id = $1",
+            authority.as_uuid(),
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(UpstreamStanding::of(
+            recorded.upstream_reached_at,
+            recorded.upstream_failed_at,
+        ))
     }
 
     async fn enable_enforcement(&self, name: &RepositoryName) -> Result<(), RepositoriesError> {

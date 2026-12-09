@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input } from '@angular/core';
+import { formatDate } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  LOCALE_ID,
+} from '@angular/core';
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { Refusal } from '@shared/refusal';
@@ -7,8 +16,10 @@ import { RepositorySettings } from './repository-settings';
 
 type QuotaView = components['schemas']['RepositoryQuotaView'];
 type RetentionView = components['schemas']['RepositoryRetentionView'];
+type UpstreamStandingView = components['schemas']['UpstreamStandingView'];
 
 const GIBIBYTE = 1024 ** 3;
+const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
 
 /** Repository: one repository's settings, read-only. */
 @Component({
@@ -58,6 +69,10 @@ const GIBIBYTE = 1024 ** 3;
             <dt class="text-muted-foreground">Upstream</dt>
             <dd class="break-all">{{ repository.upstream }}</dd>
           }
+          @if (upstreamStatus(); as status) {
+            <dt class="text-muted-foreground">Upstream status</dt>
+            <dd>{{ status }}</dd>
+          }
         </dl>
         @if (repository.kind === 'virtual') {
           <section aria-labelledby="resolution-order" class="flex flex-col gap-2">
@@ -93,6 +108,10 @@ export class Repository {
 
   protected readonly retention = computed(() => retentionOf(this.settings.repository()?.retention));
   protected readonly quota = computed(() => quotaOf(this.settings.repository()?.quota));
+  protected readonly upstreamStatus = computed(() =>
+    upstreamStatusOf(this.settings.repository()?.upstreamStanding, this.locale),
+  );
+  private readonly locale = inject(LOCALE_ID);
 
   constructor() {
     effect(() => void this.settings.load(this.name()));
@@ -123,4 +142,24 @@ function quotaOf(quota: QuotaView | null | undefined): string {
 
 function gibibytes(bytes: number): string {
   return `${(bytes / GIBIBYTE).toFixed(1)} GiB`;
+}
+
+function upstreamStatusOf(
+  standing: UpstreamStandingView | null | undefined,
+  locale: string,
+): string | undefined {
+  if (!standing) {
+    return undefined;
+  }
+  const since = standing.since
+    ? `${formatDate(standing.since, STATUS_SINCE, locale, 'UTC')} UTC`
+    : '';
+  switch (standing.kind) {
+    case 'reachable':
+      return `Reachable since ${since}`;
+    case 'servingFromCache':
+      return `Unreachable — serving from cache since ${since}`;
+    default:
+      return 'Not asked yet';
+  }
 }

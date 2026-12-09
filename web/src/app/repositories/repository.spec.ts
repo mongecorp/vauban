@@ -141,6 +141,47 @@ describe('Repository', () => {
     expect(setting(fixture, 'Upstream')).toBe('registry-1.docker.io/library');
   });
 
+  it('says a remote whose upstream answered last is reachable', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({
+        kind: 'remote',
+        upstream: 'registry-1.docker.io/library',
+        upstreamStanding: { kind: 'reachable', since: '2026-12-01T09:00:00Z' },
+      }),
+    );
+
+    expect(setting(fixture, 'Upstream status')).toBe('Reachable since 2026-12-01 09:00 UTC');
+  });
+
+  it('says a remote whose upstream failed last is serving from cache', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({
+        kind: 'remote',
+        upstream: 'registry-1.docker.io/library',
+        upstreamStanding: { kind: 'servingFromCache', since: '2026-12-02T10:30:00Z' },
+      }),
+    );
+
+    expect(setting(fixture, 'Upstream status')).toBe(
+      'Unreachable — serving from cache since 2026-12-02 10:30 UTC',
+    );
+  });
+
+  it('says a remote never pulled through has not asked its upstream yet', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({
+        kind: 'remote',
+        upstream: 'registry-1.docker.io/library',
+        upstreamStanding: { kind: 'unasked' },
+      }),
+    );
+
+    expect(setting(fixture, 'Upstream status')).toBe('Not asked yet');
+  });
+
   it('shows a virtual repository’s resolution order, locals first and fixed', async () => {
     const { fixture } = await opened(
       'released/app',
