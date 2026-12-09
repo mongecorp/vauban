@@ -312,24 +312,3 @@ down:
 
 serve:
     cargo watch -x 'run --bin vauban -- serve'
-
-# ── the spikes: go/no-go before 1.0 commits ─────────────────
-# Each is its own Cargo workspace, outside every product gate.
-
-SPIKE_DATABASE_URL := env_var_or_default("SPIKE_DATABASE_URL", \
-  "postgres://postgres:postgres@localhost:5432/spike")
-
-spike-reevaluation:
-    spikes/reevaluation/fetch-vectors.sh
-    cd spikes/reevaluation && cargo test --release
-    psql "{{ replace(SPIKE_DATABASE_URL, '/spike', '/postgres') }}" -tc "SELECT 1 FROM pg_database WHERE datname = 'spike'" | grep -q 1 \
-      || psql "{{ replace(SPIKE_DATABASE_URL, '/spike', '/postgres') }}" -c "CREATE DATABASE spike"
-    cd spikes/reevaluation && SPIKE_DATABASE_URL={{ SPIKE_DATABASE_URL }} sh -c \
-      'cargo run --release -- load && cargo run --release -- full && cargo run --release -- delta && cargo run --release -- lookups'
-
-spike-extraction:
-    cd spikes/extraction && cargo test --release
-
-spike-signature:
-    cd spikes/signature && cargo fetch
-    cd spikes/signature && unshare -rn cargo test --release --offline
