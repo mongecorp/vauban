@@ -5,7 +5,7 @@ use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, PublishedFind
 use vauban_storage::contract::Digest;
 
 use super::port::{
-    JudgeArtefact, Policies, ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers,
+    ForeseeVerdict, JudgeArtefact, Policies, ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers,
 };
 use super::pull_enforcement::refusal;
 use crate::domain::{ArtefactFacts, Finding, Severity, UnevaluableReason, Verdict, VerdictKey};
@@ -135,6 +135,39 @@ where
         now: OffsetDateTime,
     ) -> Result<Verdict, JudgingError> {
         ArtefactJudging::judge(self, repository, authority, digest, pushed_at, now).await
+    }
+}
+
+impl<K, C, O, F, A, P, W, E> ForeseeVerdict for ArtefactJudging<K, C, O, F, A, P, W, E>
+where
+    K: VerdictKeys,
+    C: VerdictCache,
+    O: ArtefactCompositions,
+    F: ArtefactFindings,
+    A: CurrentAdvisorySet,
+    P: Policies,
+    W: Waivers,
+    E: ProvenanceEvidence,
+{
+    /// The verdict cached under the current key, or the one judged now, kept nowhere.
+    async fn foresee(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        let key = self
+            .keys
+            .current(repository, digest)
+            .await
+            .map_err(failed)?;
+        if let Some(cached) = self.cache.find(&key).await.map_err(failed)? {
+            return Ok(cached);
+        }
+        self.judged(key, repository, authority, digest, pushed_at, now)
+            .await
     }
 }
 
