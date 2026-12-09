@@ -911,6 +911,18 @@ impl Registry {
     }
 
     /// The (cached, upstream) digests recorded for `tag`, waiting for the background check to record one.
+    /// Whether this remote has recorded its upstream reached, and failed.
+    pub async fn upstream_recorded(&self) -> (bool, bool) {
+        sqlx::query_as(
+            "SELECT upstream_reached_at IS NOT NULL, upstream_failed_at IS NOT NULL
+             FROM repository WHERE name = $1",
+        )
+        .bind(&self.name)
+        .fetch_one(&self.pool)
+        .await
+        .expect("the repository is readable")
+    }
+
     pub async fn divergences_eventually(&self, tag: &str) -> Vec<(String, String)> {
         for _ in 0..50 {
             let recorded: Vec<(String, String)> = sqlx::query_as(

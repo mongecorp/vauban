@@ -6,6 +6,7 @@ use vauban_ecosystem::contract::Ecosystem;
 use crate::application::port::{Repositories, RepositoriesError};
 use crate::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, Upstream,
+    UpstreamOutcome,
 };
 
 const UNIQUE_VIOLATION: &str = "23505";
@@ -51,6 +52,32 @@ impl PostgresRepositories {
 }
 
 impl Repositories for PostgresRepositories {
+    async fn record_upstream(
+        &self,
+        authority: RepositoryId,
+        outcome: UpstreamOutcome,
+    ) -> Result<(), RepositoriesError> {
+        let changed = match outcome {
+            UpstreamOutcome::Reached => sqlx::query!(
+                "UPDATE repository SET upstream_reached_at = now()
+                 WHERE id = $1 AND (upstream_reached_at IS NULL
+                     OR upstream_failed_at > upstream_reached_at)",
+                authority.as_uuid(),
+            ),
+            UpstreamOutcome::Failed => sqlx::query!(
+                "UPDATE repository SET upstream_failed_at = now()
+                 WHERE id = $1 AND (upstream_failed_at IS NULL
+                     OR upstream_reached_at > upstream_failed_at)",
+                authority.as_uuid(),
+            ),
+        };
+        changed
+            .execute(&self.pool)
+            .await
+            .map(|_| ())
+            .map_err(unavailable)
+    }
+
     async fn create(&self, repository: &Repository) -> Result<(), RepositoriesError> {
         let inserted = sqlx::query!(
             "INSERT INTO repository

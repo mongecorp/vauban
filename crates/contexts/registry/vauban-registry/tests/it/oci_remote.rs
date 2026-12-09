@@ -183,3 +183,38 @@ async fn a_repository_kept_below_a_remote_answers_to_the_remote_declared() {
         .expect("kept on pull");
     assert_eq!(below.authority(), declared.id());
 }
+
+#[tokio::test]
+async fn a_pull_through_records_its_upstream_reached() {
+    let upstream = Registry::start().await;
+    upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+
+    mirror.manifest("v1").await;
+
+    assert_eq!(mirror.upstream_recorded().await, (true, false));
+}
+
+#[tokio::test]
+async fn an_upstream_holding_nothing_under_a_reference_was_still_reached() {
+    let upstream = Registry::start().await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+
+    mirror.manifest("never-pushed").await;
+
+    assert_eq!(mirror.upstream_recorded().await, (true, false));
+}
+
+#[tokio::test]
+async fn a_pull_through_the_upstream_cannot_answer_records_it_failed() {
+    let upstream = Registry::start().await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    served.stop();
+
+    mirror.manifest("v1").await;
+
+    assert_eq!(mirror.upstream_recorded().await, (false, true));
+}
