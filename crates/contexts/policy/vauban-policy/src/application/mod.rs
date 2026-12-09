@@ -2,6 +2,7 @@ mod advisory_set_report;
 mod artefact_judging;
 mod denial_reading;
 mod enforcement_preview;
+mod impact_tally;
 mod policy_text;
 pub mod port;
 mod pull_enforcement;
