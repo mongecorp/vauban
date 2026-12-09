@@ -50,3 +50,8 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 name = "budget"
 path = "tests/budget/main.rs"
 test = false
+
+[[test]]
+name = "scale"
+path = "tests/scale/main.rs"
+test = false
