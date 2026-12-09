@@ -12,7 +12,7 @@ pub use waivers::{
 
 /// Policy's routes as the API document describes them.
 pub fn openapi() -> utoipa::openapi::OpenApi {
-    let mut document = denials::openapi();
-    document.merge(waivers::openapi());
-    document
+    vauban_openapi::fold([denials::openapi(), waivers::openapi()]).expect(
+        "no two of policy's documents define a schema differently or declare the same operation id",
+    )
 }
