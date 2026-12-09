@@ -5,7 +5,7 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
 use vauban_intel::application::port::{AdvisorySets, FeedRefresh};
-use vauban_intel::contract::CurrentAdvisorySet;
+use vauban_intel::contract::{AdvisorySetChanges, ChangedAdvisory, CurrentAdvisorySet, SetChanges};
 use vauban_intel::domain::Advisory;
 use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
 
@@ -205,6 +205,44 @@ async fn when_the_stalest_feed_was_refreshed_is_published_as_kept() {
         CurrentAdvisorySet::refreshed_at(&sets).await.unwrap(),
         sets.least_recent_refresh().await.unwrap()
     );
+}
+
+#[tokio::test]
+async fn a_committed_set_s_changes_name_its_predecessor_and_the_advisories_it_changed() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let sets = PostgresAdvisorySets::new(pool().await);
+    let previous = CurrentAdvisorySet::version(&sets).await.unwrap();
+    let feed = new_feed();
+    let set = sets.open().await.unwrap();
+    sets.record(
+        set,
+        &feed,
+        &[osv("GHSA-0000-0000-0004", "2026-11-30T10:00:00Z", "1.0.1")],
+    )
+    .await
+    .unwrap();
+    let committed = sets.commit(set).await.unwrap();
+
+    let changes = AdvisorySetChanges::of(&sets, committed).await.unwrap();
+
+    assert_eq!(
+        changes,
+        Some(SetChanges {
+            previous,
+            changed: vec![ChangedAdvisory {
+                feed,
+                id: "GHSA-0000-0000-0004".to_owned(),
+            }],
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_set_never_committed_has_no_changes() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let sets = PostgresAdvisorySets::new(pool().await);
+    let beyond = CurrentAdvisorySet::version(&sets).await.unwrap() + 1_000;
+    assert_eq!(AdvisorySetChanges::of(&sets, beyond).await.unwrap(), None);
 }
 
 #[tokio::test]

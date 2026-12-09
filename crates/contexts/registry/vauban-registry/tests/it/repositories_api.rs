@@ -1,0 +1,353 @@
+//! `/api/repositories`: the repositories a person may read, flat and filtered, and one
+//! repository's settings.
+
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use uuid::Uuid;
+use vauban_ecosystem::contract::Ecosystem;
+use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_registry::application::port::{
+    ReadingError, Repositories, RepositoriesError, RepositoryReading, RepositoryUsage, UsageError,
+};
+use vauban_registry::domain::{
+    Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, UpstreamOutcome,
+};
+use vauban_registry::infrastructure::http::{RepositoriesApi, repositories_router};
+
+const SESSION: &str = "vauban_session=a-live-session";
+
+fn alice() -> PrincipalId {
+    PrincipalId::from_uuid(Uuid::from_u128(7))
+}
+
+fn name(text: &str) -> RepositoryName {
+    text.parse().expect("a repository name")
+}
+
+fn id(n: u128) -> RepositoryId {
+    RepositoryId::from_uuid(Uuid::from_u128(n))
+}
+
+fn local(n: u128, text: &str) -> Repository {
+    Repository::restore(
+        id(n),
+        name(text),
+        RepositoryKind::Local,
+        Ecosystem::Oci,
+        false,
+        None,
+        Vec::new(),
+    )
+}
+
+fn enforced(n: u128, text: &str) -> Repository {
+    Repository::restore(
+        id(n),
+        name(text),
+        RepositoryKind::Local,
+        Ecosystem::Oci,
+        true,
+        None,
+        Vec::new(),
+    )
+}
+
+fn remote(n: u128, text: &str) -> Repository {
+    Repository::restore(
+        id(n),
+        name(text),
+        RepositoryKind::Remote,
+        Ecosystem::Oci,
+        false,
+        Some("registry-1.docker.io/library".parse().expect("an upstream")),
+        Vec::new(),
+    )
+}
+
+fn virtual_over(n: u128, text: &str, members: &[&str]) -> Repository {
+    Repository::restore(
+        id(n),
+        name(text),
+        RepositoryKind::Virtual,
+        Ecosystem::Oci,
+        false,
+        None,
+        members.iter().map(|member| name(member)).collect(),
+    )
+}
+
+/// The repositories kept, in the order given.
+struct Kept(Vec<Repository>);
+
+impl Repositories for Kept {
+    async fn create(&self, _: &Repository) -> Result<(), RepositoriesError> {
+        unreachable!("listing creates nothing")
+    }
+
+    async fn find(&self, wanted: &RepositoryName) -> Result<Option<Repository>, RepositoriesError> {
+        Ok(self.0.iter().find(|kept| kept.name() == wanted).cloned())
+    }
+
+    async fn retained(&self) -> Result<Vec<Repository>, RepositoriesError> {
+        unreachable!("listing applies no retention")
+    }
+
+    async fn set_rules(
+        &self,
+        _: &RepositoryName,
+        _: RepositoryRules,
+    ) -> Result<(), RepositoriesError> {
+        unreachable!("listing changes no rule")
+    }
+
+    async fn listed(&self) -> Result<Vec<Repository>, RepositoriesError> {
+        Ok(self.0.clone())
+    }
+
+    async fn record_upstream(
+        &self,
+        _: RepositoryId,
+        _: UpstreamOutcome,
+    ) -> Result<(), RepositoriesError> {
+        unreachable!("listing records no upstream outcome")
+    }
+}
+
+/// The caller may read the repositories given, and nothing else.
+struct Readable(Vec<RepositoryId>);
+
+impl RepositoryReading for Readable {
+    async fn readable(&self, _: &Caller) -> Result<Vec<RepositoryId>, ReadingError> {
+        Ok(self.0.clone())
+    }
+
+    async fn may_read(&self, _: &Caller, authority: RepositoryId) -> Result<bool, ReadingError> {
+        Ok(self.0.contains(&authority))
+    }
+}
+
+/// Every repository holds the same bytes.
+struct Holding(u64);
+
+impl RepositoryUsage for Holding {
+    async fn usage(&self, _: &RepositoryName) -> Result<u64, UsageError> {
+        Ok(self.0)
+    }
+}
+
+/// A live session names `alice` when the request carries [`SESSION`].
+struct Session;
+
+impl Sessions for Session {
+    async fn caller(&self, cookie_header: &str) -> Result<Option<Caller>, IdentityError> {
+        Ok((cookie_header == SESSION).then(|| Caller::unscoped(alice())))
+    }
+}
+
+async fn get(
+    kept: Vec<Repository>,
+    readable: &[u128],
+    uri: &str,
+    cookie: Option<&str>,
+) -> (StatusCode, Value) {
+    let readable = Readable(readable.iter().map(|n| id(*n)).collect());
+    let router = repositories_router(RepositoriesApi::new(
+        Kept(kept),
+        readable,
+        Holding(4096),
+        Session,
+    ));
+    let mut request = Request::builder().uri(uri);
+    if let Some(cookie) = cookie {
+        request = request.header("cookie", cookie);
+    }
+    let response = router
+        .oneshot(request.body(Body::empty()).expect("a request"))
+        .await
+        .expect("a response");
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+fn names(listed: &Value) -> Vec<&str> {
+    listed["repositories"]
+        .as_array()
+        .expect("a list of repositories")
+        .iter()
+        .map(|repository| repository["name"].as_str().expect("a name"))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_person_is_listed_only_the_repositories_they_may_read() {
+    let kept = vec![local(1, "team-a/api"), local(2, "team-b/api")];
+
+    let (status, listed) = get(kept, &[1], "/api/repositories", Some(SESSION)).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(names(&listed), ["team-a/api"]);
+}
+
+#[tokio::test]
+async fn the_list_is_filtered_by_kind() {
+    let kept = vec![local(1, "released/app"), remote(2, "dockerhub")];
+
+    let (_, listed) = get(
+        kept,
+        &[1, 2],
+        "/api/repositories?kind=remote",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(names(&listed), ["dockerhub"]);
+}
+
+#[tokio::test]
+async fn the_list_is_filtered_by_ecosystem() {
+    let kept = vec![local(1, "released/app")];
+
+    let (_, listed) = get(kept, &[1], "/api/repositories?ecosystem=oci", Some(SESSION)).await;
+
+    assert_eq!(names(&listed), ["released/app"]);
+}
+
+#[tokio::test]
+async fn the_list_is_filtered_by_enforcement() {
+    let kept = vec![local(1, "staging/app"), enforced(2, "released/app")];
+
+    let (_, listed) = get(
+        kept,
+        &[1, 2],
+        "/api/repositories?enforcement=enabled",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(names(&listed), ["released/app"]);
+}
+
+#[tokio::test]
+async fn the_list_is_filtered_by_name_prefix() {
+    let kept = vec![local(1, "released/team-a"), local(2, "staging/team-a")];
+
+    let (_, listed) = get(
+        kept,
+        &[1, 2],
+        "/api/repositories?prefix=released/",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(names(&listed), ["released/team-a"]);
+}
+
+#[tokio::test]
+async fn each_listed_repository_links_to_its_settings() {
+    let (_, listed) = get(
+        vec![local(1, "team-a/api")],
+        &[1],
+        "/api/repositories",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(
+        listed["repositories"][0]["links"]["self"],
+        json!({ "method": "GET", "href": "/api/repositories/team-a/api" })
+    );
+}
+
+#[tokio::test]
+async fn without_a_session_no_repository_is_listed() {
+    let (status, problem) = get(
+        vec![local(1, "team-a/api")],
+        &[1],
+        "/api/repositories",
+        None,
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(problem["type"], "urn:vauban:problem:session-required");
+}
+
+#[tokio::test]
+async fn a_repository_s_settings_name_its_enforcement_retention_immutability_and_quota() {
+    let kept = enforced(1, "released/app").with_rules(RepositoryRules {
+        is_immutable: true,
+        keep_days: Some(30),
+        keep_last: Some(5),
+        quota: Some(1 << 30),
+    });
+
+    let (status, repository) = get(
+        vec![kept],
+        &[1],
+        "/api/repositories/released/app",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(repository["isEnforcementEnabled"], true);
+    assert_eq!(repository["isImmutable"], true);
+    assert_eq!(
+        repository["retention"],
+        json!({ "keepDays": 30, "keepLast": 5 })
+    );
+    assert_eq!(
+        repository["quota"],
+        json!({ "limitBytes": 1 << 30, "usedBytes": 4096 })
+    );
+}
+
+#[tokio::test]
+async fn a_remote_repository_s_settings_name_its_upstream() {
+    let (_, repository) = get(
+        vec![remote(1, "dockerhub")],
+        &[1],
+        "/api/repositories/dockerhub",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(
+        repository["upstream"],
+        "https://registry-1.docker.io/library"
+    );
+}
+
+#[tokio::test]
+async fn a_virtual_repository_s_settings_list_its_members_locals_before_remotes() {
+    let kept = vec![
+        virtual_over(1, "all", &["dockerhub", "released/app"]),
+        remote(2, "dockerhub"),
+        local(3, "released/app"),
+    ];
+
+    let (_, repository) = get(kept, &[1], "/api/repositories/all", Some(SESSION)).await;
+
+    assert_eq!(
+        repository["resolutionOrder"],
+        json!(["released/app", "dockerhub"])
+    );
+}
+
+#[tokio::test]
+async fn a_repository_the_caller_may_not_read_is_as_unknown_as_one_never_declared() {
+    let kept = vec![local(1, "team-b/api")];
+
+    let (hidden, hidden_problem) =
+        get(kept, &[], "/api/repositories/team-b/api", Some(SESSION)).await;
+    let (missing, missing_problem) =
+        get(Vec::new(), &[], "/api/repositories/nowhere", Some(SESSION)).await;
+
+    assert_eq!((hidden, &hidden_problem), (missing, &missing_problem));
+    assert_eq!(hidden, StatusCode::NOT_FOUND);
+}

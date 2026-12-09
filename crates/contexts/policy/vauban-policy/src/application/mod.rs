@@ -1,12 +1,17 @@
+mod advisory_set_report;
 mod artefact_judging;
 mod denial_reading;
 mod policy_text;
 pub mod port;
 mod pull_enforcement;
+mod released_reevaluation;
 mod verdict_keys;
 mod waiver_register;
 mod waivers;
 
+pub use advisory_set_report::{
+    AdvisorySetReport, AdvisorySetReportError, BecameNonCompliantArtefact, report_advisory_set,
+};
 pub use artefact_judging::{ArtefactJudging, JudgingError};
 pub use denial_reading::{
     CurrentOutcome, CurrentVerdict, ReadDenial, ReadDenialError, Standing, WaivableFinding,
@@ -14,6 +19,7 @@ pub use denial_reading::{
 };
 pub use policy_text::{ImportError, export_policy, import_policy};
 pub use pull_enforcement::PullEnforcement;
+pub use released_reevaluation::{Reevaluated, ReleasedArtefact, reevaluate_released};
 pub use verdict_keys::CurrentVerdictKeys;
 pub use waiver_register::{
     RegisterError, VisibleWaiver, authority_named, readable_waivers, suppressed_findings,
