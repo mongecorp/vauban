@@ -40,13 +40,13 @@ default: lint test
 # ── gates ────────────────────────────────────────────────────────────────────
 lint:
     cargo fmt --all -- --check
-    cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy --workspace --all-targets --locked -- -D warnings
     cd web && pnpm exec prettier --check "src/**/*.{ts,html,css}"
     ./tests/lint/colours.test.sh
     ./tests/lint/colours.sh web/src
 
 test:
-    cargo test --workspace
+    cargo test --workspace --locked
     cd web && pnpm test --no-watch
 
 e2e:
