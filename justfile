@@ -53,6 +53,11 @@ test:
 budget:
     cargo test --workspace --locked --test budget -- --test-threads=1
 
+# Re-evaluation's budgets on a generated corpus of `artefacts`, on a database emptied for it: a
+# sync of 200 changed advisories and a full rebuild. Outside `ci`; only 500,000 is the budget.
+budget-scale artefacts="500000": down up
+    VAUBAN_SCALE_ARTEFACTS={{artefacts}} cargo test --locked -p vauban --test scale -- --test-threads=1
+
 e2e:
     ./tests/e2e/run.sh
 

@@ -1,0 +1,110 @@
+//! A synthetic corpus, generated in the database: `artefacts` artefacts of 200 npm components
+//! each, drawn from as many packages of four versions; as many advisories, three ranges each,
+//! that affect half of a package's versions; and one artefact in ten released.
+
+use sqlx::PgPool;
+
+/// The feed the generated advisories are kept under, and a sync's bundle names.
+pub const FEED: &str = "scale";
+
+/// The artefacts generated, `VAUBAN_SCALE_ARTEFACTS` or 500,000.
+pub fn artefacts() -> i64 {
+    std::env::var("VAUBAN_SCALE_ARTEFACTS")
+        .ok()
+        .and_then(|artefacts| artefacts.parse().ok())
+        .unwrap_or(500_000)
+}
+
+/// Reads the scale from the temporary table `scale` the same connection fills first.
+const GENERATE: &str = r#"
+INSERT INTO component (id, purl, purl_type, name, version, licence)
+OVERRIDING SYSTEM VALUE
+SELECT 1000000000 + package * 4 + version,
+       format('pkg:npm/scale-p%s@1.0.%s', package, version), 'npm',
+       format('scale-p%s', package), format('1.0.%s', version), '{"state":"undetermined"}'
+FROM scale, generate_series(0, artefacts - 1) AS package, generate_series(0, 3) AS version;
+
+INSERT INTO artefact (id, digest, facts_version)
+SELECT gen_random_uuid(), format('sha256:%s', lpad(to_hex(artefact), 64, '0')), 1
+FROM scale, generate_series(0, artefacts - 1) AS artefact;
+
+INSERT INTO artefact_composition (artefact_digest, quality, reasons)
+SELECT digest, 'complete', '[]' FROM artefact WHERE digest LIKE 'sha256:0000%';
+
+INSERT INTO artefact_facts (digest, facts_version)
+SELECT digest, 1 FROM artefact WHERE digest LIKE 'sha256:0000%';
+
+INSERT INTO artefact_component (artefact_digest, component_id, path, layer_digest)
+SELECT format('sha256:%s', lpad(to_hex(artefact), 64, '0')),
+       1000000000 + ((artefact * 7 + slot * 2503) % artefacts) * 4 + (artefact + slot) % 4,
+       format('/app/node_modules/scale-p%s/package.json', (artefact * 7 + slot * 2503) % artefacts),
+       format('sha256:%s', repeat('1', 64))
+FROM scale, generate_series(0, artefacts - 1) AS artefact, generate_series(0, 199) AS slot
+ON CONFLICT DO NOTHING;
+
+INSERT INTO repository (id, name, kind, ecosystem, is_immutable)
+VALUES (gen_random_uuid(), 'scale/released', 'local', 'oci', true);
+
+INSERT INTO manifest (repository_id, artefact_id, media_type)
+SELECT (SELECT id FROM repository WHERE name = 'scale/released'), id,
+       'application/vnd.oci.image.manifest.v1+json'
+FROM artefact WHERE digest LIKE 'sha256:0000%' AND ('x' || right(digest, 8))::bit(32)::bigint % 10 = 0;
+
+INSERT INTO advisory_set (version, committed_at, rematched_at)
+SELECT coalesce(max(version), 0) + 1, now(), now() FROM advisory_set;
+
+INSERT INTO advisory (feed, id, modified, aliases, document, changed_in_set)
+SELECT 'scale', format('SCALE-%s', advisory), '2026-01-01T00:00:00Z', '{}', '{}',
+       (SELECT max(version) FROM advisory_set)
+FROM scale, generate_series(0, artefacts - 1) AS advisory;
+
+INSERT INTO advisory_range (feed, advisory_id, ecosystem, package, introduced, fixed)
+SELECT 'scale', format('SCALE-%s', advisory), 'npm',
+       format('scale-p%s', (advisory * 3 + range) % artefacts), '0', '1.0.2'
+FROM scale, generate_series(0, artefacts - 1) AS advisory, generate_series(0, 2) AS range;
+
+ANALYZE;
+"#;
+
+/// Generates the corpus on an empty database, as the migration role.
+pub async fn generated(migration: &PgPool) {
+    let already: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM repository WHERE name = 'scale/released')",
+    )
+    .fetch_one(migration)
+    .await
+    .expect("the repositories are readable");
+    if already {
+        return;
+    }
+    let mut connection = migration.acquire().await.expect("a connection");
+    sqlx::query("CREATE TEMPORARY TABLE scale AS SELECT $1::bigint AS artefacts")
+        .bind(artefacts())
+        .execute(&mut *connection)
+        .await
+        .expect("the scale is set");
+    sqlx::raw_sql(GENERATE)
+        .execute(&mut *connection)
+        .await
+        .expect("the corpus is generated");
+}
+
+/// An OSV record changing `SCALE-{advisory}`: its ranges now affect three versions in four.
+pub fn changed_record(advisory: i64) -> String {
+    let artefacts = artefacts();
+    let affected: Vec<String> = (0..3)
+        .map(|range| {
+            format!(
+                r#"{{ "package": {{ "ecosystem": "npm", "name": "scale-p{}" }},
+                     "ranges": [{{ "type": "SEMVER",
+                                   "events": [{{ "introduced": "0" }}, {{ "fixed": "1.0.3" }}] }}] }}"#,
+                (advisory * 3 + range) % artefacts
+            )
+        })
+        .collect();
+    format!(
+        r#"{{ "id": "SCALE-{advisory}", "modified": "2026-06-01T00:00:00Z",
+             "affected": [{}] }}"#,
+        affected.join(", ")
+    )
+}
