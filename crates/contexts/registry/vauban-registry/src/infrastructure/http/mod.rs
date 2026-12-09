@@ -28,7 +28,7 @@ use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
 
 use self::error::OciError;
 use self::route::Endpoint;
-use vauban_identity_contract::{Action, PrincipalId};
+use vauban_identity_contract::{Action, Caller, PrincipalId};
 
 use crate::application::port::{
     Access, Asking, AuditTrail, Manifests, Repositories, RepositoriesError, RepositoryAccess,
@@ -59,12 +59,16 @@ pub(super) struct Who {
 }
 
 impl Who {
-    /// The principal acting; only a request that was decided as someone has one.
-    fn principal(&self) -> PrincipalId {
+    /// The caller acting; only a request that was decided as someone is one.
+    fn caller(&self) -> Caller {
         match &self.asking {
-            Asking::As(caller) => caller.principal(),
-            Asking::Nobody | Asking::Undecidable => PrincipalId::ANONYMOUS,
+            Asking::As(caller) => caller.clone(),
+            Asking::Nobody | Asking::Undecidable => Caller::anonymous(),
         }
+    }
+
+    fn principal(&self) -> PrincipalId {
+        self.caller().principal()
     }
 
     fn challenge(&self, repository: &Repository, is_read: bool) -> OciError {

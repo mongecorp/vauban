@@ -12,7 +12,7 @@ use vauban_registry::application::port::{
     ReadingError, Repositories, RepositoriesError, RepositoryReading, RepositoryUsage, UsageError,
 };
 use vauban_registry::domain::{
-    Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules,
+    Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, UpstreamOutcome,
 };
 use vauban_registry::infrastructure::http::{RepositoriesApi, repositories_router};
 
@@ -104,6 +104,14 @@ impl Repositories for Kept {
 
     async fn listed(&self) -> Result<Vec<Repository>, RepositoriesError> {
         Ok(self.0.clone())
+    }
+
+    async fn record_upstream(
+        &self,
+        _: RepositoryId,
+        _: UpstreamOutcome,
+    ) -> Result<(), RepositoriesError> {
+        unreachable!("listing records no upstream outcome")
     }
 }
 

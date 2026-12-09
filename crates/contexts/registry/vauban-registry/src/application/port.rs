@@ -1,11 +1,11 @@
 use std::future::Future;
 
-use vauban_identity_contract::{Action, Caller, PrincipalId};
+use vauban_identity_contract::{Action, Caller};
 use vauban_storage::contract::Digest;
 
 use crate::domain::{
     HeldManifest, PushedManifest, Referrer, Repository, RepositoryId, RepositoryName,
-    RepositoryRules, TagMove, TagName,
+    RepositoryRules, TagMove, TagName, UpstreamOutcome,
 };
 
 /// Where repositories are kept, found by name.
@@ -33,6 +33,13 @@ pub trait Repositories: Send + Sync {
 
     /// Every declared repository, by name; none reached below another.
     fn listed(&self) -> impl Future<Output = Result<Vec<Repository>, RepositoriesError>> + Send;
+
+    /// Records what asking the remote's upstream came to, writing only when that changes.
+    fn record_upstream(
+        &self,
+        authority: RepositoryId,
+        outcome: UpstreamOutcome,
+    ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
 }
 
 /// Which repositories a caller may read: the authorities to list, and whether one may be shown.
@@ -71,14 +78,14 @@ pub trait AuditTrail: Send + Sync {
     /// `actor`'s push tried to move a tag of an immutable repository onto `digest`.
     fn tag_move_refused(
         &self,
-        actor: PrincipalId,
+        actor: &Caller,
         repository: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
 
     fn manifest_deleted(
         &self,
-        actor: PrincipalId,
+        actor: &Caller,
         repository: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
