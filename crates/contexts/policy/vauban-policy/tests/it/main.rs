@@ -6,6 +6,7 @@ mod draft_preview;
 mod enforcement_preview;
 mod judging;
 mod nothing_verified;
+mod policy_previews_api;
 mod policy_text;
 mod policy_versions;
 mod pull_enforcement;

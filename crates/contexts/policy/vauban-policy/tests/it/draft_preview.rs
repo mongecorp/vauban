@@ -13,7 +13,7 @@ use vauban_identity_contract::{
 };
 use vauban_intel::contract::{AdvisorySetUnavailable, CurrentAdvisorySet};
 use vauban_policy::application::port::{
-    DecideUnderDraft, Policies, PoliciesError, RepositoryNames, RepositoryNamesError,
+    DecideUnderDraft, Policies, PoliciesError, PreviewDraft, RepositoryNames, RepositoryNamesError,
 };
 use vauban_policy::application::{
     DraftImpact, DraftPreview, DraftPreviewError, JudgingError, RepositoryCount,

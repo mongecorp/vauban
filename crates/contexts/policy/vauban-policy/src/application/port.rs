@@ -5,7 +5,7 @@ use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_storage::contract::Digest;
 
-use super::JudgingError;
+use super::{DraftImpact, DraftPreviewError, JudgingError};
 use crate::domain::{
     Decision, Denial, DenialRef, Policy, Provenance, RegisteredWaiver, Verdict, VerdictKey, Waiver,
 };
@@ -223,6 +223,16 @@ pub trait DecideUnderDraft: Send + Sync {
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Decision, JudgingError>> + Send;
+}
+
+/// What a draft policy would refuse across every declared repository, asked by `caller` `at`.
+pub trait PreviewDraft: Send + Sync {
+    fn of(
+        &self,
+        caller: &Caller,
+        draft: &str,
+        at: OffsetDateTime,
+    ) -> impl Future<Output = Result<DraftImpact, DraftPreviewError>> + Send;
 }
 
 /// What re-evaluation remembers: the verdicts before a set, and the released artefacts that

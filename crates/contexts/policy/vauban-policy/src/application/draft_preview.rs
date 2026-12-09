@@ -6,7 +6,7 @@ use vauban_registry::contract::{ArtefactActivity, RepositoryHoldings};
 
 use super::enforcement_preview::unavailable;
 use super::impact_tally::{Tally, count};
-use super::port::{DecideUnderDraft, Policies, RepositoryNames};
+use super::port::{DecideUnderDraft, Policies, PreviewDraft, RepositoryNames};
 use crate::domain::InvalidPolicy;
 
 /// What a draft policy would do to everything the declared repositories hold, judged as a pull
@@ -45,7 +45,7 @@ pub enum DraftPreviewError {
     Unavailable(#[from] PreviewUnavailable),
 }
 
-impl<Z, N, H, P, J, A, Q> DraftPreview<Z, N, H, P, J, A, Q>
+impl<Z, N, H, P, J, A, Q> PreviewDraft for DraftPreview<Z, N, H, P, J, A, Q>
 where
     Z: Authorisation,
     N: RepositoryNames,
@@ -55,8 +55,8 @@ where
     A: CurrentAdvisorySet,
     Q: Policies,
 {
-    /// What `draft`, read over the policy in force as `caller` would import it `at`, would refuse.
-    pub async fn of(
+    /// `draft` is read over the policy in force as `caller` would import it `at`.
+    async fn of(
         &self,
         caller: &Caller,
         draft: &str,
@@ -110,7 +110,9 @@ where
             refused_by_repository,
         })
     }
+}
 
+impl<Z: Authorisation, N, H, P, J, A, Q> DraftPreview<Z, N, H, P, J, A, Q> {
     async fn may_set_policy(&self, caller: &Caller) -> Result<bool, DraftPreviewError> {
         let (action, resource) = (Action::SetPolicy, Resource::install());
         if !caller.reaches(action, resource) {
