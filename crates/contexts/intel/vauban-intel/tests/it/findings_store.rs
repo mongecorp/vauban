@@ -3,7 +3,7 @@ use crate::THE_ADVISORY_SET;
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_intel::application::port::{AdvisorySets, Findings, RangesByKey};
-use vauban_intel::contract::{ArtefactFindings, PublishedFinding};
+use vauban_intel::contract::{ArtefactFindings, FindingsCount, PublishedFinding};
 use vauban_intel::domain::{Advisory, Finding};
 use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings,
@@ -86,6 +86,7 @@ async fn a_range_is_found_under_its_key_with_its_advisory_feed_and_severity() {
 
 #[tokio::test]
 async fn replacing_an_artefacts_findings_keeps_only_the_new_ones() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let findings = PostgresFindings::new(pool.clone());
     let digest = unique("sha256:test");
@@ -102,6 +103,7 @@ async fn replacing_an_artefacts_findings_keeps_only_the_new_ones() {
 
 #[tokio::test]
 async fn replacing_one_artefacts_findings_leaves_anothers() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let findings = PostgresFindings::new(pool.clone());
     let (one, other) = (unique("sha256:one"), unique("sha256:other"));
@@ -115,6 +117,7 @@ async fn replacing_one_artefacts_findings_leaves_anothers() {
 
 #[tokio::test]
 async fn an_artefacts_findings_are_published_as_matching_kept_them() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let findings = PostgresFindings::new(pool);
     let digest = unique("sha256:published");
@@ -133,4 +136,40 @@ async fn an_artefacts_findings_are_published_as_matching_kept_them() {
             fixed_version: Some("1.0.1".to_owned()),
         }]
     );
+}
+
+#[tokio::test]
+async fn counts_each_advisory_found_once_however_many_artefacts_it_is_found_in() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let findings = PostgresFindings::new(pool().await);
+    let before = findings.advisories_found().await.unwrap();
+    let (first, second) = (unique("sha256:counted"), unique("sha256:counted"));
+    let (shared, alone) = (unique("GHSA-shared"), unique("GHSA-alone"));
+
+    findings
+        .replace(&first, &[finding(&first, &shared), finding(&first, &alone)])
+        .await
+        .unwrap();
+    findings
+        .replace(&second, &[finding(&second, &shared)])
+        .await
+        .unwrap();
+
+    assert_eq!(findings.advisories_found().await.unwrap(), before + 2);
+}
+
+#[tokio::test]
+async fn an_advisory_no_longer_found_anywhere_is_no_longer_counted() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let findings = PostgresFindings::new(pool().await);
+    let before = findings.advisories_found().await.unwrap();
+    let digest = unique("sha256:cleared");
+    findings
+        .replace(&digest, &[finding(&digest, &unique("GHSA-cleared"))])
+        .await
+        .unwrap();
+
+    findings.replace(&digest, &[]).await.unwrap();
+
+    assert_eq!(findings.advisories_found().await.unwrap(), before);
 }

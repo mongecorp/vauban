@@ -3,7 +3,7 @@
 use sqlx::PgPool;
 
 use crate::application::port::{AdvisoryReference, Findings, FindingsByAdvisory, MatchingError};
-use crate::contract::{ArtefactFindings, FindingsUnavailable, PublishedFinding};
+use crate::contract::{ArtefactFindings, FindingsCount, FindingsUnavailable, PublishedFinding};
 use crate::domain::Finding;
 
 pub struct PostgresFindings {
@@ -103,5 +103,17 @@ impl ArtefactFindings for PostgresFindings {
         .fetch_all(&self.pool)
         .await
         .map_err(|error| FindingsUnavailable(Box::new(error)))
+    }
+}
+
+impl FindingsCount for PostgresFindings {
+    async fn advisories_found(&self) -> Result<u64, FindingsUnavailable> {
+        let found = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "found!" FROM (SELECT DISTINCT feed, advisory_id FROM finding) AS found"#
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| FindingsUnavailable(Box::new(error)))?;
+        Ok(u64::try_from(found).unwrap_or(0))
     }
 }
