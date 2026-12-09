@@ -6,6 +6,7 @@ import { listed, problemOf } from './declared-repositories';
 import { RepositoriesService } from './repositories.service';
 
 type EnforcementImpactView = components['schemas']['EnforcementImpactView'];
+type PolicyRuleView = components['schemas']['PolicyRuleView'];
 type Problem = components['schemas']['Problem'];
 type RepositoryView = components['schemas']['RepositoryView'];
 
@@ -32,6 +33,24 @@ export class RepositorySettings {
     }
     try {
       this.repository.set(await firstValueFrom(this.server.read(found.links.self)));
+    } catch (refusal) {
+      this.refusal.set(problemOf(refusal));
+      return;
+    }
+    await this.loadInheritedRules();
+  }
+
+  /** The policy rules the repository inherits, as the server answers them. */
+  readonly inheritedRules = signal<PolicyRuleView[] | undefined>(undefined);
+
+  private async loadInheritedRules(): Promise<void> {
+    const offered = this.repository()?.links.inheritedRules;
+    if (!offered) {
+      return;
+    }
+    try {
+      const inherited = await firstValueFrom(this.server.inheritedRules(offered));
+      this.inheritedRules.set(inherited.rules);
     } catch (refusal) {
       this.refusal.set(problemOf(refusal));
     }

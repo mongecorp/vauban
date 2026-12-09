@@ -5,6 +5,7 @@ import { Observable } from 'rxjs';
 
 type Affordance = components['schemas']['Affordance'];
 type EnforcementImpactView = components['schemas']['EnforcementImpactView'];
+type InheritedRulesView = components['schemas']['InheritedRulesView'];
 type RepositoriesView = components['schemas']['RepositoriesView'];
 type RepositoryView = components['schemas']['RepositoryView'];
 
@@ -35,5 +36,9 @@ export class RepositoriesService {
 
   enableEnforcement(offered: Affordance): Observable<void> {
     return this.http.request<void>(offered.method, offered.href);
+  }
+
+  inheritedRules(offered: Affordance): Observable<InheritedRulesView> {
+    return this.http.request<InheritedRulesView>(offered.method, offered.href);
   }
 }

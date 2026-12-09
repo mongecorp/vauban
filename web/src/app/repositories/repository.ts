@@ -17,6 +17,7 @@ import { RepositorySettings } from './repository-settings';
 type QuotaView = components['schemas']['RepositoryQuotaView'];
 type RetentionView = components['schemas']['RepositoryRetentionView'];
 type UpstreamStandingView = components['schemas']['UpstreamStandingView'];
+type PolicyRuleView = components['schemas']['PolicyRuleView'];
 
 const GIBIBYTE = 1024 ** 3;
 const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
@@ -74,6 +75,20 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
             <dd>{{ status }}</dd>
           }
         </dl>
+        @if (settings.inheritedRules(); as rules) {
+          <section aria-labelledby="inherited-rules" class="flex flex-col gap-2">
+            <h2 id="inherited-rules" class="text-muted-foreground text-xs font-semibold uppercase">
+              Policy rules inherited
+            </h2>
+            <ul class="text-sm">
+              @for (rule of rules; track rule.id) {
+                <li>{{ described(rule) }}</li>
+              } @empty {
+                <li>No policy rule applies: every artefact is served.</li>
+              }
+            </ul>
+          </section>
+        }
         @if (repository.kind === 'virtual') {
           <section aria-labelledby="resolution-order" class="flex flex-col gap-2">
             <h2 id="resolution-order" class="text-muted-foreground text-xs font-semibold uppercase">
@@ -112,6 +127,7 @@ export class Repository {
     upstreamStatusOf(this.settings.repository()?.upstreamStanding, this.locale),
   );
   private readonly locale = inject(LOCALE_ID);
+  protected readonly described = describedRule;
 
   constructor() {
     effect(() => void this.settings.load(this.name()));
@@ -162,4 +178,10 @@ function upstreamStatusOf(
     default:
       return 'Not asked yet';
   }
+}
+
+/** A rule in one line: its id, its kind, then each setting. */
+function describedRule(rule: PolicyRuleView): string {
+  const settings = rule.parameters.map((parameter) => `${parameter.name}: ${parameter.value}`);
+  return [`${rule.id} — ${rule.kind}`, ...settings].join(', ');
 }
