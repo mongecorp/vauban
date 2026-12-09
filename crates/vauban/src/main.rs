@@ -54,11 +54,13 @@ use vauban_identity::infrastructure::postgres::{
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
 use vauban_intel::application::{ArtefactMatching, feed_age, rematch_advisories, sync_advisories};
+use vauban_intel::infrastructure::authorised_feeds_access::AuthorisedFeedsAccess;
 use vauban_intel::infrastructure::components_extracted::ComponentsExtractedHandler;
+use vauban_intel::infrastructure::http::{self as intel_http, AdvisoryFeedsApi};
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::{
-    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings,
+    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings, PostgresMatchingTurns,
 };
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
@@ -619,6 +621,7 @@ async fn work(
         compositions: PostgresCompositionRecords::new(pool.clone()),
         ranges: PostgresAdvisoryRanges::new(pool.clone()),
         findings: PostgresFindings::new(pool.clone()),
+        turns: PostgresMatchingTurns::new(pool.clone()),
     };
     let worker = Worker::new(pool.clone(), DELIVERY_LEASE)
         .subscribe(
@@ -1152,6 +1155,11 @@ async fn web_session(
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             AuthorisedAdministration::new(authorisation()),
         ))
+        .merge(intel_http::advisory_feeds_router(AdvisoryFeedsApi::new(
+            PostgresAdvisorySets::new(pool.clone()),
+            AuthorisedFeedsAccess::new(authorisation()),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
         .merge(repositories_router(RepositoriesApi::new(
             PostgresRepositories::new(pool.clone()),
             RegistryReading::new(authorisation()),
@@ -1175,6 +1183,7 @@ async fn web_session(
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )));
     let served = HomeAffordances {
+        advisory_feeds: Some(Affordance::get(intel_http::ADVISORY_FEEDS)),
         audit: Some(Affordance::get(session::AUDIT)),
         invitation_acceptances: Some(Affordance::post(session::INVITATION_ACCEPTANCES)),
         invitations: Some(Affordance::get(session::INVITATIONS)),
@@ -1392,6 +1401,7 @@ async fn sync_advisory_feeds(
         &sets,
         &PostgresCompositionRecords::new(pool.clone()),
         &PostgresFindings::new(pool.clone()),
+        &PostgresMatchingTurns::new(pool.clone()),
     )
     .await?;
     let mut touched = Vec::new();
@@ -1547,6 +1557,7 @@ fn contexts_openapi() -> utoipa::openapi::OpenApi {
         session::openapi(),
         composition_http::openapi(),
         policy_http::openapi(),
+        intel_http::openapi(),
         oci::openapi(),
         repositories_openapi(),
     ])

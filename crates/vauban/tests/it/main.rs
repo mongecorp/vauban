@@ -3,6 +3,7 @@ mod api_home;
 mod audited_registry;
 mod composition;
 mod denial_access;
+mod feeds_access;
 mod garbage_collection_is_safe;
 mod guarded_reads;
 mod hybrid_key_exchange;

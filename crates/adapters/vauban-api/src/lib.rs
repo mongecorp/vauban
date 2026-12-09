@@ -92,6 +92,9 @@ pub struct ApiHome {
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HomeAffordances {
+    /// Which advisory feeds the install syncs, and how fresh each is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub advisory_feeds: Option<Affordance>,
     /// The audit record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audit: Option<Affordance>,

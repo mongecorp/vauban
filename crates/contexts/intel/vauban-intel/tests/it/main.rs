@@ -1,3 +1,4 @@
+mod advisory_feeds_api;
 mod advisory_sets;
 mod artefact_matching;
 mod components_extracted;
