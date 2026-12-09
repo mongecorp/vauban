@@ -44,9 +44,9 @@ type Shared<R, A, U, S> = State<Arc<RepositoriesApi<R, A, U, S>>>;
 /// A transition the server offers: the request that takes it.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Affordance {
-    #[schema(example = "GET")]
+    #[schema(example = "DELETE")]
     pub method: &'static str,
-    #[schema(example = "/api/repositories/released/app")]
+    #[schema(example = "/api/session")]
     pub href: String,
 }
 
