@@ -21,6 +21,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/advisory-feeds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which feeds the install syncs and how fresh each is; only an install administrator may read
+         *     them.
+         */
+        get: operations["read_advisory_feeds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/advisory-sets/{version}/changes": {
         parameters: {
             query?: never;
@@ -954,6 +974,24 @@ export interface components {
             password: string;
             secret: string;
         };
+        AdvisoryFeedView: {
+            /**
+             * @description RFC 3339.
+             * @example 2026-12-07T11:30:00Z
+             */
+            lastRefreshedAt: string;
+            /**
+             * @description As OSV names its ecosystem.
+             * @example Debian
+             */
+            name: string;
+        };
+        /** @description The feeds the install syncs, and the advisory set verdicts stand on. */
+        AdvisoryFeedsView: {
+            advisorySet: components["schemas"]["AdvisorySetView"];
+            /** @description By name; empty before the first sync. */
+            feeds: components["schemas"]["AdvisoryFeedView"][];
+        };
         AdvisorySetChangedAdvisoryView: {
             /** @example npm */
             feed: string;
@@ -972,6 +1010,15 @@ export interface components {
              * @description The set committed before it: 0 before the first.
              */
             previous: number;
+        };
+        AdvisorySetView: {
+            /** @description RFC 3339; absent before the first sync. */
+            committedAt?: string | null;
+            /**
+             * Format: int64
+             * @description 0 before the first sync.
+             */
+            version: number;
         };
         /** @description A transition the server offers: the request that takes it. */
         Affordance: {
@@ -1182,6 +1229,7 @@ export interface components {
         };
         /** @description One entry per resource this install serves; absent where it serves none. */
         HomeAffordances: {
+            advisoryFeeds?: components["schemas"]["Affordance"] | null;
             audit?: components["schemas"]["Affordance"] | null;
             denial?: components["schemas"]["AffordanceTemplate"] | null;
             invitationAcceptances?: components["schemas"]["Affordance"] | null;
@@ -1774,6 +1822,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiHome"];
+                };
+            };
+        };
+    };
+    read_advisory_feeds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The feeds and the current advisory set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvisoryFeedsView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The feeds cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
