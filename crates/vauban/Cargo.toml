@@ -44,3 +44,8 @@ tokio-rustls = "0.26"
 tower = { version = "0.5.2", features = ["util"] }
 uuid.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[[test]]
+name = "budget"
+path = "tests/budget/main.rs"
+test = false

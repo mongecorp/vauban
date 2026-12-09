@@ -760,6 +760,41 @@ fn integration_tests_outside_one_binary(root: &Path) -> Vec<String> {
         .collect()
 }
 
+/// Each crate whose `tests/budget/` holds latency budgets that `cargo test` would run with everything else.
+fn latency_budgets_in_the_default_run(root: &Path) -> Vec<String> {
+    WalkDir::new(root.join("crates"))
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry.file_type().is_dir() && entry.path().ends_with("tests/budget"))
+        .filter_map(|entry| entry.path().parent()?.parent().map(Path::to_path_buf))
+        .filter(|krate| !declares_budget_apart(krate))
+        .map(|krate| {
+            format!(
+                "{}: declare [[test]] name = \"budget\" with test = false, so `just budget` alone runs it",
+                krate.strip_prefix(root).unwrap_or(&krate).join("Cargo.toml").display()
+            )
+        })
+        .collect()
+}
+
+fn declares_budget_apart(krate: &Path) -> bool {
+    std::fs::read_to_string(krate.join("Cargo.toml"))
+        .ok()
+        .and_then(|manifest| manifest.parse::<toml::Table>().ok())
+        .and_then(|manifest| manifest.get("test")?.as_array().cloned())
+        .is_some_and(|targets| {
+            targets.iter().any(|target| {
+                target.get("name").and_then(toml::Value::as_str) == Some("budget")
+                    && target.get("test").and_then(toml::Value::as_bool) == Some(false)
+            })
+        })
+}
+
+#[test]
+fn latency_budgets_run_apart_from_the_default_test_run() {
+    report(latency_budgets_in_the_default_run(&workspace_root()));
+}
+
 #[test]
 fn integration_tests_link_one_binary_per_crate() {
     report(integration_tests_outside_one_binary(&workspace_root()));

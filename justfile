@@ -49,6 +49,10 @@ test:
     cargo test --workspace --locked
     cd web && pnpm test --no-watch
 
+# The latency budgets alone, one test at a time, so nothing else competes for the clock they measure.
+budget:
+    cargo test --workspace --locked --test budget -- --test-threads=1
+
 e2e:
     ./tests/e2e/run.sh
 
@@ -325,7 +329,7 @@ promote tag chart_version: release-test (release-images tag) (web-check REGISTRY
     {{ just_executable() }} attest-provenance "$chart"
     {{ just_executable() }} release-verify "$chart"
 
-ci: (disk "before") lint shell-check workflow-check secret-check-test hooks-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after")
+ci: (disk "before") lint shell-check workflow-check secret-check-test hooks-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check check-sql api-check test budget golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after")
 
 # The disk in use and the build output's share of it, for reading CI's peak from its log (#153).
 disk moment:
