@@ -8,6 +8,7 @@ use crate::{Action, PrincipalId, Resource};
 pub struct Caller {
     principal: PrincipalId,
     scope: Option<Vec<(Resource, Action)>>,
+    token: Option<uuid::Uuid>,
 }
 
 impl Caller {
@@ -21,6 +22,7 @@ impl Caller {
         Self {
             principal,
             scope: None,
+            token: None,
         }
     }
 
@@ -29,11 +31,25 @@ impl Caller {
         Self {
             principal,
             scope: Some(scope),
+            token: None,
+        }
+    }
+
+    /// The same caller, acting by way of the Vauban token `token`.
+    pub fn through(self, token: uuid::Uuid) -> Self {
+        Self {
+            token: Some(token),
+            ..self
         }
     }
 
     pub fn principal(&self) -> PrincipalId {
         self.principal
+    }
+
+    /// The Vauban token the request presented; none for a session or no credential.
+    pub fn token(&self) -> Option<uuid::Uuid> {
+        self.token
     }
 
     /// Whether the credential reaches `action` on `resource`; grants still decide.
