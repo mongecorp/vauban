@@ -173,6 +173,12 @@ pub trait DenialAccess: Send + Sync {
         caller: &Caller,
         authority: Option<Uuid>,
     ) -> impl Future<Output = Result<bool, DenialAccessError>> + Send;
+
+    fn may_waive(
+        &self,
+        caller: &Caller,
+        authority: Uuid,
+    ) -> impl Future<Output = Result<bool, DenialAccessError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]

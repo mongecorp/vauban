@@ -1,11 +1,11 @@
 use std::future::Future;
 
-use vauban_identity_contract::{Action, Caller, PrincipalId};
+use vauban_identity_contract::{Action, Caller};
 use vauban_storage::contract::Digest;
 
 use crate::domain::{
-    HeldManifest, KeptManifest, PushedManifest, Referrer, Repository, RepositoryName,
-    RepositoryRules, TagMove, TagName,
+    HeldManifest, KeptManifest, PushedManifest, Referrer, Repository, RepositoryId, RepositoryName,
+    RepositoryRules, TagMove, TagName, UpstreamOutcome,
 };
 
 /// Where repositories are kept, found by name.
@@ -30,6 +30,13 @@ pub trait Repositories: Send + Sync {
         name: &RepositoryName,
         rules: RepositoryRules,
     ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
+
+    /// Records what asking the remote's upstream came to, writing only when that changes.
+    fn record_upstream(
+        &self,
+        authority: RepositoryId,
+        outcome: UpstreamOutcome,
+    ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
 }
 
 /// Where what the registry refused or removed is accounted for. Accounting
@@ -38,14 +45,14 @@ pub trait AuditTrail: Send + Sync {
     /// `actor`'s push tried to move a tag of an immutable repository onto `digest`.
     fn tag_move_refused(
         &self,
-        actor: PrincipalId,
+        actor: &Caller,
         repository: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
 
     fn manifest_deleted(
         &self,
-        actor: PrincipalId,
+        actor: &Caller,
         repository: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
@@ -60,7 +67,7 @@ pub trait AuditTrail: Send + Sync {
     /// `actor` promoted `digest` into `target`.
     fn promoted(
         &self,
-        actor: PrincipalId,
+        actor: &Caller,
         target: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
@@ -68,7 +75,7 @@ pub trait AuditTrail: Send + Sync {
     /// Policy refused `actor`'s promotion of `digest` into `target`.
     fn promotion_refused(
         &self,
-        actor: PrincipalId,
+        actor: &Caller,
         target: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;

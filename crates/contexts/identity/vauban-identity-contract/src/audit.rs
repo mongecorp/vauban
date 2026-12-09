@@ -91,6 +91,8 @@ pub struct AuditEvent {
     pub principal: Option<PrincipalId>,
     /// The waiver acted on, for an event about one.
     pub waiver: Option<uuid::Uuid>,
+    /// The Vauban token the actor presented, for an action taken through one.
+    pub token: Option<uuid::Uuid>,
 }
 
 /// The append-only record of who did what, on whose authority, and how it ended.

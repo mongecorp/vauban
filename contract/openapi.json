@@ -3640,6 +3640,24 @@
           }
         }
       },
+      "AffordanceTemplate": {
+        "type": "object",
+        "description": "A transition to any one of a kind of resource: its `href` is an RFC 6570 URI template the\nclient expands, and nothing else.",
+        "required": [
+          "method",
+          "href"
+        ],
+        "properties": {
+          "href": {
+            "type": "string",
+            "example": "/api/denials/{reference}"
+          },
+          "method": {
+            "type": "string",
+            "example": "GET"
+          }
+        }
+      },
       "ApiHome": {
         "type": "object",
         "description": "What this install serves under `/api`, the same for every caller: the entry to Vauban's own\nAPIs, so a client never builds a URL.",
@@ -3803,6 +3821,17 @@
         "properties": {
           "self": {
             "$ref": "#/components/schemas/Affordance"
+          },
+          "waive": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WaiveAffordance",
+                "description": "Granting a waiver of the finding, offered only to whoever may waive in its repository."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -4074,6 +4103,17 @@
         "type": "object",
         "description": "One entry per resource this install serves; absent where it serves none.",
         "properties": {
+          "denial": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "One denial, by the reference a refusal names: the address a CLI error prints."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "waivers": {
             "oneOf": [
               {
@@ -5456,6 +5496,49 @@
           "code": {
             "type": "string",
             "example": "abcd-efgh-ijkm-npqr"
+          }
+        }
+      },
+      "WaiveAffordance": {
+        "type": "object",
+        "description": "`POST` a waiver, prefilled with the finding the refusal names; the caller adds why and until when.",
+        "required": [
+          "method",
+          "href",
+          "prefill"
+        ],
+        "properties": {
+          "href": {
+            "type": "string",
+            "example": "/api/waivers"
+          },
+          "method": {
+            "type": "string",
+            "example": "POST"
+          },
+          "prefill": {
+            "$ref": "#/components/schemas/WaiverPrefill"
+          }
+        }
+      },
+      "WaiverPrefill": {
+        "type": "object",
+        "required": [
+          "advisory",
+          "scope",
+          "repository"
+        ],
+        "properties": {
+          "advisory": {
+            "type": "string",
+            "example": "CVE-2026-1234"
+          },
+          "repository": {
+            "type": "string",
+            "example": "team-a/api"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScopeView"
           }
         }
       },

@@ -162,7 +162,7 @@ pub enum Accounted {
 
 impl RecordingTrail {
     /// Who each event was accounted to, in order.
-    pub fn actors(&self) -> Vec<PrincipalId> {
+    pub fn actors(&self) -> Vec<Caller> {
         self.1.lock().expect("an unpoisoned trail").clone()
     }
 }
@@ -171,7 +171,7 @@ impl RecordingTrail {
 #[derive(Clone, Default)]
 pub struct RecordingTrail(
     std::sync::Arc<std::sync::Mutex<Vec<Accounted>>>,
-    std::sync::Arc<std::sync::Mutex<Vec<PrincipalId>>>,
+    std::sync::Arc<std::sync::Mutex<Vec<Caller>>>,
 );
 
 impl RecordingTrail {
@@ -181,16 +181,22 @@ impl RecordingTrail {
 }
 
 impl AuditTrail for RecordingTrail {
-    async fn tag_move_refused(&self, actor: PrincipalId, repository: &Repository, digest: &Digest) {
-        self.1.lock().expect("an unpoisoned trail").push(actor);
+    async fn tag_move_refused(&self, actor: &Caller, repository: &Repository, digest: &Digest) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
         self.keep(Accounted::TagMoveRefused {
             repository: repository.name().to_string(),
             digest: digest.to_string(),
         });
     }
 
-    async fn manifest_deleted(&self, actor: PrincipalId, repository: &Repository, digest: &Digest) {
-        self.1.lock().expect("an unpoisoned trail").push(actor);
+    async fn manifest_deleted(&self, actor: &Caller, repository: &Repository, digest: &Digest) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
         self.keep(Accounted::ManifestDeleted {
             repository: repository.name().to_string(),
             digest: digest.to_string(),
@@ -204,16 +210,22 @@ impl AuditTrail for RecordingTrail {
         });
     }
 
-    async fn promoted(&self, actor: PrincipalId, target: &Repository, digest: &Digest) {
-        self.1.lock().expect("an unpoisoned trail").push(actor);
+    async fn promoted(&self, actor: &Caller, target: &Repository, digest: &Digest) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
         self.keep(Accounted::Promoted {
             repository: target.name().to_string(),
             digest: digest.to_string(),
         });
     }
 
-    async fn promotion_refused(&self, actor: PrincipalId, target: &Repository, digest: &Digest) {
-        self.1.lock().expect("an unpoisoned trail").push(actor);
+    async fn promotion_refused(&self, actor: &Caller, target: &Repository, digest: &Digest) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
         self.keep(Accounted::PromotionRefused {
             repository: target.name().to_string(),
             digest: digest.to_string(),
@@ -571,7 +583,13 @@ impl Registry {
             .holders
             .lock()
             .expect("an unpoisoned set of holders")
-            .insert(bearer.clone(), (Caller::unscoped(principal), grants));
+            .insert(
+                bearer.clone(),
+                (
+                    Caller::unscoped(principal).through(uuid::Uuid::now_v7()),
+                    grants,
+                ),
+            );
         bearer
     }
 
@@ -1008,7 +1026,7 @@ impl Registry {
     }
 
     /// Who each accounted request acted as, in order.
-    pub fn accounted_actors(&self) -> Vec<PrincipalId> {
+    pub fn accounted_actors(&self) -> Vec<Caller> {
         self.trail.actors()
     }
 
@@ -1025,6 +1043,18 @@ impl Registry {
     }
 
     /// The (cached, upstream) digests recorded for `tag`, waiting for the background check to record one.
+    /// Whether this remote has recorded its upstream reached, and failed.
+    pub async fn upstream_recorded(&self) -> (bool, bool) {
+        sqlx::query_as(
+            "SELECT upstream_reached_at IS NOT NULL, upstream_failed_at IS NOT NULL
+             FROM repository WHERE name = $1",
+        )
+        .bind(&self.name)
+        .fetch_one(&self.pool)
+        .await
+        .expect("the repository is readable")
+    }
+
     pub async fn divergences_eventually(&self, tag: &str) -> Vec<(String, String)> {
         for _ in 0..50 {
             let recorded: Vec<(String, String)> = sqlx::query_as(

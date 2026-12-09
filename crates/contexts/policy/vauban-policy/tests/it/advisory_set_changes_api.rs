@@ -112,6 +112,10 @@ impl DenialAccess for &'static Readers {
             .push(caller.principal());
         Ok(authority == Some(READABLE))
     }
+
+    async fn may_waive(&self, _: &Caller, _: Uuid) -> Result<bool, DenialAccessError> {
+        Ok(false)
+    }
 }
 
 struct Session;

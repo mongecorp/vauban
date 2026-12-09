@@ -11,6 +11,16 @@ pub trait ArtefactHoldings: Send + Sync {
     ) -> impl Future<Output = Result<Vec<Holding>, HoldingsError>> + Send;
 }
 
+/// What a declared repository holds, the repositories reached below it included.
+pub trait RepositoryHoldings: Send + Sync {
+    /// Every holding whose authority is the repository declared as `authority`, whole: what a
+    /// preview of enforcing it judges; none under a name nothing is declared as.
+    fn held_under(
+        &self,
+        authority: &str,
+    ) -> impl Future<Output = Result<Vec<Holding>, HoldingsError>> + Send;
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Holding {
     pub digest: Digest,
