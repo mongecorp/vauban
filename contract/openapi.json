@@ -39,7 +39,7 @@
         "tags": [
           "advisory-sets"
         ],
-        "operationId": "changes",
+        "operationId": "read_advisory_set_changes",
         "parameters": [
           {
             "name": "version",

@@ -138,6 +138,7 @@ fn unavailable() -> Response {
 #[utoipa::path(
     get,
     path = ADVISORY_SET_CHANGES,
+    operation_id = "read_advisory_set_changes",
     tag = "advisory-sets",
     params(("version" = i64, Path, description = "The advisory set's version")),
     responses(

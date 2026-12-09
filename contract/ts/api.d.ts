@@ -28,7 +28,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["changes"];
+        get: operations["read_advisory_set_changes"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1546,7 +1546,7 @@ export interface operations {
             };
         };
     };
-    changes: {
+    read_advisory_set_changes: {
         parameters: {
             query?: never;
             header?: never;
