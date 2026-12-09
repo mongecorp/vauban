@@ -28,7 +28,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["read"];
+        get: operations["read_denial"];
         put?: never;
         post?: never;
         delete?: never;
@@ -62,7 +62,7 @@ export interface paths {
             cookie?: never;
         };
         /** The invitations not yet accepted; only an install administrator may see them. */
-        get: operations["list"];
+        get: operations["list_invitations"];
         put?: never;
         /** Invites a person; only an install administrator may. The secret is shown this once. */
         post: operations["invite"];
@@ -154,7 +154,7 @@ export interface paths {
             cookie?: never;
         };
         /** Whether the install requires a second factor of every local principal. */
-        get: operations["read"];
+        get: operations["read_second_factor_policy"];
         /** Requires a second factor of every local principal, or leaves it to each; audited. */
         put: operations["change"];
         post?: never;
@@ -172,7 +172,7 @@ export interface paths {
             cookie?: never;
         };
         /** The caller's second factors. */
-        get: operations["list"];
+        get: operations["list_second_factors"];
         put?: never;
         post?: never;
         delete?: never;
@@ -234,7 +234,7 @@ export interface paths {
          * Begins enrolling a passkey: the options for the browser, kept for this session alone for five
          *     minutes.
          */
-        post: operations["begin_passkey"];
+        post: operations["begin_passkey_second_factor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -251,7 +251,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Enrols the passkey that answers this session's registration in flight. */
-        post: operations["finish_passkey"];
+        post: operations["finish_passkey_second_factor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -319,7 +319,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Begins enrolling a TOTP factor: its secret, shown this once, awaiting a first code. */
-        post: operations["begin_totp"];
+        post: operations["begin_totp_second_factor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -353,7 +353,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Enrols the awaiting TOTP factor with a code its authenticator shows. */
-        post: operations["confirm_totp"];
+        post: operations["confirm_totp_second_factor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -438,7 +438,7 @@ export interface paths {
             cookie?: never;
         };
         /** The session the cookie refers to. */
-        get: operations["read"];
+        get: operations["read_session"];
         put?: never;
         /** Signs in, and sets the session cookie. */
         post: operations["sign_in"];
@@ -462,7 +462,7 @@ export interface paths {
          * Begins registering a passkey for the principal the pending session waits for: the options for
          *     `navigator.credentials.create`, and where to answer.
          */
-        post: operations["begin_passkey"];
+        post: operations["begin_passkey_enrolment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -482,7 +482,7 @@ export interface paths {
          * Enrols the passkey that answers the pending session's registration, which completes the
          *     session; the cookie is set anew.
          */
-        post: operations["finish_passkey"];
+        post: operations["finish_passkey_enrolment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -502,7 +502,7 @@ export interface paths {
          * Begins enrolling a TOTP factor for the principal the pending session waits for: its secret,
          *     shown this once, awaiting a first code.
          */
-        post: operations["begin_totp"];
+        post: operations["begin_totp_enrolment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -522,7 +522,7 @@ export interface paths {
          * Enrols the awaiting TOTP factor with a code its authenticator shows, which completes the
          *     pending session; the cookie is set anew.
          */
-        post: operations["confirm_totp"];
+        post: operations["confirm_totp_enrolment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -679,7 +679,7 @@ export interface paths {
             cookie?: never;
         };
         /** Whether sign-up is open, and the requests waiting; only an install administrator may see them. */
-        get: operations["list"];
+        get: operations["list_sign_up_requests"];
         put?: never;
         /** Files a request for an administrator to review. A name already taken is answered alike. */
         post: operations["request"];
@@ -731,7 +731,7 @@ export interface paths {
             cookie?: never;
         };
         /** The caller's own tokens, revoked ones included. */
-        get: operations["list"];
+        get: operations["list_tokens"];
         put?: never;
         /** Mints a personal token; its secret is in this answer and nowhere else, ever. */
         post: operations["mint"];
@@ -752,7 +752,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** Revokes one of the caller's live tokens; it stays listed, as revoked. */
-        delete: operations["revoke"];
+        delete: operations["revoke_token"];
         options?: never;
         head?: never;
         patch?: never;
@@ -804,7 +804,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** Revokes a waiver in force, audited; it stays registered as revoked. */
-        delete: operations["revoke"];
+        delete: operations["revoke_waiver"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1455,7 +1455,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    read_denial: {
         parameters: {
             query?: never;
             header?: never;
@@ -1582,7 +1582,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_invitations: {
         parameters: {
             query?: never;
             header?: never;
@@ -1833,7 +1833,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    read_second_factor_policy: {
         parameters: {
             query?: never;
             header?: never;
@@ -1911,7 +1911,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_second_factors: {
         parameters: {
             query?: never;
             header?: never;
@@ -2056,7 +2056,7 @@ export interface operations {
             };
         };
     };
-    begin_passkey: {
+    begin_passkey_second_factor: {
         parameters: {
             query?: never;
             header?: never;
@@ -2119,7 +2119,7 @@ export interface operations {
             };
         };
     };
-    finish_passkey: {
+    finish_passkey_second_factor: {
         parameters: {
             query?: never;
             header?: never;
@@ -2394,7 +2394,7 @@ export interface operations {
             };
         };
     };
-    begin_totp: {
+    begin_totp_second_factor: {
         parameters: {
             query?: never;
             header?: never;
@@ -2530,7 +2530,7 @@ export interface operations {
             };
         };
     };
-    confirm_totp: {
+    confirm_totp_second_factor: {
         parameters: {
             query?: never;
             header?: never;
@@ -2902,7 +2902,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    read_session: {
         parameters: {
             query?: never;
             header?: never;
@@ -3035,7 +3035,7 @@ export interface operations {
             };
         };
     };
-    begin_passkey: {
+    begin_passkey_enrolment: {
         parameters: {
             query?: never;
             header?: never;
@@ -3082,7 +3082,7 @@ export interface operations {
             };
         };
     };
-    finish_passkey: {
+    finish_passkey_enrolment: {
         parameters: {
             query?: never;
             header?: never;
@@ -3173,7 +3173,7 @@ export interface operations {
             };
         };
     };
-    begin_totp: {
+    begin_totp_enrolment: {
         parameters: {
             query?: never;
             header?: never;
@@ -3220,7 +3220,7 @@ export interface operations {
             };
         };
     };
-    confirm_totp: {
+    confirm_totp_enrolment: {
         parameters: {
             query?: never;
             header?: never;
@@ -3658,7 +3658,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_sign_up_requests: {
         parameters: {
             query?: never;
             header?: never;
@@ -3852,7 +3852,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_tokens: {
         parameters: {
             query?: never;
             header?: never;
@@ -3941,7 +3941,7 @@ export interface operations {
             };
         };
     };
-    revoke: {
+    revoke_token: {
         parameters: {
             query?: never;
             header?: never;
@@ -4084,7 +4084,7 @@ export interface operations {
             };
         };
     };
-    revoke: {
+    revoke_waiver: {
         parameters: {
             query?: never;
             header?: never;
