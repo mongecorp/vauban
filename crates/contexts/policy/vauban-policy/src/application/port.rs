@@ -199,6 +199,18 @@ pub trait JudgeArtefact: Send + Sync {
     ) -> impl Future<Output = Result<Verdict, JudgingError>> + Send;
 }
 
+/// A verdict as judging would give it now, kept nowhere: what a preview asks.
+pub trait ForeseeVerdict: Send + Sync {
+    fn foresee(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Verdict, JudgingError>> + Send;
+}
+
 /// What re-evaluation remembers: the verdicts before a set, and the released artefacts that
 /// became non-compliant under it.
 pub trait Reevaluations: Send + Sync {

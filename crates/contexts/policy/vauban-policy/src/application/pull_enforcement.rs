@@ -43,14 +43,20 @@ impl<K: VerdictKeys, C: VerdictCache> PullEnforcement<K, C> {
 
 impl<K: VerdictKeys, C: VerdictCache> Enforcement for PullEnforcement<K, C> {
     async fn on_pull(&self, repository: &str, digest: &Digest) -> PullDecision {
-        match self.cached_verdict(repository, digest).await {
-            Some(Verdict::Compliant { .. }) => PullDecision::Serve,
-            Some(Verdict::NonCompliant { denial, .. }) => PullDecision::Refuse(refusal(*denial)),
-            Some(Verdict::Unevaluable { .. }) | None => {
-                self.unevaluated.fetch_add(1, Ordering::Relaxed);
-                PullDecision::ServeUnevaluated
-            }
+        let decision = pull_decision(self.cached_verdict(repository, digest).await);
+        if decision == PullDecision::ServeUnevaluated {
+            self.unevaluated.fetch_add(1, Ordering::Relaxed);
         }
+        decision
+    }
+}
+
+/// What a pull does with an artefact judged so, or not judged at all: it fails open.
+pub(super) fn pull_decision(verdict: Option<Verdict>) -> PullDecision {
+    match verdict {
+        Some(Verdict::Compliant { .. }) => PullDecision::Serve,
+        Some(Verdict::NonCompliant { denial, .. }) => PullDecision::Refuse(refusal(*denial)),
+        Some(Verdict::Unevaluable { .. }) | None => PullDecision::ServeUnevaluated,
     }
 }
 

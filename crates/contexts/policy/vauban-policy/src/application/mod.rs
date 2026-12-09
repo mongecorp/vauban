@@ -1,6 +1,7 @@
 mod advisory_set_report;
 mod artefact_judging;
 mod denial_reading;
+mod enforcement_preview;
 mod policy_text;
 pub mod port;
 mod pull_enforcement;
@@ -17,6 +18,7 @@ pub use denial_reading::{
     CurrentOutcome, CurrentVerdict, ReadDenial, ReadDenialError, Standing, WaivableFinding,
     read_denial,
 };
+pub use enforcement_preview::EnforcementPreview;
 pub use policy_text::{ImportError, export_policy, import_policy};
 pub use pull_enforcement::PullEnforcement;
 pub use released_reevaluation::{Reevaluated, ReleasedArtefact, reevaluate_released};
