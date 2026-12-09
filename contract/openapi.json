@@ -505,6 +505,57 @@
         }
       }
     },
+    "/api/getting-started": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Each Get started step, done once the install's state shows it; only an install administrator\nmay read them.",
+        "operationId": "read_getting_started",
+        "responses": {
+          "200": {
+            "description": "Each Get started step",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GettingStartedView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The steps cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/invitation-acceptances": {
       "post": {
         "tags": [
@@ -4945,6 +4996,54 @@
           }
         }
       },
+      "GettingStartedSteps": {
+        "type": "object",
+        "description": "Each Get started step, done once the install's state shows it.",
+        "required": [
+          "isRepositoryCreated",
+          "isArtefactPushed",
+          "isCompositionReviewed",
+          "isPolicySet",
+          "isEnforcementTurnedOn"
+        ],
+        "properties": {
+          "isArtefactPushed": {
+            "type": "boolean"
+          },
+          "isCompositionReviewed": {
+            "type": "boolean"
+          },
+          "isEnforcementTurnedOn": {
+            "type": "boolean"
+          },
+          "isPolicySet": {
+            "type": "boolean"
+          },
+          "isRepositoryCreated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GettingStartedView": {
+        "type": "object",
+        "description": "Each Get started step, and where a registry client pushes to.",
+        "required": [
+          "steps"
+        ],
+        "properties": {
+          "registry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where a registry client logs in and pushes, from the install's public URL; null when it\nnames none.",
+            "example": "vauban.example"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/GettingStartedSteps"
+          }
+        }
+      },
       "GrantWaiver": {
         "type": "object",
         "description": "A waiver to grant: justified, expiring, in a repository the caller may waive in.",
@@ -5053,6 +5152,17 @@
               {
                 "$ref": "#/components/schemas/Affordance",
                 "description": "What the frame shows around every screen."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gettingStarted": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Each Get started step, done once the install's state shows it."
               },
               {
                 "type": "null"
