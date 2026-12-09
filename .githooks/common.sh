@@ -2,7 +2,7 @@
 set -uo pipefail
 
 ROOT=$(git rev-parse --show-toplevel)
-cd "$ROOT"
+cd "$ROOT" || exit 1
 
 if [[ -t 2 ]]; then
   RED=$'\033[31m'; YEL=$'\033[33m'; GRN=$'\033[32m'; DIM=$'\033[2m'; OFF=$'\033[0m'
