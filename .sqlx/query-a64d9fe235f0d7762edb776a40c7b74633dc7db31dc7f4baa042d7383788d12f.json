@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable\n               FROM repository declared\n               JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id\n               JOIN manifest m ON m.repository_id = r.id\n               JOIN artefact a ON a.id = m.artefact_id\n              WHERE declared.name = $1 AND declared.declared_by IS NULL\n              ORDER BY r.name, a.digest",
+  "query": "SELECT a.digest, r.name AS repository,\n                    coalesce(r.declared_by, r.id) AS \"authority!\", r.is_immutable, m.pushed_at\n               FROM artefact a\n               JOIN manifest m ON m.artefact_id = a.id\n               JOIN repository r ON r.id = m.repository_id\n              WHERE a.digest = ANY($1)\n              ORDER BY a.digest, r.name",
   "describe": {
     "columns": [
       {
@@ -27,14 +27,9 @@
       },
       {
         "ordinal": 2,
-        "name": "authority",
+        "name": "authority!",
         "type_info": "Uuid",
-        "origin": {
-          "Table": {
-            "table": "repository",
-            "name": "id"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 3,
@@ -46,19 +41,31 @@
             "name": "is_immutable"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "pushed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "manifest",
+            "name": "pushed_at"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "TextArray"
       ]
     },
     "nullable": [
       false,
       false,
+      null,
       false,
       false
     ]
   },
-  "hash": "b47d3229386d74a66e63c32caf3095a0c740e77c6679b01da2bcc6a646e949ea"
+  "hash": "a64d9fe235f0d7762edb776a40c7b74633dc7db31dc7f4baa042d7383788d12f"
 }
