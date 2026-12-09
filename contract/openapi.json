@@ -5319,6 +5319,17 @@
               }
             ]
           },
+          "policyPreviews": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Previewing what a draft policy would refuse, sent as text."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "principals": {
             "oneOf": [
               {

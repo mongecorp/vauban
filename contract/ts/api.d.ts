@@ -1388,6 +1388,7 @@ export interface components {
             invitations?: components["schemas"]["Affordance"] | null;
             outboundDestinations?: components["schemas"]["Affordance"] | null;
             overview?: components["schemas"]["Affordance"] | null;
+            policyPreviews?: components["schemas"]["Affordance"] | null;
             principals?: components["schemas"]["Affordance"] | null;
             repositories?: components["schemas"]["Affordance"] | null;
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;
