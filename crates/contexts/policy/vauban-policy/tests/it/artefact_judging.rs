@@ -20,6 +20,7 @@ use vauban_policy::domain::{
     AuthoredRule, Policy, Rule, Severity, UnevaluableReason, Verdict, VerdictKey, Waiver,
     WaiverRequest, WaiverScope,
 };
+use vauban_policy_contract::{PromotionDecision, PromotionGate, Unevaluable};
 use vauban_storage::contract::Digest;
 
 const NOW: OffsetDateTime = datetime!(2026-12-06 12:00 UTC);
@@ -396,4 +397,56 @@ async fn a_refusal_is_made_under_the_authority_of_the_repository_judged() {
         panic!("a critical finding is refused above high");
     };
     assert_eq!(denial.authority, Some(AUTHORITY));
+}
+
+async fn promotion(judging: &Judging<'_>) -> PromotionDecision {
+    judging
+        .on_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .await
+}
+
+#[tokio::test]
+async fn promotes_a_compliant_artefact() {
+    let cache = Cache::default();
+    let judging = judging(&cache, above_high(), vec![]);
+    assert_eq!(promotion(&judging).await, PromotionDecision::Promote);
+}
+
+#[tokio::test]
+async fn refuses_to_promote_a_non_compliant_artefact_naming_the_rule_and_finding() {
+    let cache = Cache::default();
+    let judging = judging(&cache, above_high(), vec![critical_finding()]);
+    let PromotionDecision::Refuse(refusal) = promotion(&judging).await else {
+        panic!("a critical finding is above high");
+    };
+    assert_eq!(
+        (refusal.rule.as_str(), refusal.advisory.as_deref()),
+        ("the-rule", Some("CVE-2026-1234"))
+    );
+}
+
+#[tokio::test]
+async fn refuses_to_promote_an_artefact_composition_has_not_recorded() {
+    let cache = Cache::default();
+    let judging = Judging {
+        compositions: Compositions(None),
+        ..judging(&cache, Policy::default(), vec![])
+    };
+    assert_eq!(
+        promotion(&judging).await,
+        PromotionDecision::RefuseUnevaluable(Unevaluable::CompositionUnknown)
+    );
+}
+
+#[tokio::test]
+async fn refuses_to_promote_when_an_input_cannot_be_read() {
+    let cache = Cache::default();
+    let judging = Judging {
+        findings: Findings(Err(())),
+        ..judging(&cache, above_high(), vec![])
+    };
+    assert_eq!(
+        promotion(&judging).await,
+        PromotionDecision::RefuseUnavailable
+    );
 }

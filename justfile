@@ -42,6 +42,8 @@ lint:
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets -- -D warnings
     cd web && pnpm exec prettier --check "src/**/*.{ts,html,css}"
+    ./tests/lint/colours.test.sh
+    ./tests/lint/colours.sh web/src
 
 test:
     cargo test --workspace
@@ -72,6 +74,19 @@ chart-check:
     helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml \
       --values deploy/chart/lint-values-gateway.yaml
     ./tests/chart/run.sh
+
+# The commits in `range` scanned for a secret, every branch's by default; .gitleaks.toml names the fixtures that look like one.
+secret-check range="--all":
+    gitleaks git --log-opts={{ quote(range) }} --redact --no-banner .
+
+# What secret-check refuses and passes, against throwaway repositories.
+secret-check-test:
+    ./tests/secrets/run.sh
+
+# The locked dependencies against today's advisories and yanks, which change without a commit.
+advisories:
+    cargo deny check advisories
+    cd web && pnpm audit --prod --audit-level high
 
 # ── the architecture checks ────────────────────────────────────────────
 licence-check:
@@ -110,7 +125,7 @@ crate-rules:
     if [[ -n "$found" ]]; then echo "$found"; exit 1; fi
 
 # OS package databases match their distribution's own tooling, image by image.
-golden-corpus corpus="target/golden-corpus":
+golden-corpus corpus=(cache_directory() / "vauban-golden-corpus"):
     crates/contexts/composition/vauban-composition/tests/golden/fetch-corpus.sh {{ corpus }}
     EXTRACTION_CORPUS={{ absolute_path(corpus) }} cargo test -p vauban-composition --test it golden_corpus:: -- --ignored
 
@@ -128,6 +143,8 @@ airgap-test:
     ./tests/airgap/run.sh
 
 release-test:
+    ./tests/release/tag.sh
+    ./tests/release/images.sh
     CRANE_IMAGE={{ CRANE_IMAGE }} ./tests/release/run.sh
 
 # The durable store's suite against one S3 implementation: rustfs, ceph, or external (VAUBAN_TEST_S3_*).
@@ -252,25 +269,38 @@ prune-candidates days="14":
       echo "→ $package: pruned ${#expired[@]}"
     done
 
-# Main's build: the candidate checked for this exact tree, under its commit.
-publish build_number: candidates
+# Main's and a version's images, built from this tree with a cache only main and tags write.
+release-images tag:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for image in vauban:. vauban-web:web; do
+      name="${image%%:*}"
+      cache="type=gha,scope=$name"
+      docker buildx build --push --tag "{{ REGISTRY }}/$name:{{ tag }}" --build-context contract=contract/ts \
+        --cache-from "$cache" --cache-to "$cache,mode=max" "${image#*:}"
+    done
+
+# Main's build, under its commit.
+publish build_number:
     #!/usr/bin/env bash
     set -euo pipefail
     version="$(helm show chart deploy/chart/vauban | sed -n 's/^version: //p')"
     {{ just_executable() }} promote "sha-$(git rev-parse --short=12 HEAD)" "$version-main.{{ build_number }}"
 
-# A version tag's release: the same candidate, under its version.
-release tag: candidates
+# A version tag's release, under its version.
+release tag: (version-tag tag)
     {{ just_executable() }} promote "{{ tag }}" "{{ trim_start_match(tag, "v") }}"
 
-# Re-tags this tree's candidate, then pushes the chart, each signed and verified offline before the next.
-promote tag chart_version: release-test
+# Refuses any name but a version tag, before a release puts it in a command.
+version-tag tag:
+    @[[ {{ quote(tag) }} =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "not a version tag: "{{ quote(tag) }} >&2; exit 1; }
+
+# Builds this tree's images, then pushes the chart, each signed and verified offline before the next.
+promote tag chart_version: release-test (release-images tag) (web-check REGISTRY + "/vauban-web:" + tag)
     #!/usr/bin/env bash
     set -euo pipefail
-    tree="tree-$(git rev-parse --short=12 'HEAD^{tree}')"
     for name in vauban vauban-web; do
       image="{{ REGISTRY }}/$name:{{ tag }}"
-      docker buildx imagetools create --tag "$image" "{{ REGISTRY }}/$name-ci:$tree"
       {{ just_executable() }} sign "$image"
       {{ just_executable() }} attest-provenance "$image"
       {{ just_executable() }} release-verify "$image"
@@ -282,11 +312,35 @@ promote tag chart_version: release-test
     {{ just_executable() }} attest-provenance "$chart"
     {{ just_executable() }} release-verify "$chart"
 
-ci: (disk "before") lint licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after")
+ci: (disk "before") lint secret-check-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after")
 
 # The disk in use and the build output's share of it, for reading CI's peak from its log (#153).
 disk moment:
     @echo "── disk {{ moment }}: $(df -h --output=used,avail / | tail -1 | xargs) used/free; target $(du -sh target 2>/dev/null | cut -f1 || echo 0)"
+
+# Every build output `ci` no longer uses, so the Rust cache CI saves stops growing (#153).
+prune-build: (disk "before pruning")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    live=$(mktemp)
+    trap 'rm -f "$live"' EXIT
+    { cargo clippy --workspace --all-targets --message-format=json -- -D warnings
+      cargo check --workspace --all-targets --message-format=json
+      cargo test --workspace --no-run --message-format=json
+      cargo test -p vauban-composition --test it --no-run --message-format=json
+      cargo build --bin vauban --message-format=json
+    } 2>/dev/null | jq -r '
+        (select(.reason == "compiler-artifact") | .filenames[], (.executable // empty)),
+        (select(.reason == "build-script-executed") | .out_dir)' \
+      | grep -oE '[-][0-9a-f]{16}([./]|$)' | tr -d './-' | sort -u > "$live"
+    for unit in target/debug/deps/* target/debug/build/* target/debug/.fingerprint/*; do
+      hash=$(basename "$unit" | grep -oE '[-][0-9a-f]{16}([.]|$)' | tr -d '.-' || true)
+      [[ -n "$hash" ]] && grep -qxF "$hash" "$live" && continue
+      rm -rf "$unit"
+    done
+    rm -rf target/debug/incremental
+    just disk "after pruning"
+    echo "── target/debug/deps: $(find target/debug/deps -maxdepth 1 -type f | wc -l) files"
 
 # ── development ──────────────────────────────────────────────────────────────
 hooks:
@@ -308,24 +362,3 @@ down:
 
 serve:
     cargo watch -x 'run --bin vauban -- serve'
-
-# ── the spikes: go/no-go before 1.0 commits ─────────────────
-# Each is its own Cargo workspace, outside every product gate.
-
-SPIKE_DATABASE_URL := env_var_or_default("SPIKE_DATABASE_URL", \
-  "postgres://postgres:postgres@localhost:5432/spike")
-
-spike-reevaluation:
-    spikes/reevaluation/fetch-vectors.sh
-    cd spikes/reevaluation && cargo test --release
-    psql "{{ replace(SPIKE_DATABASE_URL, '/spike', '/postgres') }}" -tc "SELECT 1 FROM pg_database WHERE datname = 'spike'" | grep -q 1 \
-      || psql "{{ replace(SPIKE_DATABASE_URL, '/spike', '/postgres') }}" -c "CREATE DATABASE spike"
-    cd spikes/reevaluation && SPIKE_DATABASE_URL={{ SPIKE_DATABASE_URL }} sh -c \
-      'cargo run --release -- load && cargo run --release -- full && cargo run --release -- delta && cargo run --release -- lookups'
-
-spike-extraction:
-    cd spikes/extraction && cargo test --release
-
-spike-signature:
-    cd spikes/signature && cargo fetch
-    cd spikes/signature && unshare -rn cargo test --release --offline

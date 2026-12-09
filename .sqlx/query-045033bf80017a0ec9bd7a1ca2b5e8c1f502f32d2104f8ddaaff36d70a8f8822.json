@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT clock_timestamp() AS \"as_of!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "as_of!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "045033bf80017a0ec9bd7a1ca2b5e8c1f502f32d2104f8ddaaff36d70a8f8822"
+}
