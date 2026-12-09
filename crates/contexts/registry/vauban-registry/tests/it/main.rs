@@ -17,3 +17,4 @@ mod reference_counts;
 mod repositories;
 mod retention;
 mod tag_history;
+mod upstream_reachability;

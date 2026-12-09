@@ -16,16 +16,14 @@ impl<A> AuthorisedDenialAccess<A> {
     }
 }
 
-impl<A: Authorisation> DenialAccess for AuthorisedDenialAccess<A> {
-    async fn may_read(
+impl<A: Authorisation> AuthorisedDenialAccess<A> {
+    /// Decided within what the caller's credential reaches.
+    async fn may(
         &self,
         caller: &Caller,
-        authority: Option<Uuid>,
+        action: Action,
+        resource: Resource,
     ) -> Result<bool, DenialAccessError> {
-        let (action, resource) = match authority {
-            Some(authority) => (Action::Read, Resource::repository(authority)),
-            None => (Action::Administer, Resource::install()),
-        };
         if !caller.reaches(action, resource) {
             return Ok(false);
         }
@@ -35,5 +33,29 @@ impl<A: Authorisation> DenialAccess for AuthorisedDenialAccess<A> {
             .await
             .map_err(|error| DenialAccessError::Undecidable(Box::new(error)))?;
         Ok(decision.outcome() == Outcome::Permitted)
+    }
+}
+
+impl<A: Authorisation> DenialAccess for AuthorisedDenialAccess<A> {
+    async fn may_read(
+        &self,
+        caller: &Caller,
+        authority: Option<Uuid>,
+    ) -> Result<bool, DenialAccessError> {
+        match authority {
+            Some(authority) => {
+                self.may(caller, Action::Read, Resource::repository(authority))
+                    .await
+            }
+            None => {
+                self.may(caller, Action::Administer, Resource::install())
+                    .await
+            }
+        }
+    }
+
+    async fn may_waive(&self, caller: &Caller, authority: Uuid) -> Result<bool, DenialAccessError> {
+        self.may(caller, Action::Waive, Resource::repository(authority))
+            .await
     }
 }

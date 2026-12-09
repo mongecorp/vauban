@@ -861,6 +861,16 @@ export interface components {
             method: string;
         };
         /**
+         * @description A transition to any one of a kind of resource: its `href` is an RFC 6570 URI template the
+         *     client expands, and nothing else.
+         */
+        AffordanceTemplate: {
+            /** @example /api/denials/{reference} */
+            href: string;
+            /** @example GET */
+            method: string;
+        };
+        /**
          * @description What this install serves under `/api`, the same for every caller: the entry to Vauban's own
          *     APIs, so a client never builds a URL.
          */
@@ -899,6 +909,7 @@ export interface components {
         };
         DenialLinks: {
             self: components["schemas"]["Affordance"];
+            waive?: components["schemas"]["WaiveAffordance"] | null;
         };
         /**
          * @description Whether the refusal still stands, or the artefact's verdict has since changed.
@@ -999,6 +1010,7 @@ export interface components {
         };
         /** @description One entry per resource this install serves; absent where it serves none. */
         HomeAffordances: {
+            denial?: components["schemas"]["AffordanceTemplate"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
         };
         /** @description A pending invitation, never with its secret. */
@@ -1405,6 +1417,21 @@ export interface components {
         TypedRecoveryCode: {
             /** @example abcd-efgh-ijkm-npqr */
             code: string;
+        };
+        /** @description `POST` a waiver, prefilled with the finding the refusal names; the caller adds why and until when. */
+        WaiveAffordance: {
+            /** @example /api/waivers */
+            href: string;
+            /** @example POST */
+            method: string;
+            prefill: components["schemas"]["WaiverPrefill"];
+        };
+        WaiverPrefill: {
+            /** @example CVE-2026-1234 */
+            advisory: string;
+            /** @example team-a/api */
+            repository: string;
+            scope: components["schemas"]["ScopeView"];
         };
         /** @description A registered waiver. */
         WaiverView: {
