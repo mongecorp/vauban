@@ -21,6 +21,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/advisory-sets/{version}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_advisory_set_changes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/audit": {
         parameters: {
             query?: never;
@@ -906,6 +922,25 @@ export interface components {
             password: string;
             secret: string;
         };
+        AdvisorySetChangedAdvisoryView: {
+            /** @example npm */
+            feed: string;
+            /** @example GHSA-0000-0000-0001 */
+            id: string;
+        };
+        /** @description What an advisory set changed, and the released artefacts that became non-compliant under it. */
+        AdvisorySetChangesView: {
+            /** Format: int64 */
+            advisorySet: number;
+            /** @description Released artefacts only: every other verdict is judged when it is asked for. */
+            becameNonCompliant: components["schemas"]["BecameNonCompliantView"][];
+            changedAdvisories: components["schemas"]["AdvisorySetChangedAdvisoryView"][];
+            /**
+             * Format: int64
+             * @description The set committed before it: 0 before the first.
+             */
+            previous: number;
+        };
         /** @description A transition the server offers: the request that takes it. */
         Affordance: {
             /** @example /api/session */
@@ -968,6 +1003,19 @@ export interface components {
             token?: components["schemas"]["AuditRecordReference"] | null;
             /** Format: uuid */
             waiver?: string | null;
+        };
+        BecameNonCompliantLinks: {
+            /** @description The refusal's permanent address. */
+            denial: components["schemas"]["Affordance"];
+        };
+        /** @description A released artefact refused under this set, where its latest earlier verdict did not refuse it. */
+        BecameNonCompliantView: {
+            artefactDigest: string;
+            links: components["schemas"]["BecameNonCompliantLinks"];
+            /** @example releases/app */
+            repository: string;
+            /** @example no-critical */
+            rule: string;
         };
         /** @description Why a change to the caller's second factors was refused. */
         ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
@@ -1104,6 +1152,7 @@ export interface components {
         HomeAffordances: {
             audit?: components["schemas"]["Affordance"] | null;
             denial?: components["schemas"]["AffordanceTemplate"] | null;
+            invitationAcceptances?: components["schemas"]["Affordance"] | null;
             invitations?: components["schemas"]["Affordance"] | null;
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;
             serviceAccounts?: components["schemas"]["Affordance"] | null;
@@ -1137,6 +1186,12 @@ export interface components {
              * @description Seconds since the Unix epoch.
              */
             expiresAt: number;
+            /**
+             * @description The page that opens the invitation, the secret only in its fragment; absent where no
+             *     public URL is set.
+             * @example https://vauban.example/join#3q2l7Vx9mZJ0aQh8sYw1kR5nT6uE4oPd
+             */
+            link?: string | null;
             /** @example sam */
             name: string;
             secret: string;
@@ -1637,6 +1692,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiHome"];
+                };
+            };
+        };
+    };
+    read_advisory_set_changes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The advisory set's version */
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the set changed, and what it did to released artefacts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvisorySetChangesView"];
+                };
+            };
+            /** @description No advisory set was committed under this version */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Advisory sets cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

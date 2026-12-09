@@ -134,6 +134,7 @@ impl Install {
                 repository: repository.name.clone(),
                 authority: repository.id,
                 is_released: repository.is_released,
+                pushed_at: time::OffsetDateTime::UNIX_EPOCH,
             })
             .collect();
         self.held.0.insert(artefact.to_string(), holdings);

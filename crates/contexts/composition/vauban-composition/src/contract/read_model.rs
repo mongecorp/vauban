@@ -1,5 +1,4 @@
 use std::future::Future;
-
 use time::OffsetDateTime;
 
 use super::{CompositionQuality, Occurrence};
@@ -24,13 +23,11 @@ pub trait ArtefactCompositions: Send + Sync {
     ) -> impl Future<Output = Result<i64, ReadModelError>> + Send;
 }
 
-/// How many artefacts had their composition recorded undetermined, partial or unknown, since a
-/// moment.
-pub trait CompositionActivity: Send + Sync {
-    fn undetermined_since(
-        &self,
-        since: OffsetDateTime,
-    ) -> impl Future<Output = Result<u64, ReadModelError>> + Send;
+/// Composition's part in how far an install has come: whether any artefact's composition is
+/// recorded, as Get started ticks "review its composition".
+pub trait CompositionProgress: Send + Sync {
+    fn has_recorded_composition(&self)
+    -> impl Future<Output = Result<bool, ReadModelError>> + Send;
 }
 
 /// Where named packages occur across every recorded artefact: re-matching's candidates.
@@ -59,3 +56,12 @@ pub struct ArtefactOccurrence {
 #[derive(Debug, thiserror::Error)]
 #[error("the composition read model is unavailable: {0}")]
 pub struct ReadModelError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// How many artefacts had their composition recorded undetermined, partial or unknown, since a
+/// moment.
+pub trait CompositionActivity: Send + Sync {
+    fn undetermined_since(
+        &self,
+        since: OffsetDateTime,
+    ) -> impl Future<Output = Result<u64, ReadModelError>> + Send;
+}

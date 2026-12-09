@@ -30,8 +30,8 @@ use vauban_identity_contract::{Audit, Authorisation, Reach};
 pub use audit::AUDIT;
 pub use client_address::{InvalidTrustedProxy, TrustedProxies};
 pub use invitations::{
-    AcceptInvitation, INVITATIONS, InvitationView, InvitationsView, Invite, IssuedInvitationView,
-    WeakPasswordProblem,
+    ACCEPTANCES as INVITATION_ACCEPTANCES, AcceptInvitation, INVITATIONS, InvitationView,
+    InvitationsView, Invite, IssuedInvitationView, WeakPasswordProblem,
 };
 pub use passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
 pub use principals::{PrincipalAffordances, PrincipalView, PrincipalsView};
@@ -870,6 +870,8 @@ pub struct InvitationsApi<
     breaches: B,
     pending: Q,
     policy: X,
+    /// Where people reach Vauban, under which an invitation's link leads.
+    public_url: Option<String>,
 }
 
 impl<S, I, H, T, Z, A> InvitationsApi<S, I, H, T, Z, A> {
@@ -896,6 +898,7 @@ impl<S, I, H, T, Z, A> InvitationsApi<S, I, H, T, Z, A> {
             breaches: NoBreachCheck,
             pending: NoSecondFactors,
             policy: NoSecondFactors,
+            public_url: None,
         }
     }
 
@@ -913,6 +916,7 @@ impl<S, I, H, T, Z, A> InvitationsApi<S, I, H, T, Z, A> {
             breaches,
             pending: self.pending,
             policy: self.policy,
+            public_url: self.public_url,
         }
     }
 }
@@ -937,6 +941,17 @@ impl<S, I, H, T, Z, A, B> InvitationsApi<S, I, H, T, Z, A, B> {
             breaches: self.breaches,
             pending,
             policy,
+            public_url: self.public_url,
+        }
+    }
+}
+
+impl<S, I, H, T, Z, A, B, Q, X> InvitationsApi<S, I, H, T, Z, A, B, Q, X> {
+    /// The same routes, answering each invitation with the link that opens it under `public_url`.
+    pub fn linking_at(self, public_url: &str) -> Self {
+        Self {
+            public_url: Some(public_url.trim_end_matches('/').to_owned()),
+            ..self
         }
     }
 }

@@ -58,7 +58,8 @@ echo '{}' > "${WORK}/predicate.json"
 signed_with_only() {
   local artefact
   artefact="$(publish "$1")"
-  local subject="${artefact%:*}@$(crane digest "${artefact}")"
+  local subject
+  subject="${artefact%:*}@$(crane digest "${artefact}")"
   cosign sign "${subject}" >/dev/null 2>&1
   cosign attest --type "$2" --predicate predicate.json "${subject}" >/dev/null 2>&1
   echo "${artefact}"

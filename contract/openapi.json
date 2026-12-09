@@ -34,6 +34,58 @@
         }
       }
     },
+    "/api/advisory-sets/{version}/changes": {
+      "get": {
+        "tags": [
+          "advisory-sets"
+        ],
+        "operationId": "read_advisory_set_changes",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "description": "The advisory set's version",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the set changed, and what it did to released artefacts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdvisorySetChangesView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No advisory set was committed under this version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Advisory sets cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/audit": {
       "get": {
         "tags": [
@@ -3857,6 +3909,57 @@
           }
         }
       },
+      "AdvisorySetChangedAdvisoryView": {
+        "type": "object",
+        "required": [
+          "feed",
+          "id"
+        ],
+        "properties": {
+          "feed": {
+            "type": "string",
+            "example": "npm"
+          },
+          "id": {
+            "type": "string",
+            "example": "GHSA-0000-0000-0001"
+          }
+        }
+      },
+      "AdvisorySetChangesView": {
+        "type": "object",
+        "description": "What an advisory set changed, and the released artefacts that became non-compliant under it.",
+        "required": [
+          "advisorySet",
+          "previous",
+          "changedAdvisories",
+          "becameNonCompliant"
+        ],
+        "properties": {
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "becameNonCompliant": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BecameNonCompliantView"
+            },
+            "description": "Released artefacts only: every other verdict is judged when it is asked for."
+          },
+          "changedAdvisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdvisorySetChangedAdvisoryView"
+            }
+          },
+          "previous": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The set committed before it: 0 before the first."
+          }
+        }
+      },
       "Affordance": {
         "type": "object",
         "description": "A transition the server offers: the request that takes it.",
@@ -4050,6 +4153,44 @@
               "null"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "BecameNonCompliantLinks": {
+        "type": "object",
+        "required": [
+          "denial"
+        ],
+        "properties": {
+          "denial": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "The refusal's permanent address."
+          }
+        }
+      },
+      "BecameNonCompliantView": {
+        "type": "object",
+        "description": "A released artefact refused under this set, where its latest earlier verdict did not refuse it.",
+        "required": [
+          "repository",
+          "artefactDigest",
+          "rule",
+          "links"
+        ],
+        "properties": {
+          "artefactDigest": {
+            "type": "string"
+          },
+          "links": {
+            "$ref": "#/components/schemas/BecameNonCompliantLinks"
+          },
+          "repository": {
+            "type": "string",
+            "example": "releases/app"
+          },
+          "rule": {
+            "type": "string",
+            "example": "no-critical"
           }
         }
       },
@@ -4470,6 +4611,17 @@
               }
             ]
           },
+          "invitationAcceptances": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Accepting an invitation, by the secret its link carries: offered to a signed-out visitor."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "invitations": {
             "oneOf": [
               {
@@ -4599,6 +4751,14 @@
             "format": "int64",
             "description": "Seconds since the Unix epoch.",
             "minimum": 0
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The page that opens the invitation, the secret only in its fragment; absent where no\npublic URL is set.",
+            "example": "https://vauban.example/join#3q2l7Vx9mZJ0aQh8sYw1kR5nT6uE4oPd"
           },
           "name": {
             "type": "string",
@@ -6201,6 +6361,10 @@
     {
       "name": "waivers",
       "description": "The waiver register, and granting a waiver with what it would suppress."
+    },
+    {
+      "name": "advisory-sets",
+      "description": "What an advisory set changed, and what it did to released artefacts."
     },
     {
       "name": "promotions",
