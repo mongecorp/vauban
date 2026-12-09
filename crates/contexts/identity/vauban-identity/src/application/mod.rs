@@ -10,6 +10,7 @@ mod own_credentials;
 mod passkey_enrolment;
 mod password_choice;
 mod port;
+mod principal_listing;
 mod provider_sign_in;
 mod recovery_codes;
 mod second_factor_policy;
@@ -53,13 +54,16 @@ pub use password_choice::{ChoiceError, PasswordChoice};
 pub use port::{
     AuditNames, AuditRecords, BreachedPasswords, EnrolledTotp, Filing, Grants, HeldCredential,
     HeldPasskey, HeldPasskeyCeremony, HeldPendingSession, HeldProviderSignIn, HeldSession,
-    HeldToken, IdentityProvider, IdentityStoreError, Invitations, KeptRecord, LiveToken,
-    OpenInvitation, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, Passwords, PasswordsBusy,
-    PendingInvitation, PendingRequest, PendingSessions, Principals, ProviderCreation,
-    ProviderError, ProviderPrincipal, ProviderPrincipals, ProviderSignIns, ReEnrolment,
-    RecordFilter, RecordPlace, RecordTarget, RecoveryCodes, RepositoryDirectory,
-    SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset, SecondStepProof, Sessions,
-    SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
+    HeldToken, IdentityProvider, IdentityStoreError, Invitations, KeptRecord, ListedPrincipal,
+    LiveToken, OpenInvitation, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, Passwords,
+    PasswordsBusy, PendingInvitation, PendingRequest, PendingSessions, PrincipalDirectory,
+    Principals, ProviderCreation, ProviderError, ProviderPrincipal, ProviderPrincipals,
+    ProviderSignIns, ReEnrolment, RecordFilter, RecordPlace, RecordTarget, RecoveryCodes,
+    RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset,
+    SecondStepProof, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
+};
+pub use principal_listing::{
+    PRINCIPALS_PAGE, PrincipalListingError, PrincipalPage, list_principals,
 };
 pub use provider_sign_in::{
     ProviderReturn, ProviderSignInError, ProviderSignInStores, begin_provider_sign_in,
