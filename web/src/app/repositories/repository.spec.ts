@@ -7,6 +7,26 @@ import { Repository } from './repository';
 
 const LIST = { method: 'GET', href: '/api/repositories' };
 const SELF = { method: 'GET', href: '/api/repositories/released/app' };
+const IMPACT = { method: 'GET', href: '/api/repository-enforcement/released/app' };
+const ENABLE = { method: 'PUT', href: '/api/repository-enforcement/released/app' };
+const ENFORCEABLE = { self: SELF, enforcementImpact: IMPACT, enableEnforcement: ENABLE };
+
+function impact(overrides: object = {}) {
+  return {
+    advisorySet: 42,
+    judged: 12,
+    refused: 3,
+    refusedByRule: [
+      { rule: 'no-critical', artefacts: 2 },
+      { rule: 'no-kev', artefacts: 1 },
+    ],
+    servedUnevaluated: 4,
+    pulledRecently: 1,
+    released: 1,
+    neither: 1,
+    ...overrides,
+  };
+}
 
 function summary(name: string, href: string) {
   return {
@@ -161,5 +181,90 @@ describe('Repository', () => {
     await settled(fixture);
 
     expect(text(fixture)).toContain('No such repository.');
+  });
+
+  function button(name: string): HTMLButtonElement | undefined {
+    return Array.from(document.querySelectorAll('button')).find(
+      (candidate) => candidate.textContent?.trim() === name,
+    );
+  }
+
+  function dialog(): string {
+    return (document.querySelector('[role="dialog"]')?.textContent ?? '').replace(/\s+/g, ' ');
+  }
+
+  async function previewed(answer: object = impact()) {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ isEnforcementEnabled: false, links: ENFORCEABLE }),
+    );
+    button('Enforce policy…')?.click();
+    server.expectOne({ method: 'GET', url: IMPACT.href }).flush(answer, OK);
+    await settled(fixture);
+    return fixture;
+  }
+
+  it('offers enforcing policy only where the server links it', async () => {
+    await opened('released/app', settings({ isEnforcementEnabled: false }));
+
+    expect(button('Enforce policy…')).toBeUndefined();
+  });
+
+  it('shows what enforcing policy would refuse before it is enabled', async () => {
+    await previewed();
+
+    expect(dialog()).toContain(
+      'Enforcing policy would refuse 3 of the 12 artefacts released/app holds',
+    );
+    expect(dialog()).toContain('1 pulled in the last 7 days');
+    expect(dialog()).toContain('1 released');
+    expect(dialog()).toContain('1 neither pulled lately nor released');
+    expect(dialog()).toContain('no-critical: 2');
+    expect(dialog()).toContain('no-kev: 1');
+  });
+
+  it('shows the artefacts served unevaluated apart from those refused', async () => {
+    await previewed();
+
+    expect(dialog()).toContain(
+      '4 could not be judged and would still be served, as a pull is when policy cannot judge it',
+    );
+  });
+
+  it('says how many were pulled lately is unknown when the server could not tell', async () => {
+    await previewed(impact({ pulledRecently: undefined }));
+
+    expect(dialog()).toContain('How many were pulled in the last 7 days is unknown');
+  });
+
+  it('enforces policy once confirmed, then shows the repository enforcing', async () => {
+    const fixture = await previewed();
+
+    button('Enforce policy')?.click();
+    server
+      .expectOne({ method: 'PUT', url: ENABLE.href })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: SELF.href }).flush(settings(), OK);
+    await settled(fixture);
+
+    expect(setting(fixture, 'Enforcement')).toBe('Enforced');
+  });
+
+  it('shows the server refusing to enforce policy, in the dialog', async () => {
+    const fixture = await previewed();
+
+    button('Enforce policy')?.click();
+    server.expectOne({ method: 'PUT', url: ENABLE.href }).flush(
+      {
+        type: 'urn:vauban:problem:policy-setting-refused',
+        detail: 'You may not set this repository’s policy.',
+        status: 403,
+      },
+      { status: 403, statusText: 'Forbidden' },
+    );
+    await settled(fixture);
+
+    expect(dialog()).toContain('You may not set this repository’s policy.');
   });
 });
