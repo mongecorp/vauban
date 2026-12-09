@@ -50,6 +50,8 @@ struct SourceFile {
     action_inspections: Vec<usize>,
     /// The lines where a sqlx query macro holds an outer join.
     outer_joins: Vec<usize>,
+    /// The lines that merge one API document into another.
+    document_merges: Vec<usize>,
 }
 
 fn workspace_root() -> PathBuf {
@@ -182,6 +184,7 @@ fn sources() -> Vec<SourceFile> {
         let references = references(&parsed);
         let action_inspections = action_inspections(&parsed);
         let outer_joins = outer_joins(&parsed);
+        let document_merges = document_merges(&parsed);
 
         files.push(SourceFile {
             layer: layer_of(&path, &crate_dir, &krate),
@@ -191,6 +194,7 @@ fn sources() -> Vec<SourceFile> {
             references,
             action_inspections,
             outer_joins,
+            document_merges,
         });
     }
 
@@ -759,4 +763,70 @@ fn integration_tests_outside_one_binary(root: &Path) -> Vec<String> {
 #[test]
 fn integration_tests_link_one_binary_per_crate() {
     report(integration_tests_outside_one_binary(&workspace_root()));
+}
+
+/// Where a file merges an API document: `.merge(…openapi())`, as a router's `.merge(…)` never is.
+fn document_merges(parsed: &syn::File) -> Vec<usize> {
+    let mut merges = DocumentMerges::default();
+    merges.visit_file(parsed);
+    merges.lines
+}
+
+#[derive(Default)]
+struct DocumentMerges {
+    lines: Vec<usize>,
+}
+
+impl<'ast> Visit<'ast> for DocumentMerges {
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        let is_document = matches!(
+            call.args.first(),
+            Some(syn::Expr::Call(syn::ExprCall { func, .. }))
+                if matches!(func.as_ref(), syn::Expr::Path(path)
+                    if path.path.segments.last().is_some_and(|last| last.ident == "openapi"))
+        );
+        if call.method == "merge" && is_document {
+            self.lines.push(call.method.span().start().line);
+        }
+        visit::visit_expr_method_call(self, call);
+    }
+}
+
+#[test]
+fn only_vauban_openapi_folds_api_documents() {
+    let files = sources();
+    let mut violations = Vec::new();
+
+    for file in files.iter().filter(|f| f.krate != "vauban_openapi") {
+        for line in &file.document_merges {
+            violations.push(format!(
+                "{}:{} merges an API document — fold it with `vauban_openapi::fold`, which refuses a \
+                 schema name defined twice differently",
+                file.path.display(),
+                line
+            ));
+        }
+    }
+
+    report(violations);
+}
+
+fn merges_in(source: &str) -> Vec<usize> {
+    document_merges(&syn::parse_file(source).expect("parsable source"))
+}
+
+#[test]
+fn merging_a_context_s_document_is_a_fold() {
+    assert_eq!(
+        merges_in("fn f() { contexts.merge(policy_http::openapi()); }"),
+        vec![1]
+    );
+}
+
+#[test]
+fn merging_a_router_is_no_fold() {
+    assert_eq!(
+        merges_in("fn f() { app.merge(session::router(api)); }"),
+        Vec::<usize>::new()
+    );
 }
