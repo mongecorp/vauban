@@ -1,5 +1,5 @@
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -15,14 +15,6 @@ impl Drop for Running {
             .status();
         let _ = self.0.wait();
     }
-}
-
-fn free_address() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port is free");
-    listener
-        .local_addr()
-        .expect("a bound listener has an address")
-        .to_string()
 }
 
 /// Garage from `just up`, as the justfile configures it.
@@ -47,19 +39,36 @@ fn work_command(listen: &str) -> Command {
     command
 }
 
-fn start_work(listen: &str) -> Running {
+/// Starts `work` on a port the system picks, and answers the address `work` reports listening on.
+fn start_work() -> (Running, String) {
     let store = LOCAL_STORE.map(|(name, local)| {
         (
             name,
             std::env::var(name).unwrap_or_else(|_| local.to_owned()),
         )
     });
-    Running(
-        work_command(listen)
-            .envs(store)
-            .spawn()
-            .expect("the vauban binary starts"),
-    )
+    let mut work = work_command("127.0.0.1:0")
+        .envs(store)
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the vauban binary starts");
+    let mut stdout = BufReader::new(work.stdout.take().expect("stdout is piped"));
+    let mut line = String::new();
+    while !line.contains("listening on") {
+        line.clear();
+        assert!(
+            stdout.read_line(&mut line).expect("stdout reads") > 0,
+            "work exited before listening"
+        );
+    }
+    std::thread::spawn(move || std::io::copy(&mut stdout, &mut std::io::sink()));
+    let address = line
+        .trim()
+        .rsplit(' ')
+        .next()
+        .expect("an address")
+        .to_owned();
+    (Running(work), address)
 }
 
 fn scrape(address: &str) -> Option<String> {
@@ -87,8 +96,7 @@ fn scrape_once_listening(address: &str) -> String {
 
 #[test]
 fn work_exports_the_outbox_depth_and_oldest_age_to_prometheus() {
-    let address = free_address();
-    let _work = start_work(&address);
+    let (_work, address) = start_work();
 
     let metrics = scrape_once_listening(&address);
 
@@ -113,8 +121,7 @@ async fn work_exports_how_stale_the_stalest_advisory_feed_is() {
         .execute(&pool)
         .await
         .expect("a feed refreshed once");
-    let address = free_address();
-    let _work = start_work(&address);
+    let (_work, address) = start_work();
 
     let metrics = scrape_once_listening(&address);
 
@@ -126,7 +133,7 @@ async fn work_exports_how_stale_the_stalest_advisory_feed_is() {
 
 #[test]
 fn work_refuses_to_start_without_a_durable_store_and_names_what_is_missing() {
-    let mut command = work_command(&free_address());
+    let mut command = work_command("127.0.0.1:0");
     for (name, _) in LOCAL_STORE {
         command.env_remove(name);
     }

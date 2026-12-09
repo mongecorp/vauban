@@ -1,9 +1,9 @@
 //! `work` outlives a database fault: it backs off, counts it, and delivers once the database is
 //! back, rather than exiting and losing its pod to a crash loop.
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -113,27 +113,39 @@ impl Running {
     }
 }
 
-fn free_address() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port is free");
-    listener.local_addr().expect("an address").to_string()
-}
-
-fn start_work(database_url: &str, listen: &str) -> Running {
+/// Starts `work` on a port the system picks, and answers the address `work` reports listening on.
+fn start_work(database_url: &str) -> (Running, String) {
     let store = LOCAL_STORE.map(|(name, local)| {
         (
             name,
             std::env::var(name).unwrap_or_else(|_| local.to_owned()),
         )
     });
-    Running(
-        Command::new(env!("CARGO_BIN_EXE_vauban"))
-            .arg("work")
-            .env("VAUBAN_LISTEN", listen)
-            .env("DATABASE_URL", database_url)
-            .envs(store)
-            .spawn()
-            .expect("the vauban binary starts"),
-    )
+    let mut work = Command::new(env!("CARGO_BIN_EXE_vauban"))
+        .arg("work")
+        .env("VAUBAN_LISTEN", "127.0.0.1:0")
+        .env("DATABASE_URL", database_url)
+        .envs(store)
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the vauban binary starts");
+    let mut stdout = BufReader::new(work.stdout.take().expect("stdout is piped"));
+    let mut line = String::new();
+    while !line.contains("listening on") {
+        line.clear();
+        assert!(
+            stdout.read_line(&mut line).expect("stdout reads") > 0,
+            "work exited before listening"
+        );
+    }
+    std::thread::spawn(move || std::io::copy(&mut stdout, &mut std::io::sink()));
+    let address = line
+        .trim()
+        .rsplit(' ')
+        .next()
+        .expect("an address")
+        .to_owned();
+    (Running(work), address)
 }
 
 fn scrape(address: &str) -> Option<String> {
@@ -197,8 +209,7 @@ async fn attempts_once_delivered(pool: &sqlx::PgPool, event: uuid::Uuid) -> i32 
 #[tokio::test]
 async fn work_keeps_delivering_after_the_database_comes_back() {
     let relay = Relay::start();
-    let listen = free_address();
-    let mut work = start_work(&relay.database_url(), &listen);
+    let (mut work, listen) = start_work(&relay.database_url());
     eventually("work listens", || scrape(&listen));
 
     relay.cut();
