@@ -159,6 +159,8 @@ jobs:
         env: { ACTOR: '${{ github.actor }}', TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
         run: helm registry login ghcr.io --username "$ACTOR" --password-stdin <<< "$TOKEN"
 
+      # The Actions cache, which only main and tags write, for the image build.
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
       - env: { BUILD_NUMBER: '${{ github.run_number }}' }
         run: just publish "$BUILD_NUMBER"
 
@@ -190,5 +192,6 @@ jobs:
         env: { ACTOR: '${{ github.actor }}', TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
         run: helm registry login ghcr.io --username "$ACTOR" --password-stdin <<< "$TOKEN"
 
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
       - env: { TAG: '${{ github.ref_name }}' }
         run: just release "$TAG"

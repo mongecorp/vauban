@@ -133,6 +133,7 @@ airgap-test:
 
 release-test:
     ./tests/release/tag.sh
+    ./tests/release/images.sh
     CRANE_IMAGE={{ CRANE_IMAGE }} ./tests/release/run.sh
 
 # The durable store's suite against one S3 implementation: rustfs, ceph, or external (VAUBAN_TEST_S3_*).
@@ -257,29 +258,38 @@ prune-candidates days="14":
       echo "→ $package: pruned ${#expired[@]}"
     done
 
-# Main's build: the candidate checked for this exact tree, under its commit.
-publish build_number: candidates
+# Main's and a version's images, built from this tree with a cache only main and tags write.
+release-images tag:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for image in vauban:. vauban-web:web; do
+      name="${image%%:*}"
+      cache="type=gha,scope=$name"
+      docker buildx build --push --tag "{{ REGISTRY }}/$name:{{ tag }}" --build-context contract=contract/ts \
+        --cache-from "$cache" --cache-to "$cache,mode=max" "${image#*:}"
+    done
+
+# Main's build, under its commit.
+publish build_number:
     #!/usr/bin/env bash
     set -euo pipefail
     version="$(helm show chart deploy/chart/vauban | sed -n 's/^version: //p')"
     {{ just_executable() }} promote "sha-$(git rev-parse --short=12 HEAD)" "$version-main.{{ build_number }}"
 
-# A version tag's release: the same candidate, under its version.
-release tag: (version-tag tag) candidates
+# A version tag's release, under its version.
+release tag: (version-tag tag)
     {{ just_executable() }} promote "{{ tag }}" "{{ trim_start_match(tag, "v") }}"
 
 # Refuses any name but a version tag, before a release puts it in a command.
 version-tag tag:
     @[[ {{ quote(tag) }} =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "not a version tag: "{{ quote(tag) }} >&2; exit 1; }
 
-# Re-tags this tree's candidate, then pushes the chart, each signed and verified offline before the next.
-promote tag chart_version: release-test
+# Builds this tree's images, then pushes the chart, each signed and verified offline before the next.
+promote tag chart_version: release-test (release-images tag) (web-check REGISTRY + "/vauban-web:" + tag)
     #!/usr/bin/env bash
     set -euo pipefail
-    tree="tree-$(git rev-parse --short=12 'HEAD^{tree}')"
     for name in vauban vauban-web; do
       image="{{ REGISTRY }}/$name:{{ tag }}"
-      docker buildx imagetools create --tag "$image" "{{ REGISTRY }}/$name-ci:$tree"
       {{ just_executable() }} sign "$image"
       {{ just_executable() }} attest-provenance "$image"
       {{ just_executable() }} release-verify "$image"
