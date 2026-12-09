@@ -207,21 +207,24 @@ async fn the_app_still_replaces_and_reads_findings_after_a_rebuild() {
 }
 
 #[tokio::test]
-async fn the_projection_keeps_its_index_names_after_a_rebuild() {
+async fn the_projection_keeps_its_indexes_after_a_rebuild() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
     let (_, corpus) = holding(&unique("pkg"));
+    let indexes = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT indexdef FROM pg_indexes WHERE tablename = 'finding' ORDER BY indexname",
+        )
+        .fetch_all(&app)
+        .await
+        .expect("the catalogue is readable")
+    };
+    let before = indexes().await;
     requested(&migration).await;
 
     rebuilt(&app, &migration, &corpus).await;
 
-    let indexes: Vec<String> = sqlx::query_scalar(
-        "SELECT indexname::text FROM pg_indexes WHERE tablename = 'finding' ORDER BY indexname",
-    )
-    .fetch_all(&app)
-    .await
-    .expect("the catalogue is readable");
-    assert_eq!(indexes, vec!["finding_advisory", "finding_pkey"]);
+    assert_eq!(indexes().await, before);
 }
 
 /// Composition's record of one artefact, read by matching at ingest.
@@ -322,4 +325,25 @@ async fn an_artefact_matched_at_ingest_during_a_rebuild_keeps_its_finding() {
     corpus.ingested().await;
 
     assert_eq!(findings_of(&app, &artefact).await, vec!["GHSA-1"]);
+}
+
+#[tokio::test]
+async fn a_rebuilt_finding_keeps_a_path_holding_a_comma_and_a_quote() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let (artefact, mut corpus) = holding(&package);
+    corpus.0[0].occurrence.path = r#"/app/a "quoted", odd/package.json"#.to_owned();
+    kept_affecting(&app, "GHSA-1", &package).await;
+    requested(&migration).await;
+
+    rebuilt(&app, &migration, &corpus).await;
+
+    let paths: Vec<String> =
+        sqlx::query_scalar("SELECT path FROM finding WHERE artefact_digest = $1")
+            .bind(&artefact)
+            .fetch_all(&app)
+            .await
+            .expect("findings are readable");
+    assert_eq!(paths, vec![r#"/app/a "quoted", odd/package.json"#]);
 }
