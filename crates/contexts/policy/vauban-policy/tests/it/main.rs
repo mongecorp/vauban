@@ -9,5 +9,7 @@ mod pull_enforcement;
 mod repository_policy;
 mod verdict_cache;
 mod verdict_keys;
+mod waivable_repositories;
 mod waiver_register;
+mod waiver_standing;
 mod waivers;

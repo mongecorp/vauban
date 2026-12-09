@@ -2,7 +2,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_policy::application::port::{Denials, VerdictCache};
-use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
+use vauban_policy::domain::{Denial, Judged, Severity, UnevaluableReason, Verdict, VerdictKey};
 use vauban_policy::infrastructure::postgres::{PostgresDenials, PostgresVerdictCache};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -69,7 +69,7 @@ async fn finds_a_non_compliant_verdict_with_its_denial() {
     let cache = PostgresVerdictCache::new(pool);
     let verdict = Verdict::NonCompliant {
         key: key.clone(),
-        denial: denial(),
+        denial: Box::new(denial()),
     };
     cache.keep(&verdict).await.unwrap();
     assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
@@ -153,7 +153,7 @@ async fn keeping_a_verdict_again_changes_nothing() {
     let cache = PostgresVerdictCache::new(pool);
     let verdict = Verdict::NonCompliant {
         key: key.clone(),
-        denial: denial(),
+        denial: Box::new(denial()),
     };
     cache.keep(&verdict).await.unwrap();
     cache.keep(&verdict).await.unwrap();
@@ -279,12 +279,12 @@ async fn a_denial_keeps_the_finding_behind_it() {
     let cache = PostgresVerdictCache::new(pool);
     let verdict = Verdict::NonCompliant {
         key: key.clone(),
-        denial: Denial {
+        denial: Box::new(Denial {
             advisory: Some("CVE-2026-1234".to_owned()),
             component: Some("pkg:deb/debian/openssl@3.0.1".to_owned()),
             path: Some("/var/lib/dpkg/status".to_owned()),
             ..denial()
-        },
+        }),
     };
     cache.keep(&verdict).await.unwrap();
     assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
@@ -297,10 +297,32 @@ async fn a_denial_keeps_the_authority_it_was_made_under() {
     let cache = PostgresVerdictCache::new(pool);
     let verdict = Verdict::NonCompliant {
         key: key.clone(),
-        denial: Denial {
+        denial: Box::new(Denial {
             authority: Some(Uuid::now_v7()),
             ..denial()
-        },
+        }),
+    };
+    cache.keep(&verdict).await.unwrap();
+    assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+}
+
+#[tokio::test]
+async fn a_denial_keeps_what_it_was_judged_on_and_the_fix_of_its_finding() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let verdict = Verdict::NonCompliant {
+        key: key.clone(),
+        denial: Box::new(Denial {
+            judged: Some(Judged {
+                repository: key.repository.clone(),
+                artefact: key.artefact_digest.clone(),
+                advisory_set: key.advisory_set_version,
+            }),
+            severity: Some(Severity::High),
+            fixed_version: Some("3.0.2".to_owned()),
+            ..denial()
+        }),
     };
     cache.keep(&verdict).await.unwrap();
     assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
@@ -314,7 +336,7 @@ async fn a_kept_denial_is_found_under_its_reference() {
     PostgresVerdictCache::new(pool.clone())
         .keep(&Verdict::NonCompliant {
             key,
-            denial: denial.clone(),
+            denial: Box::new(denial.clone()),
         })
         .await
         .unwrap();

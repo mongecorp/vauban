@@ -7,8 +7,10 @@ mod verdict;
 mod waiver;
 
 pub use artefact_facts::{ArtefactFacts, Finding, Provenance};
-pub use denial::{Denial, DenialRef};
+pub use denial::{Denial, DenialRef, Judged};
 pub use policy::{AuthoredRule, InvalidPolicy, Policy};
 pub use rule::{Rule, Severity};
 pub use verdict::{UnevaluableReason, Verdict, VerdictKey};
-pub use waiver::{InvalidWaiver, Waiver, WaiverRequest, WaiverScope};
+pub use waiver::{
+    InvalidWaiver, RegisteredWaiver, Waiver, WaiverEnd, WaiverRequest, WaiverScope, WaiverStanding,
+};
