@@ -28,7 +28,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["read"];
+        get: operations["read_denial"];
         put?: never;
         post?: never;
         delete?: never;
@@ -62,7 +62,7 @@ export interface paths {
             cookie?: never;
         };
         /** The invitations not yet accepted; only an install administrator may see them. */
-        get: operations["list"];
+        get: operations["list_invitations"];
         put?: never;
         /** Invites a person; only an install administrator may. The secret is shown this once. */
         post: operations["invite"];
@@ -146,6 +146,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/principals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The install's principals, a page at a time; only an install administrator may list them. */
+        get: operations["list_principals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/principals/{name}/second-factors": {
         parameters: {
             query?: never;
@@ -174,7 +191,7 @@ export interface paths {
             cookie?: never;
         };
         /** Whether the install requires a second factor of every local principal. */
-        get: operations["read"];
+        get: operations["read_second_factor_policy"];
         /** Requires a second factor of every local principal, or leaves it to each; audited. */
         put: operations["change"];
         post?: never;
@@ -192,7 +209,7 @@ export interface paths {
             cookie?: never;
         };
         /** The caller's second factors. */
-        get: operations["list"];
+        get: operations["list_second_factors"];
         put?: never;
         post?: never;
         delete?: never;
@@ -254,7 +271,7 @@ export interface paths {
          * Begins enrolling a passkey: the options for the browser, kept for this session alone for five
          *     minutes.
          */
-        post: operations["begin_passkey"];
+        post: operations["begin_passkey_second_factor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -271,7 +288,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Enrols the passkey that answers this session's registration in flight. */
-        post: operations["finish_passkey"];
+        post: operations["finish_passkey_second_factor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -339,7 +356,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Begins enrolling a TOTP factor: its secret, shown this once, awaiting a first code. */
-        post: operations["begin_totp"];
+        post: operations["begin_totp_second_factor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -373,7 +390,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Enrols the awaiting TOTP factor with a code its authenticator shows. */
-        post: operations["confirm_totp"];
+        post: operations["confirm_totp_second_factor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -458,7 +475,7 @@ export interface paths {
             cookie?: never;
         };
         /** The session the cookie refers to. */
-        get: operations["read"];
+        get: operations["read_session"];
         put?: never;
         /** Signs in, and sets the session cookie. */
         post: operations["sign_in"];
@@ -482,7 +499,7 @@ export interface paths {
          * Begins registering a passkey for the principal the pending session waits for: the options for
          *     `navigator.credentials.create`, and where to answer.
          */
-        post: operations["begin_passkey"];
+        post: operations["begin_passkey_enrolment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -502,7 +519,7 @@ export interface paths {
          * Enrols the passkey that answers the pending session's registration, which completes the
          *     session; the cookie is set anew.
          */
-        post: operations["finish_passkey"];
+        post: operations["finish_passkey_enrolment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -522,7 +539,7 @@ export interface paths {
          * Begins enrolling a TOTP factor for the principal the pending session waits for: its secret,
          *     shown this once, awaiting a first code.
          */
-        post: operations["begin_totp"];
+        post: operations["begin_totp_enrolment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -542,7 +559,7 @@ export interface paths {
          * Enrols the awaiting TOTP factor with a code its authenticator shows, which completes the
          *     pending session; the cookie is set anew.
          */
-        post: operations["confirm_totp"];
+        post: operations["confirm_totp_enrolment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -699,7 +716,7 @@ export interface paths {
             cookie?: never;
         };
         /** Whether sign-up is open, and the requests waiting; only an install administrator may see them. */
-        get: operations["list"];
+        get: operations["list_sign_up_requests"];
         put?: never;
         /** Files a request for an administrator to review. A name already taken is answered alike. */
         post: operations["request"];
@@ -751,7 +768,7 @@ export interface paths {
             cookie?: never;
         };
         /** The caller's own tokens, revoked ones included. */
-        get: operations["list"];
+        get: operations["list_tokens"];
         put?: never;
         /** Mints a personal token; its secret is in this answer and nowhere else, ever. */
         post: operations["mint"];
@@ -772,7 +789,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** Revokes one of the caller's live tokens; it stays listed, as revoked. */
-        delete: operations["revoke"];
+        delete: operations["revoke_token"];
         options?: never;
         head?: never;
         patch?: never;
@@ -824,7 +841,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** Revokes a waiver in force, audited; it stays registered as revoked. */
-        delete: operations["revoke"];
+        delete: operations["revoke_waiver"];
         options?: never;
         head?: never;
         patch?: never;
@@ -861,6 +878,16 @@ export interface components {
             /** @example /api/session */
             href: string;
             /** @example DELETE */
+            method: string;
+        };
+        /**
+         * @description A transition to any one of a kind of resource: its `href` is an RFC 6570 URI template the
+         *     client expands, and nothing else.
+         */
+        AffordanceTemplate: {
+            /** @example /api/denials/{reference} */
+            href: string;
+            /** @example GET */
             method: string;
         };
         /**
@@ -902,6 +929,7 @@ export interface components {
         };
         DenialLinks: {
             self: components["schemas"]["Affordance"];
+            waive?: components["schemas"]["WaiveAffordance"] | null;
         };
         /**
          * @description Whether the refusal still stands, or the artefact's verdict has since changed.
@@ -1002,7 +1030,12 @@ export interface components {
         };
         /** @description One entry per resource this install serves; absent where it serves none. */
         HomeAffordances: {
+            denial?: components["schemas"]["AffordanceTemplate"] | null;
+            invitations?: components["schemas"]["Affordance"] | null;
             outboundDestinations?: components["schemas"]["Affordance"] | null;
+            secondFactorPolicy?: components["schemas"]["Affordance"] | null;
+            serviceAccounts?: components["schemas"]["Affordance"] | null;
+            signUpRequests?: components["schemas"]["Affordance"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
         };
         /** @description A pending invitation, never with its secret. */
@@ -1144,6 +1177,24 @@ export interface components {
             path: string;
             /** @description The repositories holding the artefact that the caller may read. */
             repositories: components["schemas"]["HoldingView"][];
+        };
+        PrincipalAffordances: {
+            resetFactors?: components["schemas"]["Affordance"] | null;
+        };
+        PrincipalView: {
+            affordances: components["schemas"]["PrincipalAffordances"];
+            /**
+             * @description `person` or `service`.
+             * @example person
+             */
+            kind: string;
+            /** @example jordan */
+            name: string;
+        };
+        /** @description A page of the install's principals, by name, and how to read the next. */
+        PrincipalsView: {
+            next?: components["schemas"]["Affordance"] | null;
+            principals: components["schemas"]["PrincipalView"][];
         };
         /** @description An RFC 9457 problem: a stable `type`, and a `detail` a person can read. */
         Problem: {
@@ -1410,6 +1461,21 @@ export interface components {
             /** @example abcd-efgh-ijkm-npqr */
             code: string;
         };
+        /** @description `POST` a waiver, prefilled with the finding the refusal names; the caller adds why and until when. */
+        WaiveAffordance: {
+            /** @example /api/waivers */
+            href: string;
+            /** @example POST */
+            method: string;
+            prefill: components["schemas"]["WaiverPrefill"];
+        };
+        WaiverPrefill: {
+            /** @example CVE-2026-1234 */
+            advisory: string;
+            /** @example team-a/api */
+            repository: string;
+            scope: components["schemas"]["ScopeView"];
+        };
         /** @description A registered waiver. */
         WaiverView: {
             /** @example CVE-2026-1234 */
@@ -1478,7 +1544,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    read_denial: {
         parameters: {
             query?: never;
             header?: never;
@@ -1605,7 +1671,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_invitations: {
         parameters: {
             query?: never;
             header?: never;
@@ -1855,6 +1921,56 @@ export interface operations {
             };
         };
     };
+    list_principals: {
+        parameters: {
+            query?: {
+                /** @description The page to answer, as a previous answer's `next` names it. */
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of principals, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrincipalsView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Principals cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     reset: {
         parameters: {
             query?: never;
@@ -1903,7 +2019,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    read_second_factor_policy: {
         parameters: {
             query?: never;
             header?: never;
@@ -1981,7 +2097,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_second_factors: {
         parameters: {
             query?: never;
             header?: never;
@@ -2126,7 +2242,7 @@ export interface operations {
             };
         };
     };
-    begin_passkey: {
+    begin_passkey_second_factor: {
         parameters: {
             query?: never;
             header?: never;
@@ -2189,7 +2305,7 @@ export interface operations {
             };
         };
     };
-    finish_passkey: {
+    finish_passkey_second_factor: {
         parameters: {
             query?: never;
             header?: never;
@@ -2464,7 +2580,7 @@ export interface operations {
             };
         };
     };
-    begin_totp: {
+    begin_totp_second_factor: {
         parameters: {
             query?: never;
             header?: never;
@@ -2600,7 +2716,7 @@ export interface operations {
             };
         };
     };
-    confirm_totp: {
+    confirm_totp_second_factor: {
         parameters: {
             query?: never;
             header?: never;
@@ -2972,7 +3088,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    read_session: {
         parameters: {
             query?: never;
             header?: never;
@@ -3105,7 +3221,7 @@ export interface operations {
             };
         };
     };
-    begin_passkey: {
+    begin_passkey_enrolment: {
         parameters: {
             query?: never;
             header?: never;
@@ -3152,7 +3268,7 @@ export interface operations {
             };
         };
     };
-    finish_passkey: {
+    finish_passkey_enrolment: {
         parameters: {
             query?: never;
             header?: never;
@@ -3243,7 +3359,7 @@ export interface operations {
             };
         };
     };
-    begin_totp: {
+    begin_totp_enrolment: {
         parameters: {
             query?: never;
             header?: never;
@@ -3290,7 +3406,7 @@ export interface operations {
             };
         };
     };
-    confirm_totp: {
+    confirm_totp_enrolment: {
         parameters: {
             query?: never;
             header?: never;
@@ -3728,7 +3844,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_sign_up_requests: {
         parameters: {
             query?: never;
             header?: never;
@@ -3922,7 +4038,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_tokens: {
         parameters: {
             query?: never;
             header?: never;
@@ -4011,7 +4127,7 @@ export interface operations {
             };
         };
     };
-    revoke: {
+    revoke_token: {
         parameters: {
             query?: never;
             header?: never;
@@ -4154,7 +4270,7 @@ export interface operations {
             };
         };
     };
-    revoke: {
+    revoke_waiver: {
         parameters: {
             query?: never;
             header?: never;

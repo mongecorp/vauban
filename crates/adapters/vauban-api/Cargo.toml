@@ -19,6 +19,7 @@ thiserror.workspace = true
 utoipa = { version = "6.0.0", features = ["axum_extras", "uuid"] }
 utoipa-axum = "0.3.0"
 vauban-identity-contract.workspace = true
+vauban-openapi.workspace = true
 vauban-same-origin.workspace = true
 vauban-telemetry.workspace = true
 

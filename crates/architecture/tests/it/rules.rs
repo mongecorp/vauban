@@ -48,6 +48,10 @@ struct SourceFile {
     references: Vec<(usize, String)>,
     /// The lines that match on an `Action` or compare one.
     action_inspections: Vec<usize>,
+    /// The lines where a sqlx query macro holds an outer join.
+    outer_joins: Vec<usize>,
+    /// The lines that merge one API document into another.
+    document_merges: Vec<usize>,
 }
 
 fn workspace_root() -> PathBuf {
@@ -179,6 +183,8 @@ fn sources() -> Vec<SourceFile> {
 
         let references = references(&parsed);
         let action_inspections = action_inspections(&parsed);
+        let outer_joins = outer_joins(&parsed);
+        let document_merges = document_merges(&parsed);
 
         files.push(SourceFile {
             layer: layer_of(&path, &crate_dir, &krate),
@@ -187,6 +193,8 @@ fn sources() -> Vec<SourceFile> {
             krate,
             references,
             action_inspections,
+            outer_joins,
+            document_merges,
         });
     }
 
@@ -512,6 +520,95 @@ fn naming_the_action_asked_about_is_no_inspection() {
     );
 }
 
+/// Where a sqlx query macro holds a LEFT, RIGHT or FULL join.
+fn outer_joins(parsed: &syn::File) -> Vec<usize> {
+    let mut joins = OuterJoins::default();
+    joins.visit_file(parsed);
+    joins.lines
+}
+
+#[derive(Default)]
+struct OuterJoins {
+    lines: Vec<usize>,
+}
+
+fn is_sqlx_query(mac: &syn::Macro) -> bool {
+    mac.path
+        .segments
+        .last()
+        .is_some_and(|segment| segment.ident.to_string().starts_with("query"))
+}
+
+fn holds_an_outer_join(sql: &str) -> bool {
+    let words: Vec<String> = sql
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|word| !word.is_empty())
+        .map(str::to_ascii_uppercase)
+        .collect();
+    words.windows(2).enumerate().any(|(at, pair)| {
+        let is_outer = matches!(pair[0].as_str(), "LEFT" | "RIGHT" | "FULL");
+        let joins = pair[1] == "JOIN"
+            || (pair[1] == "OUTER" && words.get(at + 2).is_some_and(|word| word == "JOIN"));
+        is_outer && joins
+    })
+}
+
+impl<'ast> Visit<'ast> for OuterJoins {
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        if is_sqlx_query(mac) && holds_an_outer_join(&mac.tokens.to_string()) {
+            self.lines.push(mac.path.span().start().line);
+        }
+        visit::visit_macro(self, mac);
+    }
+}
+
+#[test]
+fn no_sqlx_query_outer_joins() {
+    let files = sources();
+    let mut violations = Vec::new();
+
+    for file in &files {
+        for line in &file.outer_joins {
+            violations.push(format!(
+                "{}:{} joins outward in a sqlx query — use inner joins, and a second query for the optional rows",
+                file.path.display(),
+                line
+            ));
+        }
+    }
+
+    report(violations);
+}
+
+fn joined_outward(source: &str) -> Vec<usize> {
+    outer_joins(&syn::parse_file(source).expect("parsable source"))
+}
+
+#[test]
+fn a_left_join_in_a_query_macro_is_an_outer_join() {
+    assert_eq!(
+        joined_outward("fn f() {\n sqlx::query!(\"SELECT 1 FROM a LEFT JOIN b ON true\"); }"),
+        [2]
+    );
+}
+
+#[test]
+fn a_full_outer_join_in_a_raw_query_string_is_an_outer_join() {
+    assert_eq!(
+        joined_outward(
+            "fn f() {\n sqlx::query_as!(Row, r#\"SELECT 1 FROM a\n FULL OUTER JOIN b ON true\"#); }"
+        ),
+        [2]
+    );
+}
+
+#[test]
+fn an_inner_join_is_no_outer_join() {
+    assert!(
+        joined_outward("fn f() { sqlx::query!(\"SELECT 1 FROM a JOIN b ON true\"); }").is_empty()
+    );
+}
+
 fn referenced_paths(source: &str) -> Vec<String> {
     let parsed = syn::parse_file(source).expect("parsable source");
     references(&parsed)
@@ -666,4 +763,70 @@ fn integration_tests_outside_one_binary(root: &Path) -> Vec<String> {
 #[test]
 fn integration_tests_link_one_binary_per_crate() {
     report(integration_tests_outside_one_binary(&workspace_root()));
+}
+
+/// Where a file merges an API document: `.merge(…openapi())`, as a router's `.merge(…)` never is.
+fn document_merges(parsed: &syn::File) -> Vec<usize> {
+    let mut merges = DocumentMerges::default();
+    merges.visit_file(parsed);
+    merges.lines
+}
+
+#[derive(Default)]
+struct DocumentMerges {
+    lines: Vec<usize>,
+}
+
+impl<'ast> Visit<'ast> for DocumentMerges {
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        let is_document = matches!(
+            call.args.first(),
+            Some(syn::Expr::Call(syn::ExprCall { func, .. }))
+                if matches!(func.as_ref(), syn::Expr::Path(path)
+                    if path.path.segments.last().is_some_and(|last| last.ident == "openapi"))
+        );
+        if call.method == "merge" && is_document {
+            self.lines.push(call.method.span().start().line);
+        }
+        visit::visit_expr_method_call(self, call);
+    }
+}
+
+#[test]
+fn only_vauban_openapi_folds_api_documents() {
+    let files = sources();
+    let mut violations = Vec::new();
+
+    for file in files.iter().filter(|f| f.krate != "vauban_openapi") {
+        for line in &file.document_merges {
+            violations.push(format!(
+                "{}:{} merges an API document — fold it with `vauban_openapi::fold`, which refuses a \
+                 schema name defined twice differently",
+                file.path.display(),
+                line
+            ));
+        }
+    }
+
+    report(violations);
+}
+
+fn merges_in(source: &str) -> Vec<usize> {
+    document_merges(&syn::parse_file(source).expect("parsable source"))
+}
+
+#[test]
+fn merging_a_context_s_document_is_a_fold() {
+    assert_eq!(
+        merges_in("fn f() { contexts.merge(policy_http::openapi()); }"),
+        vec![1]
+    );
+}
+
+#[test]
+fn merging_a_router_is_no_fold() {
+    assert_eq!(
+        merges_in("fn f() { app.merge(session::router(api)); }"),
+        Vec::<usize>::new()
+    );
 }

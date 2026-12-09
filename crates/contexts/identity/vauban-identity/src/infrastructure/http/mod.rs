@@ -5,6 +5,7 @@ mod cookie;
 mod enrolment;
 mod invitations;
 mod passkey_sign_in;
+mod principals;
 mod provider_sign_in;
 mod recovery_code;
 mod registry_token;
@@ -27,13 +28,16 @@ use vauban_identity_contract::{Audit, Authorisation, Reach};
 
 pub use client_address::{InvalidTrustedProxy, TrustedProxies};
 pub use invitations::{
-    AcceptInvitation, InvitationView, InvitationsView, Invite, IssuedInvitationView,
+    AcceptInvitation, INVITATIONS, InvitationView, InvitationsView, Invite, IssuedInvitationView,
     WeakPasswordProblem,
 };
 pub use passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
+pub use principals::{PrincipalAffordances, PrincipalView, PrincipalsView};
 pub use provider_sign_in::CALLBACK as PROVIDER_SIGN_IN_CALLBACK;
 pub use recovery_code::TypedRecoveryCode;
-pub use second_factor_policy::{ChangeSecondFactorPolicy, SecondFactorPolicyView};
+pub use second_factor_policy::{
+    ChangeSecondFactorPolicy, PATH as SECOND_FACTOR_POLICY, SecondFactorPolicyView,
+};
 pub use second_factors::{
     ChangeRefusedView, EnrolledPasskeyView, FactorNameBody, IssuedRecoveryCodesView,
     PasskeyCredential, PasskeyRegistrationView, PasskeyView, ProofAffordances, ProofRequiredView,
@@ -47,16 +51,20 @@ pub use session::{
 };
 pub use session_caller::SessionCaller;
 pub use session_proof::SessionProofBody;
-pub use sign_up::{RequestSignUp, SignUpRequestView, SignUpRequestsView, SwitchSignUp};
+pub use sign_up::{
+    REQUESTS as SIGN_UP_REQUESTS, RequestSignUp, SignUpRequestView, SignUpRequestsView,
+    SwitchSignUp,
+};
 pub use tokens::{
     CreateServiceAccount, MintToken, MintedTokenView, PersonalTokensView, ReachableView,
-    ScopeAction, ScopeEntry, ServiceAccountView, ServiceAccountsView, TokenView, TokensView,
+    SERVICE_ACCOUNTS, ScopeAction, ScopeEntry, ServiceAccountView, ServiceAccountsView, TokenView,
+    TokensView,
 };
 
 use crate::application::{
     BreachedPasswords, IdentityProvider, IdentityStoreError, Invitations, NoSecondFactors,
-    PasskeyCeremonies, Passkeys, Passwords, PendingSessions, Principals, ProviderPrincipals,
-    ProviderSignIns, RecoveryCodes, RepositoryDirectory, SecondFactorPolicy,
+    PasskeyCeremonies, Passkeys, Passwords, PendingSessions, PrincipalDirectory, Principals,
+    ProviderPrincipals, ProviderSignIns, RecoveryCodes, RepositoryDirectory, SecondFactorPolicy,
     SecondFactorPolicySwitch, SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps,
     Tokens, TotpFactors,
 };
@@ -390,6 +398,38 @@ impl<S, P, X, Z, A> SecondFactorResetApi<S, P, X, Z, A> {
             audit,
         }
     }
+}
+
+/// What listing the install's principals needs: where sessions are held and how long they live,
+/// where principals are read from, and who administers the install.
+pub struct PrincipalsApi<S, D, Z> {
+    sessions: S,
+    lifetime: SessionLifetime,
+    directory: D,
+    authorisation: Z,
+}
+
+impl<S, D, Z> PrincipalsApi<S, D, Z> {
+    pub fn new(sessions: S, lifetime: SessionLifetime, directory: D, authorisation: Z) -> Self {
+        Self {
+            sessions,
+            lifetime,
+            directory,
+            authorisation,
+        }
+    }
+}
+
+/// The route the install's principals are listed by.
+pub fn principals_router<S, D, Z>(api: PrincipalsApi<S, D, Z>) -> Router
+where
+    S: Sessions + 'static,
+    D: PrincipalDirectory + 'static,
+    Z: Authorisation + 'static,
+{
+    Router::new()
+        .route(principals::PATH, get(principals::list::<S, D, Z>))
+        .with_state(Arc::new(api))
 }
 
 /// The route an administrator resets a principal's second factors by.
@@ -1218,6 +1258,7 @@ where
         second_factors::challenge_passkey_proof,
         second_factors::prove_with_passkey,
         session_proof::prove,
+        principals::list,
         second_factor_reset::reset,
         second_factor_policy::read,
         second_factor_policy::change,
@@ -1244,6 +1285,7 @@ where
         (name = "second-factors", description = "The second factors a principal signs in with after its password."),
         (name = "tokens", description = "What registry clients sign in with, and the service accounts that hold them."),
         (name = "invitations", description = "Joining by an administrator's invitation."),
+        (name = "principals", description = "The install's principals, for an administrator to act on."),
         (name = "sign-up", description = "Joining by a request an administrator approves.")
     )
 )]
