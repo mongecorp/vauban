@@ -3,10 +3,13 @@
 mod blobs;
 mod error;
 mod manifests;
+mod promotions;
 mod referrers;
 mod remote;
 mod route;
 mod tags;
+
+pub use promotions::{Promotions, openapi, promotions_router};
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -25,8 +28,9 @@ use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
 
 use self::error::OciError;
 use self::route::Endpoint;
-use vauban_identity_contract::{Action, PrincipalId};
+use vauban_identity_contract::{Action, Caller, PrincipalId};
 
+use crate::application::PulledManifests;
 use crate::application::port::{
     Access, Asking, AuditTrail, Manifests, Repositories, RepositoriesError, RepositoryAccess,
 };
@@ -56,12 +60,16 @@ pub(super) struct Who {
 }
 
 impl Who {
-    /// The principal acting; only a request that was decided as someone has one.
-    fn principal(&self) -> PrincipalId {
+    /// The caller acting; only a request that was decided as someone is one.
+    fn caller(&self) -> Caller {
         match &self.asking {
-            Asking::As(caller) => caller.principal(),
-            Asking::Nobody | Asking::Undecidable => PrincipalId::ANONYMOUS,
+            Asking::As(caller) => caller.clone(),
+            Asking::Nobody | Asking::Undecidable => Caller::anonymous(),
         }
+    }
+
+    fn principal(&self) -> PrincipalId {
+        self.caller().principal()
     }
 
     fn challenge(&self, repository: &Repository, is_read: bool) -> OciError {
@@ -111,6 +119,25 @@ pub struct Oci<R, M, S, T, G, E = Unenforced> {
     trail: T,
     access: G,
     enforcement: E,
+    pulled: Arc<PulledManifests>,
+    /// Where people reach Vauban, under which a refusal's denial has its page.
+    public_url: Option<String>,
+}
+
+impl<R, M, S, T, G, E> Oci<R, M, S, T, G, E> {
+    /// The same protocol, printing each refusal's address under `public_url`.
+    pub fn addressing_denials_at(self, public_url: &str) -> Self {
+        Self {
+            public_url: Some(public_url.trim_end_matches('/').to_owned()),
+            ..self
+        }
+    }
+
+    /// The page of the denial under `reference`, where people reach Vauban.
+    fn denial_address(&self, reference: &str) -> Option<String> {
+        let public_url = self.public_url.as_ref()?;
+        Some(format!("{public_url}/supply/denials/{reference}"))
+    }
 }
 
 impl<R, M, S, T, G> Oci<R, M, S, T, G> {
@@ -130,7 +157,14 @@ impl<R, M, S, T, G> Oci<R, M, S, T, G> {
             trail,
             access,
             enforcement: Unenforced,
+            pulled: Arc::default(),
+            public_url: None,
         }
+    }
+
+    /// The same protocol, holding what it serves in `pulled` until a flush writes it.
+    pub fn recording_pulls_in(self, pulled: Arc<PulledManifests>) -> Self {
+        Self { pulled, ..self }
     }
 
     /// The same protocol, asking `enforcement` about pulls from repositories that enforce policy.
@@ -143,6 +177,8 @@ impl<R, M, S, T, G> Oci<R, M, S, T, G> {
             trail: self.trail,
             access: self.access,
             enforcement,
+            pulled: self.pulled,
+            public_url: self.public_url,
         }
     }
 }

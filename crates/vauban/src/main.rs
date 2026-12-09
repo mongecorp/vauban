@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use tokio::signal::unix::{SignalKind, signal};
-use vauban_api::{Affordance, ApiHome, HomeAffordances};
+use vauban_api::{Affordance, AffordanceTemplate, ApiHome, HomeAffordances};
 use vauban_composition::contract::{COMPONENTS_EXTRACTED, COMPOSITION_RECORDED};
 use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
 use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
@@ -29,27 +29,29 @@ use vauban_identity::application::{
 use vauban_identity::domain::{
     PasskeyRelyingParty, Password, PrincipalName, RegistryHost, SessionLifetime, TotpKeyring,
 };
-use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
+use vauban_identity::infrastructure::audit::{
+    AuditPartitions, PostgresAudit, PostgresAuditRecords,
+};
 use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::http::{
-    self as session, EnrolmentApi, InvitationsApi, PROVIDER_SIGN_IN_CALLBACK, PasskeySignInApi,
-    ProviderSignInApi, RecoveryApi, RegistryTokenApi, SecondFactorPolicyApi, SecondFactorResetApi,
-    SecondFactorsApi, SessionApi, SessionCaller, SessionProofApi, SignUpApi, TokensApi,
-    TrustedProxies,
+    self as session, AuditApi, EnrolmentApi, InvitationsApi, PROVIDER_SIGN_IN_CALLBACK,
+    PasskeySignInApi, PrincipalsApi, ProviderSignInApi, RecoveryApi, RegistryTokenApi,
+    SecondFactorPolicyApi, SecondFactorResetApi, SecondFactorsApi, SessionApi, SessionCaller,
+    SessionProofApi, SignUpApi, TokensApi, TrustedProxies,
 };
 use vauban_identity::infrastructure::openid_provider::OpenIdProvider;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
-    PostgresGrants, PostgresInvitations, PostgresPasskeyCeremonies, PostgresPasskeys,
-    PostgresPendingSessions, PostgresPrincipals, PostgresProviderPrincipals,
+    PostgresAuditNames, PostgresGrants, PostgresInvitations, PostgresPasskeyCeremonies,
+    PostgresPasskeys, PostgresPendingSessions, PostgresPrincipals, PostgresProviderPrincipals,
     PostgresProviderSignIns, PostgresRecoveryCodes, PostgresSecondFactorPolicy,
     PostgresSecondFactorReset, PostgresSessions, PostgresSignInThrottle, PostgresSignUps,
     PostgresTokens, PostgresTotpFactors,
 };
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
-use vauban_intel::application::{ArtefactMatching, feed_age, sync_advisories};
+use vauban_intel::application::{ArtefactMatching, feed_age, rematch_advisories, sync_advisories};
 use vauban_intel::infrastructure::components_extracted::ComponentsExtractedHandler;
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
@@ -59,7 +61,7 @@ use vauban_intel::infrastructure::postgres::{
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
 use vauban_policy::application::{
-    CurrentVerdictKeys, PullEnforcement, expiring_waivers, lapse_waivers,
+    ArtefactJudging, CurrentVerdictKeys, PullEnforcement, expiring_waivers, lapse_waivers,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, DenialsApi, WaiversApi, denials_router, waivers_router,
@@ -67,16 +69,20 @@ use vauban_policy::infrastructure::http::{
 use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
 };
-use vauban_policy::infrastructure::{AuthorisedDenialAccess, AuthorisedWaiverAccess};
+use vauban_policy::infrastructure::{
+    AuthorisedDenialAccess, AuthorisedWaiverAccess, NothingVerified,
+};
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
-use vauban_registry::application::{ReferrerAttachment, apply_retention, declare_repositories};
+use vauban_registry::application::{
+    PulledManifests, ReferrerAttachment, apply_retention, declare_repositories, keep_flushing,
+};
 use vauban_registry::contract::ARTEFACT_INGESTED;
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
-use vauban_registry::infrastructure::http::{self as oci, Oci};
+use vauban_registry::infrastructure::http::{self as oci, Oci, Promotions};
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresManifests, PostgresRepositories,
+    PostgresArtefactHoldings, PostgresManifests, PostgresPullLog, PostgresRepositories,
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
@@ -95,6 +101,11 @@ const INTEL: &str = "intel";
 /// How often `work` reads the outbox backlog it exports.
 const BACKLOG_PERIOD: Duration = Duration::from_secs(10);
 const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
+/// How often serve writes the pulls it held.
+const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
+
+#[cfg(test)]
+mod outbound;
 
 #[derive(clap::Parser)]
 #[command(name = "vauban", version)]
@@ -529,16 +540,20 @@ async fn serve(
     if registry.oci_enabled && registry.durable.database_url.is_none() {
         return Err(required(None, "DATABASE_URL").unwrap_err().into());
     }
+    let pulled = Arc::new(PulledManifests::default());
+    let mut pull_log = None;
     if registry.durable.database_url.is_some() {
         let proxies = identity.trusted_proxies.clone();
+        let public_url = identity.public_url.clone();
         let pool = registry.durable.pool().await?;
         let audit_url = registry.audit_database_url.as_deref();
         app = app.merge(lineage(pool.clone(), identity.lifetime.lifetime()));
-        let (session_routes, served) = web_session(pool, identity, audit_url).await?;
+        let (session_routes, served) = web_session(pool.clone(), identity, audit_url).await?;
         app = app.merge(session_routes);
         home.affordances = served;
         if registry.oci_enabled {
-            app = app.merge(oci_registry(registry, proxies).await?);
+            pull_log = Some(PostgresPullLog::new(pool));
+            app = app.merge(oci_registry(registry, proxies, public_url, pulled.clone()).await?);
         }
     }
     app = app.merge(vauban_api::home_router(home));
@@ -547,12 +562,26 @@ async fn serve(
     let stopping = termination();
     println!("vauban serve listening on {}", listener.local_addr()?);
 
+    let (stop_flushing, flushing_stopped) = tokio::sync::oneshot::channel::<()>();
+    let flusher = pull_log.map(|log| {
+        let pulled = pulled.clone();
+        tokio::spawn(async move {
+            let stopped = async {
+                let _ = flushing_stopped.await;
+            };
+            keep_flushing(&pulled, &log, PULL_FLUSH_PERIOD, stopped).await;
+        })
+    });
     axum::serve(
         listener,
         vauban_api::assembled(app).into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(stopping)
     .await?;
+    let _ = stop_flushing.send(());
+    if let Some(flusher) = flusher {
+        let _ = flusher.await;
+    }
 
     Ok(())
 }
@@ -693,6 +722,8 @@ async fn observed_samples(
 async fn oci_registry(
     settings: RegistrySettings,
     proxies: TrustedProxies,
+    public_url: Option<String>,
+    pulled: Arc<PulledManifests>,
 ) -> Result<Router, Box<dyn std::error::Error>> {
     let pool = settings.durable.pool().await?;
     let repositories = PostgresRepositories::new(pool.clone());
@@ -710,10 +741,14 @@ async fn oci_registry(
     let keys: SigningKeys =
         required(settings.token_signing_keys, "VAUBAN_TOKEN_SIGNING_KEYS")?.parse()?;
     let tokens = PostgresTokens::new(pool.clone());
-    let access = AuthorisedAccess::new(
-        TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
-        CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
-    );
+    let access = || {
+        AuthorisedAccess::new(
+            TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
+            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+        )
+    };
+    let promotion_access = access();
+    let access = access();
     let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
         tokens,
         PostgresSignInThrottle::new(pool.clone()),
@@ -745,21 +780,74 @@ async fn oci_registry(
         ),
         PostgresVerdictCache::new(pool.clone()),
     ));
-    let manifests = PostgresManifests::new(pool);
     let audit_url = required(settings.audit_database_url, "VAUBAN_AUDIT_DATABASE_URL")?;
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
-    let trail = AuditedTrail::new(
-        CachedAuthorisation::new(LocalAuthorisation::new(grants), DEFAULT_LIFETIME),
-        audit,
-    );
+    let trail = || {
+        AuditedTrail::new(
+            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+            audit.clone(),
+        )
+    };
+    let promotions = oci::promotions_router(Promotions {
+        repositories: PostgresRepositories::new(pool.clone()),
+        manifests: PostgresManifests::new(pool.clone()),
+        trail: trail(),
+        access: promotion_access,
+        gate: artefact_judging(pool.clone()),
+    });
+    let trail = trail();
+    let manifests = PostgresManifests::new(pool);
     let (observed, counted) = (cache.clone(), enforcement.clone());
-    Ok(oci::router(
-        Oci::new(repositories, manifests, cache, upstream, trail, access).enforcing(enforcement),
-    )
-    .merge(token_endpoint)
-    .merge(vauban_api::metrics(move || {
-        [observed.statistics().samples(), counted.samples()].concat()
-    })))
+    let oci = Oci::new(repositories, manifests, cache, upstream, trail, access)
+        .recording_pulls_in(pulled);
+    let oci = match public_url {
+        Some(public_url) => oci.addressing_denials_at(&public_url),
+        None => oci,
+    };
+    Ok(oci::router(oci.enforcing(enforcement))
+        .merge(token_endpoint)
+        .merge(promotions)
+        .merge(vauban_api::metrics(move || {
+            [observed.statistics().samples(), counted.samples()].concat()
+        })))
+}
+
+type VerdictKeys = CurrentVerdictKeys<
+    PostgresCompositionRecords,
+    PostgresAdvisorySets,
+    PostgresPolicies,
+    PostgresWaivers,
+>;
+
+type Judging = ArtefactJudging<
+    VerdictKeys,
+    PostgresVerdictCache,
+    PostgresCompositionRecords,
+    PostgresFindings,
+    PostgresAdvisorySets,
+    PostgresPolicies,
+    PostgresWaivers,
+    NothingVerified,
+>;
+
+/// An artefact judged against its repository's policy as every input stands now, verifying no
+/// signature or provenance until E2's 2.9 does.
+fn artefact_judging(pool: PgPool) -> Judging {
+    ArtefactJudging {
+        keys: CurrentVerdictKeys::new(
+            PostgresCompositionRecords::new(pool.clone()),
+            PostgresAdvisorySets::new(pool.clone()),
+            PostgresPolicies::new(pool.clone()),
+            PostgresWaivers::new(pool.clone()),
+        ),
+        cache: PostgresVerdictCache::new(pool.clone()),
+        compositions: PostgresCompositionRecords::new(pool.clone()),
+        findings: PostgresFindings::new(pool.clone()),
+        advisory_set: PostgresAdvisorySets::new(pool.clone()),
+        policies: PostgresPolicies::new(pool.clone()),
+        waivers: PostgresWaivers::new(pool.clone()),
+        provenance: NothingVerified,
+    }
 }
 
 /// Makes a declared repository's grants what its declaration says, naming whom it skipped.
@@ -850,7 +938,8 @@ async fn web_session(
         );
         return Ok((session::router(session_api), HomeAffordances::default()));
     };
-    let audit = PostgresAudit::new(PgPoolOptions::new().connect(url).await?);
+    let audit_pool = PgPoolOptions::new().connect(url).await?;
+    let audit = PostgresAudit::new(audit_pool.clone());
     let authorisation = || {
         CachedAuthorisation::new(
             LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
@@ -1019,11 +1108,32 @@ async fn web_session(
         .merge(session::enrolment_router(enrolment))
         .merge(session::recovery_router(recovery))
         .merge(session::passkey_sign_in_router(passkey_sign_in))
+        .merge(session::principals_router(PrincipalsApi::new(
+            PostgresSessions::new(pool.clone()),
+            lifetime,
+            PostgresPrincipals::new(pool.clone()),
+            authorisation(),
+        )))
         .merge(session::second_factor_reset_router(reset))
         .merge(session::second_factor_policy_router(policy))
+        .merge(session::audit_router(AuditApi::new(
+            PostgresSessions::new(pool.clone()),
+            lifetime,
+            authorisation(),
+            PostgresAuditRecords::new(audit_pool),
+            PostgresAuditNames::new(pool.clone()),
+            DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+        )))
         .merge(denials_router(DenialsApi::new(
             PostgresDenials::new(pool.clone()),
             AuthorisedDenialAccess::new(authorisation()),
+            CurrentVerdictKeys::new(
+                PostgresCompositionRecords::new(pool.clone()),
+                PostgresAdvisorySets::new(pool.clone()),
+                PostgresPolicies::new(pool.clone()),
+                PostgresWaivers::new(pool.clone()),
+            ),
+            PostgresVerdictCache::new(pool.clone()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
         .merge(waivers_router(WaiversApi::new(
@@ -1036,7 +1146,13 @@ async fn web_session(
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )));
     let served = HomeAffordances {
+        audit: Some(Affordance::get(session::AUDIT)),
+        invitations: Some(Affordance::get(session::INVITATIONS)),
+        second_factor_policy: Some(Affordance::get(session::SECOND_FACTOR_POLICY)),
+        service_accounts: Some(Affordance::get(session::SERVICE_ACCOUNTS)),
+        sign_up_requests: Some(Affordance::get(session::SIGN_UP_REQUESTS)),
         waivers: Some(Affordance::get(policy_http::WAIVERS)),
+        denial: Some(AffordanceTemplate::get(policy_http::DENIAL)),
     };
     Ok(match provider_sign_in {
         Some(api) => (routes.merge(session::provider_sign_in_router(api)), served),
@@ -1211,7 +1327,7 @@ async fn tidy_sign_in(
     Ok(())
 }
 
-/// Reseals every TOTP secret under the newest key, so an older key can leave the ring.
+/// Brings every configured advisory feed up to date, as one advisory set.
 async fn sync_advisory_feeds(
     durable: &DurableSettings,
     settings: &AdvisorySettings,
@@ -1228,7 +1344,8 @@ async fn sync_advisory_feeds(
             .into_bundle(&settings.advisory_feeds, mirror)
             .await?;
     }
-    let sets = PostgresAdvisorySets::new(durable.pool().await?);
+    let pool = durable.pool().await?;
+    let sets = PostgresAdvisorySets::new(pool.clone());
     let report = sync_advisories(
         &sets,
         &MirrorBundle::new(mirror),
@@ -1240,9 +1357,23 @@ async fn sync_advisory_feeds(
         "vauban maintain: advisory set {} current, {} records were not OSV",
         report.advisory_set, report.rejected
     );
+    let rematched = rematch_advisories(
+        &sets,
+        &PostgresCompositionRecords::new(pool.clone()),
+        &PostgresFindings::new(pool),
+    )
+    .await?;
+    for set in rematched {
+        println!(
+            "vauban maintain: advisory set {} matched, findings changed for {} artefacts",
+            set.advisory_set,
+            set.touched.len()
+        );
+    }
     Ok(())
 }
 
+/// Reseals every TOTP secret under the newest key, so an older key can leave the ring.
 async fn reseal_totp(
     durable: &DurableSettings,
     totp: &TotpSettings,
@@ -1342,10 +1473,13 @@ fn dump_openapi() -> Result<(), Box<dyn std::error::Error>> {
 
 /// What the contexts answer under `/api`, as their documents describe it.
 fn contexts_openapi() -> utoipa::openapi::OpenApi {
-    let mut contexts = session::openapi();
-    contexts.merge(composition_http::openapi());
-    contexts.merge(policy_http::openapi());
-    contexts
+    vauban_openapi::fold([
+        session::openapi(),
+        composition_http::openapi(),
+        policy_http::openapi(),
+        oci::openapi(),
+    ])
+    .expect("no two contexts define a schema differently or declare the same operation id")
 }
 
 /// Which artefacts contain a component, answered to a signed-in caller as far as it may read.

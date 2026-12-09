@@ -6,9 +6,13 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
-use vauban_policy::application::port::{DenialAccess, DenialAccessError, Denials, DenialsError};
-use vauban_policy::domain::Denial;
+use vauban_policy::application::port::{
+    DenialAccess, DenialAccessError, Denials, DenialsError, VerdictCache, VerdictCacheError,
+    VerdictKeys, VerdictKeysError,
+};
+use vauban_policy::domain::{Denial, DenialRef, Judged, Severity, Verdict, VerdictKey};
 use vauban_policy::infrastructure::http::{DenialsApi, denials_router};
+use vauban_storage::contract::Digest;
 
 const SESSION: &str = "vauban_session=a-live-session";
 
@@ -26,6 +30,64 @@ fn kept() -> Denial {
     }
 }
 
+const ARTEFACT: &str = "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e";
+
+/// A denial kept with what it was judged on: an artefact in `team/app`, at advisory set 7.
+fn judged() -> Denial {
+    Denial {
+        reference: DenialRef::from_kept("dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6".to_owned()),
+        judged: Some(Judged {
+            repository: "team/app".to_owned(),
+            artefact: ARTEFACT.to_owned(),
+            advisory_set: 7,
+        }),
+        severity: Some(Severity::Critical),
+        fixed_version: Some("3.0.2".to_owned()),
+        ..kept()
+    }
+}
+
+/// The artefact's verdict as it stands now, under advisory set `advisory_set`.
+#[derive(Clone)]
+struct Current {
+    advisory_set: i64,
+    verdict: Option<fn(VerdictKey) -> Verdict>,
+}
+
+fn unjudged() -> Current {
+    Current {
+        advisory_set: 7,
+        verdict: None,
+    }
+}
+
+impl VerdictKeys for Current {
+    async fn current(
+        &self,
+        repository: &str,
+        digest: &Digest,
+    ) -> Result<VerdictKey, VerdictKeysError> {
+        Ok(VerdictKey {
+            repository: repository.to_owned(),
+            artefact_digest: digest.to_string(),
+            artefact_facts_version: 1,
+            policy_version: 1,
+            advisory_set_version: self.advisory_set,
+            waiver_set_version: 1,
+        })
+    }
+}
+
+impl VerdictCache for Current {
+    async fn find(&self, key: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
+        Ok(self.verdict.map(|verdict| verdict(key.clone())))
+    }
+
+    async fn keep(&self, _: &Verdict) -> Result<(), VerdictCacheError> {
+        panic!("reading a denial judges nothing, so it keeps no verdict");
+    }
+}
+
 struct Kept(Denial);
 
 impl Denials for Kept {
@@ -37,7 +99,9 @@ impl Denials for Kept {
 /// Lets read whoever it is told to, and remembers who asked.
 struct Readers {
     may_read: bool,
+    may_waive: bool,
     asked_by: Mutex<Vec<PrincipalId>>,
+    asked_to_waive: Mutex<Vec<Uuid>>,
 }
 
 impl DenialAccess for &'static Readers {
@@ -47,6 +111,14 @@ impl DenialAccess for &'static Readers {
             .expect("the readers are not poisoned")
             .push(caller.principal());
         Ok(self.may_read)
+    }
+
+    async fn may_waive(&self, _: &Caller, authority: Uuid) -> Result<bool, DenialAccessError> {
+        self.asked_to_waive
+            .lock()
+            .expect("the readers are not poisoned")
+            .push(authority);
+        Ok(self.may_waive)
     }
 }
 
@@ -66,7 +138,19 @@ impl Sessions for Session {
 fn readers(may_read: bool) -> &'static Readers {
     Box::leak(Box::new(Readers {
         may_read,
+        may_waive: false,
         asked_by: Mutex::default(),
+        asked_to_waive: Mutex::default(),
+    }))
+}
+
+/// Readers who may also waive in the denial's repository.
+fn waivers() -> &'static Readers {
+    Box::leak(Box::new(Readers {
+        may_read: true,
+        may_waive: true,
+        asked_by: Mutex::default(),
+        asked_to_waive: Mutex::default(),
     }))
 }
 
@@ -77,7 +161,25 @@ async fn get(
     reference: &str,
     cookie: Option<&str>,
 ) -> (StatusCode, serde_json::Value) {
-    let router = denials_router(DenialsApi::new(Kept(denial), access, Session));
+    judged_now(denial, unjudged(), access, reference, cookie).await
+}
+
+/// The status and JSON body `GET /api/denials/{reference}` answers while the artefact's verdict is
+/// `current`.
+async fn judged_now(
+    denial: Denial,
+    current: Current,
+    access: &'static Readers,
+    reference: &str,
+    cookie: Option<&str>,
+) -> (StatusCode, serde_json::Value) {
+    let router = denials_router(DenialsApi::new(
+        Kept(denial),
+        access,
+        current.clone(),
+        current,
+        Session,
+    ));
     let mut request = Request::get(format!("/api/denials/{reference}"));
     if let Some(cookie) = cookie {
         request = request.header("cookie", cookie);
@@ -135,6 +237,167 @@ async fn a_reader_gets_the_rule_the_finding_and_who_set_the_rule() {
 }
 
 #[tokio::test]
+async fn a_reader_gets_what_the_denial_was_judged_on_the_severity_and_the_fix() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(
+        (
+            &body["repository"],
+            &body["artefact"],
+            &body["advisorySet"],
+            &body["severity"],
+            &body["fixedVersion"],
+        ),
+        (
+            &serde_json::json!("team/app"),
+            &serde_json::json!(ARTEFACT),
+            &serde_json::json!(7),
+            &serde_json::json!("critical"),
+            &serde_json::json!("3.0.2"),
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_denial_stands_while_the_artefact_s_current_verdict_is_still_it() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let current = Current {
+        advisory_set: 7,
+        verdict: Some(|key| Verdict::NonCompliant {
+            key,
+            denial: Box::new(judged()),
+        }),
+    };
+    let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body["standing"], serde_json::json!({ "state": "stands" }));
+}
+
+#[tokio::test]
+async fn a_denial_is_superseded_once_the_artefact_s_current_verdict_has_changed() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let current = Current {
+        advisory_set: 8,
+        verdict: Some(|key| Verdict::Compliant { key }),
+    };
+    let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(
+        body["standing"],
+        serde_json::json!({
+            "state": "superseded",
+            "current": { "verdict": "compliant", "advisorySet": 8 },
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_denial_superseded_by_another_refusal_links_the_one_now_in_force() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let current = Current {
+        advisory_set: 8,
+        verdict: Some(|key| Verdict::NonCompliant {
+            key,
+            denial: Box::new(kept()),
+        }),
+    };
+    let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body["standing"]["current"]["verdict"], "non-compliant");
+    assert!(
+        body["standing"]["current"]["denial"]["href"]
+            .as_str()
+            .is_some_and(|href| href.starts_with("/api/denials/dn_") && !href.ends_with(&reference))
+    );
+}
+
+#[tokio::test]
+async fn without_a_cached_verdict_for_its_artefact_a_denial_s_standing_is_unknown() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = judged_now(denial, unjudged(), readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body["standing"], serde_json::json!({ "state": "unknown" }));
+}
+
+#[tokio::test]
+async fn a_denial_kept_before_it_named_its_artefact_has_no_standing() {
+    let denial = kept();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body.get("standing"), None);
+}
+
+#[tokio::test]
+async fn offers_whoever_may_waive_a_waiver_of_the_finding_prefilled() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, waivers(), &reference, Some(SESSION)).await;
+    assert_eq!(
+        body["links"]["waive"],
+        serde_json::json!({
+            "method": "POST",
+            "href": "/api/waivers",
+            "prefill": {
+                "advisory": "CVE-2026-1234",
+                "scope": {
+                    "kind": "finding",
+                    "artefact": ARTEFACT,
+                    "component": "pkg:deb/debian/openssl@3.0.1",
+                },
+                "repository": "team/app",
+            },
+        })
+    );
+}
+
+#[tokio::test]
+async fn whether_one_may_waive_is_asked_of_the_denial_s_authority() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let access = waivers();
+    get(denial, access, &reference, Some(SESSION)).await;
+    assert_eq!(
+        *access
+            .asked_to_waive
+            .lock()
+            .expect("the readers are not poisoned"),
+        vec![Uuid::from_u128(42)]
+    );
+}
+
+#[tokio::test]
+async fn offers_no_waiver_to_whoever_may_not_waive() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body["links"].get("waive"), None);
+}
+
+#[tokio::test]
+async fn offers_no_waiver_of_a_refusal_naming_no_finding() {
+    let denial = Denial {
+        advisory: None,
+        component: None,
+        ..judged()
+    };
+    let reference = denial.reference.as_str().to_owned();
+    let access = waivers();
+    let (_, body) = get(denial, access, &reference, Some(SESSION)).await;
+    assert_eq!(
+        (
+            body["links"].get("waive"),
+            access
+                .asked_to_waive
+                .lock()
+                .expect("the readers are not poisoned")
+                .len()
+        ),
+        (None, 0)
+    );
+}
+
+#[tokio::test]
 async fn the_caller_is_who_the_session_names() {
     let denial = kept();
     let reference = denial.reference.as_str().to_owned();
@@ -175,7 +438,13 @@ impl Denials for Unreadable {
 
 #[tokio::test]
 async fn denials_that_cannot_be_read_answer_service_unavailable() {
-    let router = denials_router(DenialsApi::new(Unreadable, readers(true), Session));
+    let router = denials_router(DenialsApi::new(
+        Unreadable,
+        readers(true),
+        unjudged(),
+        unjudged(),
+        Session,
+    ));
     let response = router
         .oneshot(
             Request::get("/api/denials/dn_any")
@@ -195,5 +464,21 @@ fn the_api_document_describes_the_denial_route() {
             .paths
             .paths
             .contains_key("/api/denials/{reference}")
+    );
+}
+
+#[test]
+fn the_api_document_keeps_a_waiver_s_standing_apart_from_a_denial_s() {
+    let document = serde_json::to_value(vauban_policy::infrastructure::http::openapi())
+        .expect("the API document serialises");
+    let schemas = &document["components"]["schemas"];
+    assert_eq!(
+        (
+            schemas["StandingView"]["enum"]
+                .as_array()
+                .is_some_and(|states| states.contains(&serde_json::json!("in-force"))),
+            schemas["DenialStandingView"].is_object(),
+        ),
+        (true, true)
     );
 }

@@ -45,7 +45,7 @@ impl<K: VerdictKeys, C: VerdictCache> Enforcement for PullEnforcement<K, C> {
     async fn on_pull(&self, repository: &str, digest: &Digest) -> PullDecision {
         match self.cached_verdict(repository, digest).await {
             Some(Verdict::Compliant { .. }) => PullDecision::Serve,
-            Some(Verdict::NonCompliant { denial, .. }) => PullDecision::Refuse(refusal(denial)),
+            Some(Verdict::NonCompliant { denial, .. }) => PullDecision::Refuse(refusal(*denial)),
             Some(Verdict::Unevaluable { .. }) | None => {
                 self.unevaluated.fetch_add(1, Ordering::Relaxed);
                 PullDecision::ServeUnevaluated
@@ -54,7 +54,7 @@ impl<K: VerdictKeys, C: VerdictCache> Enforcement for PullEnforcement<K, C> {
     }
 }
 
-fn refusal(denial: Denial) -> Refusal {
+pub(super) fn refusal(denial: Denial) -> Refusal {
     Refusal {
         kind: RefusalKind::NonCompliant,
         reference: DenialReference::new(denial.reference.as_str().to_owned()),

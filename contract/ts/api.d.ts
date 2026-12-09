@@ -21,6 +21,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A page of the audit record; only an install administrator may read it. */
+        get: operations["read_audit_records"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audit/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every record the filters select, as CSV with the screen's columns and names, streamed page by
+         *     page; only an install administrator may export it.
+         */
+        get: operations["export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/denials/{reference}": {
         parameters: {
             query?: never;
@@ -28,7 +65,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["read"];
+        get: operations["read_denial"];
         put?: never;
         post?: never;
         delete?: never;
@@ -62,7 +99,7 @@ export interface paths {
             cookie?: never;
         };
         /** The invitations not yet accepted; only an install administrator may see them. */
-        get: operations["list"];
+        get: operations["list_invitations"];
         put?: never;
         /** Invites a person; only an install administrator may. The secret is shown this once. */
         post: operations["invite"];
@@ -126,6 +163,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/principals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The install's principals, a page at a time; only an install administrator may list them. */
+        get: operations["list_principals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/principals/{name}/second-factors": {
         parameters: {
             query?: never;
@@ -146,6 +200,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/promotions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["promote_artefact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/second-factor-policy": {
         parameters: {
             query?: never;
@@ -154,7 +224,7 @@ export interface paths {
             cookie?: never;
         };
         /** Whether the install requires a second factor of every local principal. */
-        get: operations["read"];
+        get: operations["read_second_factor_policy"];
         /** Requires a second factor of every local principal, or leaves it to each; audited. */
         put: operations["change"];
         post?: never;
@@ -172,7 +242,7 @@ export interface paths {
             cookie?: never;
         };
         /** The caller's second factors. */
-        get: operations["list"];
+        get: operations["list_second_factors"];
         put?: never;
         post?: never;
         delete?: never;
@@ -234,7 +304,7 @@ export interface paths {
          * Begins enrolling a passkey: the options for the browser, kept for this session alone for five
          *     minutes.
          */
-        post: operations["begin_passkey"];
+        post: operations["begin_passkey_second_factor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -251,7 +321,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Enrols the passkey that answers this session's registration in flight. */
-        post: operations["finish_passkey"];
+        post: operations["finish_passkey_second_factor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -319,7 +389,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Begins enrolling a TOTP factor: its secret, shown this once, awaiting a first code. */
-        post: operations["begin_totp"];
+        post: operations["begin_totp_second_factor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -353,7 +423,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Enrols the awaiting TOTP factor with a code its authenticator shows. */
-        post: operations["confirm_totp"];
+        post: operations["confirm_totp_second_factor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -438,7 +508,7 @@ export interface paths {
             cookie?: never;
         };
         /** The session the cookie refers to. */
-        get: operations["read"];
+        get: operations["read_session"];
         put?: never;
         /** Signs in, and sets the session cookie. */
         post: operations["sign_in"];
@@ -462,7 +532,7 @@ export interface paths {
          * Begins registering a passkey for the principal the pending session waits for: the options for
          *     `navigator.credentials.create`, and where to answer.
          */
-        post: operations["begin_passkey"];
+        post: operations["begin_passkey_enrolment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -482,7 +552,7 @@ export interface paths {
          * Enrols the passkey that answers the pending session's registration, which completes the
          *     session; the cookie is set anew.
          */
-        post: operations["finish_passkey"];
+        post: operations["finish_passkey_enrolment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -502,7 +572,7 @@ export interface paths {
          * Begins enrolling a TOTP factor for the principal the pending session waits for: its secret,
          *     shown this once, awaiting a first code.
          */
-        post: operations["begin_totp"];
+        post: operations["begin_totp_enrolment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -522,7 +592,7 @@ export interface paths {
          * Enrols the awaiting TOTP factor with a code its authenticator shows, which completes the
          *     pending session; the cookie is set anew.
          */
-        post: operations["confirm_totp"];
+        post: operations["confirm_totp_enrolment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -679,7 +749,7 @@ export interface paths {
             cookie?: never;
         };
         /** Whether sign-up is open, and the requests waiting; only an install administrator may see them. */
-        get: operations["list"];
+        get: operations["list_sign_up_requests"];
         put?: never;
         /** Files a request for an administrator to review. A name already taken is answered alike. */
         post: operations["request"];
@@ -731,7 +801,7 @@ export interface paths {
             cookie?: never;
         };
         /** The caller's own tokens, revoked ones included. */
-        get: operations["list"];
+        get: operations["list_tokens"];
         put?: never;
         /** Mints a personal token; its secret is in this answer and nowhere else, ever. */
         post: operations["mint"];
@@ -752,7 +822,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** Revokes one of the caller's live tokens; it stays listed, as revoked. */
-        delete: operations["revoke"];
+        delete: operations["revoke_token"];
         options?: never;
         head?: never;
         patch?: never;
@@ -804,7 +874,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** Revokes a waiver in force, audited; it stays registered as revoked. */
-        delete: operations["revoke"];
+        delete: operations["revoke_waiver"];
         options?: never;
         head?: never;
         patch?: never;
@@ -844,11 +914,60 @@ export interface components {
             method: string;
         };
         /**
+         * @description A transition to any one of a kind of resource: its `href` is an RFC 6570 URI template the
+         *     client expands, and nothing else.
+         */
+        AffordanceTemplate: {
+            /** @example /api/denials/{reference} */
+            href: string;
+            /** @example GET */
+            method: string;
+        };
+        /**
          * @description What this install serves under `/api`, the same for every caller: the entry to Vauban's own
          *     APIs, so a client never builds a URL.
          */
         ApiHome: {
             affordances: components["schemas"]["HomeAffordances"];
+        };
+        /** @description A page of the audit record, newest first. */
+        AuditRecordPageView: {
+            /** @description Every record these filters select, as CSV. */
+            export: components["schemas"]["Affordance"];
+            next?: components["schemas"]["Affordance"] | null;
+            records: components["schemas"]["AuditRecordView"][];
+        };
+        /** @description A reference, and the name it carries now; no name when nothing is named by it any more. */
+        AuditRecordReference: {
+            /** Format: uuid */
+            id: string;
+            name?: string | null;
+        };
+        /** @description One record: references with the names they carry now, and enumerated codes. */
+        AuditRecordView: {
+            /** @example write */
+            action: string;
+            actor: components["schemas"]["AuditRecordReference"];
+            artefact?: string | null;
+            authority: components["schemas"]["AuditRecordReference"];
+            decisionReference?: string | null;
+            delegation: components["schemas"]["AuditRecordReference"][];
+            /**
+             * @description What happened, from an enumerated set.
+             * @example manifest_deleted
+             */
+            event: string;
+            /** Format: uuid */
+            id: string;
+            /** @example permitted */
+            outcome: string;
+            principal?: components["schemas"]["AuditRecordReference"] | null;
+            /** @description RFC 3339. */
+            recordedAt: string;
+            repository?: components["schemas"]["AuditRecordReference"] | null;
+            token?: components["schemas"]["AuditRecordReference"] | null;
+            /** Format: uuid */
+            waiver?: string | null;
         };
         /** @description Why a change to the caller's second factors was refused. */
         ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
@@ -871,8 +990,33 @@ export interface components {
             /** @example ci-releases */
             name: string;
         };
+        /** @enum {string} */
+        DenialCurrentOutcomeView: "compliant" | "non-compliant" | "unevaluable";
+        /** @description The artefact's verdict in the same repository as it stands now. */
+        DenialCurrentVerdictView: {
+            /** Format: int64 */
+            advisorySet: number;
+            denial?: components["schemas"]["Affordance"] | null;
+            verdict: components["schemas"]["DenialCurrentOutcomeView"];
+        };
         DenialLinks: {
             self: components["schemas"]["Affordance"];
+            waive?: components["schemas"]["WaiveAffordance"] | null;
+        };
+        /**
+         * @description Whether the refusal still stands, or the artefact's verdict has since changed.
+         *     `unknown`: no verdict is cached for the artefact now.
+         */
+        DenialStandingView: {
+            /** @enum {string} */
+            state: "stands";
+        } | {
+            current: components["schemas"]["DenialCurrentVerdictView"];
+            /** @enum {string} */
+            state: "superseded";
+        } | {
+            /** @enum {string} */
+            state: "unknown";
         };
         /**
          * @description Why something may not pass: the rule that fired, the finding behind it, who set the rule and
@@ -881,16 +1025,33 @@ export interface components {
         DenialView: {
             /** @description Absent for a rule judging no advisory. */
             advisory?: string | null;
+            /**
+             * Format: int64
+             * @description The advisory set it was judged against.
+             */
+            advisorySet?: number | null;
+            /** @description The artefact's digest. */
+            artefact?: string | null;
             component?: string | null;
+            /** @description The version that fixes the finding, as known when it was judged. */
+            fixedVersion?: string | null;
             links: components["schemas"]["DenialLinks"];
             path?: string | null;
             /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
             reference: string;
+            /**
+             * @description The repository it was judged for. Absent, like what follows, for a denial kept before it
+             *     was recorded.
+             */
+            repository?: string | null;
             /** @example no-critical */
             rule: string;
             ruleAuthor: string;
             /** @description RFC 3339. */
             ruleModifiedAt: string;
+            /** @example critical */
+            severity?: string | null;
+            standing?: components["schemas"]["DenialStandingView"] | null;
         };
         /** @description The passkey enrolled. */
         EnrolledPasskeyView: {
@@ -941,6 +1102,12 @@ export interface components {
         };
         /** @description One entry per resource this install serves; absent where it serves none. */
         HomeAffordances: {
+            audit?: components["schemas"]["Affordance"] | null;
+            denial?: components["schemas"]["AffordanceTemplate"] | null;
+            invitations?: components["schemas"]["Affordance"] | null;
+            secondFactorPolicy?: components["schemas"]["Affordance"] | null;
+            serviceAccounts?: components["schemas"]["Affordance"] | null;
+            signUpRequests?: components["schemas"]["Affordance"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
         };
         /** @description A pending invitation, never with its secret. */
@@ -1065,12 +1232,73 @@ export interface components {
             /** @description The repositories holding the artefact that the caller may read. */
             repositories: components["schemas"]["HoldingView"][];
         };
+        PrincipalAffordances: {
+            resetFactors?: components["schemas"]["Affordance"] | null;
+        };
+        PrincipalView: {
+            affordances: components["schemas"]["PrincipalAffordances"];
+            /**
+             * @description `person` or `service`.
+             * @example person
+             */
+            kind: string;
+            /** @example jordan */
+            name: string;
+        };
+        /** @description A page of the install's principals, by name, and how to read the next. */
+        PrincipalsView: {
+            next?: components["schemas"]["Affordance"] | null;
+            principals: components["schemas"]["PrincipalView"][];
+        };
         /** @description An RFC 9457 problem: a stable `type`, and a `detail` a person can read. */
         Problem: {
             detail: string;
             /** Format: int32 */
             status: number;
             /** @example urn:vauban:problem:session-required */
+            type: string;
+        };
+        PromotedLinks: {
+            /** @description The artefact as its target serves it. */
+            manifest: components["schemas"]["Affordance"];
+        };
+        PromotedView: {
+            links: components["schemas"]["PromotedLinks"];
+        };
+        /** @description An artefact to move from `source` into `target`, tagged `tag` there. */
+        PromotionBody: {
+            /** @example sha256:0d5f… */
+            digest: string;
+            /** @example team/app */
+            source: string;
+            /** @example 1.4.2 */
+            tag: string;
+            /** @example releases/app */
+            target: string;
+        };
+        PromotionRefusalLinks: {
+            /** @description The refusal's permanent address. */
+            denial: components["schemas"]["Affordance"];
+        };
+        /**
+         * @description A promotion policy refused: the rule that fired, the finding behind it, who set the rule and
+         *     when.
+         */
+        PromotionRefusedProblem: {
+            advisory?: string | null;
+            component?: string | null;
+            detail: string;
+            links: components["schemas"]["PromotionRefusalLinks"];
+            path?: string | null;
+            /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
+            reference: string;
+            rule: string;
+            ruleAuthor: string;
+            /** @description RFC 3339. */
+            ruleModifiedAt: string;
+            /** Format: int32 */
+            status: number;
+            /** @example urn:vauban:problem:promotion-refused */
             type: string;
         };
         ProofAffordances: {
@@ -1330,6 +1558,21 @@ export interface components {
             /** @example abcd-efgh-ijkm-npqr */
             code: string;
         };
+        /** @description `POST` a waiver, prefilled with the finding the refusal names; the caller adds why and until when. */
+        WaiveAffordance: {
+            /** @example /api/waivers */
+            href: string;
+            /** @example POST */
+            method: string;
+            prefill: components["schemas"]["WaiverPrefill"];
+        };
+        WaiverPrefill: {
+            /** @example CVE-2026-1234 */
+            advisory: string;
+            /** @example team-a/api */
+            repository: string;
+            scope: components["schemas"]["ScopeView"];
+        };
         /** @description A registered waiver. */
         WaiverView: {
             /** @example CVE-2026-1234 */
@@ -1398,7 +1641,137 @@ export interface operations {
             };
         };
     };
-    read: {
+    read_audit_records: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A principal's exact name.
+                 * @example sam
+                 */
+                actor?: string | null;
+                /** @description `read`, `write`, `promote`, `administer`, `waive` or `set_policy`. */
+                action?: string | null;
+                /** @description `permitted` or `denied`. */
+                outcome?: string | null;
+                /** @description A repository's name, an artefact's digest, a principal's name or a waiver's id. */
+                target?: string | null;
+                /** @description Recorded at or after this moment, RFC 3339. */
+                from?: string | null;
+                /** @description Recorded before this moment, RFC 3339. */
+                to?: string | null;
+                /** @description The page to answer, as a previous answer's `next` names it. */
+                after?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the records the filters select, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditRecordPageView"];
+                };
+            };
+            /** @description A moment that is not RFC 3339, or not a page this answered */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not an install administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    export: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A principal's exact name.
+                 * @example sam
+                 */
+                actor?: string | null;
+                /** @description `read`, `write`, `promote`, `administer`, `waive` or `set_policy`. */
+                action?: string | null;
+                /** @description `permitted` or `denied`. */
+                outcome?: string | null;
+                /** @description A repository's name, an artefact's digest, a principal's name or a waiver's id. */
+                target?: string | null;
+                /** @description Recorded at or after this moment, RFC 3339. */
+                from?: string | null;
+                /** @description Recorded before this moment, RFC 3339. */
+                to?: string | null;
+                /** @description The page to answer, as a previous answer's `next` names it. */
+                after?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every record the filters select, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description A moment that is not RFC 3339 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not an install administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_denial: {
         parameters: {
             query?: never;
             header?: never;
@@ -1525,7 +1898,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_invitations: {
         parameters: {
             query?: never;
             header?: never;
@@ -1728,6 +2101,56 @@ export interface operations {
             };
         };
     };
+    list_principals: {
+        parameters: {
+            query?: {
+                /** @description The page to answer, as a previous answer's `next` names it. */
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of principals, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrincipalsView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Principals cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     reset: {
         parameters: {
             query?: never;
@@ -1776,7 +2199,85 @@ export interface operations {
             };
         };
     };
-    read: {
+    promote_artefact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromotionBody"];
+            };
+        };
+        responses: {
+            /** @description The artefact is in its target, under its tag */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotedView"];
+                };
+            };
+            /** @description A name, digest or tag that is not well formed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A bearer token that names nobody */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Policy refused the artefact for its target */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PromotionRefusedProblem"];
+                };
+            };
+            /** @description No artefact the caller may promote is known there */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The tag is held on another artefact in an immutable target, or the target is full */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Policy or access could not be asked, so nothing is promoted */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_second_factor_policy: {
         parameters: {
             query?: never;
             header?: never;
@@ -1854,7 +2355,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_second_factors: {
         parameters: {
             query?: never;
             header?: never;
@@ -1999,7 +2500,7 @@ export interface operations {
             };
         };
     };
-    begin_passkey: {
+    begin_passkey_second_factor: {
         parameters: {
             query?: never;
             header?: never;
@@ -2062,7 +2563,7 @@ export interface operations {
             };
         };
     };
-    finish_passkey: {
+    finish_passkey_second_factor: {
         parameters: {
             query?: never;
             header?: never;
@@ -2337,7 +2838,7 @@ export interface operations {
             };
         };
     };
-    begin_totp: {
+    begin_totp_second_factor: {
         parameters: {
             query?: never;
             header?: never;
@@ -2473,7 +2974,7 @@ export interface operations {
             };
         };
     };
-    confirm_totp: {
+    confirm_totp_second_factor: {
         parameters: {
             query?: never;
             header?: never;
@@ -2845,7 +3346,7 @@ export interface operations {
             };
         };
     };
-    read: {
+    read_session: {
         parameters: {
             query?: never;
             header?: never;
@@ -2978,7 +3479,7 @@ export interface operations {
             };
         };
     };
-    begin_passkey: {
+    begin_passkey_enrolment: {
         parameters: {
             query?: never;
             header?: never;
@@ -3025,7 +3526,7 @@ export interface operations {
             };
         };
     };
-    finish_passkey: {
+    finish_passkey_enrolment: {
         parameters: {
             query?: never;
             header?: never;
@@ -3116,7 +3617,7 @@ export interface operations {
             };
         };
     };
-    begin_totp: {
+    begin_totp_enrolment: {
         parameters: {
             query?: never;
             header?: never;
@@ -3163,7 +3664,7 @@ export interface operations {
             };
         };
     };
-    confirm_totp: {
+    confirm_totp_enrolment: {
         parameters: {
             query?: never;
             header?: never;
@@ -3601,7 +4102,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_sign_up_requests: {
         parameters: {
             query?: never;
             header?: never;
@@ -3795,7 +4296,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_tokens: {
         parameters: {
             query?: never;
             header?: never;
@@ -3884,7 +4385,7 @@ export interface operations {
             };
         };
     };
-    revoke: {
+    revoke_token: {
         parameters: {
             query?: never;
             header?: never;
@@ -4027,7 +4528,7 @@ export interface operations {
             };
         };
     };
-    revoke: {
+    revoke_waiver: {
         parameters: {
             query?: never;
             header?: never;

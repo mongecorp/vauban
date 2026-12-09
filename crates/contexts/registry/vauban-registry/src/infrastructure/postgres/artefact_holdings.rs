@@ -3,7 +3,10 @@
 use sqlx::PgPool;
 use vauban_storage::contract::Digest;
 
-use crate::contract::{ArtefactHoldings, Holding, HoldingsError};
+use crate::contract::{
+    ArtefactHoldings, Holding, HoldingsError, Progress, ProgressUnavailable, RegistryProgress,
+    RepositoryHoldings,
+};
 
 pub struct PostgresArtefactHoldings {
     pool: PgPool,
@@ -45,5 +48,52 @@ impl ArtefactHoldings for PostgresArtefactHoldings {
                 })
             })
             .collect()
+    }
+}
+
+impl RepositoryHoldings for PostgresArtefactHoldings {
+    async fn held_under(&self, authority: &str) -> Result<Vec<Holding>, HoldingsError> {
+        let rows = sqlx::query!(
+            r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable
+               FROM repository declared
+               JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
+               JOIN manifest m ON m.repository_id = r.id
+               JOIN artefact a ON a.id = m.artefact_id
+              WHERE declared.name = $1 AND declared.declared_by IS NULL
+              ORDER BY r.name, a.digest"#,
+            authority,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(Holding {
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    repository: row.repository,
+                    authority: row.authority,
+                    is_released: row.is_immutable,
+                })
+            })
+            .collect()
+    }
+}
+
+impl RegistryProgress for PostgresArtefactHoldings {
+    async fn progress(&self) -> Result<Progress, ProgressUnavailable> {
+        let row = sqlx::query!(
+            r#"SELECT
+                 EXISTS (SELECT 1 FROM repository WHERE declared_by IS NULL) AS "has_declared_repository!",
+                 EXISTS (SELECT 1 FROM manifest) AS "has_held_artefact!",
+                 EXISTS (SELECT 1 FROM repository WHERE is_enforcement_enabled) AS "has_enforcing_repository!""#
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| ProgressUnavailable(Box::new(error)))?;
+        Ok(Progress {
+            has_declared_repository: row.has_declared_repository,
+            has_held_artefact: row.has_held_artefact,
+            has_enforcing_repository: row.has_enforcing_repository,
+        })
     }
 }
