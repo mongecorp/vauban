@@ -3863,8 +3863,8 @@ packages:
     resolution: {integrity: sha512-4FbRdAX+bSdmo4AUFuS0WNiPz8NgFt+r8ThgNWmlrjQjt1Q7ZR9+zTlce2859x4KSXrwIsaeTqDoKQmtP8pLmQ==}
     engines: {node: '>= 0.8'}
 
-  http-proxy-middleware@3.0.7:
-    resolution: {integrity: sha512-iwbQltVlx8bCrqePUM8C+hllHvdawVhQJaLrj1X7qllkvFQdXFsr16pW/mo9+JDVjN+QO2XUx9jd8SmoFkE5qw==}
+  http-proxy-middleware@3.0.11:
+    resolution: {integrity: sha512-juBSCfRpbRp+Ql4DbukzTx+beBdB8nQvVej1AhvznEIMTjX/O+ReCpyb1AJtob8NCHxD5KDBkLKS2QXl2vo11A==}
     engines: {node: ^14.18.0 || ^16.10.0 || >=18.0.0}
 
   http-proxy@1.18.1:
@@ -7782,7 +7782,7 @@ snapshots:
       '@nx/web': 23.1.1(@babel/traverse@7.29.8(supports-color@10.2.2))(@nx/eslint@23.1.1(@babel/traverse@7.29.8(supports-color@10.2.2))(@zkochan/js-yaml@0.0.7)(eslint@10.9.0(jiti@2.7.0)(supports-color@10.2.2))(nx@23.1.1)(supports-color@10.2.2))(@nx/webpack@23.1.1(@babel/traverse@7.29.8(supports-color@10.2.2))(cssnano@7.1.9(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(nx@23.1.1)(supports-color@10.2.2)(typescript@6.0.3)(webpack@5.105.2(cssnano@7.1.9(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)))(debug@4.4.3(supports-color@10.2.2))(nx@23.1.1)(supports-color@10.2.2)
       '@rspack/core': 2.1.10
       express: 4.22.2(supports-color@10.2.2)
-      http-proxy-middleware: 3.0.7(supports-color@10.2.2)
+      http-proxy-middleware: 3.0.11(supports-color@10.2.2)
       picocolors: 1.1.1
       tslib: 2.9.1
       webpack: 5.105.2(cssnano@7.1.9(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)
@@ -7858,7 +7858,7 @@ snapshots:
       css-loader: 6.11.0(webpack@5.105.2(cssnano@7.1.9(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34))
       enquirer: 2.3.6
       express: 4.22.2(supports-color@10.2.2)
-      http-proxy-middleware: 3.0.7(supports-color@10.2.2)
+      http-proxy-middleware: 3.0.11(supports-color@10.2.2)
       less-loader: 12.3.3(less@4.5.1)(webpack@5.105.2(cssnano@7.1.9(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34))
       license-webpack-plugin: 4.0.2(webpack@5.105.2(cssnano@7.1.9(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34))
       loader-utils: 2.0.4
@@ -9954,7 +9954,7 @@ snapshots:
       statuses: 2.0.2
       toidentifier: 1.0.1
 
-  http-proxy-middleware@3.0.7(supports-color@10.2.2):
+  http-proxy-middleware@3.0.11(supports-color@10.2.2):
     dependencies:
       '@types/http-proxy': 1.17.17
       debug: 4.4.3(supports-color@10.2.2)
