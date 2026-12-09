@@ -4,6 +4,7 @@
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use serde_json::{Value, json};
+use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_ecosystem::contract::Ecosystem;
@@ -14,6 +15,7 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, UpstreamOutcome,
+    UpstreamStanding,
 };
 use vauban_registry::infrastructure::http::{RepositoriesApi, repositories_router};
 
@@ -113,6 +115,16 @@ impl Repositories for Kept {
         _: UpstreamOutcome,
     ) -> Result<(), RepositoriesError> {
         unreachable!("listing records no upstream outcome")
+    }
+
+    /// Every upstream failed when last asked, on the first of December.
+    async fn upstream_standing(
+        &self,
+        _: RepositoryId,
+    ) -> Result<UpstreamStanding, RepositoriesError> {
+        Ok(UpstreamStanding::ServingFromCache {
+            since: datetime!(2026-12-01 09:00 UTC),
+        })
     }
 
     async fn enable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
@@ -443,4 +455,25 @@ async fn a_repository_that_enforces_offers_no_enabling() {
         ),
         (None, None)
     );
+}
+
+#[tokio::test]
+async fn a_remote_says_since_when_it_serves_from_cache_when_its_upstream_failed_last() {
+    let kept = vec![remote(1, "dockerhub")];
+
+    let (_, repository) = get(kept, &[1], "/api/repositories/dockerhub", Some(SESSION)).await;
+
+    assert_eq!(
+        repository["upstreamStanding"],
+        json!({ "kind": "servingFromCache", "since": "2026-12-01T09:00:00Z" })
+    );
+}
+
+#[tokio::test]
+async fn a_local_repository_has_no_upstream_standing() {
+    let kept = vec![local(1, "released/app")];
+
+    let (_, repository) = get(kept, &[1], "/api/repositories/released/app", Some(SESSION)).await;
+
+    assert_eq!(repository.get("upstreamStanding"), None);
 }

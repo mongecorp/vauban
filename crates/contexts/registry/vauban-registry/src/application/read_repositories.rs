@@ -9,7 +9,7 @@ use super::port::{
     RepositoryUsage, UsageError,
 };
 use crate::domain::{
-    Repository, RepositoryFilter, RepositoryKind, RepositoryName, ResolutionOrder,
+    Repository, RepositoryFilter, RepositoryKind, RepositoryName, ResolutionOrder, UpstreamStanding,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -32,6 +32,8 @@ pub struct RepositorySettings {
     pub resolution_order: Vec<RepositoryName>,
     /// Whether the caller may make it enforce policy: they may set its policy, and it does not yet.
     pub can_enable_enforcement: bool,
+    /// A remote's upstream standing; none for another kind.
+    pub upstream_standing: Option<UpstreamStanding>,
 }
 
 /// The declared repositories the caller may read that the filter admits, by name, as read on
@@ -76,11 +78,16 @@ pub async fn readable_repository(
     let can_enable_enforcement = !repository.is_enforcement_enabled()
         && repository.declared_by().is_none()
         && setting.may_set_policy(caller, repository.id()).await?;
+    let upstream_standing = match repository.kind() {
+        RepositoryKind::Remote => Some(repositories.upstream_standing(repository.id()).await?),
+        _ => None,
+    };
     Ok(Some(RepositorySettings {
         repository,
         used_bytes,
         resolution_order,
         can_enable_enforcement,
+        upstream_standing,
     }))
 }
 

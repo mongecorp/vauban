@@ -16,6 +16,7 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, UpstreamOutcome,
+    UpstreamStanding,
 };
 use vauban_registry::infrastructure::http::{EnforcementApi, repository_enforcement_router};
 use vauban_storage::contract::Digest;
@@ -92,6 +93,13 @@ impl Repositories for Kept {
         _: UpstreamOutcome,
     ) -> Result<(), RepositoriesError> {
         unreachable!("enforcing records no upstream outcome")
+    }
+
+    async fn upstream_standing(
+        &self,
+        _: RepositoryId,
+    ) -> Result<UpstreamStanding, RepositoriesError> {
+        unreachable!("enforcing reads no upstream")
     }
 
     async fn enable_enforcement(&self, name: &RepositoryName) -> Result<(), RepositoriesError> {

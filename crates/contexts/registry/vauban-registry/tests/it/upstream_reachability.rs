@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_registry::application::port::Repositories;
-use vauban_registry::domain::{Repository, UpstreamOutcome};
+use vauban_registry::domain::{Repository, UpstreamOutcome, UpstreamStanding};
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -123,4 +123,51 @@ async fn two_replicas_racing_the_same_failure_leave_the_upstream_failed() {
 
     let (reached_at, failed_at) = recorded(&pool, &repository).await;
     assert!(failed_at > reached_at);
+}
+
+#[tokio::test]
+async fn a_remote_never_asked_has_no_standing_yet() {
+    let repositories = PostgresRepositories::new(pool().await);
+    let repository = remote(&repositories).await;
+
+    let standing = repositories.upstream_standing(repository.id()).await;
+
+    assert_eq!(standing.unwrap(), UpstreamStanding::Unasked);
+}
+
+#[tokio::test]
+async fn a_remote_whose_upstream_answered_last_is_reachable() {
+    let pool = pool().await;
+    let repositories = PostgresRepositories::new(pool.clone());
+    let repository = remote(&repositories).await;
+    observe(&repositories, &repository, UpstreamOutcome::Reached).await;
+    let (reached, _) = recorded(&pool, &repository).await;
+
+    let standing = repositories.upstream_standing(repository.id()).await;
+
+    assert_eq!(
+        standing.unwrap(),
+        UpstreamStanding::Reachable {
+            since: reached.expect("recorded")
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_remote_whose_upstream_failed_last_serves_from_cache() {
+    let pool = pool().await;
+    let repositories = PostgresRepositories::new(pool.clone());
+    let repository = remote(&repositories).await;
+    observe(&repositories, &repository, UpstreamOutcome::Reached).await;
+    observe(&repositories, &repository, UpstreamOutcome::Failed).await;
+    let (_, failed) = recorded(&pool, &repository).await;
+
+    let standing = repositories.upstream_standing(repository.id()).await;
+
+    assert_eq!(
+        standing.unwrap(),
+        UpstreamStanding::ServingFromCache {
+            since: failed.expect("recorded")
+        }
+    );
 }

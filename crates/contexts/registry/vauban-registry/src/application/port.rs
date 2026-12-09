@@ -5,7 +5,7 @@ use vauban_storage::contract::Digest;
 
 use crate::domain::{
     HeldManifest, KeptManifest, PushedManifest, Referrer, Repository, RepositoryId, RepositoryName,
-    RepositoryRules, TagMove, TagName, UpstreamOutcome,
+    RepositoryRules, TagMove, TagName, UpstreamOutcome, UpstreamStanding,
 };
 
 /// Where repositories are kept, found by name.
@@ -40,6 +40,12 @@ pub trait Repositories: Send + Sync {
         authority: RepositoryId,
         outcome: UpstreamOutcome,
     ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
+
+    /// Whether the remote's upstream answered when last asked, and since when.
+    fn upstream_standing(
+        &self,
+        authority: RepositoryId,
+    ) -> impl Future<Output = Result<UpstreamStanding, RepositoriesError>> + Send;
 
     /// Makes a repository already kept enforce policy on every pull.
     fn enable_enforcement(

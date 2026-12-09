@@ -1807,6 +1807,7 @@ export interface components {
              * @example registry-1.docker.io/library
              */
             upstream?: string | null;
+            upstreamStanding?: components["schemas"]["UpstreamStandingView"] | null;
         };
         RequestSignUp: {
             /** @example sam */
@@ -2048,6 +2049,16 @@ export interface components {
         TypedRecoveryCode: {
             /** @example abcd-efgh-ijkm-npqr */
             code: string;
+        };
+        /**
+         * @description Whether a remote's upstream answered when last asked: `unasked` before any pull through it,
+         *     `reachable`, or `servingFromCache` once it failed, since `since`.
+         */
+        UpstreamStandingView: {
+            /** @example servingFromCache */
+            kind: string;
+            /** @example 2026-12-01T09:00:00Z */
+            since?: string | null;
         };
         /** @description `POST` a waiver, prefilled with the finding the refusal names; the caller adds why and until when. */
         WaiveAffordance: {

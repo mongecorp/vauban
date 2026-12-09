@@ -6667,6 +6667,17 @@
             ],
             "description": "A remote repository's upstream.",
             "example": "registry-1.docker.io/library"
+          },
+          "upstreamStanding": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UpstreamStandingView",
+                "description": "A remote's upstream standing; absent for another kind."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -7469,6 +7480,26 @@
           "code": {
             "type": "string",
             "example": "abcd-efgh-ijkm-npqr"
+          }
+        }
+      },
+      "UpstreamStandingView": {
+        "type": "object",
+        "description": "Whether a remote's upstream answered when last asked: `unasked` before any pull through it,\n`reachable`, or `servingFromCache` once it failed, since `since`.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "example": "servingFromCache"
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-12-01T09:00:00Z"
           }
         }
       },
