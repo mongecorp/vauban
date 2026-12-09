@@ -99,6 +99,19 @@ impl Handler for Stalling {
     }
 }
 
+/// Stalls like `Stalling`, once it has said that it holds the delivery.
+#[derive(Clone, Default)]
+struct Holding(Arc<Notify>);
+
+impl Handler for Holding {
+    fn handle<'a>(&'a self, _: &'a Value) -> Handling<'a> {
+        Box::pin(async move {
+            self.0.notify_one();
+            std::future::pending().await
+        })
+    }
+}
+
 #[tokio::test]
 async fn delivers_an_event_to_the_handler_of_its_topic() {
     let pool = pool().await;
@@ -207,12 +220,13 @@ async fn never_delivers_a_parked_event_again() {
 async fn two_workers_never_hold_the_same_event() {
     let pool = pool().await;
     let topic = unique_topic();
-    let holding = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Stalling);
+    let holds = Holding::default();
+    let holding = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, holds.clone());
     let other =
         Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Recording::default());
     enqueue(&pool, &topic, json!({})).await;
     let held = tokio::spawn(async move { holding.deliver_next().await });
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    holds.0.notified().await;
 
     assert_eq!(other.deliver_next().await.unwrap(), None);
     held.abort();
