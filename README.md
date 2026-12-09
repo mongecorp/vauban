@@ -55,11 +55,13 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `conformance` · `enforcement` · `airgap-test` | the OCI suite; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, or one near its `ephemeral-storage` limit. Outside `ci` |
-| `web-check <image>` | a vauban-web image: its cache rules, and no shell for an unknown asset. Run by `candidates` |
+| `web-check <image>` | a vauban-web image: its cache rules, and no shell for an unknown asset. Run by `candidates` and before every promotion |
 | `sign <artefact> [source]` · `attest-provenance <artefact>` · `release-verify <artefact>` | sign a published artefact keyless with its CycloneDX SBOM (from `source`, the artefact itself unless named); attest this run's SLSA provenance for it; verify one with egress blocked |
-| `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused. Run before every promotion |
+| `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused; `release-images` builds what it pushes, with no candidate and no cache a pull request writes. Run before every promotion, with `version-tag`'s refusals |
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then `web-check` the SPA's |
-| `publish` · `release <tag>` | CI on `main` and on a version tag: `candidates` for this tree, re-tagged with the commit or the version, the chart pushed to GHCR, then all three signed and verified offline. Argo CD rolls out `main`'s |
+| `version-tag <tag>` | refuse any name but `vX.Y.Z[-pre]`, before `release` puts it in a command |
+| `release-images <tag>` | CI on `main` and on a version tag: build this tree's images and push them under `tag`, with the Actions cache, which pull requests read but never write |
+| `publish` · `release <tag>` | CI on `main` and on a version tag: `release-images` under the commit or the version, the chart pushed to GHCR, then all three signed and verified offline. A pull request's candidate is never promoted. Argo CD rolls out `main`'s |
 | `prune-candidates` | nightly: delete candidate images nobody has pushed to for 14 days |
 | `secret-check` | nightly: every commit on every branch scanned for a secret by gitleaks |
 | `pg-floor` | the oldest PostgreSQL major supported; CI runs the gates against it |
@@ -268,9 +270,8 @@ Sigstore rotates it; a rotation is a commit replacing the file.
 
 **SLSA Build Level 1, as built.** Provenance exists for every artefact, generated and signed by
 the `publish` or `release` job on a GitHub-hosted runner. Level 2 asks the build platform to
-generate it from the build itself, and the images are built earlier, by a pull request's
-`candidates` job, then only re-tagged: the provenance attests the promotion and its source
-commit, not the build steps.
+generate it from the build itself: the job builds the images and signs the provenance, but the
+provenance is written by the job's own recipe, not by the platform.
 
 ### S3 compatibility
 

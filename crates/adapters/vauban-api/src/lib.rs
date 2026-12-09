@@ -48,6 +48,25 @@ impl Affordance {
     }
 }
 
+/// A transition to any one of a kind of resource: its `href` is an RFC 6570 URI template the
+/// client expands, and nothing else.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AffordanceTemplate {
+    #[schema(example = "GET")]
+    pub method: &'static str,
+    #[schema(example = "/api/denials/{reference}")]
+    pub href: &'static str,
+}
+
+impl AffordanceTemplate {
+    pub fn get(href: &'static str) -> Self {
+        Self {
+            method: "GET",
+            href,
+        }
+    }
+}
+
 /// What this install serves under `/api`, the same for every caller: the entry to Vauban's own
 /// APIs, so a client never builds a URL.
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
@@ -64,6 +83,9 @@ pub struct HomeAffordances {
     /// The waiver register.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waivers: Option<Affordance>,
+    /// One denial, by the reference a refusal names: the address a CLI error prints.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub denial: Option<AffordanceTemplate>,
 }
 
 const REFERENCE_PATH: &str = "/api/reference";
