@@ -155,7 +155,8 @@ jobs:
         env: { ACTOR: '${{ github.actor }}', TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
         run: helm registry login ghcr.io --username "$ACTOR" --password-stdin <<< "$TOKEN"
 
-      - run: just publish ${{ github.run_number }}
+      - env: { BUILD_NUMBER: '${{ github.run_number }}' }
+        run: just publish "$BUILD_NUMBER"
 
   release:
     needs: gate
@@ -184,4 +185,5 @@ jobs:
         env: { ACTOR: '${{ github.actor }}', TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
         run: helm registry login ghcr.io --username "$ACTOR" --password-stdin <<< "$TOKEN"
 
-      - run: just release ${{ github.ref_name }}
+      - env: { TAG: '${{ github.ref_name }}' }
+        run: just release "$TAG"
