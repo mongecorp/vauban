@@ -4,7 +4,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
-use vauban_intel::application::port::AdvisorySets;
+use vauban_intel::application::port::{AdvisorySets, FeedRefresh};
 use vauban_intel::contract::{AdvisorySetChanges, ChangedAdvisory, CurrentAdvisorySet, SetChanges};
 use vauban_intel::domain::Advisory;
 use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
@@ -243,4 +243,38 @@ async fn a_set_never_committed_has_no_changes() {
     let sets = PostgresAdvisorySets::new(pool().await);
     let beyond = CurrentAdvisorySet::version(&sets).await.unwrap() + 1_000;
     assert_eq!(AdvisorySetChanges::of(&sets, beyond).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn lists_every_feed_with_when_it_last_refreshed() {
+    let sets = PostgresAdvisorySets::new(pool().await);
+    let feed = new_feed();
+    sets.refreshed(&feed, REFRESHED_AT).await.unwrap();
+
+    let refreshes = sets.refreshes().await.unwrap();
+
+    assert!(refreshes.contains(&FeedRefresh {
+        feed,
+        last_refreshed_at: REFRESHED_AT,
+    }));
+}
+
+#[tokio::test]
+async fn the_current_advisory_set_is_named_with_when_it_was_committed() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let sets = PostgresAdvisorySets::new(pool().await);
+    let before = OffsetDateTime::now_utc() - time::Duration::seconds(1);
+    let set = sets.open().await.unwrap();
+    sets.record(
+        set,
+        &new_feed(),
+        &[osv("OSV-C", "2026-11-30T10:00:00Z", "1.0.1")],
+    )
+    .await
+    .unwrap();
+    sets.commit(set).await.unwrap();
+
+    let committed_at = sets.current_committed_at().await.unwrap();
+
+    assert!(committed_at.expect("a committed set") >= before);
 }

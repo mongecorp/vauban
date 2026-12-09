@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 use super::advisory_ranges::upper_bound;
 use crate::application::port::{
     AdvisoryReference, AdvisorySetDeltas, AdvisorySets, AdvisorySetsError, ChangedAdvisories,
-    FiledRange, MatchingError,
+    FeedRefresh, FiledRange, MatchingError,
 };
 use crate::contract::{
     AdvisorySetChanges, AdvisorySetUnavailable, ChangedAdvisory, CurrentAdvisorySet, SetChanges,
@@ -123,6 +123,27 @@ impl AdvisorySets for PostgresAdvisorySets {
             .fetch_one(&self.pool)
             .await
             .map_err(unavailable)
+    }
+
+    async fn refreshes(&self) -> Result<Vec<FeedRefresh>, AdvisorySetsError> {
+        sqlx::query_as!(
+            FeedRefresh,
+            "SELECT name AS feed, last_refreshed_at FROM feed ORDER BY name"
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+
+    async fn current_committed_at(&self) -> Result<Option<OffsetDateTime>, AdvisorySetsError> {
+        sqlx::query_scalar!(
+            "SELECT committed_at FROM advisory_set WHERE committed_at IS NOT NULL
+             ORDER BY version DESC LIMIT 1"
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map(Option::flatten)
+        .map_err(unavailable)
     }
 }
 

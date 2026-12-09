@@ -9,15 +9,18 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+axum.workspace = true
 reqwest = { version = "0.12", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
-time = { version = "0.3", features = ["serde", "parsing", "macros"] }
+time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
 tokio = { workspace = true, features = ["fs", "io-util"] }
+utoipa = { version = "6.0.0", features = ["axum_extras"] }
 vauban-composition.workspace = true
 vauban-ecosystem.workspace = true
+vauban-identity-contract.workspace = true
 vauban-outbox.workspace = true
 vauban-telemetry.workspace = true
 vauban-tls.workspace = true
@@ -25,4 +28,5 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 proptest = "1.12"
+tower = { version = "0.5.2", features = ["util"] }
 uuid.workspace = true
