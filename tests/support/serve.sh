@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Serves this checkout's binary the way a registry client meets it, for the suites that drive it
 # from outside. Source it, then call `serve_vauban`; `stop_vauban` belongs in the caller's trap.
 

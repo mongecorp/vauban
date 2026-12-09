@@ -24,7 +24,7 @@ await_layout() {
   local version
   for _ in $(seq 30); do
     version=$(layout_version)
-    [[ -n $version ]] && [ "$version" "$@" ] && { echo "$version"; return; }
+    [[ -n $version ]] && test "$version" "$@" && { echo "$version"; return; }
     sleep 1
   done
   echo "Garage's layout version is '${version}' after 30 seconds, expected $*" >&2
