@@ -81,20 +81,19 @@ impl Tokens for PostgresTokens {
 
     async fn owned_by(&self, owner: PrincipalId) -> Result<Vec<HeldToken>, IdentityStoreError> {
         let rows = sqlx::query!(
-            r#"SELECT token.id, token.name, token.kind,
-                      EXTRACT(EPOCH FROM token.expires_at)::float8 AS "expires!",
-                      EXTRACT(EPOCH FROM token.revoked_at)::float8 AS revoked,
-                      array_remove(array_agg(token_scope.repository), NULL) AS "repositories!",
-                      array_remove(array_agg(token_scope.action), NULL) AS "actions!"
-               FROM token LEFT JOIN token_scope ON token_scope.token_id = token.id
-               WHERE token.owner_id = $1
-               GROUP BY token.id
-               ORDER BY token.created_at DESC"#,
+            r#"SELECT id, name, kind,
+                      EXTRACT(EPOCH FROM expires_at)::float8 AS "expires!",
+                      EXTRACT(EPOCH FROM revoked_at)::float8 AS revoked
+               FROM token
+               WHERE owner_id = $1
+               ORDER BY created_at DESC"#,
             owner.as_uuid()
         )
         .fetch_all(&self.pool)
         .await
         .map_err(store_error)?;
+        let ids: Vec<uuid::Uuid> = rows.iter().map(|row| row.id).collect();
+        let scopes = self.scopes_of(&ids).await?;
         rows.into_iter()
             .map(|row| {
                 Ok(HeldToken {
@@ -103,7 +102,7 @@ impl Tokens for PostgresTokens {
                         IdentityStoreError(format!("a stored token name is invalid: {}", row.id))
                     })?,
                     kind: kind_from_code(&row.kind)?,
-                    scope: scope_of(&row.repositories, &row.actions)?,
+                    scope: scope_of(row.id, &scopes)?,
                     expires_at: at(row.expires),
                     revoked_at: row.revoked.map(at),
                 })
@@ -132,69 +131,70 @@ impl Tokens for PostgresTokens {
         &self,
         secret: &TokenHash,
     ) -> Result<Option<LiveToken>, IdentityStoreError> {
-        let row = sqlx::query!(
-            r#"SELECT token.id, token.owner_id, principal.name AS owner_name,
-                      array_remove(array_agg(token_scope.repository), NULL) AS "repositories!",
-                      array_remove(array_agg(token_scope.action), NULL) AS "actions!"
+        let Some(row) = sqlx::query!(
+            r#"SELECT token.id, token.owner_id, principal.name AS owner_name
                FROM token
                JOIN principal ON principal.id = token.owner_id
-               LEFT JOIN token_scope ON token_scope.token_id = token.id
-               WHERE token.secret_hash = $1 AND token.revoked_at IS NULL AND token.expires_at > now()
-               GROUP BY token.id, principal.name"#,
+               WHERE token.secret_hash = $1 AND token.revoked_at IS NULL AND token.expires_at > now()"#,
             &secret.0[..]
         )
         .fetch_optional(&self.pool)
         .await
-        .map_err(store_error)?;
-        row.map(|row| {
-            live(
-                row.id,
-                row.owner_id,
-                &row.owner_name,
-                &row.repositories,
-                &row.actions,
-            )
-        })
-        .transpose()
+        .map_err(store_error)?
+        else {
+            return Ok(None);
+        };
+        let scopes = self.scopes_of(&[row.id]).await?;
+        live(row.id, row.owner_id, &row.owner_name, &scopes).map(Some)
     }
 
     async fn live(&self, token: uuid::Uuid) -> Result<Option<LiveToken>, IdentityStoreError> {
-        let row = sqlx::query!(
-            r#"SELECT token.id, token.owner_id, principal.name AS owner_name,
-                      array_remove(array_agg(token_scope.repository), NULL) AS "repositories!",
-                      array_remove(array_agg(token_scope.action), NULL) AS "actions!"
+        let Some(row) = sqlx::query!(
+            r#"SELECT token.id, token.owner_id, principal.name AS owner_name
                FROM token
                JOIN principal ON principal.id = token.owner_id
-               LEFT JOIN token_scope ON token_scope.token_id = token.id
-               WHERE token.id = $1 AND token.revoked_at IS NULL AND token.expires_at > now()
-               GROUP BY token.id, principal.name"#,
+               WHERE token.id = $1 AND token.revoked_at IS NULL AND token.expires_at > now()"#,
             token
         )
         .fetch_optional(&self.pool)
         .await
-        .map_err(store_error)?;
-        row.map(|row| {
-            live(
-                row.id,
-                row.owner_id,
-                &row.owner_name,
-                &row.repositories,
-                &row.actions,
-            )
-        })
-        .transpose()
+        .map_err(store_error)?
+        else {
+            return Ok(None);
+        };
+        let scopes = self.scopes_of(&[row.id]).await?;
+        live(row.id, row.owner_id, &row.owner_name, &scopes).map(Some)
     }
 }
 
-fn scope_of(
-    repositories: &[uuid::Uuid],
-    actions: &[String],
-) -> Result<TokenScope, IdentityStoreError> {
-    let pairs = repositories
+impl PostgresTokens {
+    async fn scopes_of(&self, tokens: &[uuid::Uuid]) -> Result<Vec<ScopeRow>, IdentityStoreError> {
+        sqlx::query_as!(
+            ScopeRow,
+            "SELECT token_id, repository, action FROM token_scope WHERE token_id = ANY($1)",
+            tokens
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(store_error)
+    }
+}
+
+struct ScopeRow {
+    token_id: uuid::Uuid,
+    repository: uuid::Uuid,
+    action: String,
+}
+
+fn scope_of(token: uuid::Uuid, scopes: &[ScopeRow]) -> Result<TokenScope, IdentityStoreError> {
+    let pairs = scopes
         .iter()
-        .zip(actions)
-        .map(|(repository, action)| {
-            Ok((Resource::repository(*repository), action_from_code(action)?))
+        .filter(|scope| scope.token_id == token)
+        .map(|scope| {
+            Ok((
+                Resource::repository(scope.repository),
+                action_from_code(&scope.action)?,
+            ))
         })
         .collect::<Result<Vec<_>, IdentityStoreError>>()?;
     Ok(if pairs.is_empty() {
@@ -208,8 +208,7 @@ fn live(
     id: uuid::Uuid,
     owner: uuid::Uuid,
     owner_name: &str,
-    repositories: &[uuid::Uuid],
-    actions: &[String],
+    scopes: &[ScopeRow],
 ) -> Result<LiveToken, IdentityStoreError> {
     Ok(LiveToken {
         id,
@@ -217,6 +216,6 @@ fn live(
         owner_name: owner_name.parse().map_err(|_| {
             IdentityStoreError(format!("a stored principal name is invalid: {owner}"))
         })?,
-        scope: scope_of(repositories, actions)?,
+        scope: scope_of(id, scopes)?,
     })
 }

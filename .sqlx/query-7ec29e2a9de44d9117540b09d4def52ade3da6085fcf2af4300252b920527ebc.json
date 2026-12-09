@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH waiting AS (\n             SELECT o.enqueued_at, o.parked_at\n             FROM outbox o\n             WHERE o.topic = ANY($2)\n               AND NOT EXISTS (\n                 SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.id AND d.subscriber = $1\n               )\n             UNION ALL\n             SELECT o.enqueued_at, coalesce(d.parked_at, o.parked_at)\n             FROM outbox o\n             JOIN outbox_delivery d ON d.event_id = o.id AND d.subscriber = $1\n             WHERE o.topic = ANY($2) AND d.delivered_at IS NULL\n           )\n           SELECT\n             count(*) FILTER (WHERE parked_at IS NULL) AS \"depth!\",\n             coalesce(extract(epoch FROM now() - min(enqueued_at) FILTER (WHERE parked_at IS NULL)), 0)::float8 AS \"oldest_age_seconds!\",\n             count(*) FILTER (WHERE parked_at IS NOT NULL) AS \"parked!\"\n           FROM waiting",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "depth!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "oldest_age_seconds!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "parked!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "7ec29e2a9de44d9117540b09d4def52ade3da6085fcf2af4300252b920527ebc"
+}

@@ -54,9 +54,16 @@ pub async fn backlog(
 ) -> Result<Backlog, OutboxError> {
     let read = sqlx::query!(
         r#"WITH waiting AS (
-             SELECT o.enqueued_at, coalesce(d.parked_at, o.parked_at) AS parked_at
+             SELECT o.enqueued_at, o.parked_at
              FROM outbox o
-             LEFT JOIN outbox_delivery d ON d.event_id = o.id AND d.subscriber = $1
+             WHERE o.topic = ANY($2)
+               AND NOT EXISTS (
+                 SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.id AND d.subscriber = $1
+               )
+             UNION ALL
+             SELECT o.enqueued_at, coalesce(d.parked_at, o.parked_at)
+             FROM outbox o
+             JOIN outbox_delivery d ON d.event_id = o.id AND d.subscriber = $1
              WHERE o.topic = ANY($2) AND d.delivered_at IS NULL
            )
            SELECT

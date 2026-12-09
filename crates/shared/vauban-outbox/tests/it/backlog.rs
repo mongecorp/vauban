@@ -122,3 +122,32 @@ async fn an_event_a_subscriber_already_has_waits_no_longer_for_it() {
 
     assert_eq!(read(&mut transaction, SUBSCRIBER).await.depth, before.depth);
 }
+
+#[tokio::test]
+async fn an_event_whose_delivery_is_still_pending_keeps_waiting() {
+    let mut transaction = pool().await.begin().await.unwrap();
+    let before = read(&mut transaction, SUBSCRIBER).await;
+    let event = insert(&mut transaction, "0 seconds", None).await;
+    deliver(&mut transaction, event, SUBSCRIBER, "pending").await;
+
+    assert_eq!(
+        read(&mut transaction, SUBSCRIBER).await.depth,
+        before.depth + 1
+    );
+}
+
+#[tokio::test]
+async fn a_pending_delivery_of_an_event_a_previous_release_parked_counts_as_parked() {
+    let mut transaction = pool().await.begin().await.unwrap();
+    let before = read(&mut transaction, SUBSCRIBER).await;
+    let event = insert(&mut transaction, "3 days", Some("1 day")).await;
+    deliver(&mut transaction, event, SUBSCRIBER, "pending").await;
+
+    assert_eq!(
+        read(&mut transaction, SUBSCRIBER).await,
+        Backlog {
+            parked: before.parked + 1,
+            ..before
+        }
+    );
+}
