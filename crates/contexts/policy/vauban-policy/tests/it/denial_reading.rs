@@ -60,6 +60,10 @@ impl DenialAccess for Readers {
             .push(authority);
         Ok(self.may_read)
     }
+
+    async fn may_waive(&self, _: &Caller, _: Uuid) -> Result<bool, DenialAccessError> {
+        Ok(false)
+    }
 }
 
 /// No verdict is ever judged: a denial naming no artefact is never asked about one.
