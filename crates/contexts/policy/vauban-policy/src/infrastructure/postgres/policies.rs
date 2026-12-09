@@ -3,6 +3,7 @@
 use sqlx::PgPool;
 
 use crate::application::port::{Policies, PoliciesError};
+use crate::contract::{PolicyState, PolicyStateUnavailable};
 use crate::domain::Policy;
 
 const UNIQUE_VIOLATION: &str = "23505";
@@ -61,4 +62,14 @@ impl Policies for PostgresPolicies {
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> PoliciesError {
     PoliciesError::Unavailable(Box::new(error))
+}
+
+impl PolicyState for PostgresPolicies {
+    async fn is_policy_set(&self) -> Result<bool, PolicyStateUnavailable> {
+        let version = self
+            .current_version()
+            .await
+            .map_err(|error| PolicyStateUnavailable(Box::new(error)))?;
+        Ok(version > 0)
+    }
 }

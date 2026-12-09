@@ -24,3 +24,8 @@ pub trait ArtefactFindings: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("the findings are unavailable: {0}")]
 pub struct FindingsUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// How many advisories are found in at least one artefact: the Findings screen's rows.
+pub trait FindingsCount: Send + Sync {
+    fn advisories_found(&self) -> impl Future<Output = Result<u64, FindingsUnavailable>> + Send;
+}

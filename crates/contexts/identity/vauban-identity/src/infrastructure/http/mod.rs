@@ -1,5 +1,6 @@
 //! `/api/session`: the web session the SPA signs in to.
 
+mod audit;
 mod client_address;
 mod cookie;
 mod enrolment;
@@ -26,6 +27,7 @@ use axum::routing::{delete, get, post, put};
 use utoipa::OpenApi;
 use vauban_identity_contract::{Audit, Authorisation, Reach};
 
+pub use audit::AUDIT;
 pub use client_address::{InvalidTrustedProxy, TrustedProxies};
 pub use invitations::{
     ACCEPTANCES as INVITATION_ACCEPTANCES, AcceptInvitation, INVITATIONS, InvitationView,
@@ -62,11 +64,11 @@ pub use tokens::{
 };
 
 use crate::application::{
-    BreachedPasswords, IdentityProvider, IdentityStoreError, Invitations, NoSecondFactors,
-    PasskeyCeremonies, Passkeys, Passwords, PendingSessions, PrincipalDirectory, Principals,
-    ProviderPrincipals, ProviderSignIns, RecoveryCodes, RepositoryDirectory, SecondFactorPolicy,
-    SecondFactorPolicySwitch, SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps,
-    Tokens, TotpFactors,
+    AuditNames, AuditRecords, BreachedPasswords, IdentityProvider, IdentityStoreError, Invitations,
+    NoSecondFactors, PasskeyCeremonies, Passkeys, Passwords, PendingSessions, PrincipalDirectory,
+    Principals, ProviderPrincipals, ProviderSignIns, RecoveryCodes, RepositoryDirectory,
+    SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset, Sessions, SignInThrottle,
+    SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
 use crate::domain::{PasskeyRelyingParty, RegistryHost, SessionLifetime, TotpKeyring};
 use crate::infrastructure::breached_passwords::NoBreachCheck;
@@ -1244,6 +1246,51 @@ where
         .with_state(Arc::new(api))
 }
 
+/// What the audit routes answer from: who is signed in, who administers the install, the record
+/// read as its writer, and what its references are named now.
+pub struct AuditApi<S, Z, R, N, D> {
+    sessions: S,
+    lifetime: SessionLifetime,
+    authorisation: Z,
+    records: R,
+    names: N,
+    directory: D,
+}
+
+impl<S, Z, R, N, D> AuditApi<S, Z, R, N, D> {
+    pub fn new(
+        sessions: S,
+        lifetime: SessionLifetime,
+        authorisation: Z,
+        records: R,
+        names: N,
+        directory: D,
+    ) -> Self {
+        Self {
+            sessions,
+            lifetime,
+            authorisation,
+            records,
+            names,
+            directory,
+        }
+    }
+}
+
+pub fn audit_router<S, Z, R, N, D>(api: AuditApi<S, Z, R, N, D>) -> Router
+where
+    S: Sessions + 'static,
+    Z: Authorisation + 'static,
+    R: AuditRecords + 'static,
+    N: AuditNames + 'static,
+    D: RepositoryDirectory + 'static,
+{
+    Router::new()
+        .route(audit::AUDIT, get(audit::read::<S, Z, R, N, D>))
+        .route(audit::EXPORT, get(audit::export::<S, Z, R, N, D>))
+        .with_state(Arc::new(api))
+}
+
 #[derive(OpenApi)]
 #[openapi(
     paths(
@@ -1293,7 +1340,9 @@ where
         sign_up::list,
         sign_up::approve,
         sign_up::decline,
-        sign_up::request
+        sign_up::request,
+        audit::read,
+        audit::export
     ),
     tags(
         (name = "session", description = "Signing in to the web interface, and out of it."),
@@ -1301,7 +1350,8 @@ where
         (name = "tokens", description = "What registry clients sign in with, and the service accounts that hold them."),
         (name = "invitations", description = "Joining by an administrator's invitation."),
         (name = "principals", description = "The install's principals, for an administrator to act on."),
-        (name = "sign-up", description = "Joining by a request an administrator approves.")
+        (name = "sign-up", description = "Joining by a request an administrator approves."),
+        (name = "audit", description = "The audit record, read and exported as it stands.")
     )
 )]
 struct SessionDocument;
