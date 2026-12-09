@@ -96,6 +96,50 @@ fn the_home_names_no_waiver_register_when_policy_is_not_served() {
 }
 
 #[test]
+fn the_home_leads_to_what_an_administrator_settles_when_identity_is_served() {
+    let serving = serving(Some(AUDIT));
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(
+        home["affordances"]["invitations"],
+        json!({ "method": "GET", "href": "/api/invitations" })
+    );
+    assert_eq!(
+        home["affordances"]["secondFactorPolicy"],
+        json!({ "method": "GET", "href": "/api/second-factor-policy" })
+    );
+    assert_eq!(
+        home["affordances"]["serviceAccounts"],
+        json!({ "method": "GET", "href": "/api/service-accounts" })
+    );
+    assert_eq!(
+        home["affordances"]["signUpRequests"],
+        json!({ "method": "GET", "href": "/api/sign-up-requests" })
+    );
+}
+
+#[test]
+fn the_home_names_nothing_to_administer_when_identity_is_not_served() {
+    let serving = serving(None);
+
+    let home = json_at(&serving, "/api");
+
+    for administered in [
+        "invitations",
+        "secondFactorPolicy",
+        "serviceAccounts",
+        "signUpRequests",
+    ] {
+        assert_eq!(
+            home["affordances"].get(administered),
+            None,
+            "{administered}"
+        );
+    }
+}
+
+#[test]
 fn the_home_offers_the_template_a_denial_s_address_is_expanded_from() {
     let serving = serving(Some(AUDIT));
 

@@ -1011,6 +1011,10 @@ export interface components {
         /** @description One entry per resource this install serves; absent where it serves none. */
         HomeAffordances: {
             denial?: components["schemas"]["AffordanceTemplate"] | null;
+            invitations?: components["schemas"]["Affordance"] | null;
+            secondFactorPolicy?: components["schemas"]["Affordance"] | null;
+            serviceAccounts?: components["schemas"]["Affordance"] | null;
+            signUpRequests?: components["schemas"]["Affordance"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
         };
         /** @description A pending invitation, never with its secret. */
