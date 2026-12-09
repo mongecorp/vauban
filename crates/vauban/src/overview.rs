@@ -1,0 +1,77 @@
+//! How the platform is working today, read from each context's contract and the outbox.
+
+use std::time::Duration;
+
+use sqlx::PgPool;
+use time::OffsetDateTime;
+use vauban_api::{OverviewState, OverviewStateUnavailable, PlatformChanges, PlatformHealth};
+use vauban_composition::contract::CompositionActivity;
+use vauban_composition::infrastructure::PostgresCompositionRecords;
+use vauban_intel::contract::CurrentAdvisorySet;
+use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
+use vauban_policy::contract::ExpiringWaivers;
+use vauban_policy::infrastructure::postgres::PostgresWaivers;
+use vauban_registry::contract::IngestActivity;
+use vauban_registry::infrastructure::postgres::PostgresArtefactHoldings;
+
+pub struct InstallOverview {
+    pool: PgPool,
+    subscribers: Vec<(&'static str, Vec<String>)>,
+}
+
+impl InstallOverview {
+    pub fn new(pool: PgPool, subscribers: Vec<(&'static str, Vec<String>)>) -> Self {
+        Self { pool, subscribers }
+    }
+
+    async fn outbox_age(&self) -> Result<Duration, OverviewStateUnavailable> {
+        let mut oldest = Duration::ZERO;
+        for (subscriber, topics) in &self.subscribers {
+            let backlog = vauban_outbox::backlog(&self.pool, subscriber, topics)
+                .await
+                .map_err(unavailable)?;
+            oldest = oldest.max(backlog.oldest_age);
+        }
+        Ok(oldest)
+    }
+}
+
+impl OverviewState for InstallOverview {
+    async fn health(&self) -> Result<PlatformHealth, OverviewStateUnavailable> {
+        let refreshed_at = PostgresAdvisorySets::new(self.pool.clone())
+            .refreshed_at()
+            .await
+            .map_err(unavailable)?;
+        let now = OffsetDateTime::now_utc();
+        Ok(PlatformHealth {
+            feed_age: refreshed_at.map(|refreshed| (now - refreshed).unsigned_abs()),
+            outbox_age: self.outbox_age().await?,
+        })
+    }
+
+    async fn changes_within(
+        &self,
+        window: Duration,
+    ) -> Result<PlatformChanges, OverviewStateUnavailable> {
+        let now = OffsetDateTime::now_utc();
+        let since = now - window;
+        Ok(PlatformChanges {
+            ingested: PostgresArtefactHoldings::new(self.pool.clone())
+                .artefacts_ingested_since(since)
+                .await
+                .map_err(unavailable)?,
+            composition_undetermined: PostgresCompositionRecords::new(self.pool.clone())
+                .undetermined_since(since)
+                .await
+                .map_err(unavailable)?,
+            waivers_expiring: PostgresWaivers::new(self.pool.clone())
+                .waivers_expiring(now)
+                .await
+                .map_err(unavailable)?,
+        })
+    }
+}
+
+fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> OverviewStateUnavailable {
+    OverviewStateUnavailable(Box::new(error))
+}

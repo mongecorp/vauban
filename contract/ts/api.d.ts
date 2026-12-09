@@ -256,6 +256,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How the platform is working today, for the caller. */
+        get: operations["read_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/principals": {
         parameters: {
             query?: never;
@@ -1353,6 +1370,7 @@ export interface components {
             invitationAcceptances?: components["schemas"]["Affordance"] | null;
             invitations?: components["schemas"]["Affordance"] | null;
             outboundDestinations?: components["schemas"]["Affordance"] | null;
+            overview?: components["schemas"]["Affordance"] | null;
             principals?: components["schemas"]["Affordance"] | null;
             repositories?: components["schemas"]["Affordance"] | null;
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;
@@ -1447,6 +1465,42 @@ export interface components {
             destinations: string[];
             /** @example DATABASE_URL */
             setting: string;
+        };
+        /** @description What changed since yesterday, and the waivers lapsing within their notice. */
+        OverviewChanges: {
+            /** Format: int64 */
+            compositionUndetermined: number;
+            /** Format: int64 */
+            ingested: number;
+            /** Format: int64 */
+            waiversExpiring: number;
+        };
+        OverviewHealth: {
+            feed: components["schemas"]["OverviewSignal"];
+            outbox: components["schemas"]["OverviewSignal"];
+        };
+        /** @description A correctness signal against the threshold it is alerted at. */
+        OverviewSignal: {
+            /**
+             * Format: int64
+             * @description Null where there is nothing to measure yet, such as a feed that never synced.
+             * @example 840
+             */
+            ageSeconds?: number | null;
+            isBreaching: boolean;
+            /**
+             * Format: int64
+             * @example 86400
+             */
+            thresholdSeconds: number;
+        };
+        /**
+         * @description How the platform is working today: the health strip, and what changed to an install
+         *     administrator.
+         */
+        OverviewView: {
+            health: components["schemas"]["OverviewHealth"];
+            sinceYesterday?: components["schemas"]["OverviewChanges"] | null;
         };
         /** @description What `navigator.credentials.get` answered, as WebAuthn encodes it. */
         PasskeyAssertion: Record<string, never>;
@@ -2635,6 +2689,44 @@ export interface operations {
                 };
             };
             /** @description Who administers the install cannot be decided for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How the platform is working today */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The overview cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;
