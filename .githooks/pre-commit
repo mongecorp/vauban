@@ -31,7 +31,7 @@ if have gitleaks; then
   step "gitleaks git --staged"
   gitleaks git --staged --redact --no-banner --log-level warn || die "staged changes contain a secret"
 else
-  warn "gitleaks not installed — staged changes were not scanned for secrets"
+  die "gitleaks not installed — staged changes cannot be scanned for secrets; install it as .claude/cloud-setup.sh does"
 fi
 
 for f in "${WEB[@]}"; do

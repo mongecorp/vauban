@@ -56,7 +56,7 @@ use vauban_intel::infrastructure::components_extracted::ComponentsExtractedHandl
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::{
-    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings,
+    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings, PostgresMatchingTurns,
 };
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
@@ -82,7 +82,10 @@ use vauban_registry::application::{
 use vauban_registry::contract::{ARTEFACT_INGESTED, ArtefactHoldings};
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
-use vauban_registry::infrastructure::http::{self as oci, Oci, Promotions};
+use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
+use vauban_registry::infrastructure::http::{
+    self as oci, Oci, Promotions, RepositoriesApi, repositories_openapi, repositories_router,
+};
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresPullLog, PostgresRepositories,
 };
@@ -615,6 +618,7 @@ async fn work(
         compositions: PostgresCompositionRecords::new(pool.clone()),
         ranges: PostgresAdvisoryRanges::new(pool.clone()),
         findings: PostgresFindings::new(pool.clone()),
+        turns: PostgresMatchingTurns::new(pool.clone()),
     };
     let worker = Worker::new(pool.clone(), DELIVERY_LEASE)
         .subscribe(
@@ -1143,6 +1147,12 @@ async fn web_session(
             PostgresVerdictCache::new(pool.clone()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
+        .merge(repositories_router(RepositoriesApi::new(
+            PostgresRepositories::new(pool.clone()),
+            RegistryReading::new(authorisation()),
+            PostgresManifests::new(pool.clone()),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
         .merge(advisory_set_changes_router(AdvisorySetChangesApi::new(
             PostgresAdvisorySets::new(pool.clone()),
             PostgresReevaluations::new(pool.clone()),
@@ -1376,6 +1386,7 @@ async fn sync_advisory_feeds(
         &sets,
         &PostgresCompositionRecords::new(pool.clone()),
         &PostgresFindings::new(pool.clone()),
+        &PostgresMatchingTurns::new(pool.clone()),
     )
     .await?;
     let mut touched = Vec::new();
@@ -1532,6 +1543,7 @@ fn contexts_openapi() -> utoipa::openapi::OpenApi {
         composition_http::openapi(),
         policy_http::openapi(),
         oci::openapi(),
+        repositories_openapi(),
     ])
     .expect("no two contexts define a schema differently or declare the same operation id")
 }

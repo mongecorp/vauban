@@ -1,7 +1,9 @@
 use vauban_composition::contract::{PackageName, PackageOccurrences};
 
 use super::match_artefact::finding;
-use super::port::{AdvisorySetDeltas, ChangedAdvisories, FindingsByAdvisory, MatchingError};
+use super::port::{
+    AdvisorySetDeltas, ChangedAdvisories, FindingsByAdvisory, MatchingError, MatchingTurns,
+};
 use crate::domain::{Candidate, Finding, package_named};
 
 /// An advisory set whose delta was matched, and the artefacts whose findings it changed.
@@ -17,9 +19,11 @@ pub async fn rematch_advisories(
     deltas: &impl AdvisorySetDeltas,
     occurrences: &impl PackageOccurrences,
     findings: &impl FindingsByAdvisory,
+    turns: &impl MatchingTurns,
 ) -> Result<Vec<Rematched>, MatchingError> {
     let mut rematched = Vec::new();
     for set in deltas.unmatched().await? {
+        let _turn = turns.exclusive().await?;
         let changed = deltas.changed_in(set).await?;
         let matched = matched(occurrences, &changed).await?;
         let touched = findings
