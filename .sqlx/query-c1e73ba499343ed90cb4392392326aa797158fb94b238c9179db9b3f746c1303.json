@@ -1,0 +1,114 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH keys AS (\n                 SELECT DISTINCT ecosystem, package FROM advisory_range\n                 WHERE $1::text IS NULL OR (ecosystem, package) > ($1, $2)\n                 ORDER BY ecosystem, package\n                 LIMIT $3\n               )\n               SELECT range.ecosystem, range.package, range.feed, range.advisory_id,\n                      advisory.severity, range.introduced, range.fixed, range.last_affected\n               FROM advisory_range AS range\n               JOIN keys ON keys.ecosystem = range.ecosystem AND keys.package = range.package\n               JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id\n               ORDER BY range.ecosystem, range.package",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ecosystem",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "ecosystem"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "package",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "package"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "feed",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "feed"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "advisory_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "advisory_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "introduced",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "introduced"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "fixed",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "fixed"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "last_affected",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "last_affected"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "c1e73ba499343ed90cb4392392326aa797158fb94b238c9179db9b3f746c1303"
+}
