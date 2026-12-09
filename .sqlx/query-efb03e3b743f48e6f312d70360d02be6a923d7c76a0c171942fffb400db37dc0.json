@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT range.feed, range.advisory_id, advisory.severity, range.ecosystem,\n                    range.package, range.introduced, range.fixed, range.last_affected\n             FROM advisory_range AS range\n             JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id\n             WHERE advisory.changed_in_set = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "feed",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "feed"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "advisory_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "advisory_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "ecosystem",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "ecosystem"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "package",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "package"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "introduced",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "introduced"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "fixed",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "fixed"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "last_affected",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "last_affected"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "efb03e3b743f48e6f312d70360d02be6a923d7c76a0c171942fffb400db37dc0"
+}
