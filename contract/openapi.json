@@ -39,7 +39,7 @@
         "tags": [
           "denials"
         ],
-        "operationId": "read",
+        "operationId": "read_denial",
         "parameters": [
           {
             "name": "reference",
@@ -218,7 +218,7 @@
           "invitations"
         ],
         "summary": "The invitations not yet accepted; only an install administrator may see them.",
-        "operationId": "list",
+        "operationId": "list_invitations",
         "responses": {
           "200": {
             "description": "The pending invitations",
@@ -576,7 +576,7 @@
           "second-factors"
         ],
         "summary": "Whether the install requires a second factor of every local principal.",
-        "operationId": "read",
+        "operationId": "read_second_factor_policy",
         "responses": {
           "200": {
             "description": "The policy",
@@ -659,7 +659,7 @@
           "second-factors"
         ],
         "summary": "The caller's second factors.",
-        "operationId": "list",
+        "operationId": "list_second_factors",
         "responses": {
           "200": {
             "description": "The caller's second factors, never their secrets",
@@ -825,7 +825,7 @@
           "second-factors"
         ],
         "summary": "Begins enrolling a passkey: the options for the browser, kept for this session alone for five\nminutes.",
-        "operationId": "begin_passkey",
+        "operationId": "begin_passkey_second_factor",
         "requestBody": {
           "description": "A current code, when the caller holds a factor and its second step is not fresh",
           "content": {
@@ -913,7 +913,7 @@
           "second-factors"
         ],
         "summary": "Enrols the passkey that answers this session's registration in flight.",
-        "operationId": "finish_passkey",
+        "operationId": "finish_passkey_second_factor",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1271,7 +1271,7 @@
           "second-factors"
         ],
         "summary": "Begins enrolling a TOTP factor: its secret, shown this once, awaiting a first code.",
-        "operationId": "begin_totp",
+        "operationId": "begin_totp_second_factor",
         "requestBody": {
           "description": "A current code, when the caller holds a factor and its second step is not fresh",
           "content": {
@@ -1462,7 +1462,7 @@
           "second-factors"
         ],
         "summary": "Enrols the awaiting TOTP factor with a code its authenticator shows.",
-        "operationId": "confirm_totp",
+        "operationId": "confirm_totp_second_factor",
         "parameters": [
           {
             "name": "id",
@@ -1914,7 +1914,7 @@
           "session"
         ],
         "summary": "The session the cookie refers to.",
-        "operationId": "read",
+        "operationId": "read_session",
         "responses": {
           "200": {
             "description": "The signed-in principal",
@@ -2082,7 +2082,7 @@
           "session"
         ],
         "summary": "Begins registering a passkey for the principal the pending session waits for: the options for\n`navigator.credentials.create`, and where to answer.",
-        "operationId": "begin_passkey",
+        "operationId": "begin_passkey_enrolment",
         "responses": {
           "200": {
             "description": "A registration in flight for five minutes",
@@ -2133,7 +2133,7 @@
           "session"
         ],
         "summary": "Enrols the passkey that answers the pending session's registration, which completes the\nsession; the cookie is set anew.",
-        "operationId": "finish_passkey",
+        "operationId": "finish_passkey_enrolment",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2252,7 +2252,7 @@
           "session"
         ],
         "summary": "Begins enrolling a TOTP factor for the principal the pending session waits for: its secret,\nshown this once, awaiting a first code.",
-        "operationId": "begin_totp",
+        "operationId": "begin_totp_enrolment",
         "responses": {
           "201": {
             "description": "The factor awaits its first code",
@@ -2303,7 +2303,7 @@
           "session"
         ],
         "summary": "Enrols the awaiting TOTP factor with a code its authenticator shows, which completes the\npending session; the cookie is set anew.",
-        "operationId": "confirm_totp",
+        "operationId": "confirm_totp_enrolment",
         "parameters": [
           {
             "name": "id",
@@ -2921,7 +2921,7 @@
           "sign-up"
         ],
         "summary": "Whether sign-up is open, and the requests waiting; only an install administrator may see them.",
-        "operationId": "list",
+        "operationId": "list_sign_up_requests",
         "responses": {
           "200": {
             "description": "The switch and the pending requests",
@@ -3144,7 +3144,7 @@
           "tokens"
         ],
         "summary": "The caller's own tokens, revoked ones included.",
-        "operationId": "list",
+        "operationId": "list_tokens",
         "responses": {
           "200": {
             "description": "The caller's tokens, never their secrets",
@@ -3244,7 +3244,7 @@
           "tokens"
         ],
         "summary": "Revokes one of the caller's live tokens; it stays listed, as revoked.",
-        "operationId": "revoke",
+        "operationId": "revoke_token",
         "parameters": [
           {
             "name": "id",
@@ -3411,7 +3411,7 @@
           "waivers"
         ],
         "summary": "Revokes a waiver in force, audited; it stays registered as revoked.",
-        "operationId": "revoke",
+        "operationId": "revoke_waiver",
         "parameters": [
           {
             "name": "id",
