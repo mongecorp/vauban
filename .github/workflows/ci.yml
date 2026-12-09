@@ -94,6 +94,10 @@ jobs:
 
       - run: just ci
 
+      # Only what this run built is cached, so the cache main saves stops growing (#153).
+      - run: just prune-build
+        if: github.ref == 'refs/heads/main'
+
       # The Rust cache is saved after the job, and on main the runner's disk is too full for it.
       - name: make room for the Rust cache
         if: github.ref == 'refs/heads/main'
