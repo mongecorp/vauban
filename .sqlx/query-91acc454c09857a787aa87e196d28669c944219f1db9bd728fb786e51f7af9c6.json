@@ -1,0 +1,158 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,\n                    is_immutable, keep_days, keep_last, quota_bytes, declared_by\n             FROM repository WHERE declared_by IS NULL ORDER BY name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "ecosystem",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "ecosystem"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "is_enforcement_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "is_enforcement_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "upstream",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "upstream"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "members",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "members"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "is_immutable",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "is_immutable"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "keep_days",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "keep_days"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "keep_last",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "keep_last"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "quota_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "quota_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "declared_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "declared_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "91acc454c09857a787aa87e196d28669c944219f1db9bd728fb786e51f7af9c6"
+}
