@@ -124,6 +124,7 @@ tool directly when a recipe wraps it — CI runs the recipes, so anything else p
   it needs the registry, so CI runs it on every ready pull request. `publish` on `main` builds its
   own and never promotes a candidate.
 - `just up` / `just down` — PostgreSQL + Garage (S3), migrated. `just serve` — watch mode.
+- `just hooks` once per clone (`just up` runs it): the pre-commit hook refuses a commit without `gitleaks` installed.
 - `just api-spec` after touching a handler, `just check-sql` after touching a query — both are
   gates that fail on drift, so regenerate in the same commit.
 - `cargo test -p vauban-architecture` inside a crate, `just crate-rules` between them.
