@@ -10,9 +10,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use tokio::signal::unix::{SignalKind, signal};
-use vauban_api::{
-    Affordance, AffordanceTemplate, ApiHome, AuthorisedAdministration, HomeAffordances,
-};
+use vauban_api::{ApiHome, AuthorisedAdministration, HomeAffordances};
 use vauban_composition::contract::{COMPONENTS_EXTRACTED, COMPOSITION_RECORDED};
 use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
 use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
@@ -91,8 +89,7 @@ use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
 use vauban_registry::infrastructure::http::{
-    self as oci, Oci, Promotions, REPOSITORIES, RepositoriesApi, repositories_openapi,
-    repositories_router,
+    self as oci, Oci, Promotions, RepositoriesApi, repositories_openapi, repositories_router,
 };
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresPullLog, PostgresRepositories,
@@ -134,6 +131,7 @@ const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
 const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
 
 mod frame;
+mod home;
 mod outbound;
 mod overview;
 
@@ -1224,23 +1222,7 @@ async fn web_session(
             audit,
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )));
-    let served = HomeAffordances {
-        advisory_feeds: Some(Affordance::get(intel_http::ADVISORY_FEEDS)),
-        audit: Some(Affordance::get(session::AUDIT)),
-        frame: Some(Affordance::get(vauban_api::FRAME)),
-        getting_started: Some(Affordance::get(vauban_api::GETTING_STARTED)),
-        invitation_acceptances: Some(Affordance::post(session::INVITATION_ACCEPTANCES)),
-        invitations: Some(Affordance::get(session::INVITATIONS)),
-        outbound_destinations: Some(Affordance::get(vauban_api::OUTBOUND_DESTINATIONS)),
-        overview: Some(Affordance::get(vauban_api::OVERVIEW)),
-        principals: Some(Affordance::get(session::PRINCIPALS)),
-        repositories: Some(Affordance::get(REPOSITORIES)),
-        second_factor_policy: Some(Affordance::get(session::SECOND_FACTOR_POLICY)),
-        service_accounts: Some(Affordance::get(session::SERVICE_ACCOUNTS)),
-        sign_up_requests: Some(Affordance::get(session::SIGN_UP_REQUESTS)),
-        waivers: Some(Affordance::get(policy_http::WAIVERS)),
-        denial: Some(AffordanceTemplate::get(policy_http::DENIAL)),
-    };
+    let served = home::served();
     Ok(match provider_sign_in {
         Some(api) => (routes.merge(session::provider_sign_in_router(api)), served),
         None => (routes, served),
