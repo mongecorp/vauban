@@ -1,4 +1,5 @@
 use time::OffsetDateTime;
+use vauban_identity_contract::{Action, Authorisation, Caller, Outcome, Resource};
 use vauban_intel::contract::CurrentAdvisorySet;
 use vauban_policy_contract::{Impact, PreviewUnavailable};
 use vauban_registry::contract::{ArtefactActivity, RepositoryHoldings};
@@ -10,7 +11,8 @@ use crate::domain::InvalidPolicy;
 
 /// What a draft policy would do to everything the declared repositories hold, judged as a pull
 /// would be, keeping neither the draft nor a verdict.
-pub struct DraftPreview<N, H, P, J, A, Q> {
+pub struct DraftPreview<Z, N, H, P, J, A, Q> {
+    pub authorisation: Z,
     pub names: N,
     pub holdings: H,
     pub pulls: P,
@@ -35,14 +37,17 @@ pub struct RepositoryCount {
 
 #[derive(Debug, thiserror::Error)]
 pub enum DraftPreviewError {
+    #[error("the caller may not set policy")]
+    Refused,
     #[error(transparent)]
     Invalid(#[from] InvalidPolicy),
     #[error(transparent)]
     Unavailable(#[from] PreviewUnavailable),
 }
 
-impl<N, H, P, J, A, Q> DraftPreview<N, H, P, J, A, Q>
+impl<Z, N, H, P, J, A, Q> DraftPreview<Z, N, H, P, J, A, Q>
 where
+    Z: Authorisation,
     N: RepositoryNames,
     H: RepositoryHoldings,
     P: ArtefactActivity,
@@ -50,15 +55,19 @@ where
     A: CurrentAdvisorySet,
     Q: Policies,
 {
-    /// What `draft`, read over the policy in force as `author` would import it `at`, would refuse.
+    /// What `draft`, read over the policy in force as `caller` would import it `at`, would refuse.
     pub async fn of(
         &self,
+        caller: &Caller,
         draft: &str,
-        author: &str,
         at: OffsetDateTime,
     ) -> Result<DraftImpact, DraftPreviewError> {
+        if !self.may_set_policy(caller).await? {
+            return Err(DraftPreviewError::Refused);
+        }
         let (_, in_force) = self.policies.current().await.map_err(unavailable)?;
-        let draft = in_force.import(draft, author, at)?;
+        let author = caller.principal().as_uuid().to_string();
+        let draft = in_force.import(draft, &author, at)?;
         let advisory_set = self.advisory_sets.version().await.map_err(unavailable)?;
         let mut held = Vec::new();
         for (_, repository) in self.names.declared().await.map_err(unavailable)? {
@@ -100,5 +109,18 @@ where
             impact: tally.impact(advisory_set, &self.pulls, at).await,
             refused_by_repository,
         })
+    }
+
+    async fn may_set_policy(&self, caller: &Caller) -> Result<bool, DraftPreviewError> {
+        let (action, resource) = (Action::SetPolicy, Resource::install());
+        if !caller.reaches(action, resource) {
+            return Ok(false);
+        }
+        let decision = self
+            .authorisation
+            .check(caller.principal(), action, resource)
+            .await
+            .map_err(unavailable)?;
+        Ok(decision.outcome() == Outcome::Permitted)
     }
 }

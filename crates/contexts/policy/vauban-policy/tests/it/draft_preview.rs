@@ -7,6 +7,10 @@ use std::sync::Mutex;
 use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
+use vauban_identity_contract::{
+    Action, Authorisation, AuthorisationError, Caller, Decision as Authorised, PrincipalId,
+    Resource,
+};
 use vauban_intel::contract::{AdvisorySetUnavailable, CurrentAdvisorySet};
 use vauban_policy::application::port::{
     DecideUnderDraft, Policies, PoliciesError, RepositoryNames, RepositoryNamesError,
@@ -29,6 +33,7 @@ const LOCAL: (Uuid, &str) = (Uuid::from_u128(8), "local");
 const PUSHED_AT: OffsetDateTime = datetime!(2026-11-01 12:00 UTC);
 const AT: OffsetDateTime = datetime!(2026-12-09 10:00 UTC);
 const ADVISORY_SET: i64 = 12;
+const BOB: Uuid = Uuid::from_u128(42);
 
 fn digest(name: &str) -> Digest {
     format!("sha256:{name:0>64}").parse().expect("a digest")
@@ -186,6 +191,37 @@ impl CurrentAdvisorySet for Sets {
     }
 }
 
+/// Whether Bob may set the install's policy, or a failure to decide it.
+struct Grants(Option<bool>);
+
+impl Authorisation for Grants {
+    async fn check(
+        &self,
+        actor: PrincipalId,
+        action: Action,
+        resource: Resource,
+    ) -> Result<Authorised, AuthorisationError> {
+        assert_eq!(
+            (actor, action, resource),
+            (
+                PrincipalId::from_uuid(BOB),
+                Action::SetPolicy,
+                Resource::install()
+            ),
+            "asked whether Bob may set the install's policy"
+        );
+        match self.0 {
+            Some(true) => Ok(Authorised::permitted(actor, action, resource)),
+            Some(false) => Ok(Authorised::denied(actor, action, resource)),
+            None => Err(AuthorisationError::Unavailable("grants are down".into())),
+        }
+    }
+}
+
+fn bob() -> Caller {
+    Caller::unscoped(PrincipalId::from_uuid(BOB))
+}
+
 struct InForce;
 
 impl Policies for InForce {
@@ -205,8 +241,9 @@ fn preview(
     held: Holdings,
     pulls: Pulls,
     judging: &Decide,
-) -> DraftPreview<Declared, Holdings, Pulls, &Decide, Sets, InForce> {
+) -> DraftPreview<Grants, Declared, Holdings, Pulls, &Decide, Sets, InForce> {
     DraftPreview {
+        authorisation: Grants(Some(true)),
         names,
         holdings: held,
         pulls,
@@ -218,7 +255,7 @@ fn preview(
 
 async fn previewed(held: Vec<Holding>, pulls: Pulls, judging: &Decide) -> DraftImpact {
     preview(declared(), holdings(held), pulls, judging)
-        .of(&draft(), "bob", AT)
+        .of(&bob(), &draft(), AT)
         .await
         .expect("every input is readable")
 }
@@ -322,7 +359,7 @@ async fn each_holding_is_decided_under_the_draft_read_over_the_policy_in_force()
         *judging.asked.lock().expect("unpoisoned"),
         vec![(
             in_force()
-                .import(&draft(), "bob", AT)
+                .import(&draft(), &BOB.to_string(), AT)
                 .expect("a readable draft"),
             format!("{}/library/a", HUB.1),
             HUB.0
@@ -387,7 +424,7 @@ async fn the_preview_names_the_advisory_set_it_judged_under() {
 async fn an_unreadable_draft_is_invalid_and_nothing_is_judged() {
     let judging = Decide::default();
     let outcome = preview(declared(), holdings(vec![]), Pulls(vec![]), &judging)
-        .of("rules: [", "bob", AT)
+        .of(&bob(), "rules: [", AT)
         .await;
 
     assert!(matches!(outcome, Err(DraftPreviewError::Invalid(_))));
@@ -397,7 +434,7 @@ async fn an_unreadable_draft_is_invalid_and_nothing_is_judged() {
 async fn the_preview_is_unavailable_when_the_declared_repositories_cannot_be_read() {
     let judging = Decide::default();
     let outcome = preview(Declared(None), holdings(vec![]), Pulls(vec![]), &judging)
-        .of(&draft(), "bob", AT)
+        .of(&bob(), &draft(), AT)
         .await;
 
     assert!(matches!(outcome, Err(DraftPreviewError::Unavailable(_))));
@@ -407,7 +444,7 @@ async fn the_preview_is_unavailable_when_the_declared_repositories_cannot_be_rea
 async fn the_preview_is_unavailable_when_the_holdings_cannot_be_read() {
     let judging = Decide::default();
     let outcome = preview(declared(), Holdings(None), Pulls(vec![]), &judging)
-        .of(&draft(), "bob", AT)
+        .of(&bob(), &draft(), AT)
         .await;
 
     assert!(matches!(outcome, Err(DraftPreviewError::Unavailable(_))));
@@ -422,7 +459,47 @@ async fn the_preview_is_unavailable_when_a_holding_cannot_be_decided() {
         Pulls(vec![]),
         &judging,
     )
-    .of(&draft(), "bob", AT)
+    .of(&bob(), &draft(), AT)
+    .await;
+
+    assert!(matches!(outcome, Err(DraftPreviewError::Unavailable(_))));
+}
+
+#[tokio::test]
+async fn a_caller_who_may_not_set_policy_is_refused_before_the_draft_is_read() {
+    let judging = Decide::default();
+    let outcome = DraftPreview {
+        authorisation: Grants(Some(false)),
+        ..preview(declared(), holdings(vec![]), Pulls(vec![]), &judging)
+    }
+    .of(&bob(), "rules: [", AT)
+    .await;
+
+    assert!(matches!(outcome, Err(DraftPreviewError::Refused)));
+}
+
+#[tokio::test]
+async fn a_token_that_does_not_reach_policy_is_refused_whatever_its_holder_may_do() {
+    let judging = Decide::default();
+    let token = Caller::scoped(
+        PrincipalId::from_uuid(BOB),
+        vec![(Resource::install(), Action::Read)],
+    );
+    let outcome = preview(declared(), holdings(vec![]), Pulls(vec![]), &judging)
+        .of(&token, &draft(), AT)
+        .await;
+
+    assert!(matches!(outcome, Err(DraftPreviewError::Refused)));
+}
+
+#[tokio::test]
+async fn the_preview_is_unavailable_when_who_may_set_policy_cannot_be_decided() {
+    let judging = Decide::default();
+    let outcome = DraftPreview {
+        authorisation: Grants(None),
+        ..preview(declared(), holdings(vec![]), Pulls(vec![]), &judging)
+    }
+    .of(&bob(), &draft(), AT)
     .await;
 
     assert!(matches!(outcome, Err(DraftPreviewError::Unavailable(_))));
