@@ -2,7 +2,7 @@
 
 use sqlx::{PgConnection, PgPool};
 
-use crate::application::port::{Manifests, ManifestsError};
+use crate::application::port::{Manifests, ManifestsError, RepositoryUsage, UsageError};
 use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested};
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::Digest;
@@ -20,6 +20,14 @@ pub struct PostgresManifests {
 impl PostgresManifests {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+}
+
+impl RepositoryUsage for PostgresManifests {
+    async fn usage(&self, repository: &RepositoryName) -> Result<u64, UsageError> {
+        Manifests::usage(self, repository)
+            .await
+            .map_err(|error| UsageError(Box::new(error)))
     }
 }
 

@@ -1,0 +1,101 @@
+//! Which repositories the registry lists and shows a caller, as declared grants decide.
+
+use sqlx::PgPool;
+use vauban_identity::application::{Holder, LocalAuthorisation, declare_repository_grants};
+use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
+use vauban_identity_contract::{Action, Caller, PrincipalId, Resource};
+use vauban_registry::application::port::RepositoryReading;
+use vauban_registry::domain::RepositoryId;
+use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
+
+const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+
+async fn pool() -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| APP.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+async fn readable_by_anyone(pool: &PgPool) -> RepositoryId {
+    let authority = uuid::Uuid::now_v7();
+    declare_repository_grants(
+        &PostgresPrincipals::new(pool.clone()),
+        &PostgresGrants::new(pool.clone()),
+        Resource::repository(authority),
+        &[(Action::Read, Holder::Anyone)],
+    )
+    .await
+    .expect("the grants are declared");
+    RepositoryId::from_uuid(authority)
+}
+
+fn reading(pool: &PgPool) -> impl RepositoryReading {
+    AuthorisedReading::new(LocalAuthorisation::new(PostgresGrants::new(pool.clone())))
+}
+
+fn scoped_elsewhere() -> Caller {
+    Caller::scoped(
+        PrincipalId::from_uuid(uuid::Uuid::now_v7()),
+        vec![(Resource::repository(uuid::Uuid::now_v7()), Action::Read)],
+    )
+}
+
+#[tokio::test]
+async fn a_caller_is_listed_a_repository_its_grants_let_it_read() {
+    let pool = pool().await;
+    let authority = readable_by_anyone(&pool).await;
+
+    let readable = reading(&pool).readable(&Caller::anonymous()).await.unwrap();
+
+    assert!(readable.contains(&authority));
+}
+
+#[tokio::test]
+async fn a_credential_s_scope_narrows_the_repositories_its_caller_is_listed() {
+    let pool = pool().await;
+    let authority = readable_by_anyone(&pool).await;
+
+    let readable = reading(&pool).readable(&scoped_elsewhere()).await.unwrap();
+
+    assert!(!readable.contains(&authority));
+}
+
+#[tokio::test]
+async fn a_caller_is_shown_a_repository_its_grants_let_it_read() {
+    let pool = pool().await;
+    let authority = readable_by_anyone(&pool).await;
+
+    assert!(
+        reading(&pool)
+            .may_read(&Caller::anonymous(), authority)
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn a_caller_is_shown_no_repository_without_a_grant() {
+    let pool = pool().await;
+    let ungranted = RepositoryId::from_uuid(uuid::Uuid::now_v7());
+
+    assert!(
+        !reading(&pool)
+            .may_read(&Caller::anonymous(), ungranted)
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn a_credential_s_scope_narrows_the_repositories_its_caller_is_shown() {
+    let pool = pool().await;
+    let authority = readable_by_anyone(&pool).await;
+
+    assert!(
+        !reading(&pool)
+            .may_read(&scoped_elsewhere(), authority)
+            .await
+            .unwrap()
+    );
+}

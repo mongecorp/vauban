@@ -82,7 +82,10 @@ use vauban_registry::application::{
 use vauban_registry::contract::{ARTEFACT_INGESTED, ArtefactHoldings};
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
-use vauban_registry::infrastructure::http::{self as oci, Oci, Promotions};
+use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
+use vauban_registry::infrastructure::http::{
+    self as oci, Oci, Promotions, RepositoriesApi, repositories_openapi, repositories_router,
+};
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresPullLog, PostgresRepositories,
 };
@@ -1143,6 +1146,12 @@ async fn web_session(
             PostgresVerdictCache::new(pool.clone()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
+        .merge(repositories_router(RepositoriesApi::new(
+            PostgresRepositories::new(pool.clone()),
+            RegistryReading::new(authorisation()),
+            PostgresManifests::new(pool.clone()),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
         .merge(advisory_set_changes_router(AdvisorySetChangesApi::new(
             PostgresAdvisorySets::new(pool.clone()),
             PostgresReevaluations::new(pool.clone()),
@@ -1532,6 +1541,7 @@ fn contexts_openapi() -> utoipa::openapi::OpenApi {
         composition_http::openapi(),
         policy_http::openapi(),
         oci::openapi(),
+        repositories_openapi(),
     ])
     .expect("no two contexts define a schema differently or declare the same operation id")
 }

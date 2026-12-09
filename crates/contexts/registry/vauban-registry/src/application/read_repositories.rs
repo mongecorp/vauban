@@ -1,0 +1,95 @@
+//! The repositories a caller may read, and one repository's settings.
+
+use std::collections::HashSet;
+
+use vauban_identity_contract::Caller;
+
+use super::port::{
+    ReadingError, Repositories, RepositoriesError, RepositoryReading, RepositoryUsage, UsageError,
+};
+use crate::domain::{
+    Repository, RepositoryFilter, RepositoryKind, RepositoryName, ResolutionOrder,
+};
+
+#[derive(Debug, thiserror::Error)]
+pub enum ReadRepositoriesError {
+    #[error(transparent)]
+    Repositories(#[from] RepositoriesError),
+    #[error(transparent)]
+    Reading(#[from] ReadingError),
+    #[error(transparent)]
+    Usage(#[from] UsageError),
+}
+
+/// One repository as its settings page shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepositorySettings {
+    pub repository: Repository,
+    /// Bytes held against the quota; none without a quota.
+    pub used_bytes: Option<u64>,
+    /// A virtual repository's members, in the order a pull resolves through them.
+    pub resolution_order: Vec<RepositoryName>,
+}
+
+/// The declared repositories the caller may read that the filter admits, by name, as read on
+/// each repository's authority.
+pub async fn readable_repositories(
+    repositories: &impl Repositories,
+    reading: &impl RepositoryReading,
+    caller: &Caller,
+    filter: &RepositoryFilter,
+) -> Result<Vec<Repository>, ReadRepositoriesError> {
+    let readable: HashSet<_> = reading.readable(caller).await?.into_iter().collect();
+    Ok(repositories
+        .listed()
+        .await?
+        .into_iter()
+        .filter(|repository| readable.contains(&repository.authority()))
+        .filter(|repository| filter.admits(repository))
+        .collect())
+}
+
+/// One declared repository's settings, or none when it was never declared or the caller may
+/// not read it, alike.
+pub async fn readable_repository(
+    repositories: &impl Repositories,
+    reading: &impl RepositoryReading,
+    usage: &impl RepositoryUsage,
+    caller: &Caller,
+    name: &RepositoryName,
+) -> Result<Option<RepositorySettings>, ReadRepositoriesError> {
+    let Some(repository) = repositories.find(name).await? else {
+        return Ok(None);
+    };
+    if !reading.may_read(caller, repository.authority()).await? {
+        return Ok(None);
+    }
+    let used_bytes = match repository.rules().quota {
+        Some(_) => Some(usage.usage(name).await?),
+        None => None,
+    };
+    let resolution_order = resolution_order(repositories, &repository).await?;
+    Ok(Some(RepositorySettings {
+        repository,
+        used_bytes,
+        resolution_order,
+    }))
+}
+
+async fn resolution_order(
+    repositories: &impl Repositories,
+    repository: &Repository,
+) -> Result<Vec<RepositoryName>, ReadRepositoriesError> {
+    if repository.kind() != RepositoryKind::Virtual {
+        return Ok(Vec::new());
+    }
+    let mut members = Vec::new();
+    for member in repository.members() {
+        members.extend(repositories.find(member).await?);
+    }
+    Ok(ResolutionOrder::new(members)
+        .repositories()
+        .iter()
+        .map(|member| member.name().clone())
+        .collect())
+}

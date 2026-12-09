@@ -31,6 +31,9 @@ pub trait Repositories: Send + Sync {
         rules: RepositoryRules,
     ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
 
+    /// Every declared repository, by name; none reached below another.
+    fn listed(&self) -> impl Future<Output = Result<Vec<Repository>, RepositoriesError>> + Send;
+
     /// Records what asking the remote's upstream came to, writing only when that changes.
     fn record_upstream(
         &self,
@@ -38,6 +41,36 @@ pub trait Repositories: Send + Sync {
         outcome: UpstreamOutcome,
     ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
 }
+
+/// Which repositories a caller may read: the authorities to list, and whether one may be shown.
+pub trait RepositoryReading: Send + Sync {
+    fn readable(
+        &self,
+        caller: &Caller,
+    ) -> impl Future<Output = Result<Vec<RepositoryId>, ReadingError>> + Send;
+
+    fn may_read(
+        &self,
+        caller: &Caller,
+        authority: RepositoryId,
+    ) -> impl Future<Output = Result<bool, ReadingError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("which repositories the caller may read could not be told: {0}")]
+pub struct ReadingError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// The bytes a repository holds, counted against its quota.
+pub trait RepositoryUsage: Send + Sync {
+    fn usage(
+        &self,
+        repository: &RepositoryName,
+    ) -> impl Future<Output = Result<u64, UsageError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("a repository's usage is unavailable: {0}")]
+pub struct UsageError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 /// Where what the registry refused or removed is accounted for. Accounting
 /// never fails the action it accounts for.

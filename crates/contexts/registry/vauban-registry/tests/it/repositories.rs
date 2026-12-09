@@ -1,7 +1,7 @@
 use sqlx::PgPool;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_registry::application::port::{Repositories, RepositoriesError};
-use vauban_registry::domain::{Repository, RepositoryName};
+use vauban_registry::domain::{Repository, RepositoryName, RepositoryRules};
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -86,4 +86,43 @@ async fn a_repository_reached_below_a_declared_one_is_not_listed_as_declared() {
     repositories.create(&below).await.unwrap();
     let declared = repositories.declared().await.unwrap();
     assert!(!declared.iter().any(|(id, _)| *id == below.id()));
+}
+
+#[tokio::test]
+async fn a_declared_repository_is_listed_whole_with_its_rules() {
+    let repositories = PostgresRepositories::new(pool().await);
+    let repository = Repository::local(unique_name(), Ecosystem::Oci).with_rules(RepositoryRules {
+        is_immutable: true,
+        keep_days: Some(30),
+        keep_last: Some(5),
+        quota: Some(1 << 30),
+    });
+    repositories.create(&repository).await.unwrap();
+
+    let listed = repositories.listed().await.unwrap();
+
+    assert!(listed.contains(&repository));
+}
+
+#[tokio::test]
+async fn a_repository_reached_below_a_declared_one_is_not_listed() {
+    let repositories = PostgresRepositories::new(pool().await);
+    let declaring = Repository::local(unique_name(), Ecosystem::Oci);
+    let below = Repository::local(
+        format!("{}/library/alpine", declaring.name())
+            .parse()
+            .unwrap(),
+        Ecosystem::Oci,
+    )
+    .below(&declaring);
+    repositories.create(&declaring).await.unwrap();
+    repositories.create(&below).await.unwrap();
+
+    let listed = repositories.listed().await.unwrap();
+
+    assert!(
+        !listed
+            .iter()
+            .any(|repository| repository.id() == below.id())
+    );
 }
