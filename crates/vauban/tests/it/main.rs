@@ -4,6 +4,7 @@ mod audited_registry;
 mod composition;
 mod denial_access;
 mod feeds_access;
+mod findings_rebuild;
 mod garbage_collection_is_safe;
 mod guarded_reads;
 mod hybrid_key_exchange;

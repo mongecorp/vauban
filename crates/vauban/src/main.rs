@@ -53,14 +53,17 @@ use vauban_identity::infrastructure::postgres::{
 };
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
-use vauban_intel::application::{ArtefactMatching, feed_age, rematch_advisories, sync_advisories};
+use vauban_intel::application::{
+    ArtefactMatching, feed_age, rebuild_findings, rematch_advisories, sync_advisories,
+};
 use vauban_intel::infrastructure::authorised_feeds_access::AuthorisedFeedsAccess;
 use vauban_intel::infrastructure::components_extracted::ComponentsExtractedHandler;
 use vauban_intel::infrastructure::http::{self as intel_http, AdvisoryFeedsApi};
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::{
-    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings, PostgresMatchingTurns,
+    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings, PostgresFindingsRebuilds,
+    PostgresMatchingTurns,
 };
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
@@ -517,6 +520,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             reseal_totp(&durable, &totp).await?;
             apply_repository_retention(&durable, &audit).await?;
             lapse_expired_waivers(&durable, &audit).await?;
+            rebuild_findings_when_asked(&durable, &audit).await?;
             sync_advisory_feeds(&durable, &advisories).await?;
             maintain(durable, Duration::from_secs(gc_grace_seconds)).await
         }
@@ -1367,6 +1371,33 @@ async fn tidy_sign_in(
          returned from, forgot {forgotten} quiet sign-in keys, {expired} expired invitations and {unreviewed} \
          unreviewed sign-up requests"
     );
+    Ok(())
+}
+
+/// Answers a requested rebuild of the findings, as the migration role, which alone may swap a
+/// table in.
+async fn rebuild_findings_when_asked(
+    durable: &DurableSettings,
+    audit: &AuditSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let migration = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&audit.migration_database_url)
+        .await?;
+    let rebuilt = rebuild_findings(
+        &PostgresFindingsRebuilds::new(migration),
+        &PostgresAdvisoryRanges::new(pool.clone()),
+        &PostgresCompositionRecords::new(pool.clone()),
+        &PostgresMatchingTurns::new(pool),
+    )
+    .await?;
+    if let Some(rebuilt) = rebuilt {
+        println!(
+            "vauban maintain: findings rebuilt, {} found",
+            rebuilt.findings
+        );
+    }
     Ok(())
 }
 
