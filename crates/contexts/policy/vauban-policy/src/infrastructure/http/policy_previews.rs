@@ -16,6 +16,7 @@ use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
 
 use super::denials::{Problem, caller, problem};
+use super::policy::{PolicyRuleView, rules_of};
 use crate::application::port::PreviewDraft;
 use crate::application::{DraftImpact, DraftPreviewError};
 
@@ -25,7 +26,7 @@ pub const POLICY_PREVIEWS: &str = "/api/policy-previews";
 pub const PREVIEW_TIME_BOUND: Duration = Duration::from_secs(60);
 
 /// Larger than any policy a person writes.
-const DRAFT_LIMIT: usize = 64 * 1024;
+pub(super) const DRAFT_LIMIT: usize = 64 * 1024;
 
 /// What the policy-preview route answers from.
 pub struct PolicyPreviewsApi<P, S> {
@@ -79,6 +80,8 @@ pub struct PolicyPreviewView {
     neither: u64,
     /// Each declared repository the draft refuses an artefact from.
     refused_by_repository: Vec<RepositoryRefusalsView>,
+    /// The draft's rules, as they would be put in force.
+    rules: Vec<PolicyRuleView>,
 }
 
 impl From<DraftImpact> for PolicyPreviewView {
@@ -100,6 +103,7 @@ impl From<DraftImpact> for PolicyPreviewView {
             pulled_recently: impact.pulled_recently,
             released: impact.released,
             neither: impact.neither,
+            rules: rules_of(&draft.rules),
             refused_by_repository: draft
                 .refused_by_repository
                 .into_iter()

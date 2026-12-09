@@ -64,3 +64,24 @@ fn the_home_offers_no_draft_policy_preview_when_policy_is_not_served() {
 
     assert_eq!(home["affordances"].get("policyPreviews"), None);
 }
+
+#[test]
+fn the_home_leads_to_the_policy_in_force_when_policy_is_served() {
+    let serving = serving(Some(AUDIT));
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(
+        home["affordances"]["policy"],
+        json!({ "method": "GET", "href": "/api/policy" })
+    );
+}
+
+#[test]
+fn the_home_names_no_policy_when_policy_is_not_served() {
+    let serving = serving(None);
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(home["affordances"].get("policy"), None);
+}

@@ -7,7 +7,7 @@ use vauban_registry::contract::{ArtefactActivity, RepositoryHoldings};
 use super::enforcement_preview::unavailable;
 use super::impact_tally::{Tally, count};
 use super::port::{DecideUnderDraft, Policies, PreviewDraft, RepositoryNames};
-use crate::domain::InvalidPolicy;
+use crate::domain::{AuthoredRule, InvalidPolicy};
 
 /// What a draft policy would do to everything the declared repositories hold, judged as a pull
 /// would be, keeping neither the draft nor a verdict.
@@ -21,12 +21,13 @@ pub struct DraftPreview<Z, N, H, P, J, A, Q> {
     pub policies: Q,
 }
 
-/// The impact of a draft, and how many artefacts it refuses from each declared repository it
-/// refuses any from.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The impact of a draft, how many artefacts it refuses from each declared repository it
+/// refuses any from, and its rules as they would be put in force.
+#[derive(Debug, Clone, PartialEq)]
 pub struct DraftImpact {
     pub impact: Impact,
     pub refused_by_repository: Vec<RepositoryCount>,
+    pub rules: Vec<AuthoredRule>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,6 +109,7 @@ where
         Ok(DraftImpact {
             impact: tally.impact(advisory_set, &self.pulls, at).await,
             refused_by_repository,
+            rules: draft.rules().to_vec(),
         })
     }
 }

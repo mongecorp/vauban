@@ -4,6 +4,7 @@
 
 mod advisory_sets;
 mod denials;
+mod policy;
 mod policy_previews;
 mod waivers;
 
@@ -11,6 +12,7 @@ use utoipa::OpenApi;
 
 pub use advisory_sets::{AdvisorySetChangesApi, advisory_set_changes_router};
 pub use denials::{DENIAL, DenialsApi, denials_router};
+pub use policy::{POLICY, PolicyApi, policy_router};
 pub use policy_previews::{
     POLICY_PREVIEWS, PREVIEW_TIME_BOUND, PolicyPreviewsApi, policy_previews_router,
 };
@@ -26,6 +28,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
         waivers::openapi(),
         advisory_sets::AdvisorySetsDocument::openapi(),
         policy_previews::PolicyPreviewsDocument::openapi(),
+        policy::PolicyDocument::openapi(),
     ])
     .expect(
         "no two of policy's documents define a schema differently or declare the same operation id",

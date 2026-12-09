@@ -8,13 +8,14 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use time::OffsetDateTime;
+use time::macros::datetime;
 use tokio::sync::Notify;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy::application::port::PreviewDraft;
 use vauban_policy::application::{DraftImpact, DraftPreviewError, RepositoryCount};
-use vauban_policy::domain::InvalidPolicy;
+use vauban_policy::domain::{AuthoredRule, InvalidPolicy, Rule};
 use vauban_policy::infrastructure::http::{
     POLICY_PREVIEWS, PolicyPreviewsApi, policy_previews_router,
 };
@@ -46,6 +47,13 @@ fn impact() -> DraftImpact {
         refused_by_repository: vec![RepositoryCount {
             repository: "remote/hub".to_owned(),
             artefacts: 3,
+        }],
+        rules: vec![AuthoredRule {
+            id: "worst-findings".to_owned(),
+            author: "alice".to_owned(),
+            modified_at: datetime!(2026-12-02 09:00 UTC),
+            disabled_for: vec![],
+            rule: Rule::SignatureRequired,
         }],
     }
 }
@@ -170,6 +178,14 @@ async fn a_preview_answers_what_the_draft_would_refuse() {
                 "released": 2,
                 "neither": 1,
                 "refusedByRepository": [{ "repository": "remote/hub", "artefacts": 3 }],
+                "rules": [{
+                    "id": "worst-findings",
+                    "kind": "signature_required",
+                    "parameters": [],
+                    "author": "alice",
+                    "modifiedAt": "2026-12-02T09:00:00Z",
+                    "disabledFor": [],
+                }],
             })
         )
     );
