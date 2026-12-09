@@ -1,0 +1,67 @@
+import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/core';
+import { Refusal } from '@shared/refusal';
+import { HlmButtonImports } from '@spartan-ng/helm/button';
+import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
+import { AuditRecords } from './audit-record.service';
+import { AuditFilters } from './components/audit-filters';
+import { AuditTable } from './components/audit-table';
+
+/** Audit: who did what, on whose authority, and how it ended. */
+@Component({
+  selector: 'vb-audit',
+  imports: [AuditFilters, AuditTable, HlmButtonImports, HlmSkeletonImports, Refusal],
+  providers: [AuditRecords],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <section class="flex flex-col gap-6 p-6">
+      <header class="flex flex-col gap-1">
+        <h1 class="text-2xl font-semibold">Audit</h1>
+        <p class="text-muted-foreground">Who did what, on whose authority, and how it ended.</p>
+      </header>
+      @if (record.isServed()) {
+        <vb-audit-filters />
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <p class="text-sm" aria-live="polite">{{ record.statement() }}</p>
+          @if (record.export(); as offered) {
+            <a hlmBtn variant="outline" size="sm" [href]="offered.href" download>Export as CSV</a>
+          }
+        </div>
+        @if (record.refusal(); as refusal) {
+          <vb-refusal [problem]="refusal" />
+        } @else if (record.records(); as records) {
+          @if (records.length > 0) {
+            <vb-audit-table [records]="records" />
+            @if (record.older()) {
+              <div>
+                <button hlmBtn variant="outline" type="button" (click)="record.showOlder()">
+                  Show older records
+                </button>
+              </div>
+            }
+          } @else {
+            <p class="text-muted-foreground text-sm">
+              No record matches these filters. Clear them to see every record.
+            </p>
+          }
+        } @else {
+          <div class="flex flex-col gap-2" aria-hidden="true">
+            @for (row of placeholders; track row) {
+              <hlm-skeleton class="h-10 w-full" />
+            }
+          </div>
+        }
+      } @else {
+        <p class="text-muted-foreground text-sm">This install serves no audit record.</p>
+      }
+    </section>
+  `,
+})
+export class Audit implements OnInit {
+  protected readonly record = inject(AuditRecords);
+
+  protected readonly placeholders = [1, 2, 3, 4, 5];
+
+  ngOnInit(): Promise<void> {
+    return this.record.load();
+  }
+}
