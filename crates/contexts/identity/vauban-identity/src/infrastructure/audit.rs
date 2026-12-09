@@ -1,7 +1,7 @@
 //! The local audit record in PostgreSQL, written and read as the role that can only insert and read.
 
 use sqlx::PgPool;
-use vauban_identity_contract::{Audit, AuditError, AuditEvent, Decision};
+use vauban_identity_contract::{Audit, AuditCode, AuditError, AuditEvent, AuditTally, Decision};
 
 use crate::application::{AuditRecords, IdentityStoreError, KeptRecord, RecordFilter, RecordPlace};
 
@@ -171,5 +171,19 @@ impl AuditRecords for PostgresAuditRecords {
             .await
             .map_err(|error| IdentityStoreError(error.to_string()))?;
         Ok(rows.into_iter().map(KeptRecord::from).collect())
+    }
+}
+
+const COUNT: &str = "SELECT count(*) FROM audit_record WHERE code = $1 AND recorded_at >= $2";
+
+impl AuditTally for PostgresAuditRecords {
+    async fn count(&self, code: AuditCode, since: time::OffsetDateTime) -> Result<u64, AuditError> {
+        let count: i64 = sqlx::query_scalar(COUNT)
+            .bind(code.code())
+            .bind(since)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|error| AuditError::Unavailable(Box::new(error)))?;
+        Ok(u64::try_from(count).expect("a count is never negative"))
     }
 }
