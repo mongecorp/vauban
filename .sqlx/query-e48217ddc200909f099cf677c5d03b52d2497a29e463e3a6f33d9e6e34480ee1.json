@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT is_enforcement_enabled FROM repository WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_enforcement_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "is_enforcement_enabled"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e48217ddc200909f099cf677c5d03b52d2497a29e463e3a6f33d9e6e34480ee1"
+}

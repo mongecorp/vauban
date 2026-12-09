@@ -134,7 +134,19 @@ impl Repositories for PostgresRepositories {
         .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;
-        row.map(restored).transpose()
+        let Some(mut row) = row else {
+            return Ok(None);
+        };
+        if let Some(declared_by) = row.declared_by {
+            row.is_enforcement_enabled = sqlx::query_scalar!(
+                "SELECT is_enforcement_enabled FROM repository WHERE id = $1",
+                declared_by,
+            )
+            .fetch_one(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        }
+        restored(row).map(Some)
     }
 
     async fn retained(&self) -> Result<Vec<Repository>, RepositoriesError> {
