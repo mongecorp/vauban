@@ -98,6 +98,9 @@ const INTEL: &str = "intel";
 const BACKLOG_PERIOD: Duration = Duration::from_secs(10);
 const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
 
+#[cfg(test)]
+mod outbound;
+
 #[derive(clap::Parser)]
 #[command(name = "vauban", version)]
 enum Cmd {
@@ -1409,11 +1412,13 @@ fn dump_openapi() -> Result<(), Box<dyn std::error::Error>> {
 
 /// What the contexts answer under `/api`, as their documents describe it.
 fn contexts_openapi() -> utoipa::openapi::OpenApi {
-    let mut contexts = session::openapi();
-    contexts.merge(composition_http::openapi());
-    contexts.merge(policy_http::openapi());
-    contexts.merge(oci::openapi());
-    contexts
+    vauban_openapi::fold([
+        session::openapi(),
+        composition_http::openapi(),
+        policy_http::openapi(),
+        oci::openapi(),
+    ])
+    .expect("no two contexts define a schema differently or declare the same operation id")
 }
 
 /// Which artefacts contain a component, answered to a signed-in caller as far as it may read.
