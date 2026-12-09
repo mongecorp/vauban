@@ -366,3 +366,35 @@ async fn refuses_a_deeply_nested_draft_as_unreadable() {
         )
     );
 }
+
+#[tokio::test]
+async fn reads_the_rules_a_repository_inherits() {
+    let install = Install::new(false);
+    let request = Request::get("/api/policy/repositories/released/app")
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+
+    let (status, _, inherited) = install.send(request).await;
+
+    assert_eq!(
+        (status, inherited["rules"][0]["id"].as_str()),
+        (StatusCode::OK, Some("worst-findings"))
+    );
+}
+
+#[tokio::test]
+async fn leaves_out_a_rule_the_repository_does_not_inherit() {
+    let install = Install::new(false);
+    let request = Request::get("/api/policy/repositories/staging/app")
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+
+    let (status, _, inherited) = install.send(request).await;
+
+    assert_eq!(
+        (status, inherited["rules"].clone()),
+        (StatusCode::OK, json!([]))
+    );
+}

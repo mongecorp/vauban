@@ -477,3 +477,15 @@ async fn a_local_repository_has_no_upstream_standing() {
 
     assert_eq!(repository.get("upstreamStanding"), None);
 }
+
+#[tokio::test]
+async fn a_repository_leads_to_the_policy_rules_it_inherits() {
+    let kept = vec![local(1, "released/app")];
+
+    let (_, repository) = get(kept, &[1], "/api/repositories/released/app", Some(SESSION)).await;
+
+    assert_eq!(
+        repository["links"]["inheritedRules"],
+        json!({ "method": "GET", "href": "/api/policy/repositories/released/app" })
+    );
+}
