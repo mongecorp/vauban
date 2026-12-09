@@ -729,6 +729,68 @@
         }
       }
     },
+    "/api/principals": {
+      "get": {
+        "tags": [
+          "principals"
+        ],
+        "summary": "The install's principals, a page at a time; only an install administrator may list them.",
+        "operationId": "list_principals",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page to answer, as a previous answer's `next` names it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of principals, by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrincipalsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Principals cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/principals/{name}/second-factors": {
       "delete": {
         "tags": [
@@ -4668,6 +4730,70 @@
           }
         }
       },
+      "PrincipalAffordances": {
+        "type": "object",
+        "properties": {
+          "resetFactors": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Removes a person's second factors and recovery codes; a service account has none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PrincipalView": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/PrincipalAffordances"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`person` or `service`.",
+            "example": "person"
+          },
+          "name": {
+            "type": "string",
+            "example": "jordan"
+          }
+        }
+      },
+      "PrincipalsView": {
+        "type": "object",
+        "description": "A page of the install's principals, by name, and how to read the next.",
+        "required": [
+          "principals"
+        ],
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Absent on the last page."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "principals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrincipalView"
+            }
+          }
+        }
+      },
       "Problem": {
         "type": "object",
         "description": "An RFC 9457 problem: a stable `type`, and a `detail` a person can read.",
@@ -5791,6 +5917,10 @@
     {
       "name": "invitations",
       "description": "Joining by an administrator's invitation."
+    },
+    {
+      "name": "principals",
+      "description": "The install's principals, for an administrator to act on."
     },
     {
       "name": "sign-up",
