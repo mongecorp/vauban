@@ -223,7 +223,10 @@ async fn judged<R, M, S, T, G, E: Enforcement>(
         .await
     {
         PullDecision::Serve => Ok(()),
-        PullDecision::Refuse(refusal) => Err(OciError::RefusedByPolicy(Box::new(refusal))),
+        PullDecision::Refuse(refusal) => Err(OciError::RefusedByPolicy {
+            address: oci.denial_address(refusal.reference.as_str()),
+            refusal: Box::new(refusal),
+        }),
         PullDecision::ServeUnevaluated => {
             tracing::warn!(repository = %repository.name(), %digest, "pull served unevaluated");
             Ok(())
