@@ -124,6 +124,17 @@ pub trait FindingsByAdvisory: Send + Sync {
     ) -> impl Future<Output = Result<Vec<String>, MatchingError>> + Send;
 }
 
+/// Turns at the finding projection: matching at ingest takes one beside any other, a delta takes
+/// one alone, so neither replaces findings the other read before they changed.
+pub trait MatchingTurns: Send + Sync {
+    /// Held until dropped.
+    type Turn: Send;
+
+    fn shared(&self) -> impl Future<Output = Result<Self::Turn, MatchingError>> + Send;
+
+    fn exclusive(&self) -> impl Future<Output = Result<Self::Turn, MatchingError>> + Send;
+}
+
 /// The finding projection, kept per artefact.
 pub trait Findings: Send + Sync {
     /// Replaces every finding of the artefact: matching it again changes nothing.

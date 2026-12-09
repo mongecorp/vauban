@@ -6,13 +6,15 @@ use crate::THE_ADVISORY_SET;
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_composition::contract::{
-    ArtefactOccurrence, Component, Licence, Occurrence, PackageName, PackageOccurrences,
-    ReadModelError,
+    ArtefactCompositions, ArtefactOccurrence, Component, CompositionQuality, Licence, Occurrence,
+    PackageName, PackageOccurrences, ReadModelError,
 };
-use vauban_intel::application::port::{AdvisorySets, Findings};
-use vauban_intel::application::rematch_advisories;
+use vauban_intel::application::port::{AdvisorySets, Findings, MatchArtefact};
+use vauban_intel::application::{ArtefactMatching, rematch_advisories};
 use vauban_intel::domain::{Advisory, Finding};
-use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
+use vauban_intel::infrastructure::postgres::{
+    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings, PostgresMatchingTurns,
+};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
@@ -88,6 +90,7 @@ async fn rematched(pool: &PgPool, corpus: &Corpus) -> Vec<(i64, Vec<String>)> {
         &PostgresAdvisorySets::new(pool.clone()),
         corpus,
         &PostgresFindings::new(pool.clone()),
+        &PostgresMatchingTurns::new(pool.clone()),
     )
     .await
     .expect("every input is readable")
@@ -424,6 +427,119 @@ async fn an_advisory_written_but_not_yet_committed_while_a_delta_runs_is_matched
     delta.await.expect("the delta runs");
 
     rematched(&pool, &corpus).await;
+
+    assert_eq!(findings_of(&pool, &artefact).await, vec!["GHSA-1"]);
+}
+
+/// Composition's record of one artefact, read by matching at ingest.
+struct Recorded(Vec<Occurrence>);
+
+impl ArtefactCompositions for Recorded {
+    async fn quality(&self, _: &str) -> Result<Option<CompositionQuality>, ReadModelError> {
+        Ok(Some(CompositionQuality::Complete))
+    }
+    async fn occurrences(&self, _: &str) -> Result<Vec<Occurrence>, ReadModelError> {
+        Ok(self.0.clone())
+    }
+    async fn facts_version(&self, _: &str) -> Result<i64, ReadModelError> {
+        Ok(1)
+    }
+}
+
+/// The corpus as a delta reads it while the artefact it holds is being recorded: the first read
+/// sets matching at ingest going and answers from before the artefact was there; later reads
+/// see it.
+struct RecordedDuringTheRead {
+    pool: PgPool,
+    holding: ArtefactOccurrence,
+    ingest: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
+}
+
+impl RecordedDuringTheRead {
+    fn of(pool: &PgPool, corpus: &Corpus) -> Self {
+        Self {
+            pool: pool.clone(),
+            holding: corpus.0[0].clone(),
+            ingest: std::sync::Mutex::new(None),
+        }
+    }
+
+    async fn ingested(&self) {
+        let ingest = self.ingest.lock().expect("unpoisoned").take();
+        ingest
+            .expect("the delta read the corpus")
+            .await
+            .expect("the ingest matches");
+    }
+}
+
+impl PackageOccurrences for RecordedDuringTheRead {
+    async fn named(&self, _: &[PackageName]) -> Result<Vec<ArtefactOccurrence>, ReadModelError> {
+        if self.ingest.lock().expect("unpoisoned").is_some() {
+            return Ok(vec![self.holding.clone()]);
+        }
+        let matching = ArtefactMatching {
+            compositions: Recorded(vec![self.holding.occurrence.clone()]),
+            ranges: PostgresAdvisoryRanges::new(self.pool.clone()),
+            findings: PostgresFindings::new(self.pool.clone()),
+            turns: PostgresMatchingTurns::new(self.pool.clone()),
+        };
+        let digest = self.holding.artefact_digest.clone();
+        let ingest = tokio::spawn(async move {
+            matching
+                .match_artefact(&digest)
+                .await
+                .expect("matching at ingest reads its inputs");
+        });
+        for _ in 0..500 {
+            if ingest.is_finished() || waiting_on_a_lock(&self.pool).await {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        *self.ingest.lock().expect("unpoisoned") = Some(ingest);
+        Ok(Vec::new())
+    }
+}
+
+async fn waiting_on_a_lock(pool: &PgPool) -> bool {
+    sqlx::query_scalar(
+        "SELECT count(*) > 0 FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("activity is readable")
+}
+
+#[tokio::test]
+async fn an_artefact_matched_at_ingest_while_a_delta_reads_the_corpus_keeps_its_finding() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (artefact, corpus) = holding(&package);
+    committed(
+        &pool,
+        &feed,
+        &[advisory(
+            "GHSA-1",
+            &package,
+            "1.0.1",
+            "2026-12-01T00:00:00Z",
+        )],
+    )
+    .await;
+    let corpus = RecordedDuringTheRead::of(&pool, &corpus);
+
+    rematch_advisories(
+        &PostgresAdvisorySets::new(pool.clone()),
+        &corpus,
+        &PostgresFindings::new(pool.clone()),
+        &PostgresMatchingTurns::new(pool.clone()),
+    )
+    .await
+    .expect("every input is readable");
+    corpus.ingested().await;
 
     assert_eq!(findings_of(&pool, &artefact).await, vec!["GHSA-1"]);
 }

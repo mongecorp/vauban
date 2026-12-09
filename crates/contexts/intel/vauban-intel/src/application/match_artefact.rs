@@ -1,6 +1,6 @@
 use vauban_composition::contract::{ArtefactCompositions, Occurrence};
 
-use super::port::{FiledRange, Findings, MatchArtefact, MatchingError, RangesByKey};
+use super::port::{FiledRange, Findings, MatchArtefact, MatchingError, MatchingTurns, RangesByKey};
 use crate::domain::{Candidate, Finding};
 
 /// The artefact's findings, from its composition and the advisories kept: the same
@@ -9,8 +9,10 @@ pub async fn match_artefact(
     compositions: &impl ArtefactCompositions,
     ranges: &impl RangesByKey,
     findings: &impl Findings,
+    turns: &impl MatchingTurns,
     digest: &str,
 ) -> Result<(), MatchingError> {
+    let _turn = turns.shared().await?;
     let mut matched = Vec::new();
     for occurrence in compositions.occurrences(digest).await? {
         let candidate = Candidate::from(&occurrence.component);
@@ -42,16 +44,24 @@ pub(super) fn finding(digest: &str, occurrence: &Occurrence, filed: &FiledRange)
 }
 
 /// Matching as composed over its out-ports, answering the in-port.
-pub struct ArtefactMatching<C, R, F> {
+pub struct ArtefactMatching<C, R, F, T> {
     pub compositions: C,
     pub ranges: R,
     pub findings: F,
+    pub turns: T,
 }
 
-impl<C: ArtefactCompositions, R: RangesByKey, F: Findings> MatchArtefact
-    for ArtefactMatching<C, R, F>
+impl<C: ArtefactCompositions, R: RangesByKey, F: Findings, T: MatchingTurns> MatchArtefact
+    for ArtefactMatching<C, R, F, T>
 {
     async fn match_artefact(&self, digest: &str) -> Result<(), MatchingError> {
-        match_artefact(&self.compositions, &self.ranges, &self.findings, digest).await
+        match_artefact(
+            &self.compositions,
+            &self.ranges,
+            &self.findings,
+            &self.turns,
+            digest,
+        )
+        .await
     }
 }
