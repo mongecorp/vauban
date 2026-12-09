@@ -106,6 +106,10 @@ fn the_home_leads_to_what_an_administrator_settles_when_identity_is_served() {
         json!({ "method": "GET", "href": "/api/invitations" })
     );
     assert_eq!(
+        home["affordances"]["principals"],
+        json!({ "method": "GET", "href": "/api/principals" })
+    );
+    assert_eq!(
         home["affordances"]["secondFactorPolicy"],
         json!({ "method": "GET", "href": "/api/second-factor-policy" })
     );
@@ -127,6 +131,7 @@ fn the_home_names_nothing_to_administer_when_identity_is_not_served() {
 
     for administered in [
         "invitations",
+        "principals",
         "secondFactorPolicy",
         "serviceAccounts",
         "signUpRequests",
@@ -200,4 +205,25 @@ fn the_home_names_no_invitation_acceptance_when_identity_is_not_served() {
     let home = json_at(&serving, "/api");
 
     assert_eq!(home["affordances"].get("invitationAcceptances"), None);
+}
+
+#[test]
+fn the_home_leads_to_the_advisory_feeds_when_intel_is_served() {
+    let serving = serving(Some(AUDIT));
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(
+        home["affordances"]["advisoryFeeds"],
+        json!({ "method": "GET", "href": "/api/advisory-feeds" })
+    );
+}
+
+#[test]
+fn the_home_names_no_advisory_feeds_when_intel_is_not_served() {
+    let serving = serving(None);
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(home["affordances"].get("advisoryFeeds"), None);
 }

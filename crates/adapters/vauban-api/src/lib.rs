@@ -85,6 +85,9 @@ pub struct ApiHome {
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HomeAffordances {
+    /// Which advisory feeds the install syncs, and how fresh each is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub advisory_feeds: Option<Affordance>,
     /// The audit record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audit: Option<Affordance>,
@@ -94,6 +97,9 @@ pub struct HomeAffordances {
     /// The invitations not yet accepted, and inviting a person.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub invitations: Option<Affordance>,
+    /// The install's principals, a page at a time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub principals: Option<Affordance>,
     /// Whether the install requires a second factor of every local principal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub second_factor_policy: Option<Affordance>,

@@ -34,6 +34,57 @@
         }
       }
     },
+    "/api/advisory-feeds": {
+      "get": {
+        "tags": [
+          "advisory-feeds"
+        ],
+        "summary": "Which feeds the install syncs and how fresh each is; only an install administrator may read\nthem.",
+        "operationId": "read_advisory_feeds",
+        "responses": {
+          "200": {
+            "description": "The feeds and the current advisory set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdvisoryFeedsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The feeds cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/advisory-sets/{version}/changes": {
       "get": {
         "tags": [
@@ -4058,6 +4109,45 @@
           }
         }
       },
+      "AdvisoryFeedView": {
+        "type": "object",
+        "required": [
+          "name",
+          "lastRefreshedAt"
+        ],
+        "properties": {
+          "lastRefreshedAt": {
+            "type": "string",
+            "description": "RFC 3339.",
+            "example": "2026-12-07T11:30:00Z"
+          },
+          "name": {
+            "type": "string",
+            "description": "As OSV names its ecosystem.",
+            "example": "Debian"
+          }
+        }
+      },
+      "AdvisoryFeedsView": {
+        "type": "object",
+        "description": "The feeds the install syncs, and the advisory set verdicts stand on.",
+        "required": [
+          "advisorySet",
+          "feeds"
+        ],
+        "properties": {
+          "advisorySet": {
+            "$ref": "#/components/schemas/AdvisorySetView"
+          },
+          "feeds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdvisoryFeedView"
+            },
+            "description": "By name; empty before the first sync."
+          }
+        }
+      },
       "AdvisorySetChangedAdvisoryView": {
         "type": "object",
         "required": [
@@ -4106,6 +4196,26 @@
             "type": "integer",
             "format": "int64",
             "description": "The set committed before it: 0 before the first."
+          }
+        }
+      },
+      "AdvisorySetView": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "committedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 3339; absent before the first sync."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "0 before the first sync."
           }
         }
       },
@@ -4738,6 +4848,17 @@
         "type": "object",
         "description": "One entry per resource this install serves; absent where it serves none.",
         "properties": {
+          "advisoryFeeds": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Which advisory feeds the install syncs, and how fresh each is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "audit": {
             "oneOf": [
               {
@@ -4776,6 +4897,17 @@
               {
                 "$ref": "#/components/schemas/Affordance",
                 "description": "The invitations not yet accepted, and inviting a person."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "principals": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The install's principals, a page at a time."
               },
               {
                 "type": "null"
@@ -6676,6 +6808,10 @@
     {
       "name": "advisory-sets",
       "description": "What an advisory set changed, and what it did to released artefacts."
+    },
+    {
+      "name": "advisory-feeds",
+      "description": "The advisory feeds the install syncs."
     },
     {
       "name": "promotions",
