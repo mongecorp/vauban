@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
+import { expanded } from '@core/api-home/uri-template';
 import { firstValueFrom } from 'rxjs';
 import { DenialService } from './denial.service';
 
@@ -36,18 +37,13 @@ export class DenialReading {
       return;
     }
     try {
-      this.denial.set(await firstValueFrom(this.server.read(expand(template.href, { reference }))));
+      this.denial.set(
+        await firstValueFrom(this.server.read(expanded(template.href, { reference }))),
+      );
     } catch (refusal) {
       const problem =
         refusal instanceof HttpErrorResponse ? (refusal.error as Problem | null) : null;
       this.problem.set(problem?.detail ? problem : UNAVAILABLE);
     }
   }
-}
-
-/** RFC 6570 simple expansion: each `{name}` becomes its value, percent-encoded. */
-function expand(template: string, values: Record<string, string>): string {
-  return template.replace(/\{(\w+)\}/g, (_, name: string) =>
-    encodeURIComponent(values[name] ?? ''),
-  );
 }
