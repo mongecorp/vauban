@@ -65,6 +65,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `prune-candidates` | nightly: delete candidate images nobody has pushed to for 14 days |
 | `secret-check [range]` | the commits in `range` scanned for a secret by gitleaks: every branch's by default, nightly; a pull request's own commits (`origin/main..HEAD`) in `ci` |
 | `secret-check-test` | what `secret-check` refuses and passes, against throwaway repositories. Run by `ci` |
+| `hooks-test` | the pre-commit hook refuses a commit when gitleaks is missing, passes a clean one, and `VAUBAN_SKIP_HOOKS` still bypasses it. Run by `ci` |
 | `pg-floor` | the oldest PostgreSQL major supported; CI runs the gates against it |
 
 `web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm e2e` — see [web/README.md](./web/README.md).
