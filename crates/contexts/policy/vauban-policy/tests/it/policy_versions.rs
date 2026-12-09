@@ -5,6 +5,7 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 use vauban_policy::application::port::{Policies, PoliciesError};
 use vauban_policy::application::{export_policy, import_policy};
+use vauban_policy::contract::PolicyState;
 use vauban_policy::domain::{AuthoredRule, Policy, Rule};
 use vauban_policy::infrastructure::postgres::PostgresPolicies;
 
@@ -87,4 +88,16 @@ async fn the_current_policy_version_is_read_without_the_policy() {
         .await
         .unwrap();
     assert_eq!(policies.current_version().await.unwrap(), imported);
+}
+
+#[tokio::test]
+async fn a_policy_imported_is_reported_as_set() {
+    let _turn = THE_POLICY.lock().await;
+    let policies = policies().await;
+
+    import_policy(&policies, &text_of_a_new_policy(), "alice", NOW)
+        .await
+        .unwrap();
+
+    assert!(policies.is_policy_set().await.unwrap());
 }
