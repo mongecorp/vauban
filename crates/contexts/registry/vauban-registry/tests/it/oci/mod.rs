@@ -18,11 +18,14 @@ use vauban_policy_contract::Enforcement;
 use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Repositories, RepositoryAccess,
 };
-use vauban_registry::application::{ReferrerAttachment, apply_retention, declare_repositories};
+use vauban_registry::application::{
+    PulledManifests, ReferrerAttachment, apply_retention, declare_repositories, flush_pulls,
+    keep_flushing,
+};
 use vauban_registry::domain::{Repository, RepositoryDeclaration, RepositoryId, RepositoryName};
 use vauban_registry::infrastructure::http::{Oci, router};
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresManifests, PostgresRepositories,
+    PostgresArtefactHoldings, PostgresManifests, PostgresPullLog, PostgresRepositories,
 };
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::contract::{BlobStore, Digest};
@@ -160,7 +163,7 @@ pub enum Accounted {
 
 impl RecordingTrail {
     /// Who each event was accounted to, in order.
-    pub fn actors(&self) -> Vec<PrincipalId> {
+    pub fn actors(&self) -> Vec<Caller> {
         self.1.lock().expect("an unpoisoned trail").clone()
     }
 }
@@ -169,7 +172,7 @@ impl RecordingTrail {
 #[derive(Clone, Default)]
 pub struct RecordingTrail(
     std::sync::Arc<std::sync::Mutex<Vec<Accounted>>>,
-    std::sync::Arc<std::sync::Mutex<Vec<PrincipalId>>>,
+    std::sync::Arc<std::sync::Mutex<Vec<Caller>>>,
 );
 
 impl RecordingTrail {
@@ -179,16 +182,22 @@ impl RecordingTrail {
 }
 
 impl AuditTrail for RecordingTrail {
-    async fn tag_move_refused(&self, actor: PrincipalId, repository: &Repository, digest: &Digest) {
-        self.1.lock().expect("an unpoisoned trail").push(actor);
+    async fn tag_move_refused(&self, actor: &Caller, repository: &Repository, digest: &Digest) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
         self.keep(Accounted::TagMoveRefused {
             repository: repository.name().to_string(),
             digest: digest.to_string(),
         });
     }
 
-    async fn manifest_deleted(&self, actor: PrincipalId, repository: &Repository, digest: &Digest) {
-        self.1.lock().expect("an unpoisoned trail").push(actor);
+    async fn manifest_deleted(&self, actor: &Caller, repository: &Repository, digest: &Digest) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
         self.keep(Accounted::ManifestDeleted {
             repository: repository.name().to_string(),
             digest: digest.to_string(),
@@ -276,6 +285,7 @@ pub struct Registry {
     router: Router,
     store: std::sync::Arc<MemoryStore>,
     pool: PgPool,
+    pulled: std::sync::Arc<PulledManifests>,
 }
 
 /// An OCI image manifest over a config and layers, as its bytes.
@@ -427,14 +437,17 @@ impl Registry {
     /// The same registry, where read access is decided as `readable` says.
     pub fn deciding(self, readable: Readable) -> Self {
         let access = DecidedAccess::new(readable);
-        let router = router(Oci::new(
-            PostgresRepositories::new(self.pool.clone()),
-            PostgresManifests::new(self.pool.clone()),
-            self.store.clone(),
-            HttpUpstream::new(),
-            self.trail.clone(),
-            access.clone(),
-        ));
+        let router = router(
+            Oci::new(
+                PostgresRepositories::new(self.pool.clone()),
+                PostgresManifests::new(self.pool.clone()),
+                self.store.clone(),
+                HttpUpstream::new(),
+                self.trail.clone(),
+                access.clone(),
+            )
+            .recording_pulls_in(self.pulled.clone()),
+        );
         Self {
             access,
             router,
@@ -490,6 +503,7 @@ impl Registry {
                 self.trail.clone(),
                 self.access.clone(),
             )
+            .recording_pulls_in(self.pulled.clone())
             .enforcing(enforcement),
         );
         Self { router, ..self }
@@ -515,7 +529,13 @@ impl Registry {
             .holders
             .lock()
             .expect("an unpoisoned set of holders")
-            .insert(bearer.clone(), (Caller::unscoped(principal), grants));
+            .insert(
+                bearer.clone(),
+                (
+                    Caller::unscoped(principal).through(uuid::Uuid::now_v7()),
+                    grants,
+                ),
+            );
         bearer
     }
 
@@ -561,14 +581,18 @@ impl Registry {
         let manifests = PostgresManifests::new(pool.clone());
         let trail = RecordingTrail::default();
         let access = DecidedAccess::new(Readable::Everything);
-        let router = router(Oci::new(
-            repositories,
-            manifests,
-            store.clone(),
-            upstream,
-            trail.clone(),
-            access.clone(),
-        ));
+        let pulled = std::sync::Arc::new(PulledManifests::default());
+        let router = router(
+            Oci::new(
+                repositories,
+                manifests,
+                store.clone(),
+                upstream,
+                trail.clone(),
+                access.clone(),
+            )
+            .recording_pulls_in(pulled.clone()),
+        );
         Self {
             name,
             access,
@@ -576,6 +600,7 @@ impl Registry {
             router,
             store,
             pool,
+            pulled,
         }
     }
 
@@ -894,7 +919,7 @@ impl Registry {
     }
 
     /// Who each accounted request acted as, in order.
-    pub fn accounted_actors(&self) -> Vec<PrincipalId> {
+    pub fn accounted_actors(&self) -> Vec<Caller> {
         self.trail.actors()
     }
 
@@ -911,6 +936,72 @@ impl Registry {
     }
 
     /// The (cached, upstream) digests recorded for `tag`, waiting for the background check to record one.
+    /// The manifests held as pulled and not yet flushed, as (repository, digest), sorted.
+    pub fn pulled(&self) -> Vec<(String, String)> {
+        let held = self.pulled.drain();
+        let mut pulled: Vec<_> = held
+            .iter()
+            .map(|(repository, digest)| (repository.to_string(), digest.to_string()))
+            .collect();
+        for (repository, digest) in held {
+            self.pulled.record(repository, digest);
+        }
+        pulled.sort();
+        pulled
+    }
+
+    pub async fn flush_pulls(&self) {
+        flush_pulls(&self.pulled, &PostgresPullLog::new(self.pool.clone()))
+            .await
+            .expect("the pulls are written");
+    }
+
+    /// Runs the flusher with a period no test outlasts, and stops it at once.
+    pub async fn keep_flushing_until_stopped(&self) {
+        keep_flushing(
+            &self.pulled,
+            &PostgresPullLog::new(self.pool.clone()),
+            std::time::Duration::from_secs(3600),
+            std::future::ready(()),
+        )
+        .await;
+    }
+
+    pub fn activity(&self) -> PostgresPullLog {
+        PostgresPullLog::new(self.pool.clone())
+    }
+
+    /// When the database last recorded the manifest pulled from `repository`.
+    pub async fn last_pulled(
+        &self,
+        repository: &str,
+        digest: &str,
+    ) -> Option<time::OffsetDateTime> {
+        sqlx::query_scalar(
+            "SELECT manifest.last_pulled_at FROM manifest
+             JOIN repository ON repository.id = manifest.repository_id
+             JOIN artefact ON artefact.id = manifest.artefact_id
+             WHERE repository.name = $1 AND artefact.digest = $2",
+        )
+        .bind(repository)
+        .bind(digest)
+        .fetch_one(&self.pool)
+        .await
+        .expect("the manifest is held")
+    }
+
+    /// Whether this remote has recorded its upstream reached, and failed.
+    pub async fn upstream_recorded(&self) -> (bool, bool) {
+        sqlx::query_as(
+            "SELECT upstream_reached_at IS NOT NULL, upstream_failed_at IS NOT NULL
+             FROM repository WHERE name = $1",
+        )
+        .bind(&self.name)
+        .fetch_one(&self.pool)
+        .await
+        .expect("the repository is readable")
+    }
+
     pub async fn divergences_eventually(&self, tag: &str) -> Vec<(String, String)> {
         for _ in 0..50 {
             let recorded: Vec<(String, String)> = sqlx::query_as(

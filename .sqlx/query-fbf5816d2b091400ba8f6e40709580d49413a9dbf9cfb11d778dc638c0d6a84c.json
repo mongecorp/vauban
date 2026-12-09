@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE repository SET upstream_reached_at = now()\n                 WHERE id = $1 AND (upstream_reached_at IS NULL\n                     OR upstream_failed_at > upstream_reached_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fbf5816d2b091400ba8f6e40709580d49413a9dbf9cfb11d778dc638c0d6a84c"
+}

@@ -1,6 +1,6 @@
 # ── the binary ──────────────────────────────────────────────────────────────────────────────
 # Keep in step with rust-toolchain.toml.
-FROM rust:1.98-slim-bookworm AS chef
+FROM rust:1.100-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS chef
 WORKDIR /src
 COPY rust-toolchain.toml ./
 RUN cargo install cargo-chef --locked --version 0.1.78
@@ -23,7 +23,7 @@ COPY .sqlx/ .sqlx/
 RUN cargo build --release --locked --bin vauban
 
 # ── the image ───────────────────────────────────────────────────────────────────────────────
-FROM debian:bookworm-slim AS runtime
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
 
 LABEL org.opencontainers.image.source="https://github.com/mongecorp/vauban" \
       org.opencontainers.image.licenses="EUPL-1.2"
