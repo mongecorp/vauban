@@ -13,6 +13,27 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "The entry to Vauban's own APIs.",
+        "operationId": "home",
+        "responses": {
+          "200": {
+            "description": "What this install serves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiHome"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/denials/{reference}": {
       "get": {
         "tags": [
@@ -3201,6 +3222,173 @@
         }
       }
     },
+    "/api/waiver-consequences": {
+      "post": {
+        "tags": [
+          "waivers"
+        ],
+        "summary": "How many findings a waiver would suppress, asked before granting it.",
+        "operationId": "consequence",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsiderWaiver"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The findings it would suppress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsequenceView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not waive in that repository",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No declared repository has that name, or a scope whose consequence is not counted yet",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/waivers": {
+      "get": {
+        "tags": [
+          "waivers"
+        ],
+        "summary": "The waivers the caller may read, and where it may grant one.",
+        "operationId": "register",
+        "responses": {
+          "200": {
+            "description": "The register as the caller may read it; without a session, what anonymous read reaches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaiversView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "waivers"
+        ],
+        "summary": "Grants a waiver, audited; justification and expiry are required.",
+        "operationId": "grant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantWaiver"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Granted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaiverView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not waive in that repository",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unjustified, beyond the cap, already expired, or in no declared repository",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/waivers/{id}": {
+      "delete": {
+        "tags": [
+          "waivers"
+        ],
+        "summary": "Revokes a waiver in force, audited; it stays registered as revoked.",
+        "operationId": "revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The waiver",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "403": {
+            "description": "The caller may not waive in its repository",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No waiver in force the caller may read has that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -3259,6 +3447,18 @@
           }
         }
       },
+      "ApiHome": {
+        "type": "object",
+        "description": "What this install serves under `/api`, the same for every caller: the entry to Vauban's own\nAPIs, so a client never builds a URL.",
+        "required": [
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/HomeAffordances"
+          }
+        }
+      },
       "ChangeRefusedView": {
         "oneOf": [
           {
@@ -3281,6 +3481,41 @@
           }
         }
       },
+      "ConsequenceView": {
+        "type": "object",
+        "description": "What a waiver would suppress.",
+        "required": [
+          "suppressedFindings"
+        ],
+        "properties": {
+          "suppressedFindings": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "ConsiderWaiver": {
+        "type": "object",
+        "description": "A waiver considered, before it is granted.",
+        "required": [
+          "advisory",
+          "scope",
+          "repository"
+        ],
+        "properties": {
+          "advisory": {
+            "type": "string",
+            "example": "CVE-2026-1234"
+          },
+          "repository": {
+            "type": "string",
+            "example": "team-a/api"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScopeView"
+          }
+        }
+      },
       "CreateServiceAccount": {
         "type": "object",
         "required": [
@@ -3290,6 +3525,42 @@
           "name": {
             "type": "string",
             "example": "ci-releases"
+          }
+        }
+      },
+      "DenialCurrentOutcomeView": {
+        "type": "string",
+        "enum": [
+          "compliant",
+          "non-compliant",
+          "unevaluable"
+        ]
+      },
+      "DenialCurrentVerdictView": {
+        "type": "object",
+        "description": "The artefact's verdict in the same repository as it stands now.",
+        "required": [
+          "verdict",
+          "advisorySet"
+        ],
+        "properties": {
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "denial": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The refusal now in force, when the verdict refuses again."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/DenialCurrentOutcomeView"
           }
         }
       },
@@ -3303,6 +3574,57 @@
             "$ref": "#/components/schemas/Affordance"
           }
         }
+      },
+      "DenialStandingView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "stands"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "current",
+              "state"
+            ],
+            "properties": {
+              "current": {
+                "$ref": "#/components/schemas/DenialCurrentVerdictView"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "superseded"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unknown"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Whether the refusal still stands, or the artefact's verdict has since changed.\n`unknown`: no verdict is cached for the artefact now."
       },
       "DenialView": {
         "type": "object",
@@ -3322,11 +3644,33 @@
             ],
             "description": "Absent for a rule judging no advisory."
           },
+          "advisorySet": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The advisory set it was judged against."
+          },
+          "artefact": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The artefact's digest."
+          },
           "component": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "fixedVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version that fixes the finding, as known when it was judged."
           },
           "links": {
             "$ref": "#/components/schemas/DenialLinks"
@@ -3341,6 +3685,13 @@
             "type": "string",
             "example": "dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6"
           },
+          "repository": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The repository it was judged for. Absent, like what follows, for a denial kept before it\nwas recorded."
+          },
           "rule": {
             "type": "string",
             "example": "no-critical"
@@ -3351,6 +3702,23 @@
           "ruleModifiedAt": {
             "type": "string",
             "description": "RFC 3339."
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "critical"
+          },
+          "standing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DenialStandingView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -3405,6 +3773,38 @@
           }
         }
       },
+      "GrantWaiver": {
+        "type": "object",
+        "description": "A waiver to grant: justified, expiring, in a repository the caller may waive in.",
+        "required": [
+          "advisory",
+          "scope",
+          "repository",
+          "justification",
+          "expiresAt"
+        ],
+        "properties": {
+          "advisory": {
+            "type": "string",
+            "example": "CVE-2026-1234"
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "RFC 3339; within the longest a waiver may last.",
+            "example": "2027-01-05T12:00:00Z"
+          },
+          "justification": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string",
+            "example": "team-a/api"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScopeView"
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "required": [
@@ -3436,6 +3836,23 @@
           },
           "state": {
             "$ref": "#/components/schemas/ReleaseState"
+          }
+        }
+      },
+      "HomeAffordances": {
+        "type": "object",
+        "description": "One entry per resource this install serves; absent where it serves none.",
+        "properties": {
+          "waivers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The waiver register."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -3965,6 +4382,87 @@
           }
         }
       },
+      "ScopeView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "artefact",
+              "component",
+              "kind"
+            ],
+            "properties": {
+              "artefact": {
+                "type": "string"
+              },
+              "component": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "finding"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "artefact",
+              "kind"
+            ],
+            "properties": {
+              "artefact": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "artefact"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "repository",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "repository"
+                ]
+              },
+              "repository": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "component",
+              "kind"
+            ],
+            "properties": {
+              "component": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "component"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "What a waiver suppresses its advisory within; the finding itself by default."
+      },
       "SecondFactorAffordances": {
         "type": "object",
         "required": [
@@ -4406,6 +4904,17 @@
           }
         }
       },
+      "StandingView": {
+        "type": "string",
+        "description": "Where a waiver stands now.",
+        "enum": [
+          "in-force",
+          "expiring",
+          "expired",
+          "revoked",
+          "lapsed"
+        ]
+      },
       "SwitchSignUp": {
         "type": "object",
         "required": [
@@ -4593,6 +5102,125 @@
           }
         }
       },
+      "WaiverView": {
+        "type": "object",
+        "description": "A registered waiver.",
+        "required": [
+          "id",
+          "advisory",
+          "scope",
+          "justification",
+          "grantedAt",
+          "expiresAt",
+          "standing"
+        ],
+        "properties": {
+          "advisory": {
+            "type": "string",
+            "example": "CVE-2026-1234"
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was revoked or lapsed; RFC 3339."
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "RFC 3339."
+          },
+          "grantedAt": {
+            "type": "string",
+            "description": "RFC 3339."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "justification": {
+            "type": "string"
+          },
+          "repository": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The repository it was granted in; null once the registry no longer declares it."
+          },
+          "revoke": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Present while it is in force and the caller may waive in its repository."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScopeView"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/StandingView"
+          }
+        }
+      },
+      "WaiversAffordances": {
+        "type": "object",
+        "properties": {
+          "consequence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What a waiver would suppress, asked before granting it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "grant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Present when the caller may waive in some repository."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "WaiversView": {
+        "type": "object",
+        "description": "The waivers the caller may read, newest first, and where it may grant one.",
+        "required": [
+          "waivers",
+          "grantable",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/WaiversAffordances"
+          },
+          "grantable": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The repositories the caller may waive in."
+          },
+          "waivers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WaiverView"
+            }
+          }
+        }
+      },
       "WeakPasswordProblem": {
         "type": "object",
         "description": "A chosen password refused: the rule it failed, and what the estimator suggests.",
@@ -4657,6 +5285,10 @@
     {
       "name": "denials",
       "description": "A refusal's permanent address: the rule, the finding and who set the rule."
+    },
+    {
+      "name": "waivers",
+      "description": "The waiver register, and granting a waiver with what it would suppress."
     }
   ]
 }

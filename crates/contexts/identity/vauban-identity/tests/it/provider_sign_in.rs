@@ -159,10 +159,12 @@ async fn install_against(provider: FakeProvider, configured: Configured) -> Inst
         NoRepositories,
     );
     Install {
-        app: http::router(session)
-            .merge(http::provider_sign_in_router(sign_in))
-            .merge(http::second_factors_router(second_factors))
-            .merge(http::tokens_router(tokens)),
+        app: crate::as_assembled(
+            http::router(session)
+                .merge(http::provider_sign_in_router(sign_in))
+                .merge(http::second_factors_router(second_factors))
+                .merge(http::tokens_router(tokens)),
+        ),
         pool,
         audit,
         provider,
@@ -1133,14 +1135,14 @@ async fn a_signed_out_visitor_is_offered_the_provider() {
 #[tokio::test]
 async fn without_a_provider_a_signed_out_visitor_is_offered_none() {
     let pool = connect("DATABASE_URL", APP).await;
-    let app = http::router(SessionApi::new(
+    let app = crate::as_assembled(http::router(SessionApi::new(
         PostgresPrincipals::new(pool.clone()),
         PostgresSessions::new(pool.clone()),
         Argon2Passwords::new(1),
         PostgresSignInThrottle::new(pool),
         SessionLifetime::default(),
         TrustedProxies::default(),
-    ));
+    )));
 
     let request = Request::get("/api/session").body(Body::empty()).unwrap();
     let response = app.oneshot(request).await.unwrap();
