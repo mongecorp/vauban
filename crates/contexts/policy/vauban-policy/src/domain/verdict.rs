@@ -27,7 +27,7 @@ pub enum Verdict {
     },
     NonCompliant {
         key: VerdictKey,
-        denial: Denial,
+        denial: Box<Denial>,
     },
     Unevaluable {
         key: VerdictKey,
