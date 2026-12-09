@@ -1,12 +1,12 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 import { form, FormField, FormRoot, pattern, required } from '@angular/forms/signals';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
-import { OwnFactors } from '../own-factors.service';
+import { ProofAsked } from '@core/fresh-proof/fresh-proof';
 
-/** Asks for a fresh proof of the second factor when the server holds a change for one. */
+/** Asks for a fresh proof of the second factor while the server holds a change for one. */
 @Component({
   selector: 'vb-fresh-proof-dialog',
   imports: [
@@ -19,9 +19,9 @@ import { OwnFactors } from '../own-factors.service';
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <hlm-dialog [state]="own.proofAsked() ? 'open' : 'closed'" (closed)="own.cancelProof()">
+    <hlm-dialog [state]="asked() ? 'open' : 'closed'" (closed)="cancelled.emit()">
       <ng-template hlmDialogPortal>
-        @if (own.proofAsked(); as asked) {
+        @if (asked(); as asked) {
           <hlm-dialog-content [showCloseButton]="false">
             <hlm-dialog-header>
               <h2 hlmDialogTitle>Prove it is you</h2>
@@ -54,15 +54,15 @@ import { OwnFactors } from '../own-factors.service';
               </form>
             }
             @if (asked.refusal.affordances.proveWithPasskey) {
-              <button hlmBtn variant="outline" type="button" (click)="own.proveWithPasskey()">
+              <button hlmBtn variant="outline" type="button" (click)="passkey.emit()">
                 Use a passkey
               </button>
             }
-            @if (own.proofRefusal(); as refusal) {
+            @if (refusal(); as refusal) {
               <p role="alert" class="text-destructive text-sm">{{ refusal }}</p>
             }
             <hlm-dialog-footer>
-              <button hlmBtn variant="ghost" type="button" (click)="own.cancelProof()">
+              <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()">
                 Cancel
               </button>
             </hlm-dialog-footer>
@@ -73,7 +73,14 @@ import { OwnFactors } from '../own-factors.service';
   `,
 })
 export class FreshProofDialog {
-  protected readonly own = inject(OwnFactors);
+  /** The change held, while the server asks for a proof. */
+  public readonly asked = input<ProofAsked | undefined>();
+  /** Why the last proof was refused. */
+  public readonly refusal = input<string | undefined>();
+  /** A code typed to prove the second factor. */
+  public readonly code = output<string>();
+  public readonly passkey = output<void>();
+  public readonly cancelled = output<void>();
 
   public readonly codeForm = form(
     signal({ code: '' }),
@@ -84,7 +91,7 @@ export class FreshProofDialog {
     {
       submission: {
         action: async (field) => {
-          await this.own.proveWithCode(field().value().code);
+          this.code.emit(field().value().code);
         },
       },
     },

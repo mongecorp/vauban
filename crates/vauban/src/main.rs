@@ -1092,6 +1092,10 @@ async fn web_session(
         )));
     let served = HomeAffordances {
         audit: Some(Affordance::get(session::AUDIT)),
+        invitations: Some(Affordance::get(session::INVITATIONS)),
+        second_factor_policy: Some(Affordance::get(session::SECOND_FACTOR_POLICY)),
+        service_accounts: Some(Affordance::get(session::SERVICE_ACCOUNTS)),
+        sign_up_requests: Some(Affordance::get(session::SIGN_UP_REQUESTS)),
         waivers: Some(Affordance::get(policy_http::WAIVERS)),
         denial: Some(AffordanceTemplate::get(policy_http::DENIAL)),
     };
