@@ -8,3 +8,5 @@ allowBuilds:
 
 overrides:
   fast-uri: ^3.1.9
+
+minimumReleaseAge: 1440

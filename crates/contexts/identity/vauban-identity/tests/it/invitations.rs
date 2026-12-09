@@ -57,8 +57,20 @@ async fn install() -> Install {
     install_checking(NoBreachCheck).await
 }
 
+/// An install people reach at `public_url`, where an invitation's link leads.
+async fn install_reached_at(public_url: &str) -> Install {
+    install_with(NoBreachCheck, Some(public_url)).await
+}
+
 /// An install whose chosen passwords are checked against `breaches`.
 async fn install_checking(breaches: impl BreachedPasswords + 'static) -> Install {
+    install_with(breaches, None).await
+}
+
+async fn install_with(
+    breaches: impl BreachedPasswords + 'static,
+    public_url: Option<&str>,
+) -> Install {
     let pool = connect("DATABASE_URL", APP).await;
     let audit = connect("VAUBAN_AUDIT_DATABASE_URL", AUDIT_WRITER).await;
     let session = SessionApi::new(
@@ -80,6 +92,10 @@ async fn install_checking(breaches: impl BreachedPasswords + 'static) -> Install
         TrustedProxies::default(),
     )
     .checking_breaches(breaches);
+    let invitations = match public_url {
+        Some(public_url) => invitations.linking_at(public_url),
+        None => invitations,
+    };
     Install {
         app: crate::as_assembled(
             http::router(session).merge(http::invitations_router(invitations)),
@@ -294,6 +310,30 @@ async fn an_invitation_s_secret_is_shown_once_and_never_listed() {
     );
     assert!(listed.text.contains(&name));
     assert!(!listed.text.contains(secret));
+}
+
+#[tokio::test]
+async fn an_invitation_s_link_carries_its_secret_in_the_fragment_under_the_public_url() {
+    let install = install_reached_at("https://vauban.example/").await;
+    let (_, cookie) = install.administrator().await;
+
+    let issued = install.invite(&cookie, &a_name()).await;
+
+    let secret = issued.body["secret"].as_str().expect("the secret, once");
+    assert_eq!(
+        issued.body["link"],
+        json!(format!("https://vauban.example/join#{secret}"))
+    );
+}
+
+#[tokio::test]
+async fn an_invitation_names_no_link_where_no_public_url_is_set() {
+    let install = install().await;
+    let (_, cookie) = install.administrator().await;
+
+    let issued = install.invite(&cookie, &a_name()).await;
+
+    assert_eq!(issued.body.get("link"), None);
 }
 
 #[tokio::test]

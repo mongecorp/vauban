@@ -1,11 +1,12 @@
 //! Which repositories hold an artefact, read from their manifests.
 
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
 use crate::contract::{
-    ArtefactHoldings, Holding, HoldingsError, Progress, ProgressUnavailable, RegistryProgress,
-    RepositoryHoldings,
+    ArtefactHoldings, Holding, HoldingsError, IngestActivity, IngestActivityUnavailable, Progress,
+    ProgressUnavailable, RegistryProgress, RepositoryHoldings,
 };
 
 pub struct PostgresArtefactHoldings {
@@ -27,7 +28,7 @@ impl ArtefactHoldings for PostgresArtefactHoldings {
         let digests: Vec<String> = digests.iter().map(Digest::to_string).collect();
         let rows = sqlx::query!(
             r#"SELECT a.digest, r.name AS repository,
-                    coalesce(r.declared_by, r.id) AS "authority!", r.is_immutable
+                    coalesce(r.declared_by, r.id) AS "authority!", r.is_immutable, m.pushed_at
                FROM artefact a
                JOIN manifest m ON m.artefact_id = a.id
                JOIN repository r ON r.id = m.repository_id
@@ -45,6 +46,7 @@ impl ArtefactHoldings for PostgresArtefactHoldings {
                     repository: row.repository,
                     authority: row.authority,
                     is_released: row.is_immutable,
+                    pushed_at: row.pushed_at,
                 })
             })
             .collect()
@@ -54,7 +56,8 @@ impl ArtefactHoldings for PostgresArtefactHoldings {
 impl RepositoryHoldings for PostgresArtefactHoldings {
     async fn held_under(&self, authority: &str) -> Result<Vec<Holding>, HoldingsError> {
         let rows = sqlx::query!(
-            r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable
+            r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
+                    m.pushed_at
                FROM repository declared
                JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
                JOIN manifest m ON m.repository_id = r.id
@@ -73,6 +76,7 @@ impl RepositoryHoldings for PostgresArtefactHoldings {
                     repository: row.repository,
                     authority: row.authority,
                     is_released: row.is_immutable,
+                    pushed_at: row.pushed_at,
                 })
             })
             .collect()
@@ -95,5 +99,21 @@ impl RegistryProgress for PostgresArtefactHoldings {
             has_held_artefact: row.has_held_artefact,
             has_enforcing_repository: row.has_enforcing_repository,
         })
+    }
+}
+
+impl IngestActivity for PostgresArtefactHoldings {
+    async fn artefacts_ingested_since(
+        &self,
+        since: OffsetDateTime,
+    ) -> Result<u64, IngestActivityUnavailable> {
+        let ingested = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "ingested!" FROM artefact WHERE created_at >= $1"#,
+            since,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| IngestActivityUnavailable(Box::new(error)))?;
+        Ok(u64::try_from(ingested).expect("a count is never negative"))
     }
 }
