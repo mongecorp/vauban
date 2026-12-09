@@ -29,20 +29,22 @@ use vauban_identity::application::{
 use vauban_identity::domain::{
     PasskeyRelyingParty, Password, PrincipalName, RegistryHost, SessionLifetime, TotpKeyring,
 };
-use vauban_identity::infrastructure::audit::{AuditPartitions, PostgresAudit};
+use vauban_identity::infrastructure::audit::{
+    AuditPartitions, PostgresAudit, PostgresAuditRecords,
+};
 use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::http::{
-    self as session, EnrolmentApi, InvitationsApi, PROVIDER_SIGN_IN_CALLBACK, PasskeySignInApi,
-    PrincipalsApi, ProviderSignInApi, RecoveryApi, RegistryTokenApi, SecondFactorPolicyApi,
-    SecondFactorResetApi, SecondFactorsApi, SessionApi, SessionCaller, SessionProofApi, SignUpApi,
-    TokensApi, TrustedProxies,
+    self as session, AuditApi, EnrolmentApi, InvitationsApi, PROVIDER_SIGN_IN_CALLBACK,
+    PasskeySignInApi, PrincipalsApi, ProviderSignInApi, RecoveryApi, RegistryTokenApi,
+    SecondFactorPolicyApi, SecondFactorResetApi, SecondFactorsApi, SessionApi, SessionCaller,
+    SessionProofApi, SignUpApi, TokensApi, TrustedProxies,
 };
 use vauban_identity::infrastructure::openid_provider::OpenIdProvider;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
-    PostgresGrants, PostgresInvitations, PostgresPasskeyCeremonies, PostgresPasskeys,
-    PostgresPendingSessions, PostgresPrincipals, PostgresProviderPrincipals,
+    PostgresAuditNames, PostgresGrants, PostgresInvitations, PostgresPasskeyCeremonies,
+    PostgresPasskeys, PostgresPendingSessions, PostgresPrincipals, PostgresProviderPrincipals,
     PostgresProviderSignIns, PostgresRecoveryCodes, PostgresSecondFactorPolicy,
     PostgresSecondFactorReset, PostgresSessions, PostgresSignInThrottle, PostgresSignUps,
     PostgresTokens, PostgresTotpFactors,
@@ -939,7 +941,8 @@ async fn web_session(
         );
         return Ok((session::router(session_api), HomeAffordances::default()));
     };
-    let audit = PostgresAudit::new(PgPoolOptions::new().connect(url).await?);
+    let audit_pool = PgPoolOptions::new().connect(url).await?;
+    let audit = PostgresAudit::new(audit_pool.clone());
     let authorisation = || {
         CachedAuthorisation::new(
             LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
@@ -1116,6 +1119,14 @@ async fn web_session(
         )))
         .merge(session::second_factor_reset_router(reset))
         .merge(session::second_factor_policy_router(policy))
+        .merge(session::audit_router(AuditApi::new(
+            PostgresSessions::new(pool.clone()),
+            lifetime,
+            authorisation(),
+            PostgresAuditRecords::new(audit_pool),
+            PostgresAuditNames::new(pool.clone()),
+            DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+        )))
         .merge(denials_router(DenialsApi::new(
             PostgresDenials::new(pool.clone()),
             AuthorisedDenialAccess::new(authorisation()),
@@ -1145,6 +1156,11 @@ async fn web_session(
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )));
     let served = HomeAffordances {
+        audit: Some(Affordance::get(session::AUDIT)),
+        invitations: Some(Affordance::get(session::INVITATIONS)),
+        second_factor_policy: Some(Affordance::get(session::SECOND_FACTOR_POLICY)),
+        service_accounts: Some(Affordance::get(session::SERVICE_ACCOUNTS)),
+        sign_up_requests: Some(Affordance::get(session::SIGN_UP_REQUESTS)),
         waivers: Some(Affordance::get(policy_http::WAIVERS)),
         denial: Some(AffordanceTemplate::get(policy_http::DENIAL)),
     };

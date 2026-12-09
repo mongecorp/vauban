@@ -76,7 +76,23 @@ pub struct ApiHome {
 
 /// One entry per resource this install serves; absent where it serves none.
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct HomeAffordances {
+    /// The audit record.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audit: Option<Affordance>,
+    /// The invitations not yet accepted, and inviting a person.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invitations: Option<Affordance>,
+    /// Whether the install requires a second factor of every local principal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub second_factor_policy: Option<Affordance>,
+    /// The service accounts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service_accounts: Option<Affordance>,
+    /// Whether sign-up is open, and the requests waiting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign_up_requests: Option<Affordance>,
     /// The waiver register.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waivers: Option<Affordance>,

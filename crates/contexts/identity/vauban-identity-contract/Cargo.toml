@@ -15,5 +15,6 @@ decision-cases = []
 
 [dependencies]
 thiserror.workspace = true
+time = "0.3"
 uuid.workspace = true
 vauban-storage.workspace = true

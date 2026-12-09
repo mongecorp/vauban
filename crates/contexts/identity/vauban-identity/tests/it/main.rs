@@ -2,6 +2,8 @@ use axum::Router;
 use axum::middleware;
 
 mod audit;
+mod audit_reading;
+mod audit_tally;
 mod breached_passwords;
 mod decisions;
 mod declared_grants;
