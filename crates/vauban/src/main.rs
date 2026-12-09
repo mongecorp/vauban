@@ -66,12 +66,13 @@ use vauban_intel::infrastructure::postgres::{
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
 use vauban_policy::application::{
-    ArtefactJudging, CurrentVerdictKeys, EnforcementPreview, PullEnforcement, ReleasedArtefact,
-    expiring_waivers, lapse_waivers, reevaluate_released,
+    ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, PullEnforcement,
+    ReleasedArtefact, expiring_waivers, lapse_waivers, reevaluate_released,
 };
 use vauban_policy::infrastructure::http::{
-    self as policy_http, AdvisorySetChangesApi, DenialsApi, WaiversApi,
-    advisory_set_changes_router, denials_router, waivers_router,
+    self as policy_http, AdvisorySetChangesApi, DenialsApi, PREVIEW_TIME_BOUND, PolicyPreviewsApi,
+    WaiversApi, advisory_set_changes_router, denials_router, policy_previews_router,
+    waivers_router,
 };
 use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresPolicies, PostgresReevaluations, PostgresVerdictCache, PostgresWaivers,
@@ -1237,6 +1238,19 @@ async fn web_session(
             authorisation(),
             audit,
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
+        .merge(policy_previews_router(PolicyPreviewsApi::new(
+            DraftPreview {
+                authorisation: authorisation(),
+                names: DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+                holdings: PostgresArtefactHoldings::new(pool.clone()),
+                pulls: PostgresPullLog::new(pool.clone()),
+                judging: artefact_judging(pool.clone()),
+                advisory_sets: PostgresAdvisorySets::new(pool.clone()),
+                policies: PostgresPolicies::new(pool.clone()),
+            },
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            PREVIEW_TIME_BOUND,
         )));
     let served = home::served();
     Ok(match provider_sign_in {

@@ -153,3 +153,34 @@ async fn a_repository_that_does_not_enforce_never_asks_policy() {
         (StatusCode::OK, 0)
     );
 }
+
+#[tokio::test]
+async fn a_pull_below_a_remote_that_enforces_is_judged_as_the_remote_is() {
+    let upstream = Registry::start().await;
+    upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.registry_url())
+        .await
+        .enforced_by(Deciding::always(refused()))
+        .await;
+    let response = mirror.manifest_below(&upstream.name, "v1").await;
+    assert_eq!(
+        (response.status, response.error_code()),
+        (StatusCode::FORBIDDEN, Some("DENIED".to_owned()))
+    );
+}
+
+#[tokio::test]
+async fn an_image_kept_below_a_remote_before_it_enforced_is_judged_once_it_does() {
+    let upstream = Registry::start().await;
+    upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.registry_url()).await;
+    mirror.manifest_below(&upstream.name, "v1").await;
+    let mirror = mirror.enforced_by(Deciding::always(refused())).await;
+    let response = mirror.manifest_below(&upstream.name, "v1").await;
+    assert_eq!(
+        (response.status, response.error_code()),
+        (StatusCode::FORBIDDEN, Some("DENIED".to_owned()))
+    );
+}

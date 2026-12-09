@@ -1016,6 +1016,71 @@
         }
       }
     },
+    "/api/policy-previews": {
+      "post": {
+        "tags": [
+          "policy-previews"
+        ],
+        "summary": "Previews a draft policy, sent as the text an export gives; nothing is kept.",
+        "operationId": "preview_policy_draft",
+        "requestBody": {
+          "description": "The draft policy's text",
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the draft would refuse, were it in force",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyPreviewView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not set policy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The draft is larger than any policy"
+          },
+          "422": {
+            "description": "The draft is not a policy Vauban can read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Another draft is being previewed, the preview outlasted its time bound, or an input cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/principals": {
       "get": {
         "tags": [
@@ -5448,6 +5513,17 @@
               }
             ]
           },
+          "policyPreviews": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Previewing what a draft policy would refuse, sent as text."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "principals": {
             "oneOf": [
               {
@@ -5991,6 +6067,74 @@
           }
         }
       },
+      "PolicyPreviewView": {
+        "type": "object",
+        "description": "What a pull would do with every artefact the declared repositories hold, were the draft in\nforce. `pulledRecently`, `released` and `neither` split `refused`, in that order.",
+        "required": [
+          "advisorySet",
+          "judged",
+          "refused",
+          "refusedByRule",
+          "servedUnevaluated",
+          "released",
+          "neither",
+          "refusedByRepository"
+        ],
+        "properties": {
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "judged": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "neither": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "pulledRecently": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Refused and pulled in the last seven days; null when the pulls could not be read.",
+            "minimum": 0
+          },
+          "refused": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "refusedByRepository": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryRefusalsView"
+            },
+            "description": "Each declared repository the draft refuses an artefact from."
+          },
+          "refusedByRule": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleRefusalsView"
+            }
+          },
+          "released": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "servedUnevaluated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Served without a verdict, as a pull fails open.",
+            "minimum": 0
+          }
+        }
+      },
       "PrincipalAffordances": {
         "type": "object",
         "properties": {
@@ -6390,6 +6534,24 @@
           }
         }
       },
+      "RepositoryRefusalsView": {
+        "type": "object",
+        "required": [
+          "repository",
+          "artefacts"
+        ],
+        "properties": {
+          "artefacts": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "repository": {
+            "type": "string",
+            "example": "remote/hub"
+          }
+        }
+      },
       "RepositoryRetentionView": {
         "type": "object",
         "properties": {
@@ -6526,6 +6688,24 @@
         }
       },
       "RuleCountView": {
+        "type": "object",
+        "required": [
+          "rule",
+          "artefacts"
+        ],
+        "properties": {
+          "artefacts": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "rule": {
+            "type": "string",
+            "example": "no-critical"
+          }
+        }
+      },
+      "RuleRefusalsView": {
         "type": "object",
         "required": [
           "rule",
@@ -7534,6 +7714,10 @@
     {
       "name": "advisory-sets",
       "description": "What an advisory set changed, and what it did to released artefacts."
+    },
+    {
+      "name": "policy-previews",
+      "description": "What a draft policy would refuse, were it in force."
     },
     {
       "name": "advisory-feeds",

@@ -17,6 +17,7 @@ serde.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
+tokio = { workspace = true, features = ["sync", "time"] }
 toml = "0.9"
 uuid.workspace = true
 vauban-composition.workspace = true

@@ -273,6 +273,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/policy-previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Previews a draft policy, sent as the text an export gives; nothing is kept. */
+        post: operations["preview_policy_draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/principals": {
         parameters: {
             query?: never;
@@ -1417,6 +1434,7 @@ export interface components {
             invitations?: components["schemas"]["Affordance"] | null;
             outboundDestinations?: components["schemas"]["Affordance"] | null;
             overview?: components["schemas"]["Affordance"] | null;
+            policyPreviews?: components["schemas"]["Affordance"] | null;
             principals?: components["schemas"]["Affordance"] | null;
             repositories?: components["schemas"]["Affordance"] | null;
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;
@@ -1606,6 +1624,35 @@ export interface components {
             /** @description The repositories holding the artefact that the caller may read. */
             repositories: components["schemas"]["HoldingView"][];
         };
+        /**
+         * @description What a pull would do with every artefact the declared repositories hold, were the draft in
+         *     force. `pulledRecently`, `released` and `neither` split `refused`, in that order.
+         */
+        PolicyPreviewView: {
+            /** Format: int64 */
+            advisorySet: number;
+            /** Format: int64 */
+            judged: number;
+            /** Format: int64 */
+            neither: number;
+            /**
+             * Format: int64
+             * @description Refused and pulled in the last seven days; null when the pulls could not be read.
+             */
+            pulledRecently?: number | null;
+            /** Format: int64 */
+            refused: number;
+            /** @description Each declared repository the draft refuses an artefact from. */
+            refusedByRepository: components["schemas"]["RepositoryRefusalsView"][];
+            refusedByRule: components["schemas"]["RuleRefusalsView"][];
+            /** Format: int64 */
+            released: number;
+            /**
+             * Format: int64
+             * @description Served without a verdict, as a pull fails open.
+             */
+            servedUnevaluated: number;
+        };
         PrincipalAffordances: {
             resetFactors?: components["schemas"]["Affordance"] | null;
         };
@@ -1717,6 +1764,12 @@ export interface components {
             /** Format: int64 */
             usedBytes: number;
         };
+        RepositoryRefusalsView: {
+            /** Format: int64 */
+            artefacts: number;
+            /** @example remote/hub */
+            repository: string;
+        };
         RepositoryRetentionView: {
             /** Format: int32 */
             keepDays?: number | null;
@@ -1762,6 +1815,12 @@ export interface components {
             password: string;
         };
         RuleCountView: {
+            /** Format: int64 */
+            artefacts: number;
+            /** @example no-critical */
+            rule: string;
+        };
+        RuleRefusalsView: {
             /** Format: int64 */
             artefacts: number;
             /** @example no-critical */
@@ -2781,6 +2840,65 @@ export interface operations {
                 };
             };
             /** @description The overview cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    preview_policy_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The draft policy's text */
+        requestBody: {
+            content: {
+                "text/plain": string;
+            };
+        };
+        responses: {
+            /** @description What the draft would refuse, were it in force */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyPreviewView"];
+                };
+            };
+            /** @description The caller may not set policy */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The draft is larger than any policy */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The draft is not a policy Vauban can read */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Another draft is being previewed, the preview outlasted its time bound, or an input cannot be read */
             503: {
                 headers: {
                     [name: string]: unknown;
