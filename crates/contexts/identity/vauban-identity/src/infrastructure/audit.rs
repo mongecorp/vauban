@@ -1,7 +1,9 @@
-//! The local audit record in PostgreSQL, written as the role that can only insert and read.
+//! The local audit record in PostgreSQL, written and read as the role that can only insert and read.
 
 use sqlx::PgPool;
 use vauban_identity_contract::{Audit, AuditError, AuditEvent, Decision};
+
+use crate::application::{AuditRecords, IdentityStoreError, KeptRecord, RecordFilter, RecordPlace};
 
 /// What every record names as its writer, as the core's record does.
 const MODULE: &str = "vauban";
@@ -72,5 +74,102 @@ impl AuditPartitions {
             .bind(months)
             .fetch_one(&self.pool)
             .await
+    }
+}
+
+/// The audit record read back, as the audit writer that may read what it wrote; its
+/// query is checked at run time, since the compile-time checker connects as the app role.
+#[derive(Clone)]
+pub struct PostgresAuditRecords {
+    pool: PgPool,
+}
+
+impl PostgresAuditRecords {
+    /// Over a pool connected as `vauban_audit_writer`.
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct RecordRow {
+    id: uuid::Uuid,
+    recorded_at: time::OffsetDateTime,
+    actor: uuid::Uuid,
+    authority: uuid::Uuid,
+    delegation: Vec<uuid::Uuid>,
+    token: Option<uuid::Uuid>,
+    action: String,
+    code: String,
+    outcome: String,
+    repository: Option<uuid::Uuid>,
+    artefact: Option<String>,
+    principal: Option<uuid::Uuid>,
+    waiver: Option<uuid::Uuid>,
+    decision_reference: Option<String>,
+}
+
+impl From<RecordRow> for KeptRecord {
+    fn from(row: RecordRow) -> Self {
+        Self {
+            id: row.id,
+            recorded_at: row.recorded_at,
+            actor: row.actor,
+            authority: row.authority,
+            delegation: row.delegation,
+            token: row.token,
+            action: row.action,
+            code: row.code,
+            outcome: row.outcome,
+            repository: row.repository,
+            artefact: row.artefact,
+            principal: row.principal,
+            waiver: row.waiver,
+            decision_reference: row.decision_reference,
+        }
+    }
+}
+
+const PAGE: &str =
+    "SELECT id, recorded_at, actor, authority, delegation, token, action, code, outcome,
+        repository, artefact, principal, waiver, decision_reference
+    FROM audit_record
+    WHERE ($1::uuid IS NULL OR actor = $1)
+      AND ($2::text IS NULL OR action = $2)
+      AND ($3::text IS NULL OR outcome = $3)
+      AND ($4::boolean IS FALSE
+           OR repository = $5 OR artefact = $6 OR principal = $7 OR waiver = $8)
+      AND ($9::timestamptz IS NULL OR recorded_at >= $9)
+      AND ($10::timestamptz IS NULL OR recorded_at < $10)
+      AND ($11::timestamptz IS NULL OR (recorded_at, id) < ($11, $12::uuid))
+    ORDER BY recorded_at DESC, id DESC
+    LIMIT $13";
+
+impl AuditRecords for PostgresAuditRecords {
+    async fn page(
+        &self,
+        filter: &RecordFilter,
+        after: Option<RecordPlace>,
+        limit: i64,
+    ) -> Result<Vec<KeptRecord>, IdentityStoreError> {
+        let target = filter.target.clone().unwrap_or_default();
+        let rows: Vec<RecordRow> = sqlx::query_as(PAGE)
+            .bind(filter.actor)
+            .bind(&filter.action)
+            .bind(&filter.outcome)
+            .bind(filter.target.is_some())
+            .bind(target.repository)
+            .bind(target.artefact)
+            .bind(target.principal)
+            .bind(target.waiver)
+            .bind(filter.from)
+            .bind(filter.to)
+            .bind(after.map(|place| place.recorded_at))
+            .bind(after.map(|place| place.id))
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| IdentityStoreError(error.to_string()))?;
+        Ok(rows.into_iter().map(KeptRecord::from).collect())
     }
 }

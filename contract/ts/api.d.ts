@@ -21,6 +21,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A page of the audit record; only an install administrator may read it. */
+        get: operations["read_audit_records"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audit/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every record the filters select, as CSV with the screen's columns and names, streamed page by
+         *     page; only an install administrator may export it.
+         */
+        get: operations["export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/denials/{reference}": {
         parameters: {
             query?: never;
@@ -877,6 +914,45 @@ export interface components {
         ApiHome: {
             affordances: components["schemas"]["HomeAffordances"];
         };
+        /** @description A page of the audit record, newest first. */
+        AuditRecordPageView: {
+            /** @description Every record these filters select, as CSV. */
+            export: components["schemas"]["Affordance"];
+            next?: components["schemas"]["Affordance"] | null;
+            records: components["schemas"]["AuditRecordView"][];
+        };
+        /** @description A reference, and the name it carries now; no name when nothing is named by it any more. */
+        AuditRecordReference: {
+            /** Format: uuid */
+            id: string;
+            name?: string | null;
+        };
+        /** @description One record: references with the names they carry now, and enumerated codes. */
+        AuditRecordView: {
+            /** @example write */
+            action: string;
+            actor: components["schemas"]["AuditRecordReference"];
+            artefact?: string | null;
+            authority: components["schemas"]["AuditRecordReference"];
+            decisionReference?: string | null;
+            delegation: components["schemas"]["AuditRecordReference"][];
+            /**
+             * @description What happened, from an enumerated set.
+             * @example manifest_deleted
+             */
+            event: string;
+            /** Format: uuid */
+            id: string;
+            /** @example permitted */
+            outcome: string;
+            principal?: components["schemas"]["AuditRecordReference"] | null;
+            /** @description RFC 3339. */
+            recordedAt: string;
+            repository?: components["schemas"]["AuditRecordReference"] | null;
+            token?: components["schemas"]["AuditRecordReference"] | null;
+            /** Format: uuid */
+            waiver?: string | null;
+        };
         /** @description Why a change to the caller's second factors was refused. */
         ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
         ChangeSecondFactorPolicy: {
@@ -1010,6 +1086,7 @@ export interface components {
         };
         /** @description One entry per resource this install serves; absent where it serves none. */
         HomeAffordances: {
+            audit?: components["schemas"]["Affordance"] | null;
             denial?: components["schemas"]["AffordanceTemplate"] | null;
             invitations?: components["schemas"]["Affordance"] | null;
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;
@@ -1501,6 +1578,136 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiHome"];
+                };
+            };
+        };
+    };
+    read_audit_records: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A principal's exact name.
+                 * @example sam
+                 */
+                actor?: string | null;
+                /** @description `read`, `write`, `promote`, `administer`, `waive` or `set_policy`. */
+                action?: string | null;
+                /** @description `permitted` or `denied`. */
+                outcome?: string | null;
+                /** @description A repository's name, an artefact's digest, a principal's name or a waiver's id. */
+                target?: string | null;
+                /** @description Recorded at or after this moment, RFC 3339. */
+                from?: string | null;
+                /** @description Recorded before this moment, RFC 3339. */
+                to?: string | null;
+                /** @description The page to answer, as a previous answer's `next` names it. */
+                after?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the records the filters select, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditRecordPageView"];
+                };
+            };
+            /** @description A moment that is not RFC 3339, or not a page this answered */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not an install administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    export: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A principal's exact name.
+                 * @example sam
+                 */
+                actor?: string | null;
+                /** @description `read`, `write`, `promote`, `administer`, `waive` or `set_policy`. */
+                action?: string | null;
+                /** @description `permitted` or `denied`. */
+                outcome?: string | null;
+                /** @description A repository's name, an artefact's digest, a principal's name or a waiver's id. */
+                target?: string | null;
+                /** @description Recorded at or after this moment, RFC 3339. */
+                from?: string | null;
+                /** @description Recorded before this moment, RFC 3339. */
+                to?: string | null;
+                /** @description The page to answer, as a previous answer's `next` names it. */
+                after?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every record the filters select, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description A moment that is not RFC 3339 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not an install administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

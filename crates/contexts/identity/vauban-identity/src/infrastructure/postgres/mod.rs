@@ -1,5 +1,6 @@
 //! Principals and sessions kept in PostgreSQL.
 
+mod audit_names;
 mod grants;
 mod invitations;
 mod passkey_ceremonies;
@@ -17,6 +18,7 @@ mod throttle;
 mod tokens;
 mod totp_factors;
 
+pub use audit_names::PostgresAuditNames;
 pub use grants::PostgresGrants;
 pub use invitations::PostgresInvitations;
 pub use passkey_ceremonies::PostgresPasskeyCeremonies;
