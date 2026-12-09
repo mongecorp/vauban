@@ -9,6 +9,8 @@ mod mirror_import;
 mod ordering_properties;
 mod osv_download;
 mod osv_normalisation;
+mod package_naming;
+mod rematching;
 mod version_ordering;
 
 /// The advisory set is one for the whole install, so every test that opens one takes its turn.

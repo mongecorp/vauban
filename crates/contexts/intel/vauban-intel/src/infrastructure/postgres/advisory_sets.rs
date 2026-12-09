@@ -3,7 +3,11 @@
 use sqlx::{PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
-use crate::application::port::{AdvisorySets, AdvisorySetsError, FeedRefresh};
+use super::advisory_ranges::upper_bound;
+use crate::application::port::{
+    AdvisoryReference, AdvisorySetDeltas, AdvisorySets, AdvisorySetsError, ChangedAdvisories,
+    FeedRefresh, FiledRange, MatchingError,
+};
 use crate::contract::{AdvisorySetUnavailable, CurrentAdvisorySet};
 use crate::domain::{Advisory, AdvisoryRange, UpperBound};
 
@@ -149,7 +153,7 @@ async fn keep(
          ON CONFLICT (feed, id) DO UPDATE
            SET modified = EXCLUDED.modified, aliases = EXCLUDED.aliases,
                document = EXCLUDED.document, changed_in_set = EXCLUDED.changed_in_set,
-               severity = EXCLUDED.severity
+               severity = EXCLUDED.severity, changed_at = now()
            WHERE advisory.modified < EXCLUDED.modified
          RETURNING id",
         feed,
@@ -207,6 +211,88 @@ async fn insert_range(
     .await
     .map_err(unavailable)?;
     Ok(())
+}
+
+impl AdvisorySetDeltas for PostgresAdvisorySets {
+    async fn unmatched(&self) -> Result<Vec<i64>, MatchingError> {
+        sqlx::query_scalar!(
+            "SELECT version FROM advisory_set AS set
+             WHERE committed_at IS NOT NULL
+               AND (rematched_at IS NULL
+                    OR EXISTS (SELECT 1 FROM advisory
+                               WHERE advisory.changed_in_set = set.version
+                                 AND advisory.changed_at > set.rematched_at))
+             ORDER BY version"
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unmatched)
+    }
+
+    async fn changed_in(&self, set: i64) -> Result<ChangedAdvisories, MatchingError> {
+        let as_of = sqlx::query_scalar!(r#"SELECT now() AS "as_of!""#)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(unmatched)?;
+        let advisories = sqlx::query!(
+            "SELECT feed, id FROM advisory WHERE changed_in_set = $1 ORDER BY feed, id",
+            set,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unmatched)?
+        .into_iter()
+        .map(|row| AdvisoryReference {
+            feed: row.feed,
+            id: row.id,
+        })
+        .collect();
+        let ranges = sqlx::query!(
+            "SELECT range.feed, range.advisory_id, advisory.severity, range.ecosystem,
+                    range.package, range.introduced, range.fixed, range.last_affected
+             FROM advisory_range AS range
+             JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id
+             WHERE advisory.changed_in_set = $1",
+            set,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unmatched)?
+        .into_iter()
+        .map(|row| FiledRange {
+            feed: row.feed,
+            advisory_id: row.advisory_id,
+            severity: row.severity,
+            range: AdvisoryRange {
+                ecosystem: row.ecosystem,
+                package: row.package,
+                introduced: row.introduced,
+                upper: upper_bound(row.fixed, row.last_affected),
+            },
+        })
+        .collect();
+        Ok(ChangedAdvisories {
+            advisories,
+            ranges,
+            as_of,
+        })
+    }
+
+    async fn rematched(&self, set: i64, as_of: OffsetDateTime) -> Result<(), MatchingError> {
+        sqlx::query!(
+            "UPDATE advisory_set SET rematched_at = $2 WHERE version = $1",
+            set,
+            as_of,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unmatched)?;
+        Ok(())
+    }
+}
+
+fn unmatched(error: sqlx::Error) -> MatchingError {
+    MatchingError::Unavailable(Box::new(error))
 }
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> AdvisorySetsError {

@@ -55,7 +55,7 @@ where
     let pushed = match pushed.await {
         Err(OciError::TagImmutable) => {
             oci.trail
-                .tag_move_refused(who.principal(), &repository, &digest_of(&bytes))
+                .tag_move_refused(&who.caller(), &repository, &digest_of(&bytes))
                 .await;
             return Err(OciError::TagImmutable);
         }
@@ -123,10 +123,11 @@ where
     E: Enforcement,
 {
     let repository = oci.readable(name, who).await?;
-    let (digest, media_type, blob) = locate(oci, who, &repository, reference).await?;
+    let (digest, media_type, blob, holder) = locate(oci, who, &repository, reference).await?;
     if repository.is_enforcement_enabled() {
         judged(oci, &repository, &digest).await?;
     }
+    oci.pulled.record(holder, digest.clone());
     let mut bytes = Vec::new();
     let mut content = blob.content;
     tokio::io::AsyncReadExt::read_to_end(&mut content, &mut bytes)
@@ -164,7 +165,7 @@ where
         return Err(OciError::ManifestUnknown);
     }
     oci.trail
-        .manifest_deleted(who.principal(), &repository, &digest)
+        .manifest_deleted(&who.caller(), &repository, &digest)
         .await;
     Ok(StatusCode::ACCEPTED.into_response())
 }
@@ -185,16 +186,19 @@ where
     E: Enforcement,
 {
     let repository = oci.readable(name, who).await?;
-    let (digest, media_type, blob) = locate(oci, who, &repository, reference).await?;
+    let (digest, media_type, blob, _) = locate(oci, who, &repository, reference).await?;
     Ok((described(&digest, media_type, blob.size), Body::empty()).into_response())
 }
+
+/// A manifest found: its digest, media type and bytes, and the repository that holds it.
+type Located = (Digest, String, Blob, RepositoryName);
 
 async fn locate<R, M, S, T, G, E>(
     oci: &Oci<R, M, S, T, G, E>,
     who: &Who,
     repository: &Repository,
     reference: &str,
-) -> Result<(Digest, String, Blob), OciError>
+) -> Result<Located, OciError>
 where
     R: Repositories,
     M: Manifests,
@@ -241,7 +245,7 @@ async fn locate_through<R, M, S, T, G, E>(
     who: &Who,
     group: &Repository,
     reference: &str,
-) -> Result<(Digest, String, Blob), OciError>
+) -> Result<Located, OciError>
 where
     R: Repositories,
     M: Manifests,
@@ -275,7 +279,7 @@ async fn locate_in<R, M, S, T, G, E>(
     oci: &Oci<R, M, S, T, G, E>,
     repository: &Repository,
     reference: &str,
-) -> Result<(Digest, String, Blob), OciError>
+) -> Result<Located, OciError>
 where
     R: Repositories,
     M: Manifests,
@@ -297,7 +301,7 @@ where
     };
     let blob = oci.store.get(&digest).await.map_err(unavailable)?;
     let blob = blob.ok_or(OciError::ManifestUnknown)?;
-    Ok((digest, media_type, blob))
+    Ok((digest, media_type, blob, repository.name().clone()))
 }
 
 fn described(digest: &Digest, media_type: String, size: u64) -> [(header::HeaderName, String); 3] {

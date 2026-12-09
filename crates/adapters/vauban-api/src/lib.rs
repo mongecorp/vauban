@@ -48,6 +48,25 @@ impl Affordance {
     }
 }
 
+/// A transition to any one of a kind of resource: its `href` is an RFC 6570 URI template the
+/// client expands, and nothing else.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AffordanceTemplate {
+    #[schema(example = "GET")]
+    pub method: &'static str,
+    #[schema(example = "/api/denials/{reference}")]
+    pub href: &'static str,
+}
+
+impl AffordanceTemplate {
+    pub fn get(href: &'static str) -> Self {
+        Self {
+            method: "GET",
+            href,
+        }
+    }
+}
+
 /// What this install serves under `/api`, the same for every caller: the entry to Vauban's own
 /// APIs, so a client never builds a URL.
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
@@ -62,9 +81,24 @@ pub struct HomeAffordances {
     /// Which advisory feeds the install syncs, and how fresh each is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub advisory_feeds: Option<Affordance>,
+    /// The invitations not yet accepted, and inviting a person.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invitations: Option<Affordance>,
+    /// Whether the install requires a second factor of every local principal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub second_factor_policy: Option<Affordance>,
+    /// The service accounts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service_accounts: Option<Affordance>,
+    /// Whether sign-up is open, and the requests waiting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign_up_requests: Option<Affordance>,
     /// The waiver register.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waivers: Option<Affordance>,
+    /// One denial, by the reference a refusal names: the address a CLI error prints.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub denial: Option<AffordanceTemplate>,
 }
 
 const REFERENCE_PATH: &str = "/api/reference";
@@ -139,11 +173,12 @@ fn reference() -> Router {
 /// The operations routes, and the document describing them together with what the contexts
 /// answer under `/api`.
 pub fn api(contexts: utoipa::openapi::OpenApi) -> (Router, utoipa::openapi::OpenApi) {
-    let (router, mut spec) = OpenApiRouter::<Document>::with_openapi(ApiDoc::openapi())
+    let (router, own) = OpenApiRouter::<Document>::with_openapi(ApiDoc::openapi())
         .routes(routes!(health))
         .routes(routes!(openapi_document))
         .split_for_parts();
-    spec.merge(contexts);
+    let spec = vauban_openapi::fold([own, contexts])
+        .expect("no context defines a schema differently from the API's own or declares one of its operation ids");
 
     let document = spec.to_json().expect("the document serialises");
 
