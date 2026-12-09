@@ -20,7 +20,6 @@ utoipa = "6.0.0"
 vauban-api.workspace = true
 vauban-composition.workspace = true
 vauban-ecosystem.workspace = true
-vauban-federation.workspace = true
 vauban-intel.workspace = true
 vauban-outbox.workspace = true
 vauban-policy.workspace = true

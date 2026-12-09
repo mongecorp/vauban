@@ -5120,7 +5120,6 @@ dependencies = [
  "vauban-api",
  "vauban-composition",
  "vauban-ecosystem",
- "vauban-federation",
  "vauban-identity",
  "vauban-identity-contract",
  "vauban-intel",
@@ -5197,17 +5196,10 @@ dependencies = [
 [[package]]
 name = "vauban-ecosystem"
 version = "0.1.0"
-dependencies = [
- "vauban-telemetry",
-]
 
 [[package]]
 name = "vauban-federation"
 version = "0.1.0"
-dependencies = [
- "vauban-identity-contract",
- "vauban-telemetry",
-]
 
 [[package]]
 name = "vauban-identity"
