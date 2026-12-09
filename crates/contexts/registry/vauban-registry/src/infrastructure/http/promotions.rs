@@ -111,6 +111,7 @@ pub struct PromotionUnevaluableProblem {
 #[utoipa::path(
     post,
     path = PROMOTIONS,
+    operation_id = "promote_artefact",
     tag = "promotions",
     request_body = PromotionBody,
     responses(
