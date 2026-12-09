@@ -5,7 +5,7 @@ use vauban_composition::contract::{
     ArtefactCompositions, Component, CompositionQuality, Licence, Occurrence, ReadModelError,
 };
 use vauban_intel::application::port::{
-    FiledRange, Findings, MatchArtefact, MatchingError, RangesByKey,
+    FiledRange, Findings, MatchArtefact, MatchingError, MatchingTurns, RangesByKey,
 };
 use vauban_intel::application::{ArtefactMatching, match_artefact};
 use vauban_intel::domain::{AdvisoryRange, Finding, UpperBound};
@@ -56,6 +56,21 @@ impl Findings for Kept {
     }
 }
 
+/// A turn is always free: these tests run one matching at a time.
+struct Unshared;
+
+impl MatchingTurns for Unshared {
+    type Turn = ();
+
+    async fn shared(&self) -> Result<(), MatchingError> {
+        Ok(())
+    }
+
+    async fn exclusive(&self) -> Result<(), MatchingError> {
+        Ok(())
+    }
+}
+
 fn openssl_at(path: &str, version: &str) -> Occurrence {
     Occurrence {
         component: Component {
@@ -88,9 +103,15 @@ fn filed(advisory_id: &str, fixed: &str) -> FiledRange {
 
 async fn findings_of(occurrences: Vec<Occurrence>, ranges: Vec<FiledRange>) -> Vec<Finding> {
     let kept = Kept::default();
-    match_artefact(&Composition(occurrences), &Ranges(ranges), &kept, DIGEST)
-        .await
-        .expect("matching runs");
+    match_artefact(
+        &Composition(occurrences),
+        &Ranges(ranges),
+        &kept,
+        &Unshared,
+        DIGEST,
+    )
+    .await
+    .expect("matching runs");
     kept.0.lock().unwrap().remove(DIGEST).unwrap_or_default()
 }
 
@@ -148,11 +169,12 @@ async fn matching_an_artefact_again_replaces_its_findings() {
         &composition,
         &Ranges(vec![filed("DSA-1", "3.0.11-1")]),
         &kept,
+        &Unshared,
         DIGEST,
     )
     .await
     .unwrap();
-    match_artefact(&composition, &Ranges(vec![]), &kept, DIGEST)
+    match_artefact(&composition, &Ranges(vec![]), &kept, &Unshared, DIGEST)
         .await
         .unwrap();
     assert_eq!(kept.0.lock().unwrap().get(DIGEST), Some(&vec![]));
@@ -172,6 +194,7 @@ async fn matching_composed_over_its_ports_answers_the_in_port() {
         compositions: Composition(vec![openssl_at("/var/lib/dpkg/status", "3.0.9-1")]),
         ranges: Ranges(vec![filed("DSA-1", "3.0.11-1")]),
         findings: Kept::default(),
+        turns: Unshared,
     };
     matching.match_artefact(DIGEST).await.unwrap();
     assert_eq!(matching.findings.0.lock().unwrap()[DIGEST].len(), 1);

@@ -5206,6 +5206,7 @@ dependencies = [
 name = "vauban-intel"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "proptest",
  "reqwest",
  "serde",
@@ -5214,9 +5215,12 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "tokio",
+ "tower",
+ "utoipa",
  "uuid",
  "vauban-composition",
  "vauban-ecosystem",
+ "vauban-identity-contract",
  "vauban-outbox",
  "vauban-telemetry",
  "vauban-tls",

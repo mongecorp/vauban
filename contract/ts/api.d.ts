@@ -21,6 +21,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/advisory-feeds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which feeds the install syncs and how fresh each is; only an install administrator may read
+         *     them.
+         */
+        get: operations["read_advisory_feeds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/advisory-sets/{version}/changes": {
         parameters: {
             query?: never;
@@ -226,6 +246,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["promote_artefact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repositories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_repositories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repositories/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_repository"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -922,6 +974,24 @@ export interface components {
             password: string;
             secret: string;
         };
+        AdvisoryFeedView: {
+            /**
+             * @description RFC 3339.
+             * @example 2026-12-07T11:30:00Z
+             */
+            lastRefreshedAt: string;
+            /**
+             * @description As OSV names its ecosystem.
+             * @example Debian
+             */
+            name: string;
+        };
+        /** @description The feeds the install syncs, and the advisory set verdicts stand on. */
+        AdvisoryFeedsView: {
+            advisorySet: components["schemas"]["AdvisorySetView"];
+            /** @description By name; empty before the first sync. */
+            feeds: components["schemas"]["AdvisoryFeedView"][];
+        };
         AdvisorySetChangedAdvisoryView: {
             /** @example npm */
             feed: string;
@@ -940,6 +1010,15 @@ export interface components {
              * @description The set committed before it: 0 before the first.
              */
             previous: number;
+        };
+        AdvisorySetView: {
+            /** @description RFC 3339; absent before the first sync. */
+            committedAt?: string | null;
+            /**
+             * Format: int64
+             * @description 0 before the first sync.
+             */
+            version: number;
         };
         /** @description A transition the server offers: the request that takes it. */
         Affordance: {
@@ -1150,6 +1229,7 @@ export interface components {
         };
         /** @description One entry per resource this install serves; absent where it serves none. */
         HomeAffordances: {
+            advisoryFeeds?: components["schemas"]["Affordance"] | null;
             audit?: components["schemas"]["Affordance"] | null;
             denial?: components["schemas"]["AffordanceTemplate"] | null;
             invitationAcceptances?: components["schemas"]["Affordance"] | null;
@@ -1384,6 +1464,56 @@ export interface components {
         };
         /** @enum {string} */
         ReleaseState: "released" | "quarantined";
+        RepositoriesView: {
+            repositories: components["schemas"]["RepositorySummaryView"][];
+        };
+        RepositoryLinks: {
+            self: components["schemas"]["Affordance"];
+        };
+        RepositoryQuotaView: {
+            /** Format: int64 */
+            limitBytes: number;
+            /** Format: int64 */
+            usedBytes: number;
+        };
+        RepositoryRetentionView: {
+            /** Format: int32 */
+            keepDays?: number | null;
+            /** Format: int32 */
+            keepLast?: number | null;
+        };
+        /** @description One repository in the list. */
+        RepositorySummaryView: {
+            /** @example oci */
+            ecosystem: string;
+            isEnforcementEnabled: boolean;
+            /** @example local */
+            kind: string;
+            links: components["schemas"]["RepositoryLinks"];
+            /** @example released/app */
+            name: string;
+        };
+        /** @description One repository's settings. */
+        RepositoryView: {
+            /** @example oci */
+            ecosystem: string;
+            isEnforcementEnabled: boolean;
+            isImmutable: boolean;
+            /** @example local */
+            kind: string;
+            links: components["schemas"]["RepositoryLinks"];
+            /** @example released/app */
+            name: string;
+            quota?: components["schemas"]["RepositoryQuotaView"] | null;
+            /** @description A virtual repository's members, locals before remotes, as a pull resolves through them. */
+            resolutionOrder: string[];
+            retention: components["schemas"]["RepositoryRetentionView"];
+            /**
+             * @description A remote repository's upstream.
+             * @example registry-1.docker.io/library
+             */
+            upstream?: string | null;
+        };
         RequestSignUp: {
             /** @example sam */
             name: string;
@@ -1692,6 +1822,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiHome"];
+                };
+            };
+        };
+    };
+    read_advisory_feeds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The feeds and the current advisory set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvisoryFeedsView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The feeds cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -2363,6 +2540,112 @@ export interface operations {
                 };
             };
             /** @description Policy or access could not be asked, so nothing is promoted */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_repositories: {
+        parameters: {
+            query?: {
+                /** @description `local`, `remote` or `virtual`. */
+                kind?: string;
+                /** @description `oci`. */
+                ecosystem?: string;
+                /** @description `enabled` or `disabled`. */
+                enforcement?: string;
+                /** @description The start of the names listed, such as `released/`. */
+                prefix?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The repositories the caller may read, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepositoriesView"];
+                };
+            };
+            /** @description A filter names no kind, ecosystem or enforcement state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Repositories cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_repository: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The repository's name, slashes and all */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The repository's settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepositoryView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No repository the caller may read is declared under this name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Repositories cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -36,6 +36,7 @@ curl -sSfL "https://get.helm.sh/helm-v$HELM-linux-amd64.tar.gz" | tar -xz -C "$B
 npm install --global "pnpm@$PNPM"
 
 if repo=$(git rev-parse --show-toplevel 2>/dev/null) && [[ -f $repo/web/package.json ]]; then
+  git -C "$repo" config core.hooksPath .githooks
   cd "$repo/web"
   pnpm install --frozen-lockfile
   pnpm exec playwright install --with-deps chromium ||

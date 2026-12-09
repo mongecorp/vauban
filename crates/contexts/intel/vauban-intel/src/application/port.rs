@@ -1,6 +1,7 @@
 use std::future::Future;
 
 use time::OffsetDateTime;
+use vauban_identity_contract::Caller;
 
 use crate::domain::{Advisory, AdvisoryRange, Finding};
 
@@ -38,6 +39,20 @@ pub trait AdvisorySets: Send + Sync {
     fn least_recent_refresh(
         &self,
     ) -> impl Future<Output = Result<Option<OffsetDateTime>, AdvisorySetsError>> + Send;
+    /// Every feed ever synced, by name, with when it last refreshed.
+    fn refreshes(&self)
+    -> impl Future<Output = Result<Vec<FeedRefresh>, AdvisorySetsError>> + Send;
+    /// When the current advisory set was committed: none before the first.
+    fn current_committed_at(
+        &self,
+    ) -> impl Future<Output = Result<Option<OffsetDateTime>, AdvisorySetsError>> + Send;
+}
+
+/// A feed, and when it last refreshed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FeedRefresh {
+    pub feed: String,
+    pub last_refreshed_at: OffsetDateTime,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -124,6 +139,17 @@ pub trait FindingsByAdvisory: Send + Sync {
     ) -> impl Future<Output = Result<Vec<String>, MatchingError>> + Send;
 }
 
+/// Turns at the finding projection: matching at ingest takes one beside any other, a delta takes
+/// one alone, so neither replaces findings the other read before they changed.
+pub trait MatchingTurns: Send + Sync {
+    /// Held until dropped.
+    type Turn: Send;
+
+    fn shared(&self) -> impl Future<Output = Result<Self::Turn, MatchingError>> + Send;
+
+    fn exclusive(&self) -> impl Future<Output = Result<Self::Turn, MatchingError>> + Send;
+}
+
 /// The finding projection, kept per artefact.
 pub trait Findings: Send + Sync {
     /// Replaces every finding of the artefact: matching it again changes nothing.
@@ -157,4 +183,18 @@ impl<M: MatchArtefact> MatchArtefact for &M {
     ) -> impl Future<Output = Result<(), MatchingError>> + Send {
         (**self).match_artefact(digest)
     }
+}
+
+/// Who may read which feeds the install syncs: whoever administers the install.
+pub trait FeedsAccess: Send + Sync {
+    fn may_read(
+        &self,
+        caller: &Caller,
+    ) -> impl Future<Output = Result<bool, FeedsAccessError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum FeedsAccessError {
+    #[error("who may read the feeds cannot be decided: {0}")]
+    Undecidable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }

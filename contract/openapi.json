@@ -34,6 +34,57 @@
         }
       }
     },
+    "/api/advisory-feeds": {
+      "get": {
+        "tags": [
+          "advisory-feeds"
+        ],
+        "summary": "Which feeds the install syncs and how fresh each is; only an install administrator may read\nthem.",
+        "operationId": "read_advisory_feeds",
+        "responses": {
+          "200": {
+            "description": "The feeds and the current advisory set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdvisoryFeedsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The feeds cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/advisory-sets/{version}/changes": {
       "get": {
         "tags": [
@@ -977,6 +1028,155 @@
           },
           "503": {
             "description": "Policy or access could not be asked, so nothing is promoted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repositories": {
+      "get": {
+        "tags": [
+          "repositories"
+        ],
+        "operationId": "list_repositories",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "`local`, `remote` or `virtual`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ecosystem",
+            "in": "query",
+            "description": "`oci`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "enforcement",
+            "in": "query",
+            "description": "`enabled` or `disabled`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "prefix",
+            "in": "query",
+            "description": "The start of the names listed, such as `released/`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The repositories the caller may read, by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoriesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A filter names no kind, ecosystem or enforcement state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Repositories cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repositories/{name}": {
+      "get": {
+        "tags": [
+          "repositories"
+        ],
+        "operationId": "read_repository",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The repository's name, slashes and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The repository's settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No repository the caller may read is declared under this name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Repositories cannot be read for now",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3909,6 +4109,45 @@
           }
         }
       },
+      "AdvisoryFeedView": {
+        "type": "object",
+        "required": [
+          "name",
+          "lastRefreshedAt"
+        ],
+        "properties": {
+          "lastRefreshedAt": {
+            "type": "string",
+            "description": "RFC 3339.",
+            "example": "2026-12-07T11:30:00Z"
+          },
+          "name": {
+            "type": "string",
+            "description": "As OSV names its ecosystem.",
+            "example": "Debian"
+          }
+        }
+      },
+      "AdvisoryFeedsView": {
+        "type": "object",
+        "description": "The feeds the install syncs, and the advisory set verdicts stand on.",
+        "required": [
+          "advisorySet",
+          "feeds"
+        ],
+        "properties": {
+          "advisorySet": {
+            "$ref": "#/components/schemas/AdvisorySetView"
+          },
+          "feeds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdvisoryFeedView"
+            },
+            "description": "By name; empty before the first sync."
+          }
+        }
+      },
       "AdvisorySetChangedAdvisoryView": {
         "type": "object",
         "required": [
@@ -3957,6 +4196,26 @@
             "type": "integer",
             "format": "int64",
             "description": "The set committed before it: 0 before the first."
+          }
+        }
+      },
+      "AdvisorySetView": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "committedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 3339; absent before the first sync."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "0 before the first sync."
           }
         }
       },
@@ -4589,6 +4848,17 @@
         "type": "object",
         "description": "One entry per resource this install serves; absent where it serves none.",
         "properties": {
+          "advisoryFeeds": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Which advisory feeds the install syncs, and how fresh each is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "audit": {
             "oneOf": [
               {
@@ -5356,6 +5626,168 @@
           "released",
           "quarantined"
         ]
+      },
+      "RepositoriesView": {
+        "type": "object",
+        "required": [
+          "repositories"
+        ],
+        "properties": {
+          "repositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepositorySummaryView"
+            }
+          }
+        }
+      },
+      "RepositoryLinks": {
+        "type": "object",
+        "required": [
+          "self"
+        ],
+        "properties": {
+          "self": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "RepositoryQuotaView": {
+        "type": "object",
+        "required": [
+          "limitBytes",
+          "usedBytes"
+        ],
+        "properties": {
+          "limitBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "usedBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "RepositoryRetentionView": {
+        "type": "object",
+        "properties": {
+          "keepDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "keepLast": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "RepositorySummaryView": {
+        "type": "object",
+        "description": "One repository in the list.",
+        "required": [
+          "name",
+          "kind",
+          "ecosystem",
+          "isEnforcementEnabled",
+          "links"
+        ],
+        "properties": {
+          "ecosystem": {
+            "type": "string",
+            "example": "oci"
+          },
+          "isEnforcementEnabled": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "example": "local"
+          },
+          "links": {
+            "$ref": "#/components/schemas/RepositoryLinks"
+          },
+          "name": {
+            "type": "string",
+            "example": "released/app"
+          }
+        }
+      },
+      "RepositoryView": {
+        "type": "object",
+        "description": "One repository's settings.",
+        "required": [
+          "name",
+          "kind",
+          "ecosystem",
+          "isEnforcementEnabled",
+          "isImmutable",
+          "retention",
+          "resolutionOrder",
+          "links"
+        ],
+        "properties": {
+          "ecosystem": {
+            "type": "string",
+            "example": "oci"
+          },
+          "isEnforcementEnabled": {
+            "type": "boolean"
+          },
+          "isImmutable": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "example": "local"
+          },
+          "links": {
+            "$ref": "#/components/schemas/RepositoryLinks"
+          },
+          "name": {
+            "type": "string",
+            "example": "released/app"
+          },
+          "quota": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryQuotaView",
+                "description": "Absent without a quota."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolutionOrder": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A virtual repository's members, locals before remotes, as a pull resolves through them."
+          },
+          "retention": {
+            "$ref": "#/components/schemas/RepositoryRetentionView"
+          },
+          "upstream": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A remote repository's upstream.",
+            "example": "registry-1.docker.io/library"
+          }
+        }
       },
       "RequestSignUp": {
         "type": "object",
@@ -6367,8 +6799,16 @@
       "description": "What an advisory set changed, and what it did to released artefacts."
     },
     {
+      "name": "advisory-feeds",
+      "description": "The advisory feeds the install syncs."
+    },
+    {
       "name": "promotions",
       "description": "An artefact moved into another repository when policy, judging it there, lets it."
+    },
+    {
+      "name": "repositories",
+      "description": "The repositories a person may read, flat and filtered, and one repository's settings."
     }
   ]
 }
