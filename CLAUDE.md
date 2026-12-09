@@ -34,7 +34,6 @@ points (`serve`, `work`, `maintain`, `migrate`), and the SPA in its own static w
 | a use case, an in-port or an out-port | `…/src/application/` |
 | an out-port implementation — sqlx, object storage, an HTTP client | `…/src/infrastructure/` |
 | an HTTP handler | `…/src/infrastructure/http/` of the context that answers it; `crates/adapters/vauban-api/` only assembles the routers and the spec |
-| a call into the core | `crates/adapters/vauban-federation/`, wired only in `crates/vauban/` |
 | a crosscutting concern | `crates/shared/` — outbox and telemetry, nothing context-shaped |
 | an architecture rule | `crates/architecture/tests/rules.rs`, or `just crate-rules` if cross-crate |
 | a table | `migrations/`, forward-only and N-1 compatible |
@@ -90,12 +89,9 @@ Written to be understood on first read, by someone who knows the domain and not 
 
 ## Working
 
-- **Read before writing.** The product documents — PRD, SAD, DDD, UX, Getting Started — live in
-  the private the product documents. Its README says which one answers
-  which question and which wins; read the sections a change touches. Cite them by id (`VFR-n`,
-  `VAC-n`, `VADR-n`, `QS-n`) and never copy them in: this repository will be public. This file
-  and the code win over them on layout and conventions.
-- **Order of work:** the plan, unless the task says otherwise.
+- **Read before writing.** The issue a change answers is its brief; read the code it touches.
+  This file and the code win on layout and conventions. The repository is public: nothing in it
+  names a document, a decision record or a product outside it.
 - **Test first, every step.** A change is cut into small steps, and each step begins with
   the test cases for the business behaviour it adds — named in the ubiquitous language, at the
   highest layer that can express it — run and seen to fail for the expected reason. Then the
@@ -103,11 +99,10 @@ Written to be understood on first read, by someone who knows the domain and not 
   without a failing test that asked for it; a bug fix starts with the test that reproduces it.
 - **Gates are not negotiable.** A gate that cannot run where you are is named in the pull
   request — never skipped silently, never weakened to get green.
-- **Silence in the documents is a finding.** Take the smallest choice that keeps every gate
+- **Silence in the issue is a finding.** Take the smallest choice that keeps every gate
   green and list it under open questions in the pull request; never invent product behaviour.
-- **Documents follow decisions.** When the code proves a document wrong, or a change alters a
-  decision, the document is updated in the product documents by its own pull request, from the same
-  thread, each linking the other.
+- **Decisions are named.** A change that alters a decision says so in its pull request, so the
+  maintainer can carry it over.
 - **Secrets never enter Git.** A Secret the cluster must hold is named in the chart values, and
   the pull request that introduces it gives the command that creates it.
 - **Commits:** gitmoji, one concern each, `just ci` green.
@@ -116,7 +111,7 @@ Written to be understood on first read, by someone who knows the domain and not 
 - **Pull requests:** one concern, branched from `main`, titled with a gitmoji and an imperative
   summary, opened once `just ci` is green. Before opening, read the diff as its reviewer: cut
   what the change does not need, rename what needs explaining. The description, in a few lines:
-  what changed, why (with ids), how it was tested, open questions, and what must be done or
+  what changed, why (the issue), how it was tested, open questions, and what must be done or
   checked in the cluster after merge.
 
 ## Commands
@@ -126,7 +121,8 @@ tool directly when a recipe wraps it — CI runs the recipes, so anything else p
 
 - `just` — lint + test, the loop. `just ci` — every gate, in CI's order, before pushing. The
   images are gated apart: `just candidates` builds and pushes them, then `web-check`s the SPA's;
-  it needs the registry, so CI runs it on every ready pull request and before `publish` on `main`.
+  it needs the registry, so CI runs it on every ready pull request. `publish` on `main` builds its
+  own and never promotes a candidate.
 - `just up` / `just down` — PostgreSQL + Garage (S3), migrated. `just serve` — watch mode.
 - `just api-spec` after touching a handler, `just check-sql` after touching a query — both are
   gates that fail on drift, so regenerate in the same commit.
