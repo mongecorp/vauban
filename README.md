@@ -57,8 +57,9 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, or one near its `ephemeral-storage` limit. Outside `ci` |
 | `web-check <image>` | a vauban-web image: its cache rules, and no shell for an unknown asset. Run by `candidates` |
 | `sign <artefact> [source]` · `attest-provenance <artefact>` · `release-verify <artefact>` | sign a published artefact keyless with its CycloneDX SBOM (from `source`, the artefact itself unless named); attest this run's SLSA provenance for it; verify one with egress blocked |
-| `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused. Run before every promotion |
+| `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused. Run before every promotion, with `version-tag`'s refusals |
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then `web-check` the SPA's |
+| `version-tag <tag>` | refuse any name but `vX.Y.Z[-pre]`, before `release` puts it in a command |
 | `publish` · `release <tag>` | CI on `main` and on a version tag: `candidates` for this tree, re-tagged with the commit or the version, the chart pushed to GHCR, then all three signed and verified offline. Argo CD rolls out `main`'s |
 | `prune-candidates` | nightly: delete candidate images nobody has pushed to for 14 days |
 | `secret-check` | nightly: every commit on every branch scanned for a secret by gitleaks |
