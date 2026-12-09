@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"found!\" FROM (SELECT DISTINCT feed, advisory_id FROM finding) AS found",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "found!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e4f60bd7441c6cf7f056f97616637d4997fdeef0d84d660a8da1b6db945b3669"
+}

@@ -349,3 +349,81 @@ async fn an_advisory_recorded_into_a_set_after_its_delta_ran_is_matched_by_the_n
 
     assert_eq!(findings_of(&pool, &artefact).await, vec!["GHSA-LATE"]);
 }
+
+/// Waits until `waiting` connections of this database wait on a lock.
+async fn until_waiting_on_a_lock(pool: &PgPool, waiting: i64) {
+    for _ in 0..500 {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(pool)
+        .await
+        .expect("activity is readable");
+        if count >= waiting {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+/// A set committed with GHSA-1 of `feed` on `package`, affecting nothing it holds, whose delta has
+/// not run yet.
+async fn a_set_holding_ghsa_1(pool: &PgPool, feed: &str, package: &str) -> i64 {
+    committed(
+        pool,
+        feed,
+        &[advisory("GHSA-1", package, "0.0.1", "2026-12-01T00:00:00Z")],
+    )
+    .await
+}
+
+/// Records GHSA-1 of `feed` again into `set`, now affecting 1.0.0 of `package`.
+fn recording_again(
+    pool: &PgPool,
+    set: i64,
+    feed: &str,
+    package: &str,
+) -> tokio::task::JoinHandle<()> {
+    let (pool, feed) = (pool.clone(), feed.to_owned());
+    let modified = advisory("GHSA-1", package, "1.0.1", "2026-12-02T00:00:00Z");
+    tokio::spawn(async move {
+        PostgresAdvisorySets::new(pool)
+            .record(set, &feed, &[modified])
+            .await
+            .expect("the advisory is kept");
+    })
+}
+
+fn delta(pool: &PgPool, corpus: &Corpus) -> tokio::task::JoinHandle<()> {
+    let (pool, corpus) = (pool.clone(), Corpus(corpus.0.clone()));
+    tokio::spawn(async move {
+        rematched(&pool, &corpus).await;
+    })
+}
+
+#[tokio::test]
+async fn an_advisory_written_but_not_yet_committed_while_a_delta_runs_is_matched() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (artefact, corpus) = holding(&package);
+    let set = a_set_holding_ghsa_1(&pool, &feed, &package).await;
+    let mut ranges_held = pool.begin().await.expect("a transaction");
+    sqlx::query("DELETE FROM advisory_range WHERE feed = $1 AND advisory_id = 'GHSA-1'")
+        .bind(&feed)
+        .execute(&mut *ranges_held)
+        .await
+        .expect("the advisory's ranges are held");
+    let recording = recording_again(&pool, set, &feed, &package);
+    until_waiting_on_a_lock(&pool, 1).await;
+    let delta = delta(&pool, &corpus);
+    until_waiting_on_a_lock(&pool, 2).await;
+    ranges_held.commit().await.expect("the ranges are released");
+    recording.await.expect("the recording runs");
+    delta.await.expect("the delta runs");
+
+    rematched(&pool, &corpus).await;
+
+    assert_eq!(findings_of(&pool, &artefact).await, vec!["GHSA-1"]);
+}

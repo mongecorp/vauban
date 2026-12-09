@@ -40,13 +40,13 @@ default: lint test
 # ── gates ────────────────────────────────────────────────────────────────────
 lint:
     cargo fmt --all -- --check
-    cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy --workspace --all-targets --locked -- -D warnings
     cd web && pnpm exec prettier --check "src/**/*.{ts,html,css}"
     ./tests/lint/colours.test.sh
     ./tests/lint/colours.sh web/src
 
 test:
-    cargo test --workspace
+    cargo test --workspace --locked
     cd web && pnpm test --no-watch
 
 e2e:
@@ -82,6 +82,10 @@ secret-check range="--all":
 # What secret-check refuses and passes, against throwaway repositories.
 secret-check-test:
     ./tests/secrets/run.sh
+
+# Every shell script and git hook through shellcheck, warnings included.
+shell-check:
+    git ls-files -z '*.sh' .githooks | xargs -0 shellcheck --severity=warning
 
 # The pre-commit hook refuses what it cannot scan, against a throwaway repository.
 hooks-test:
@@ -316,7 +320,7 @@ promote tag chart_version: release-test (release-images tag) (web-check REGISTRY
     {{ just_executable() }} attest-provenance "$chart"
     {{ just_executable() }} release-verify "$chart"
 
-ci: (disk "before") lint secret-check-test hooks-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after")
+ci: (disk "before") lint shell-check secret-check-test hooks-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check check-sql api-check test golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after")
 
 # The disk in use and the build output's share of it, for reading CI's peak from its log (#153).
 disk moment:
