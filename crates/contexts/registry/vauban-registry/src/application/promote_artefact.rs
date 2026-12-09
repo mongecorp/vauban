@@ -106,7 +106,7 @@ where
         };
         if let Some(refused) = refused {
             self.trail
-                .promotion_refused(actor, &target, &request.digest)
+                .promotion_refused(caller, &target, &request.digest)
                 .await;
             return Ok(refused);
         }
@@ -126,7 +126,7 @@ where
             )
             .await?;
         self.manifests.promote(&promoted).await?;
-        self.trail.promoted(actor, &target, &request.digest).await;
+        self.trail.promoted(caller, &target, &request.digest).await;
         Ok(Promotion::Promoted)
     }
 

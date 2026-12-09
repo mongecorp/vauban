@@ -6,7 +6,7 @@ use vauban_identity::application::{Grants, LocalAuthorisation};
 use vauban_identity::domain::Grant;
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::postgres::PostgresGrants;
-use vauban_identity_contract::{Action, PrincipalId, Resource};
+use vauban_identity_contract::{Action, Caller, PrincipalId, Resource};
 use vauban_registry::application::port::AuditTrail;
 use vauban_registry::domain::Repository;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
@@ -87,7 +87,9 @@ async fn a_refused_tag_move_is_audited_against_the_pusher_with_its_digest() {
         LocalAuthorisation::new(grants),
         PostgresAudit::new(pool.clone()),
     );
-    trail.tag_move_refused(pusher, &repository, &digest()).await;
+    trail
+        .tag_move_refused(&Caller::unscoped(pusher), &repository, &digest())
+        .await;
     assert_eq!(
         recorded_for(&pool, &repository).await,
         [(
@@ -111,7 +113,7 @@ async fn a_deleted_manifest_is_audited_with_its_digest() {
         PostgresAudit::new(pool.clone()),
     );
     trail
-        .manifest_deleted(deleter, &repository, &digest())
+        .manifest_deleted(&Caller::unscoped(deleter), &repository, &digest())
         .await;
     let recorded = recorded_for(&pool, &repository).await;
     assert_eq!(recorded[0].2, "manifest_deleted");
@@ -144,10 +146,39 @@ async fn an_event_by_someone_who_may_not_write_is_audited_as_denied() {
     let repository = released();
     let stranger = PrincipalId::from_uuid(uuid::Uuid::now_v7());
     trail
-        .manifest_deleted(stranger, &repository, &digest())
+        .manifest_deleted(&Caller::unscoped(stranger), &repository, &digest())
         .await;
     let recorded = recorded_for(&pool, &repository).await;
     assert_eq!(recorded[0].4, "denied");
+}
+
+#[tokio::test]
+async fn a_deleted_manifest_is_audited_with_the_token_its_deleter_presented() {
+    let pool = audit_writer().await;
+    let grants = grants().await;
+    let repository = released();
+    let deleter = writer(&grants, &repository).await;
+    let token = uuid::Uuid::now_v7();
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(grants),
+        PostgresAudit::new(pool.clone()),
+    );
+
+    trail
+        .manifest_deleted(
+            &Caller::unscoped(deleter).through(token),
+            &repository,
+            &digest(),
+        )
+        .await;
+
+    let recorded: Vec<Option<uuid::Uuid>> =
+        sqlx::query_scalar("SELECT token FROM audit_record WHERE repository = $1")
+            .bind(repository.id().as_uuid())
+            .fetch_all(&pool)
+            .await
+            .expect("the audit writer reads the record");
+    assert_eq!(recorded, [Some(token)]);
 }
 
 #[tokio::test]
@@ -160,7 +191,9 @@ async fn a_promotion_is_audited_against_the_promoter_s_promote_decision() {
         LocalAuthorisation::new(grants),
         PostgresAudit::new(pool.clone()),
     );
-    trail.promoted(actor, &target, &digest()).await;
+    trail
+        .promoted(&Caller::unscoped(actor), &target, &digest())
+        .await;
     assert_eq!(
         recorded_for(&pool, &target).await,
         [(
@@ -183,7 +216,9 @@ async fn a_refused_promotion_is_audited_against_the_promoter_s_promote_decision(
         LocalAuthorisation::new(grants),
         PostgresAudit::new(pool.clone()),
     );
-    trail.promotion_refused(actor, &target, &digest()).await;
+    trail
+        .promotion_refused(&Caller::unscoped(actor), &target, &digest())
+        .await;
     assert_eq!(
         recorded_for(&pool, &target).await,
         [(

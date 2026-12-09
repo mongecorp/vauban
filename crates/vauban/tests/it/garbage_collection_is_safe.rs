@@ -13,7 +13,7 @@ use sqlx::PgPool;
 use tempfile::TempDir;
 use tokio::sync::Mutex;
 use tower::ServiceExt;
-use vauban_identity_contract::{Action, Caller, PrincipalId};
+use vauban_identity_contract::{Action, Caller};
 use vauban_registry::application::declare_repositories;
 use vauban_registry::application::port::{Access, Asking, AuditTrail, RepositoryAccess};
 use vauban_registry::domain::Repository;
@@ -31,15 +31,15 @@ use vauban_storage::infrastructure::filesystem::FilesystemBlobStore;
 struct Unaccounted;
 
 impl AuditTrail for Unaccounted {
-    async fn tag_move_refused(&self, _: PrincipalId, _: &Repository, _: &Digest) {}
+    async fn tag_move_refused(&self, _: &Caller, _: &Repository, _: &Digest) {}
 
-    async fn manifest_deleted(&self, _: PrincipalId, _: &Repository, _: &Digest) {}
+    async fn manifest_deleted(&self, _: &Caller, _: &Repository, _: &Digest) {}
 
     async fn manifest_expired(&self, _: &Repository, _: &Digest) {}
 
-    async fn promoted(&self, _: PrincipalId, _: &Repository, _: &Digest) {}
+    async fn promoted(&self, _: &Caller, _: &Repository, _: &Digest) {}
 
-    async fn promotion_refused(&self, _: PrincipalId, _: &Repository, _: &Digest) {}
+    async fn promotion_refused(&self, _: &Caller, _: &Repository, _: &Digest) {}
 }
 
 /// Access is not what this test is about: anyone may do anything.

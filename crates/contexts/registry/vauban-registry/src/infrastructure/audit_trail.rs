@@ -1,7 +1,7 @@
 //! The registry's audit trail, kept in the audit record through the identity contract.
 
 use vauban_identity_contract::{
-    Action, Audit, AuditCode, AuditEvent, Authorisation, PrincipalId, Resource,
+    Action, Audit, AuditCode, AuditEvent, Authorisation, Caller, PrincipalId, Resource,
 };
 use vauban_storage::contract::Digest;
 
@@ -28,6 +28,7 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
     async fn account(
         &self,
         actor: PrincipalId,
+        token: Option<uuid::Uuid>,
         action: Action,
         repository: &Repository,
         code: AuditCode,
@@ -46,6 +47,7 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
             artefact: Some(digest.clone()),
             principal: None,
             waiver: None,
+            token,
         };
         if let Err(error) = self.audit.record(&decision, event).await {
             tracing::error!(%error, code = code.code(), "an event could not be audited");
@@ -54,9 +56,10 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
 }
 
 impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
-    async fn tag_move_refused(&self, actor: PrincipalId, repository: &Repository, digest: &Digest) {
+    async fn tag_move_refused(&self, actor: &Caller, repository: &Repository, digest: &Digest) {
         self.account(
-            actor,
+            actor.principal(),
+            actor.token(),
             Action::Write,
             repository,
             AuditCode::TagMoveRefused,
@@ -65,9 +68,10 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
         .await;
     }
 
-    async fn manifest_deleted(&self, actor: PrincipalId, repository: &Repository, digest: &Digest) {
+    async fn manifest_deleted(&self, actor: &Caller, repository: &Repository, digest: &Digest) {
         self.account(
-            actor,
+            actor.principal(),
+            actor.token(),
             Action::Write,
             repository,
             AuditCode::ManifestDeleted,
@@ -79,6 +83,7 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
     async fn manifest_expired(&self, repository: &Repository, digest: &Digest) {
         self.account(
             PrincipalId::SYSTEM,
+            None,
             Action::Write,
             repository,
             AuditCode::ManifestExpired,
@@ -87,14 +92,22 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
         .await;
     }
 
-    async fn promoted(&self, actor: PrincipalId, target: &Repository, digest: &Digest) {
-        self.account(actor, Action::Promote, target, AuditCode::Promoted, digest)
-            .await;
+    async fn promoted(&self, actor: &Caller, target: &Repository, digest: &Digest) {
+        self.account(
+            actor.principal(),
+            actor.token(),
+            Action::Promote,
+            target,
+            AuditCode::Promoted,
+            digest,
+        )
+        .await;
     }
 
-    async fn promotion_refused(&self, actor: PrincipalId, target: &Repository, digest: &Digest) {
+    async fn promotion_refused(&self, actor: &Caller, target: &Repository, digest: &Digest) {
         self.account(
-            actor,
+            actor.principal(),
+            actor.token(),
             Action::Promote,
             target,
             AuditCode::PromotionRefused,
