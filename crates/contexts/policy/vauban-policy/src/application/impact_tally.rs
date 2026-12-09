@@ -34,6 +34,10 @@ impl<'a> Tally<'a> {
         }
     }
 
+    pub(super) fn refused(&self) -> usize {
+        self.refused.len()
+    }
+
     /// The impact counted, its refusals split by whether they were pulled lately or released.
     pub(super) async fn impact(
         self,
@@ -103,6 +107,6 @@ async fn pulled_lately<'a>(
     Some(pulled)
 }
 
-fn count(artefacts: usize) -> u64 {
+pub(super) fn count(artefacts: usize) -> u64 {
     u64::try_from(artefacts).expect("a count fits in 64 bits")
 }
