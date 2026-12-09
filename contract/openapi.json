@@ -34,6 +34,334 @@
         }
       }
     },
+    "/api/advisory-sets/{version}/changes": {
+      "get": {
+        "tags": [
+          "advisory-sets"
+        ],
+        "operationId": "read_advisory_set_changes",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "description": "The advisory set's version",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the set changed, and what it did to released artefacts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdvisorySetChangesView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No advisory set was committed under this version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Advisory sets cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audit": {
+      "get": {
+        "tags": [
+          "audit"
+        ],
+        "summary": "A page of the audit record; only an install administrator may read it.",
+        "operationId": "read_audit_records",
+        "parameters": [
+          {
+            "name": "actor",
+            "in": "query",
+            "description": "A principal's exact name.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "example": "sam"
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "description": "`read`, `write`, `promote`, `administer`, `waive` or `set_policy`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "description": "`permitted` or `denied`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "description": "A repository's name, an artefact's digest, a principal's name or a waiver's id.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Recorded at or after this moment, RFC 3339.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Recorded before this moment, RFC 3339.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page to answer, as a previous answer's `next` names it.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the records the filters select, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditRecordPageView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A moment that is not RFC 3339, or not a page this answered",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audit/export": {
+      "get": {
+        "tags": [
+          "audit"
+        ],
+        "summary": "Every record the filters select, as CSV with the screen's columns and names, streamed page by\npage; only an install administrator may export it.",
+        "operationId": "export",
+        "parameters": [
+          {
+            "name": "actor",
+            "in": "query",
+            "description": "A principal's exact name.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "example": "sam"
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "description": "`read`, `write`, `promote`, `administer`, `waive` or `set_policy`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "description": "`permitted` or `denied`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "description": "A repository's name, an artefact's digest, a principal's name or a waiver's id.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Recorded at or after this moment, RFC 3339.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Recorded before this moment, RFC 3339.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page to answer, as a previous answer's `next` names it.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every record the filters select, newest first",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A moment that is not RFC 3339",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/denials/{reference}": {
       "get": {
         "tags": [
@@ -559,6 +887,96 @@
           },
           "404": {
             "description": "No principal of that name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/promotions": {
+      "post": {
+        "tags": [
+          "promotions"
+        ],
+        "operationId": "promote_artefact",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The artefact is in its target, under its tag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotedView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A name, digest or tag that is not well formed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A bearer token that names nobody",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refused the artefact for its target",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotionRefusedProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No artefact the caller may promote is known there",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The tag is held on another artefact in an immutable target, or the target is full",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Policy or access could not be asked, so nothing is promoted",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3640,6 +4058,57 @@
           }
         }
       },
+      "AdvisorySetChangedAdvisoryView": {
+        "type": "object",
+        "required": [
+          "feed",
+          "id"
+        ],
+        "properties": {
+          "feed": {
+            "type": "string",
+            "example": "npm"
+          },
+          "id": {
+            "type": "string",
+            "example": "GHSA-0000-0000-0001"
+          }
+        }
+      },
+      "AdvisorySetChangesView": {
+        "type": "object",
+        "description": "What an advisory set changed, and the released artefacts that became non-compliant under it.",
+        "required": [
+          "advisorySet",
+          "previous",
+          "changedAdvisories",
+          "becameNonCompliant"
+        ],
+        "properties": {
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "becameNonCompliant": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BecameNonCompliantView"
+            },
+            "description": "Released artefacts only: every other verdict is judged when it is asked for."
+          },
+          "changedAdvisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdvisorySetChangedAdvisoryView"
+            }
+          },
+          "previous": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The set committed before it: 0 before the first."
+          }
+        }
+      },
       "Affordance": {
         "type": "object",
         "description": "A transition the server offers: the request that takes it.",
@@ -3685,6 +4154,192 @@
         "properties": {
           "affordances": {
             "$ref": "#/components/schemas/HomeAffordances"
+          }
+        }
+      },
+      "AuditRecordPageView": {
+        "type": "object",
+        "description": "A page of the audit record, newest first.",
+        "required": [
+          "records",
+          "export"
+        ],
+        "properties": {
+          "export": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "Every record these filters select, as CSV."
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditRecordView"
+            }
+          }
+        }
+      },
+      "AuditRecordReference": {
+        "type": "object",
+        "description": "A reference, and the name it carries now; no name when nothing is named by it any more.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AuditRecordView": {
+        "type": "object",
+        "description": "One record: references with the names they carry now, and enumerated codes.",
+        "required": [
+          "id",
+          "recordedAt",
+          "actor",
+          "authority",
+          "delegation",
+          "action",
+          "event",
+          "outcome"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "example": "write"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/AuditRecordReference"
+          },
+          "artefact": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "authority": {
+            "$ref": "#/components/schemas/AuditRecordReference"
+          },
+          "decisionReference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delegation": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditRecordReference"
+            }
+          },
+          "event": {
+            "type": "string",
+            "description": "What happened, from an enumerated set.",
+            "example": "manifest_deleted"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "type": "string",
+            "example": "permitted"
+          },
+          "principal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AuditRecordReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recordedAt": {
+            "type": "string",
+            "description": "RFC 3339."
+          },
+          "repository": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AuditRecordReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "token": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AuditRecordReference",
+                "description": "The Vauban token the action was taken through, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waiver": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "BecameNonCompliantLinks": {
+        "type": "object",
+        "required": [
+          "denial"
+        ],
+        "properties": {
+          "denial": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "The refusal's permanent address."
+          }
+        }
+      },
+      "BecameNonCompliantView": {
+        "type": "object",
+        "description": "A released artefact refused under this set, where its latest earlier verdict did not refuse it.",
+        "required": [
+          "repository",
+          "artefactDigest",
+          "rule",
+          "links"
+        ],
+        "properties": {
+          "artefactDigest": {
+            "type": "string"
+          },
+          "links": {
+            "$ref": "#/components/schemas/BecameNonCompliantLinks"
+          },
+          "repository": {
+            "type": "string",
+            "example": "releases/app"
+          },
+          "rule": {
+            "type": "string",
+            "example": "no-critical"
           }
         }
       },
@@ -4083,11 +4738,66 @@
         "type": "object",
         "description": "One entry per resource this install serves; absent where it serves none.",
         "properties": {
+          "audit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The audit record."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "denial": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/AffordanceTemplate",
                 "description": "One denial, by the reference a refusal names: the address a CLI error prints."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "invitations": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The invitations not yet accepted, and inviting a person."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "secondFactorPolicy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Whether the install requires a second factor of every local principal."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "serviceAccounts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The service accounts."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signUpRequests": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Whether sign-up is open, and the requests waiting."
               },
               {
                 "type": "null"
@@ -4528,6 +5238,132 @@
           "type": {
             "type": "string",
             "example": "urn:vauban:problem:session-required"
+          }
+        }
+      },
+      "PromotedLinks": {
+        "type": "object",
+        "required": [
+          "manifest"
+        ],
+        "properties": {
+          "manifest": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "The artefact as its target serves it."
+          }
+        }
+      },
+      "PromotedView": {
+        "type": "object",
+        "required": [
+          "links"
+        ],
+        "properties": {
+          "links": {
+            "$ref": "#/components/schemas/PromotedLinks"
+          }
+        }
+      },
+      "PromotionBody": {
+        "type": "object",
+        "description": "An artefact to move from `source` into `target`, tagged `tag` there.",
+        "required": [
+          "source",
+          "target",
+          "digest",
+          "tag"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "example": "sha256:0d5f…"
+          },
+          "source": {
+            "type": "string",
+            "example": "team/app"
+          },
+          "tag": {
+            "type": "string",
+            "example": "1.4.2"
+          },
+          "target": {
+            "type": "string",
+            "example": "releases/app"
+          }
+        }
+      },
+      "PromotionRefusalLinks": {
+        "type": "object",
+        "required": [
+          "denial"
+        ],
+        "properties": {
+          "denial": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "The refusal's permanent address."
+          }
+        }
+      },
+      "PromotionRefusedProblem": {
+        "type": "object",
+        "description": "A promotion policy refused: the rule that fired, the finding behind it, who set the rule and\nwhen.",
+        "required": [
+          "type",
+          "detail",
+          "status",
+          "reference",
+          "rule",
+          "ruleAuthor",
+          "ruleModifiedAt",
+          "links"
+        ],
+        "properties": {
+          "advisory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "component": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "links": {
+            "$ref": "#/components/schemas/PromotionRefusalLinks"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": "string",
+            "example": "dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "ruleAuthor": {
+            "type": "string"
+          },
+          "ruleModifiedAt": {
+            "type": "string",
+            "description": "RFC 3339."
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "example": "urn:vauban:problem:promotion-refused"
           }
         }
       },
@@ -5803,6 +6639,10 @@
       "description": "Joining by a request an administrator approves."
     },
     {
+      "name": "audit",
+      "description": "The audit record, read and exported as it stands."
+    },
+    {
       "name": "lineage",
       "description": "Which artefacts contain a component, and where."
     },
@@ -5813,6 +6653,14 @@
     {
       "name": "waivers",
       "description": "The waiver register, and granting a waiver with what it would suppress."
+    },
+    {
+      "name": "advisory-sets",
+      "description": "What an advisory set changed, and what it did to released artefacts."
+    },
+    {
+      "name": "promotions",
+      "description": "An artefact moved into another repository when policy, judging it there, lets it."
     },
     {
       "name": "repositories",

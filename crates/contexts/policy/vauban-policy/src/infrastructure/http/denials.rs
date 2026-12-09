@@ -248,7 +248,7 @@ pub struct Problem {
     pub status: u16,
 }
 
-fn problem(status: StatusCode, kind: &'static str, detail: &'static str) -> Response {
+pub(super) fn problem(status: StatusCode, kind: &'static str, detail: &'static str) -> Response {
     let body = Problem {
         kind: kind.to_owned(),
         detail,
@@ -327,7 +327,7 @@ where
 
 /// Who the session names, or the anonymous principal without one: an address a CLI prints is
 /// readable as far as anonymous read reaches.
-async fn caller(sessions: &impl Sessions, headers: &HeaderMap) -> Result<Caller, ()> {
+pub(super) async fn caller(sessions: &impl Sessions, headers: &HeaderMap) -> Result<Caller, ()> {
     let Some(cookies) = headers.get(header::COOKIE).and_then(|v| v.to_str().ok()) else {
         return Ok(Caller::anonymous());
     };

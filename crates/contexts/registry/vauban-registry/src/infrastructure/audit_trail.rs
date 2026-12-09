@@ -29,16 +29,13 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
         &self,
         actor: PrincipalId,
         token: Option<uuid::Uuid>,
+        action: Action,
         repository: &Repository,
         code: AuditCode,
         digest: &Digest,
     ) {
         let resource = Resource::repository(repository.authority().as_uuid());
-        let decision = match self
-            .authorisation
-            .check(actor, Action::Write, resource)
-            .await
-        {
+        let decision = match self.authorisation.check(actor, action, resource).await {
             Ok(decision) => decision,
             Err(error) => {
                 tracing::error!(%error, code = code.code(), "an event could not be audited");
@@ -63,6 +60,7 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
         self.account(
             actor.principal(),
             actor.token(),
+            Action::Write,
             repository,
             AuditCode::TagMoveRefused,
             digest,
@@ -74,6 +72,7 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
         self.account(
             actor.principal(),
             actor.token(),
+            Action::Write,
             repository,
             AuditCode::ManifestDeleted,
             digest,
@@ -85,8 +84,33 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
         self.account(
             PrincipalId::SYSTEM,
             None,
+            Action::Write,
             repository,
             AuditCode::ManifestExpired,
+            digest,
+        )
+        .await;
+    }
+
+    async fn promoted(&self, actor: &Caller, target: &Repository, digest: &Digest) {
+        self.account(
+            actor.principal(),
+            actor.token(),
+            Action::Promote,
+            target,
+            AuditCode::Promoted,
+            digest,
+        )
+        .await;
+    }
+
+    async fn promotion_refused(&self, actor: &Caller, target: &Repository, digest: &Digest) {
+        self.account(
+            actor.principal(),
+            actor.token(),
+            Action::Promote,
+            target,
+            AuditCode::PromotionRefused,
             digest,
         )
         .await;

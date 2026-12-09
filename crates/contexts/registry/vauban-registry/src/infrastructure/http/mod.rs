@@ -3,12 +3,14 @@
 mod blobs;
 mod error;
 mod manifests;
+mod promotions;
 mod referrers;
 mod remote;
 mod repositories;
 mod route;
 mod tags;
 
+pub use promotions::{Promotions, openapi, promotions_router};
 pub use repositories::{RepositoriesApi, openapi as repositories_openapi, repositories_router};
 
 use std::collections::HashMap;

@@ -5,7 +5,9 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::PrincipalId;
 
+use crate::application::expiring_waivers;
 use crate::application::port::{WaiverRegister, Waivers, WaiversError};
+use crate::contract::{ExpiringWaivers, PolicyStateUnavailable};
 use crate::domain::{RegisteredWaiver, Waiver, WaiverEnd, WaiverScope};
 
 pub struct PostgresWaivers {
@@ -249,4 +251,13 @@ fn waiver_of(row: WaiverRow) -> Result<Waiver, WaiversError> {
 
 fn unavailable(error: sqlx::Error) -> WaiversError {
     WaiversError::Unavailable(Box::new(error))
+}
+
+impl ExpiringWaivers for PostgresWaivers {
+    async fn waivers_expiring(&self, now: OffsetDateTime) -> Result<u64, PolicyStateUnavailable> {
+        let expiring = expiring_waivers(self, now)
+            .await
+            .map_err(|error| PolicyStateUnavailable(Box::new(error)))?;
+        Ok(u64::try_from(expiring.len()).unwrap_or(u64::MAX))
+    }
 }

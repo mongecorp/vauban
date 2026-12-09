@@ -1,0 +1,150 @@
+//! What re-evaluation remembers in PostgreSQL: the verdicts before a set, and the released
+//! artefacts that became non-compliant under it.
+
+use sqlx::PgPool;
+use time::OffsetDateTime;
+use uuid::Uuid;
+use vauban_policy::application::port::{BecameNonCompliant, Reevaluations, VerdictCache};
+use vauban_policy::domain::{Denial, Verdict, VerdictKey};
+use vauban_policy::infrastructure::postgres::{PostgresReevaluations, PostgresVerdictCache};
+
+const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+
+async fn pool() -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+async fn a_new_artefact(pool: &PgPool) -> String {
+    let artefact_id = Uuid::now_v7();
+    let digest = format!("sha256:{:0>64}", artefact_id.simple().to_string());
+    sqlx::query("INSERT INTO artefact (id, digest) VALUES ($1, $2)")
+        .bind(artefact_id)
+        .bind(&digest)
+        .execute(pool)
+        .await
+        .expect("an artefact is kept");
+    digest
+}
+
+fn key(digest: &str, advisory_set_version: i64) -> VerdictKey {
+    VerdictKey {
+        repository: "releases/app".to_owned(),
+        artefact_digest: digest.to_owned(),
+        artefact_facts_version: 1,
+        policy_version: 1,
+        advisory_set_version,
+        waiver_set_version: 1,
+    }
+}
+
+fn refused(key: VerdictKey) -> Verdict {
+    Verdict::NonCompliant {
+        key,
+        denial: Box::new(Denial::mint(
+            "no-critical".to_owned(),
+            "alice".to_owned(),
+            OffsetDateTime::now_utc(),
+        )),
+    }
+}
+
+async fn kept(pool: &PgPool, verdict: Verdict) {
+    PostgresVerdictCache::new(pool.clone())
+        .keep(&verdict)
+        .await
+        .expect("the verdict is kept");
+}
+
+async fn before(pool: &PgPool, digest: &str, advisory_set: i64) -> Option<bool> {
+    PostgresReevaluations::new(pool.clone())
+        .was_non_compliant_before("releases/app", digest, advisory_set)
+        .await
+        .expect("the record is readable")
+}
+
+#[tokio::test]
+async fn an_artefact_never_judged_before_has_no_earlier_verdict() {
+    let pool = pool().await;
+    let digest = a_new_artefact(&pool).await;
+    assert_eq!(before(&pool, &digest, 9).await, None);
+}
+
+#[tokio::test]
+async fn an_artefact_compliant_under_an_earlier_set_was_not_non_compliant() {
+    let pool = pool().await;
+    let digest = a_new_artefact(&pool).await;
+    kept(
+        &pool,
+        Verdict::Compliant {
+            key: key(&digest, 8),
+        },
+    )
+    .await;
+    assert_eq!(before(&pool, &digest, 9).await, Some(false));
+}
+
+#[tokio::test]
+async fn the_latest_earlier_verdict_is_the_one_that_counts() {
+    let pool = pool().await;
+    let digest = a_new_artefact(&pool).await;
+    kept(
+        &pool,
+        Verdict::Compliant {
+            key: key(&digest, 6),
+        },
+    )
+    .await;
+    kept(&pool, refused(key(&digest, 8))).await;
+    assert_eq!(before(&pool, &digest, 9).await, Some(true));
+}
+
+#[tokio::test]
+async fn a_verdict_under_the_set_itself_is_not_an_earlier_one() {
+    let pool = pool().await;
+    let digest = a_new_artefact(&pool).await;
+    kept(&pool, refused(key(&digest, 9))).await;
+    assert_eq!(before(&pool, &digest, 9).await, None);
+}
+
+#[tokio::test]
+async fn an_artefact_that_became_non_compliant_is_listed_under_its_set_once() {
+    let pool = pool().await;
+    let digest = a_new_artefact(&pool).await;
+    let verdict = refused(key(&digest, 9));
+    let Verdict::NonCompliant { denial, .. } = &verdict else {
+        unreachable!("a refusal")
+    };
+    let became = BecameNonCompliant {
+        advisory_set: 9,
+        repository: "releases/app".to_owned(),
+        artefact_digest: digest.clone(),
+        authority: Uuid::now_v7(),
+        denial: denial.reference.clone(),
+    };
+    kept(&pool, verdict.clone()).await;
+    let reevaluations = PostgresReevaluations::new(pool.clone());
+    reevaluations
+        .became_non_compliant(&became)
+        .await
+        .expect("it is kept");
+    reevaluations
+        .became_non_compliant(&became)
+        .await
+        .expect("keeping it again changes nothing");
+
+    let listed = reevaluations
+        .became_under(9)
+        .await
+        .expect("the record is readable");
+
+    assert_eq!(
+        listed
+            .into_iter()
+            .filter(|listed| listed.artefact_digest == digest)
+            .collect::<Vec<_>>(),
+        vec![became]
+    );
+}
