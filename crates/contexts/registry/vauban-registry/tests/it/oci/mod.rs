@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use tower::ServiceExt;
 
 use vauban_identity_contract::{Action, Caller, PrincipalId};
-use vauban_policy_contract::Enforcement;
+use vauban_policy_contract::{Enforcement, PromotionDecision, PromotionGate};
 use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Repositories, RepositoryAccess,
 };
@@ -23,7 +23,7 @@ use vauban_registry::application::{
     keep_flushing,
 };
 use vauban_registry::domain::{Repository, RepositoryDeclaration, RepositoryId, RepositoryName};
-use vauban_registry::infrastructure::http::{Oci, router};
+use vauban_registry::infrastructure::http::{Oci, Promotions, promotions_router, router};
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresPullLog, PostgresRepositories,
 };
@@ -159,6 +159,8 @@ pub enum Accounted {
     TagMoveRefused { repository: String, digest: String },
     ManifestDeleted { repository: String, digest: String },
     ManifestExpired { repository: String, digest: String },
+    Promoted { repository: String, digest: String },
+    PromotionRefused { repository: String, digest: String },
 }
 
 impl RecordingTrail {
@@ -209,6 +211,66 @@ impl AuditTrail for RecordingTrail {
             repository: repository.name().to_string(),
             digest: digest.to_string(),
         });
+    }
+
+    async fn promoted(&self, actor: &Caller, target: &Repository, digest: &Digest) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
+        self.keep(Accounted::Promoted {
+            repository: target.name().to_string(),
+            digest: digest.to_string(),
+        });
+    }
+
+    async fn promotion_refused(&self, actor: &Caller, target: &Repository, digest: &Digest) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
+        self.keep(Accounted::PromotionRefused {
+            repository: target.name().to_string(),
+            digest: digest.to_string(),
+        });
+    }
+}
+
+/// A promotion gate answering as a test decides, remembering what it was asked.
+#[derive(Clone)]
+pub struct AskedGate {
+    decision: PromotionDecision,
+    asked: std::sync::Arc<std::sync::Mutex<Vec<(String, uuid::Uuid, String)>>>,
+}
+
+impl AskedGate {
+    pub fn deciding(decision: PromotionDecision) -> Self {
+        Self {
+            decision,
+            asked: Default::default(),
+        }
+    }
+
+    /// Each repository, authority and digest it was asked about, in order.
+    pub fn asked(&self) -> Vec<(String, uuid::Uuid, String)> {
+        self.asked.lock().expect("an unpoisoned gate").clone()
+    }
+}
+
+impl PromotionGate for AskedGate {
+    async fn on_promotion(
+        &self,
+        repository: &str,
+        authority: uuid::Uuid,
+        digest: &Digest,
+        _: time::OffsetDateTime,
+    ) -> PromotionDecision {
+        self.asked.lock().expect("an unpoisoned gate").push((
+            repository.to_owned(),
+            authority,
+            digest.to_string(),
+        ));
+        self.decision.clone()
     }
 }
 
@@ -537,6 +599,64 @@ impl Registry {
                 ),
             );
         bearer
+    }
+
+    /// The same registry, answering promotions as `gate` decides.
+    pub fn promoting<G: PromotionGate + 'static>(self, gate: G) -> Self {
+        let router = self.router.clone().merge(promotions_router(Promotions {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            manifests: PostgresManifests::new(self.pool.clone()),
+            trail: self.trail.clone(),
+            access: self.access.clone(),
+            gate,
+        }));
+        Self { router, ..self }
+    }
+
+    /// Asks to promote `digest` from this registry's repository into `target` under `tag`.
+    pub async fn promote(
+        &self,
+        target: &str,
+        digest: &str,
+        tag: &str,
+        bearer: Option<&str>,
+    ) -> Response {
+        let body = serde_json::json!({ "source": self.name, "target": target, "digest": digest, "tag": tag });
+        let authorization = bearer.map(|bearer| format!("Bearer {bearer}"));
+        let mut headers = vec![("content-type", "application/json")];
+        if let Some(authorization) = &authorization {
+            headers.push(("authorization", authorization));
+        }
+        self.send(
+            Method::POST,
+            "/api/promotions",
+            &headers,
+            serde_json::to_vec(&body).expect("a request serialises"),
+        )
+        .await
+    }
+
+    /// Grants the principal `bearer` names `action` on `repository` as well.
+    pub async fn grant(&self, bearer: &str, action: Action, repository: &str) {
+        let authority = self
+            .kept(repository)
+            .await
+            .expect("a declared repository")
+            .authority();
+        self.access
+            .holders
+            .lock()
+            .expect("an unpoisoned set of holders")
+            .get_mut(bearer)
+            .expect("a bearer token this registry handed out")
+            .1
+            .insert((authority, action));
+    }
+
+    /// A manifest by tag or digest, as `repository` serves it.
+    pub async fn manifest_in(&self, repository: &str, reference: &str) -> Response {
+        let uri = format!("/v2/{repository}/manifests/{reference}");
+        self.send(Method::GET, &uri, &[], Vec::new()).await
     }
 
     /// The repository kept under `name`, if any.
