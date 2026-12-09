@@ -155,6 +155,7 @@ pub async fn switch<S: Sessions, U: SignUps, H, T, Z: Authorisation, A, B>(
 #[utoipa::path(
     get,
     path = REQUESTS,
+    operation_id = "list_sign_up_requests",
     tag = "sign-up",
     responses(
         (status = 200, description = "The switch and the pending requests", body = SignUpRequestsView),

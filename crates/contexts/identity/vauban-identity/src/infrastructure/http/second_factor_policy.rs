@@ -79,6 +79,7 @@ fn refused(error: SecondFactorPolicyError) -> Response {
 #[utoipa::path(
     get,
     path = PATH,
+    operation_id = "read_second_factor_policy",
     tag = "second-factors",
     responses(
         (status = 200, description = "The policy", body = SecondFactorPolicyView),
