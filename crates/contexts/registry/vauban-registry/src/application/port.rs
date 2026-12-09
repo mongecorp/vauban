@@ -1,11 +1,11 @@
 use std::future::Future;
 
-use vauban_identity_contract::{Action, Caller, PrincipalId};
+use vauban_identity_contract::{Action, Caller};
 use vauban_storage::contract::Digest;
 
 use crate::domain::{
-    HeldManifest, PushedManifest, Referrer, Repository, RepositoryName, RepositoryRules, TagMove,
-    TagName,
+    HeldManifest, PushedManifest, Referrer, Repository, RepositoryId, RepositoryName,
+    RepositoryRules, TagMove, TagName, UpstreamOutcome,
 };
 
 /// Where repositories are kept, found by name.
@@ -30,6 +30,13 @@ pub trait Repositories: Send + Sync {
         name: &RepositoryName,
         rules: RepositoryRules,
     ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
+
+    /// Records what asking the remote's upstream came to, writing only when that changes.
+    fn record_upstream(
+        &self,
+        authority: RepositoryId,
+        outcome: UpstreamOutcome,
+    ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
 }
 
 /// Where what the registry refused or removed is accounted for. Accounting
@@ -38,14 +45,14 @@ pub trait AuditTrail: Send + Sync {
     /// `actor`'s push tried to move a tag of an immutable repository onto `digest`.
     fn tag_move_refused(
         &self,
-        actor: PrincipalId,
+        actor: &Caller,
         repository: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
 
     fn manifest_deleted(
         &self,
-        actor: PrincipalId,
+        actor: &Caller,
         repository: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
@@ -194,3 +201,15 @@ pub enum ManifestsError {
     #[error("the manifests are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
+
+/// Where pulls are kept, at most once an hour per manifest.
+pub trait PullLog: Send + Sync {
+    fn record_pulled(
+        &self,
+        pulled: &[(RepositoryName, Digest)],
+    ) -> impl Future<Output = Result<(), PullLogError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the pulls could not be recorded: {0}")]
+pub struct PullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
