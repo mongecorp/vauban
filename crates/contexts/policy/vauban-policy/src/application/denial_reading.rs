@@ -19,12 +19,23 @@ pub enum ReadDenialError {
     Cache(#[from] VerdictCacheError),
 }
 
-/// A denial as it reads now: the refusal, and whether it still stands.
+/// A denial as it reads now: the refusal, whether it still stands, and the waiver its reader may
+/// grant of its finding.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReadDenial {
     pub denial: Denial,
     /// `None` for a denial kept before it named a digest it was judged on.
     pub standing: Option<Standing>,
+    pub waivable: Option<WaivableFinding>,
+}
+
+/// The finding behind a refusal, in the repository it was refused in: what a waiver of it names.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaivableFinding {
+    pub advisory: String,
+    pub artefact: String,
+    pub component: String,
+    pub repository: String,
 }
 
 /// Whether the refusal is still what the artefact's current verdict says.
@@ -71,7 +82,37 @@ pub async fn read_denial(
         Some(judged) => standing(keys, cache, &denial.reference, judged).await?,
         None => None,
     };
-    Ok(Some(ReadDenial { denial, standing }))
+    let waivable = waivable(access, caller, &denial).await?;
+    Ok(Some(ReadDenial {
+        denial,
+        standing,
+        waivable,
+    }))
+}
+
+/// The finding the caller may waive, asked only of a denial that names one.
+async fn waivable(
+    access: &impl DenialAccess,
+    caller: &Caller,
+    denial: &Denial,
+) -> Result<Option<WaivableFinding>, ReadDenialError> {
+    let (Some(advisory), Some(component), Some(judged), Some(authority)) = (
+        &denial.advisory,
+        &denial.component,
+        &denial.judged,
+        denial.authority,
+    ) else {
+        return Ok(None);
+    };
+    if !access.may_waive(caller, authority).await? {
+        return Ok(None);
+    }
+    Ok(Some(WaivableFinding {
+        advisory: advisory.clone(),
+        artefact: judged.artefact.clone(),
+        component: component.clone(),
+        repository: judged.repository.clone(),
+    }))
 }
 
 async fn standing(

@@ -1,0 +1,287 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ApiHome } from '@core/api-home/api-home';
+import { Waivers } from './waivers';
+
+const REGISTER = { method: 'GET', href: '/api/waivers' };
+const GRANT = { method: 'POST', href: '/api/waivers' };
+const CONSEQUENCE = { method: 'POST', href: '/api/waiver-consequences' };
+
+const ARTEFACT = 'sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e';
+const OPENSSL = 'pkg:deb/debian/openssl@3.0.9-1';
+
+const EXPIRING = {
+  id: '0190c8f0-0000-7000-8000-0000000000w1',
+  advisory: 'CVE-2026-1234',
+  scope: { kind: 'finding', artefact: ARTEFACT, component: OPENSSL },
+  repository: 'team-a/api',
+  justification: 'Not reachable from the service',
+  grantedAt: '2026-11-10T09:00:00Z',
+  expiresAt: '2026-12-10T09:00:00Z',
+  endedAt: null,
+  standing: 'expiring',
+  revoke: { method: 'DELETE', href: '/api/waivers/0190c8f0-0000-7000-8000-0000000000w1' },
+};
+
+const IN_FORCE = {
+  ...EXPIRING,
+  id: '0190c8f0-0000-7000-8000-0000000000w2',
+  advisory: 'CVE-2026-5678',
+  scope: { kind: 'artefact', artefact: ARTEFACT },
+  expiresAt: '2027-02-01T09:00:00Z',
+  standing: 'in-force',
+  revoke: { method: 'DELETE', href: '/api/waivers/0190c8f0-0000-7000-8000-0000000000w2' },
+};
+
+const REVOKED = {
+  ...EXPIRING,
+  id: '0190c8f0-0000-7000-8000-0000000000w3',
+  advisory: 'CVE-2025-0001',
+  endedAt: '2026-12-01T15:00:00Z',
+  standing: 'revoked',
+  revoke: null,
+};
+
+function register(overrides: object = {}) {
+  return {
+    waivers: [EXPIRING, IN_FORCE, REVOKED],
+    grantable: ['team-a/api', 'team-b/web'],
+    affordances: { grant: GRANT, consequence: CONSEQUENCE },
+    ...overrides,
+  };
+}
+
+const OK = { status: 200, statusText: 'OK' };
+const CREATED = { status: 201, statusText: 'Created' };
+const NO_CONTENT = { status: 204, statusText: 'No Content' };
+const UNPROCESSABLE = { status: 422, statusText: 'Unprocessable Entity' };
+
+describe('Waivers', () => {
+  let server: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    server = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => server.verify());
+
+  async function served(affordances: object = { waivers: REGISTER }) {
+    const loading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({ affordances });
+    await loading;
+  }
+
+  async function opened(answer: object = register()) {
+    await served();
+    const fixture = TestBed.createComponent(Waivers);
+    fixture.detectChanges();
+    server.expectOne({ method: 'GET', url: REGISTER.href }).flush(answer, OK);
+    await settled(fixture);
+    return fixture;
+  }
+
+  async function settled(fixture: ComponentFixture<Waivers>) {
+    await new Promise((answered) => setTimeout(answered));
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  function text(fixture: ComponentFixture<Waivers>) {
+    return (fixture.nativeElement as HTMLElement).textContent ?? '';
+  }
+
+  function section(name: string) {
+    return document.querySelector(`[aria-labelledby="${name}"]`)?.textContent ?? '';
+  }
+
+  function control(name: string) {
+    return Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.getAttribute('aria-label') === name || button.textContent?.trim() === name,
+    );
+  }
+
+  function field(label: string) {
+    const labelled = Array.from(document.querySelectorAll('label')).find(
+      (candidate) => candidate.textContent?.trim() === label,
+    );
+    return document.getElementById(labelled!.htmlFor) as HTMLInputElement &
+      HTMLSelectElement &
+      HTMLTextAreaElement;
+  }
+
+  function type(label: string, value: string) {
+    const typed = field(label);
+    typed.value = value;
+    typed.dispatchEvent(new Event('input'));
+    typed.dispatchEvent(new Event('blur'));
+  }
+
+  function described(fixture: ComponentFixture<Waivers>, justification = 'Not reachable') {
+    type('Advisory (required)', 'CVE-2026-9999');
+    type('Artefact digest (required)', ARTEFACT);
+    type('Component purl (required)', OPENSSL);
+    type('Justification (required)', justification);
+    type('Expires on (required)', '2027-01-05');
+    fixture.detectChanges();
+  }
+
+  async function reviewed(fixture: ComponentFixture<Waivers>, suppressed = 1) {
+    control('Review')!.click();
+    await settled(fixture);
+    const asked = server.expectOne({ method: 'POST', url: CONSEQUENCE.href });
+    asked.flush({ suppressedFindings: suppressed }, OK);
+    await settled(fixture);
+    return asked.request.body;
+  }
+
+  it('lists the waivers expiring within seven days apart from those in force', async () => {
+    await opened();
+
+    expect(section('expiring')).toContain('CVE-2026-1234');
+    expect(section('expiring')).toContain('expires 2026-12-10');
+    expect(section('in-force')).toContain('CVE-2026-5678');
+    expect(section('in-force')).not.toContain('CVE-2026-1234');
+  });
+
+  it('keeps an ended waiver listed for audit, with nothing to revoke', async () => {
+    await opened();
+
+    expect(section('ended')).toContain('CVE-2025-0001');
+    expect(section('ended')).toContain('revoked 2026-12-01 · kept for audit');
+    expect(control('Revoke the waiver of CVE-2025-0001')).toBeUndefined();
+  });
+
+  it('names what each waiver covers, in the words of its scope', async () => {
+    await opened();
+
+    expect(section('expiring')).toContain(`${OPENSSL} in ${ARTEFACT}`);
+    expect(section('in-force')).toContain(`every finding in ${ARTEFACT}`);
+  });
+
+  it('says so when this install keeps no waiver register, and asks for none', async () => {
+    await served({});
+    const fixture = TestBed.createComponent(Waivers);
+    fixture.detectChanges();
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('This install keeps no waiver register.');
+  });
+
+  it('offers no grant to whoever may waive nowhere', async () => {
+    const fixture = await opened(register({ grantable: [], affordances: {} }));
+
+    expect(text(fixture)).toContain('You may grant a waiver in no repository.');
+    expect(control('Review')).toBeUndefined();
+  });
+
+  it('says why the justification and the expiry are mandatory', async () => {
+    const fixture = await opened();
+
+    expect(text(fixture)).toContain('Recorded in the audit trail and shown to whoever is refused.');
+  });
+
+  it('asks nothing until the waiver is justified', async () => {
+    const fixture = await opened();
+    described(fixture, '');
+
+    control('Review')!.click();
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('A justification is required.');
+  });
+
+  it('shows what a waiver of the finding would suppress, and when it expires, before granting', async () => {
+    const fixture = await opened();
+    described(fixture);
+
+    const asked = await reviewed(fixture);
+
+    expect(asked).toEqual({
+      advisory: 'CVE-2026-9999',
+      scope: { kind: 'finding', artefact: ARTEFACT, component: OPENSSL },
+      repository: 'team-a/api',
+    });
+    expect(text(fixture)).toContain('It would suppress 1 finding.');
+    expect(text(fixture)).toContain('It expires on 2027-01-05 at 00:00 UTC.');
+  });
+
+  it('asks what a waiver of the whole artefact would suppress when widened to it', async () => {
+    const fixture = await opened();
+    described(fixture);
+    field('Every finding of this advisory in the artefact').click();
+    fixture.detectChanges();
+
+    const asked = await reviewed(fixture, 3);
+
+    expect(asked.scope).toEqual({ kind: 'artefact', artefact: ARTEFACT });
+    expect(text(fixture)).toContain('It would suppress 3 findings.');
+  });
+
+  it('grants the waiver as offered once its consequence is shown', async () => {
+    const fixture = await opened();
+    described(fixture);
+    await reviewed(fixture);
+
+    control('Grant waiver')!.click();
+    await settled(fixture);
+    const granted = server.expectOne({ method: 'POST', url: GRANT.href });
+    granted.flush(IN_FORCE, CREATED);
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: REGISTER.href }).flush(register(), OK);
+    await settled(fixture);
+
+    expect(granted.request.body).toEqual({
+      advisory: 'CVE-2026-9999',
+      scope: { kind: 'finding', artefact: ARTEFACT, component: OPENSSL },
+      repository: 'team-a/api',
+      justification: 'Not reachable',
+      expiresAt: '2027-01-05T00:00:00Z',
+    });
+  });
+
+  it('shows a refused grant in place, with the server’s detail', async () => {
+    const fixture = await opened();
+    described(fixture);
+    await reviewed(fixture);
+
+    control('Grant waiver')!.click();
+    await settled(fixture);
+    server.expectOne({ method: 'POST', url: GRANT.href }).flush(
+      {
+        type: 'urn:vauban:problem:waiver-beyond-cap',
+        detail: 'A waiver may last 90 days at most.',
+        status: 422,
+      },
+      UNPROCESSABLE,
+    );
+    await settled(fixture);
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'A waiver may last 90 days at most.',
+    );
+  });
+
+  it('revokes a waiver as offered', async () => {
+    const fixture = await opened();
+
+    control('Revoke the waiver of CVE-2026-5678')!.click();
+    await settled(fixture);
+    server.expectOne({ method: 'DELETE', url: IN_FORCE.revoke.href }).flush(null, NO_CONTENT);
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: REGISTER.href }).flush(
+      register({
+        waivers: [
+          { ...IN_FORCE, standing: 'revoked', endedAt: '2026-12-06T16:00:00Z', revoke: null },
+        ],
+      }),
+      OK,
+    );
+    await settled(fixture);
+
+    expect(section('ended')).toContain('revoked 2026-12-06 · kept for audit');
+  });
+});
