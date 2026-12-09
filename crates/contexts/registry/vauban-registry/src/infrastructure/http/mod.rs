@@ -30,6 +30,7 @@ use self::error::OciError;
 use self::route::Endpoint;
 use vauban_identity_contract::{Action, Caller, PrincipalId};
 
+use crate::application::PulledManifests;
 use crate::application::port::{
     Access, Asking, AuditTrail, Manifests, Repositories, RepositoriesError, RepositoryAccess,
 };
@@ -118,6 +119,7 @@ pub struct Oci<R, M, S, T, G, E = Unenforced> {
     trail: T,
     access: G,
     enforcement: E,
+    pulled: Arc<PulledManifests>,
     /// Where people reach Vauban, under which a refusal's denial has its page.
     public_url: Option<String>,
 }
@@ -155,8 +157,14 @@ impl<R, M, S, T, G> Oci<R, M, S, T, G> {
             trail,
             access,
             enforcement: Unenforced,
+            pulled: Arc::default(),
             public_url: None,
         }
+    }
+
+    /// The same protocol, holding what it serves in `pulled` until a flush writes it.
+    pub fn recording_pulls_in(self, pulled: Arc<PulledManifests>) -> Self {
+        Self { pulled, ..self }
     }
 
     /// The same protocol, asking `enforcement` about pulls from repositories that enforce policy.
@@ -169,6 +177,7 @@ impl<R, M, S, T, G> Oci<R, M, S, T, G> {
             trail: self.trail,
             access: self.access,
             enforcement,
+            pulled: self.pulled,
             public_url: self.public_url,
         }
     }

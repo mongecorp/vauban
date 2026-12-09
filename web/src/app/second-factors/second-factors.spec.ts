@@ -73,6 +73,7 @@ const NEW_RECOVERY_CODES = [
 ];
 
 const PROVE_WITH_PASSKEY = { method: 'POST', href: '/offered/passkey-proof-challenge' };
+const PROVE_WITH_CODE = { method: 'POST', href: '/offered/session-proof' };
 
 function proofRequired(affordances: object) {
   return {
@@ -310,7 +311,7 @@ describe('SecondFactors', () => {
     control('Remove Phone')!.click();
     answer(
       { method: 'DELETE', url: PHONE.remove.href },
-      proofRequired({ proveWithTotp: PHONE.remove, proveWithPasskey: PROVE_WITH_PASSKEY }),
+      proofRequired({ proveWithTotp: PROVE_WITH_CODE, proveWithPasskey: PROVE_WITH_PASSKEY }),
       FORBIDDEN,
     );
     await settled(fixture);
@@ -319,7 +320,9 @@ describe('SecondFactors', () => {
     type('Code from your authenticator app (required)', '654321');
     control('Confirm')!.click();
     await settled(fixture);
-    const proven = answer({ method: 'DELETE', url: PHONE.remove.href }, null, NO_CONTENT);
+    const proven = answer({ method: 'POST', url: PROVE_WITH_CODE.href }, null, NO_CONTENT);
+    await settled(fixture);
+    answer({ method: 'DELETE', url: PHONE.remove.href }, null, NO_CONTENT);
     await settled(fixture);
     await reread(fixture, { ...FACTORS, totp: [] });
 
