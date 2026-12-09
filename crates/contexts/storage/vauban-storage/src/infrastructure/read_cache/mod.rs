@@ -61,10 +61,13 @@ pub struct ReadCacheStatistics {
     pub evictions: u64,
     pub bypasses: u64,
     pub is_disabled: bool,
+    /// The bytes its tiers hold together.
+    pub held_bytes: u64,
 }
 
 impl ReadCacheStatistics {
-    /// The signals worth watching; occupancy is not one, since a full cache is a healthy cache.
+    /// The signals worth watching, and the bytes held: exported, never alertable, since a full
+    /// cache is a healthy cache.
     pub fn samples(&self) -> Vec<Sample> {
         let counter = |name, help, value: u64| Sample {
             name,
@@ -99,6 +102,13 @@ impl ReadCacheStatistics {
                 help: "1 when repeated failures disabled the read cache until restart.",
                 kind: Kind::Gauge,
                 value: f64::from(u8::from(self.is_disabled)),
+                labels: Vec::new(),
+            },
+            Sample {
+                name: "vauban_read_cache_size_bytes",
+                help: "Bytes the read cache holds; full is its steady state.",
+                kind: Kind::Gauge,
+                value: self.held_bytes as f64,
                 labels: Vec::new(),
             },
         ]
@@ -149,6 +159,8 @@ impl<D: BlobStore> ReadCache<D> {
                 + self.memory.as_ref().map_or(0, MemoryTier::evictions),
             bypasses: self.bypasses.load(Ordering::Relaxed),
             is_disabled: self.is_disabled(),
+            held_bytes: self.disk.as_ref().map_or(0, DiskStore::held)
+                + self.memory.as_ref().map_or(0, MemoryTier::held),
         }
     }
 

@@ -33,6 +33,10 @@ impl MemoryTier {
         self.evictions.load(Ordering::Relaxed)
     }
 
+    pub(super) fn held(&self) -> u64 {
+        self.lock().held
+    }
+
     pub(super) fn admits(&self, size: u64) -> bool {
         size <= self.size / super::ADMISSION_SHARE
     }

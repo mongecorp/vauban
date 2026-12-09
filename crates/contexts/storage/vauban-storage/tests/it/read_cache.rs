@@ -523,7 +523,7 @@ async fn keeps_a_blob_large_relative_to_memory_out_of_it() {
 }
 
 #[tokio::test]
-async fn exports_its_hits_misses_evictions_and_bypasses_but_never_its_occupancy() {
+async fn exports_its_hits_misses_evictions_bypasses_and_the_bytes_it_holds() {
     let fixture = Fixture::with_store_of(STORE_SIZE).await;
     let (digest, _) = fixture.stored_blob(SMALL).await;
     support::read_back(&*fixture.cache, &digest).await;
@@ -541,6 +541,18 @@ async fn exports_its_hits_misses_evictions_and_bypasses_but_never_its_occupancy(
             ("vauban_read_cache_evictions_total", 0.0),
             ("vauban_read_cache_bypasses_total", 0.0),
             ("vauban_read_cache_disabled", 0.0),
+            ("vauban_read_cache_size_bytes", SMALL as f64),
         ]
     );
+}
+
+#[tokio::test]
+async fn holds_what_both_tiers_hold() {
+    let fixture = Fixture::with_tiers(STORE_SIZE, STORE_SIZE).await;
+    let (digest, _) = fixture.stored_blob(SMALL).await;
+
+    support::read_back(&*fixture.cache, &digest).await;
+    support::read_back(&*fixture.cache, &digest).await;
+
+    assert_eq!(fixture.cache.statistics().held_bytes, 2 * SMALL as u64);
 }

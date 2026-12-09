@@ -84,6 +84,10 @@ impl DiskStore {
         self.evictions.load(Ordering::Relaxed)
     }
 
+    pub(super) fn held(&self) -> u64 {
+        self.lock().held
+    }
+
     /// The entry's path and size, marking it as the most recently used.
     pub(super) fn entry(&self, digest: &Digest) -> Option<(PathBuf, u64)> {
         let mut ledger = self.lock();
