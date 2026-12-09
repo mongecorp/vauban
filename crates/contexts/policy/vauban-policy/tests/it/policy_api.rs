@@ -398,3 +398,19 @@ async fn leaves_out_a_rule_the_repository_does_not_inherit() {
         (StatusCode::OK, json!([]))
     );
 }
+
+#[tokio::test]
+async fn answers_a_name_no_repository_holds_as_it_would_any_other() {
+    let install = Install::new(false);
+    let request = Request::get("/api/policy/repositories/never/declared")
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+
+    let (status, _, inherited) = install.send(request).await;
+
+    assert_eq!(
+        (status, inherited["rules"][0]["id"].as_str()),
+        (StatusCode::OK, Some("worst-findings"))
+    );
+}
