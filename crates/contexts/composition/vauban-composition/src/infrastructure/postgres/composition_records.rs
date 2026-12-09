@@ -2,14 +2,16 @@
 //! quality, `artefact_facts_version` and the outcome's event, in one transaction.
 
 use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{CompositionRecords, RecordsError};
 use crate::contract::{
     ArtefactCompositions, ArtefactOccurrence, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED,
-    COMPOSITION_UNDETERMINED, Component, ComponentsExtracted, CompositionProgress,
-    CompositionQuality, CompositionRecorded, CompositionSource, CompositionUndetermined, Licence,
-    Occurrence, PackageName, PackageOccurrences, ReadModelError, SuppliedSbom, SuppliedSboms,
+    COMPOSITION_UNDETERMINED, Component, ComponentsExtracted, CompositionActivity,
+    CompositionProgress, CompositionQuality, CompositionRecorded, CompositionSource,
+    CompositionUndetermined, Licence, Occurrence, PackageName, PackageOccurrences, ReadModelError,
+    SuppliedSbom, SuppliedSboms,
 };
 use crate::domain::{self, Composition, SuppliedClaims};
 
@@ -459,5 +461,19 @@ impl CompositionProgress for PostgresCompositionRecords {
         .fetch_one(&self.pool)
         .await
         .map_err(|error| ReadModelError(Box::new(error)))
+    }
+}
+
+impl CompositionActivity for PostgresCompositionRecords {
+    async fn undetermined_since(&self, since: OffsetDateTime) -> Result<u64, ReadModelError> {
+        let undetermined = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "undetermined!" FROM artefact_composition
+                WHERE recorded_at >= $1 AND quality <> 'complete'"#,
+            since,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        Ok(u64::try_from(undetermined).expect("a count is never negative"))
     }
 }

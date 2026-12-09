@@ -1,4 +1,5 @@
 use std::future::Future;
+use time::OffsetDateTime;
 
 use super::{CompositionQuality, Occurrence};
 
@@ -55,3 +56,12 @@ pub struct ArtefactOccurrence {
 #[derive(Debug, thiserror::Error)]
 #[error("the composition read model is unavailable: {0}")]
 pub struct ReadModelError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// How many artefacts had their composition recorded undetermined, partial or unknown, since a
+/// moment.
+pub trait CompositionActivity: Send + Sync {
+    fn undetermined_since(
+        &self,
+        since: OffsetDateTime,
+    ) -> impl Future<Output = Result<u64, ReadModelError>> + Send;
+}
