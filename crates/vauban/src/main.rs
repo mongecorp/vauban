@@ -70,9 +70,9 @@ use vauban_policy::application::{
     ReleasedArtefact, expiring_waivers, lapse_waivers, reevaluate_released,
 };
 use vauban_policy::infrastructure::http::{
-    self as policy_http, AdvisorySetChangesApi, DenialsApi, PREVIEW_TIME_BOUND, PolicyPreviewsApi,
-    WaiversApi, advisory_set_changes_router, denials_router, policy_previews_router,
-    waivers_router,
+    self as policy_http, AdvisorySetChangesApi, DenialsApi, PREVIEW_TIME_BOUND, PolicyApi,
+    PolicyPreviewsApi, WaiversApi, advisory_set_changes_router, denials_router,
+    policy_previews_router, policy_router, waivers_router,
 };
 use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresPolicies, PostgresReevaluations, PostgresVerdictCache, PostgresWaivers,
@@ -1235,6 +1235,12 @@ async fn web_session(
             AuthorisedWaiverAccess::new(authorisation()),
             DeclaredRepositories(PostgresRepositories::new(pool.clone())),
             PostgresFindings::new(pool.clone()),
+            authorisation(),
+            audit.clone(),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
+        .merge(policy_router(PolicyApi::new(
+            PostgresPolicies::new(pool.clone()),
             authorisation(),
             audit,
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
