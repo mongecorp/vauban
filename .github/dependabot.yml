@@ -58,6 +58,9 @@ updates:
        update-types: ["minor", "patch"]
      web-major:
        update-types: ["major"]
+   ignore:
+     - dependency-name: "typescript"
+       versions: [">= 6.1.0"]
 
  - package-ecosystem: "github-actions"
    directory: "/"
