@@ -56,7 +56,7 @@ use vauban_intel::infrastructure::components_extracted::ComponentsExtractedHandl
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::{
-    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings,
+    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings, PostgresMatchingTurns,
 };
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
@@ -612,6 +612,7 @@ async fn work(
         compositions: PostgresCompositionRecords::new(pool.clone()),
         ranges: PostgresAdvisoryRanges::new(pool.clone()),
         findings: PostgresFindings::new(pool.clone()),
+        turns: PostgresMatchingTurns::new(pool.clone()),
     };
     let worker = Worker::new(pool.clone(), DELIVERY_LEASE)
         .subscribe(
@@ -1360,7 +1361,8 @@ async fn sync_advisory_feeds(
     let rematched = rematch_advisories(
         &sets,
         &PostgresCompositionRecords::new(pool.clone()),
-        &PostgresFindings::new(pool),
+        &PostgresFindings::new(pool.clone()),
+        &PostgresMatchingTurns::new(pool),
     )
     .await?;
     for set in rematched {
