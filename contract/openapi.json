@@ -1217,6 +1217,57 @@
         }
       }
     },
+    "/api/policy/repositories/{name}": {
+      "get": {
+        "tags": [
+          "policy"
+        ],
+        "operationId": "read_inherited_rules",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The repository's name, slashes and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rules of the policy in force the repository inherits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InheritedRulesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The policy cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/principals": {
       "get": {
         "tags": [
@@ -5739,6 +5790,21 @@
           }
         }
       },
+      "InheritedRulesView": {
+        "type": "object",
+        "description": "The rules of the policy in force a repository inherits.",
+        "required": [
+          "rules"
+        ],
+        "properties": {
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyRuleView"
+            }
+          }
+        }
+      },
       "InvitationView": {
         "type": "object",
         "description": "A pending invitation, never with its secret.",
@@ -6758,6 +6824,17 @@
               {
                 "$ref": "#/components/schemas/Affordance",
                 "description": "What enforcing policy would refuse: offered with `enableEnforcement`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inheritedRules": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The rules of the policy in force the repository inherits: offered on its settings."
               },
               {
                 "type": "null"

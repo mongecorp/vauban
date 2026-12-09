@@ -13,6 +13,7 @@ use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Caller, Sessions};
+use vauban_policy_contract::inherited_rules_of;
 
 use super::enforcement::REPOSITORY_ENFORCEMENT_ROOT;
 use crate::application::port::{PolicySetting, Repositories, RepositoryReading, RepositoryUsage};
@@ -67,6 +68,9 @@ pub struct RepositoryLinks {
     /// Making the repository enforce policy: offered to who may set its policy, until it does.
     #[serde(skip_serializing_if = "Option::is_none")]
     enable_enforcement: Option<Affordance>,
+    /// The rules of the policy in force the repository inherits: offered on its settings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    inherited_rules: Option<Affordance>,
 }
 
 /// One repository in the list.
@@ -235,6 +239,23 @@ fn links(repository: &Repository) -> RepositoryLinks {
         },
         enforcement_impact: None,
         enable_enforcement: None,
+        inherited_rules: None,
+    }
+}
+
+fn settings_links(settings: &RepositorySettings) -> RepositoryLinks {
+    let repository = &settings.repository;
+    let links = if settings.can_enable_enforcement {
+        enforcement_links(repository)
+    } else {
+        links(repository)
+    };
+    RepositoryLinks {
+        inherited_rules: Some(Affordance {
+            method: "GET",
+            href: inherited_rules_of(&repository.name().to_string()),
+        }),
+        ..links
     }
 }
 
@@ -267,14 +288,11 @@ impl From<Repository> for RepositorySummaryView {
 
 impl From<RepositorySettings> for RepositoryView {
     fn from(settings: RepositorySettings) -> Self {
+        let links = settings_links(&settings);
         let repository = settings.repository;
         let rules = repository.rules();
         Self {
-            links: if settings.can_enable_enforcement {
-                enforcement_links(&repository)
-            } else {
-                links(&repository)
-            },
+            links,
             name: repository.name().to_string(),
             kind: kind_text(repository.kind()),
             ecosystem: ecosystem_text(repository.ecosystem()),

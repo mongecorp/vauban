@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -17,10 +17,13 @@ use vauban_identity_contract::{Audit, Authorisation, Caller, PrincipalId, Sessio
 use super::denials::{Affordance, Problem, caller, problem};
 use super::policy_previews::{DRAFT_LIMIT, POLICY_PREVIEWS};
 use crate::application::port::Policies;
-use crate::application::{PolicyChangeError, PolicyInForce, change_policy, policy_in_force};
+use crate::application::{
+    PolicyChangeError, PolicyInForce, change_policy, policy_in_force, rules_inherited_by,
+};
 use crate::domain::AuthoredRule;
 
 pub const POLICY: &str = "/api/policy";
+const INHERITED_BY: &str = "/api/policy/repositories/{*name}";
 
 /// What the policy route answers from.
 pub struct PolicyApi<P, Z, A, S> {
@@ -330,6 +333,47 @@ where
     }
 }
 
+/// The rules of the policy in force a repository inherits.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InheritedRulesView {
+    rules: Vec<PolicyRuleView>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/policy/repositories/{name}",
+    operation_id = "read_inherited_rules",
+    tag = "policy",
+    params(("name" = String, Path, description = "The repository's name, slashes and all")),
+    responses(
+        (status = 200, description = "The rules of the policy in force the repository inherits", body = InheritedRulesView),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The policy cannot be read for now", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn inherited<P, Z, A, S>(
+    State(api): Shared<P, Z, A, S>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> Response
+where
+    P: Policies,
+    Z: Authorisation,
+    A: Audit,
+    S: Sessions,
+{
+    if let Err(refused) = signed_in(&api.sessions, &headers).await {
+        return refused.into_response();
+    }
+    match rules_inherited_by(&api.policies, &name).await {
+        Ok(rules) => Json(InheritedRulesView {
+            rules: rules_of(&rules),
+        })
+        .into_response(),
+        Err(error) => refusal(error),
+    }
+}
+
 pub fn policy_router<P, Z, A, S>(api: PolicyApi<P, Z, A, S>) -> Router
 where
     P: Policies + 'static,
@@ -339,13 +383,14 @@ where
 {
     Router::new()
         .route(POLICY, get(read::<P, Z, A, S>).put(change::<P, Z, A, S>))
+        .route(INHERITED_BY, get(inherited::<P, Z, A, S>))
         .layer(DefaultBodyLimit::max(DRAFT_LIMIT))
         .with_state(Arc::new(api))
 }
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(read, change),
+    paths(read, change, inherited),
     tags((name = "policy", description = "The policy in force, read and replaced over the version read."))
 )]
 pub(super) struct PolicyDocument;

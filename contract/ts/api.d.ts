@@ -306,6 +306,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/policy/repositories/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_inherited_rules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/principals": {
         parameters: {
             query?: never;
@@ -1459,6 +1475,10 @@ export interface components {
             signUpRequests?: components["schemas"]["Affordance"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
         };
+        /** @description The rules of the policy in force a repository inherits. */
+        InheritedRulesView: {
+            rules: components["schemas"]["PolicyRuleView"][];
+        };
         /** @description A pending invitation, never with its secret. */
         InvitationView: {
             /**
@@ -1802,6 +1822,7 @@ export interface components {
         RepositoryLinks: {
             enableEnforcement?: components["schemas"]["Affordance"] | null;
             enforcementImpact?: components["schemas"]["Affordance"] | null;
+            inheritedRules?: components["schemas"]["Affordance"] | null;
             self: components["schemas"]["Affordance"];
         };
         RepositoryQuotaView: {
@@ -3087,6 +3108,47 @@ export interface operations {
                 };
             };
             /** @description Another draft is being previewed, the preview outlasted its time bound, or an input cannot be read */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_inherited_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The repository's name, slashes and all */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rules of the policy in force the repository inherits */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InheritedRulesView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The policy cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;

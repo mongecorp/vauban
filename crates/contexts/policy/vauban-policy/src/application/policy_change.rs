@@ -8,7 +8,7 @@ use vauban_identity_contract::{
 };
 
 use super::port::{Policies, PoliciesError};
-use crate::domain::{InvalidPolicy, Policy};
+use crate::domain::{AuthoredRule, InvalidPolicy, Policy};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PolicyChangeError {
@@ -55,6 +55,15 @@ pub async fn policy_in_force(
         policy,
         can_change,
     })
+}
+
+/// The rules of the policy in force that `repository` inherits.
+pub async fn rules_inherited_by(
+    policies: &impl Policies,
+    repository: &str,
+) -> Result<Vec<AuthoredRule>, PolicyChangeError> {
+    let (_, policy) = policies.current().await?;
+    Ok(policy.for_repository(repository).rules().to_vec())
 }
 
 /// Puts `draft` in force over version `read`, as a new version only if it changes the policy,

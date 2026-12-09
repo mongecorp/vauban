@@ -23,7 +23,9 @@ pub use denial_reading::{
 };
 pub use draft_preview::{DraftImpact, DraftPreview, DraftPreviewError, RepositoryCount};
 pub use enforcement_preview::EnforcementPreview;
-pub use policy_change::{PolicyChangeError, PolicyInForce, change_policy, policy_in_force};
+pub use policy_change::{
+    PolicyChangeError, PolicyInForce, change_policy, policy_in_force, rules_inherited_by,
+};
 pub use policy_text::{ImportError, export_policy, import_policy};
 pub use pull_enforcement::PullEnforcement;
 pub use released_reevaluation::{Reevaluated, ReleasedArtefact, reevaluate_released};
