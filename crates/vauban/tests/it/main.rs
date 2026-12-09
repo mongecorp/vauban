@@ -10,6 +10,7 @@ mod install_administration;
 mod lineage_reading;
 mod matching;
 mod preflight;
+mod repository_reading;
 mod same_origin;
 mod telemetry;
 mod termination;

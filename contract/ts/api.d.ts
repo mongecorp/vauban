@@ -252,6 +252,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/repositories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_repositories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repositories/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_repository"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/second-factor-policy": {
         parameters: {
             query?: never;
@@ -1172,6 +1204,7 @@ export interface components {
         HomeAffordances: {
             audit?: components["schemas"]["Affordance"] | null;
             denial?: components["schemas"]["AffordanceTemplate"] | null;
+            invitationAcceptances?: components["schemas"]["Affordance"] | null;
             invitations?: components["schemas"]["Affordance"] | null;
             outboundDestinations?: components["schemas"]["Affordance"] | null;
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;
@@ -1206,6 +1239,12 @@ export interface components {
              * @description Seconds since the Unix epoch.
              */
             expiresAt: number;
+            /**
+             * @description The page that opens the invitation, the secret only in its fragment; absent where no
+             *     public URL is set.
+             * @example https://vauban.example/join#3q2l7Vx9mZJ0aQh8sYw1kR5nT6uE4oPd
+             */
+            link?: string | null;
             /** @example sam */
             name: string;
             secret: string;
@@ -1416,6 +1455,56 @@ export interface components {
         };
         /** @enum {string} */
         ReleaseState: "released" | "quarantined";
+        RepositoriesView: {
+            repositories: components["schemas"]["RepositorySummaryView"][];
+        };
+        RepositoryLinks: {
+            self: components["schemas"]["Affordance"];
+        };
+        RepositoryQuotaView: {
+            /** Format: int64 */
+            limitBytes: number;
+            /** Format: int64 */
+            usedBytes: number;
+        };
+        RepositoryRetentionView: {
+            /** Format: int32 */
+            keepDays?: number | null;
+            /** Format: int32 */
+            keepLast?: number | null;
+        };
+        /** @description One repository in the list. */
+        RepositorySummaryView: {
+            /** @example oci */
+            ecosystem: string;
+            isEnforcementEnabled: boolean;
+            /** @example local */
+            kind: string;
+            links: components["schemas"]["RepositoryLinks"];
+            /** @example released/app */
+            name: string;
+        };
+        /** @description One repository's settings. */
+        RepositoryView: {
+            /** @example oci */
+            ecosystem: string;
+            isEnforcementEnabled: boolean;
+            isImmutable: boolean;
+            /** @example local */
+            kind: string;
+            links: components["schemas"]["RepositoryLinks"];
+            /** @example released/app */
+            name: string;
+            quota?: components["schemas"]["RepositoryQuotaView"] | null;
+            /** @description A virtual repository's members, locals before remotes, as a pull resolves through them. */
+            resolutionOrder: string[];
+            retention: components["schemas"]["RepositoryRetentionView"];
+            /**
+             * @description A remote repository's upstream.
+             * @example registry-1.docker.io/library
+             */
+            upstream?: string | null;
+        };
         RequestSignUp: {
             /** @example sam */
             name: string;
@@ -2442,6 +2531,112 @@ export interface operations {
                 };
             };
             /** @description Policy or access could not be asked, so nothing is promoted */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_repositories: {
+        parameters: {
+            query?: {
+                /** @description `local`, `remote` or `virtual`. */
+                kind?: string;
+                /** @description `oci`. */
+                ecosystem?: string;
+                /** @description `enabled` or `disabled`. */
+                enforcement?: string;
+                /** @description The start of the names listed, such as `released/`. */
+                prefix?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The repositories the caller may read, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepositoriesView"];
+                };
+            };
+            /** @description A filter names no kind, ecosystem or enforcement state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Repositories cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_repository: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The repository's name, slashes and all */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The repository's settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepositoryView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No repository the caller may read is declared under this name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Repositories cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -53,6 +53,13 @@ impl Affordance {
             href: href.into(),
         }
     }
+
+    pub fn post(href: impl Into<String>) -> Self {
+        Self {
+            method: "POST",
+            href: href.into(),
+        }
+    }
 }
 
 /// A transition to any one of a kind of resource: its `href` is an RFC 6570 URI template the
@@ -88,6 +95,9 @@ pub struct HomeAffordances {
     /// The audit record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audit: Option<Affordance>,
+    /// Accepting an invitation, by the secret its link carries: offered to a signed-out visitor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invitation_acceptances: Option<Affordance>,
     /// The invitations not yet accepted, and inviting a person.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub invitations: Option<Affordance>,

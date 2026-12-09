@@ -84,7 +84,10 @@ use vauban_registry::application::{
 use vauban_registry::contract::{ARTEFACT_INGESTED, ArtefactHoldings};
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
-use vauban_registry::infrastructure::http::{self as oci, Oci, Promotions};
+use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
+use vauban_registry::infrastructure::http::{
+    self as oci, Oci, Promotions, RepositoriesApi, repositories_openapi, repositories_router,
+};
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresPullLog, PostgresRepositories,
 };
@@ -1092,6 +1095,10 @@ async fn web_session(
         PostgresPendingSessions::new(pool.clone()),
         PostgresSecondFactorPolicy::new(pool.clone()),
     );
+    let invitations = match settings.public_url.as_deref() {
+        Some(public_url) => invitations.linking_at(public_url),
+        None => invitations,
+    };
     let sign_up = SignUpApi::new(
         PostgresSessions::new(pool.clone()),
         lifetime,
@@ -1145,6 +1152,12 @@ async fn web_session(
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             AuthorisedAdministration::new(authorisation()),
         ))
+        .merge(repositories_router(RepositoriesApi::new(
+            PostgresRepositories::new(pool.clone()),
+            RegistryReading::new(authorisation()),
+            PostgresManifests::new(pool.clone()),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
         .merge(advisory_set_changes_router(AdvisorySetChangesApi::new(
             PostgresAdvisorySets::new(pool.clone()),
             PostgresReevaluations::new(pool.clone()),
@@ -1163,6 +1176,7 @@ async fn web_session(
         )));
     let served = HomeAffordances {
         audit: Some(Affordance::get(session::AUDIT)),
+        invitation_acceptances: Some(Affordance::post(session::INVITATION_ACCEPTANCES)),
         invitations: Some(Affordance::get(session::INVITATIONS)),
         outbound_destinations: Some(Affordance::get(vauban_api::OUTBOUND_DESTINATIONS)),
         second_factor_policy: Some(Affordance::get(session::SECOND_FACTOR_POLICY)),
@@ -1534,6 +1548,7 @@ fn contexts_openapi() -> utoipa::openapi::OpenApi {
         composition_http::openapi(),
         policy_http::openapi(),
         oci::openapi(),
+        repositories_openapi(),
     ])
     .expect("no two contexts define a schema differently or declare the same operation id")
 }

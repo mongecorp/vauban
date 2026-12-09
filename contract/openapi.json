@@ -1039,6 +1039,155 @@
         }
       }
     },
+    "/api/repositories": {
+      "get": {
+        "tags": [
+          "repositories"
+        ],
+        "operationId": "list_repositories",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "`local`, `remote` or `virtual`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ecosystem",
+            "in": "query",
+            "description": "`oci`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "enforcement",
+            "in": "query",
+            "description": "`enabled` or `disabled`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "prefix",
+            "in": "query",
+            "description": "The start of the names listed, such as `released/`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The repositories the caller may read, by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoriesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A filter names no kind, ecosystem or enforcement state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Repositories cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repositories/{name}": {
+      "get": {
+        "tags": [
+          "repositories"
+        ],
+        "operationId": "read_repository",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The repository's name, slashes and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The repository's settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No repository the caller may read is declared under this name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Repositories cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/second-factor-policy": {
       "get": {
         "tags": [
@@ -4662,6 +4811,17 @@
               }
             ]
           },
+          "invitationAcceptances": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Accepting an invitation, by the secret its link carries: offered to a signed-out visitor."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "invitations": {
             "oneOf": [
               {
@@ -4802,6 +4962,14 @@
             "format": "int64",
             "description": "Seconds since the Unix epoch.",
             "minimum": 0
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The page that opens the invitation, the secret only in its fragment; absent where no\npublic URL is set.",
+            "example": "https://vauban.example/join#3q2l7Vx9mZJ0aQh8sYw1kR5nT6uE4oPd"
           },
           "name": {
             "type": "string",
@@ -5437,6 +5605,168 @@
           "released",
           "quarantined"
         ]
+      },
+      "RepositoriesView": {
+        "type": "object",
+        "required": [
+          "repositories"
+        ],
+        "properties": {
+          "repositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepositorySummaryView"
+            }
+          }
+        }
+      },
+      "RepositoryLinks": {
+        "type": "object",
+        "required": [
+          "self"
+        ],
+        "properties": {
+          "self": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "RepositoryQuotaView": {
+        "type": "object",
+        "required": [
+          "limitBytes",
+          "usedBytes"
+        ],
+        "properties": {
+          "limitBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "usedBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "RepositoryRetentionView": {
+        "type": "object",
+        "properties": {
+          "keepDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "keepLast": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "RepositorySummaryView": {
+        "type": "object",
+        "description": "One repository in the list.",
+        "required": [
+          "name",
+          "kind",
+          "ecosystem",
+          "isEnforcementEnabled",
+          "links"
+        ],
+        "properties": {
+          "ecosystem": {
+            "type": "string",
+            "example": "oci"
+          },
+          "isEnforcementEnabled": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "example": "local"
+          },
+          "links": {
+            "$ref": "#/components/schemas/RepositoryLinks"
+          },
+          "name": {
+            "type": "string",
+            "example": "released/app"
+          }
+        }
+      },
+      "RepositoryView": {
+        "type": "object",
+        "description": "One repository's settings.",
+        "required": [
+          "name",
+          "kind",
+          "ecosystem",
+          "isEnforcementEnabled",
+          "isImmutable",
+          "retention",
+          "resolutionOrder",
+          "links"
+        ],
+        "properties": {
+          "ecosystem": {
+            "type": "string",
+            "example": "oci"
+          },
+          "isEnforcementEnabled": {
+            "type": "boolean"
+          },
+          "isImmutable": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "example": "local"
+          },
+          "links": {
+            "$ref": "#/components/schemas/RepositoryLinks"
+          },
+          "name": {
+            "type": "string",
+            "example": "released/app"
+          },
+          "quota": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryQuotaView",
+                "description": "Absent without a quota."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolutionOrder": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A virtual repository's members, locals before remotes, as a pull resolves through them."
+          },
+          "retention": {
+            "$ref": "#/components/schemas/RepositoryRetentionView"
+          },
+          "upstream": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A remote repository's upstream.",
+            "example": "registry-1.docker.io/library"
+          }
+        }
       },
       "RequestSignUp": {
         "type": "object",
@@ -6450,6 +6780,10 @@
     {
       "name": "promotions",
       "description": "An artefact moved into another repository when policy, judging it there, lets it."
+    },
+    {
+      "name": "repositories",
+      "description": "The repositories a person may read, flat and filtered, and one repository's settings."
     }
   ]
 }
