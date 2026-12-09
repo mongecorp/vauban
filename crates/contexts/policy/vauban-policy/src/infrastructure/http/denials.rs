@@ -234,6 +234,7 @@ fn unavailable() -> Response {
 #[utoipa::path(
     get,
     path = DENIAL,
+    operation_id = "read_denial",
     tag = "denials",
     params(("reference" = String, Path, description = "The denial's permanent reference, `dn_…`")),
     responses(
