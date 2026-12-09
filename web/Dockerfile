@@ -1,6 +1,6 @@
 # The SPA in its own image — a static bundle behind an unprivileged nginx, no Node.
 
-FROM node:22-slim AS build
+FROM node:26-slim AS build
 WORKDIR /web
 
 RUN corepack enable
