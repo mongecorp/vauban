@@ -273,6 +273,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_policy"];
+        put: operations["change_policy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/policy-previews": {
         parameters: {
             query?: never;
@@ -1434,6 +1450,7 @@ export interface components {
             invitations?: components["schemas"]["Affordance"] | null;
             outboundDestinations?: components["schemas"]["Affordance"] | null;
             overview?: components["schemas"]["Affordance"] | null;
+            policy?: components["schemas"]["Affordance"] | null;
             policyPreviews?: components["schemas"]["Affordance"] | null;
             principals?: components["schemas"]["Affordance"] | null;
             repositories?: components["schemas"]["Affordance"] | null;
@@ -1624,6 +1641,11 @@ export interface components {
             /** @description The repositories holding the artefact that the caller may read. */
             repositories: components["schemas"]["HoldingView"][];
         };
+        /** @description What the caller may do with the policy; empty for who may not set it. */
+        PolicyAffordances: {
+            preview?: components["schemas"]["Affordance"] | null;
+            save?: components["schemas"]["Affordance"] | null;
+        };
         /**
          * @description What a pull would do with every artefact the declared repositories hold, were the draft in
          *     force. `pulledRecently`, `released` and `neither` split `refused`, in that order.
@@ -1647,11 +1669,35 @@ export interface components {
             refusedByRule: components["schemas"]["RuleRefusalsView"][];
             /** Format: int64 */
             released: number;
+            /** @description The draft's rules, as they would be put in force. */
+            rules: components["schemas"]["PolicyRuleView"][];
             /**
              * Format: int64
              * @description Served without a verdict, as a pull fails open.
              */
             servedUnevaluated: number;
+        };
+        /** @description One rule: what it asks of an artefact, and who last changed it. */
+        PolicyRuleView: {
+            author: string;
+            /** @description Repositories that do not inherit the rule. */
+            disabledFor: string[];
+            /** @example worst-findings */
+            id: string;
+            /** @example severity_threshold */
+            kind: string;
+            /** @example 2026-12-01T09:00:00Z */
+            modifiedAt: string;
+            parameters: components["schemas"]["RuleParameterView"][];
+        };
+        /** @description The policy in force. Its version is also the answer's `ETag`, which a save names in `If-Match`. */
+        PolicyView: {
+            affordances: components["schemas"]["PolicyAffordances"];
+            rules: components["schemas"]["PolicyRuleView"][];
+            /** @description The policy as text, as an export gives it and a save takes it. */
+            text: string;
+            /** Format: int64 */
+            version: number;
         };
         PrincipalAffordances: {
             resetFactors?: components["schemas"]["Affordance"] | null;
@@ -1819,6 +1865,12 @@ export interface components {
             artefacts: number;
             /** @example no-critical */
             rule: string;
+        };
+        RuleParameterView: {
+            /** @example minimum */
+            name: string;
+            /** @example critical */
+            value: string;
         };
         RuleRefusalsView: {
             /** Format: int64 */
@@ -2840,6 +2892,131 @@ export interface operations {
                 };
             };
             /** @description The overview cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_policy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policy in force; its version is the ETag */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The policy cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_policy: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The ETag of the policy the draft was read over */
+                "If-Match": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The draft policy's text */
+        requestBody: {
+            content: {
+                "text/plain": string;
+            };
+        };
+        responses: {
+            /** @description The draft is in force, or already was; the ETag is the version in force */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller may not set policy */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The policy changed since the draft was read */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The draft is larger than any policy */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The draft is not a policy Vauban can read */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request names no version the draft was read over */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The policy cannot be changed for now */
             503: {
                 headers: {
                     [name: string]: unknown;

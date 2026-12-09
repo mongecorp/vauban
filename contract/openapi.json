@@ -1016,6 +1016,142 @@
         }
       }
     },
+    "/api/policy": {
+      "get": {
+        "tags": [
+          "policy"
+        ],
+        "operationId": "read_policy",
+        "responses": {
+          "200": {
+            "description": "The policy in force; its version is the ETag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The policy cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "policy"
+        ],
+        "operationId": "change_policy",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The ETag of the policy the draft was read over",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The draft policy's text",
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The draft is in force, or already was; the ETag is the version in force"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not set policy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The policy changed since the draft was read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The draft is larger than any policy"
+          },
+          "422": {
+            "description": "The draft is not a policy Vauban can read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "The request names no version the draft was read over",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The policy cannot be changed for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/policy-previews": {
       "post": {
         "tags": [
@@ -5513,6 +5649,17 @@
               }
             ]
           },
+          "policy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The policy in force, and changing it over the version read."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "policyPreviews": {
             "oneOf": [
               {
@@ -6067,6 +6214,34 @@
           }
         }
       },
+      "PolicyAffordances": {
+        "type": "object",
+        "description": "What the caller may do with the policy; empty for who may not set it.",
+        "properties": {
+          "preview": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What a draft would refuse, were it in force."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "save": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Putting a draft in force, over the version read."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "PolicyPreviewView": {
         "type": "object",
         "description": "What a pull would do with every artefact the declared repositories hold, were the draft in\nforce. `pulledRecently`, `released` and `neither` split `refused`, in that order.",
@@ -6078,7 +6253,8 @@
           "servedUnevaluated",
           "released",
           "neither",
-          "refusedByRepository"
+          "refusedByRepository",
+          "rules"
         ],
         "properties": {
           "advisorySet": {
@@ -6127,11 +6303,89 @@
             "format": "int64",
             "minimum": 0
           },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyRuleView"
+            },
+            "description": "The draft's rules, as they would be put in force."
+          },
           "servedUnevaluated": {
             "type": "integer",
             "format": "int64",
             "description": "Served without a verdict, as a pull fails open.",
             "minimum": 0
+          }
+        }
+      },
+      "PolicyRuleView": {
+        "type": "object",
+        "description": "One rule: what it asks of an artefact, and who last changed it.",
+        "required": [
+          "id",
+          "kind",
+          "parameters",
+          "author",
+          "modifiedAt",
+          "disabledFor"
+        ],
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "disabledFor": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Repositories that do not inherit the rule."
+          },
+          "id": {
+            "type": "string",
+            "example": "worst-findings"
+          },
+          "kind": {
+            "type": "string",
+            "example": "severity_threshold"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "example": "2026-12-01T09:00:00Z"
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleParameterView"
+            }
+          }
+        }
+      },
+      "PolicyView": {
+        "type": "object",
+        "description": "The policy in force. Its version is also the answer's `ETag`, which a save names in `If-Match`.",
+        "required": [
+          "version",
+          "rules",
+          "text",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/PolicyAffordances"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyRuleView"
+            }
+          },
+          "text": {
+            "type": "string",
+            "description": "The policy as text, as an export gives it and a save takes it."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -6702,6 +6956,23 @@
           "rule": {
             "type": "string",
             "example": "no-critical"
+          }
+        }
+      },
+      "RuleParameterView": {
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "minimum"
+          },
+          "value": {
+            "type": "string",
+            "example": "critical"
           }
         }
       },
@@ -7718,6 +7989,10 @@
     {
       "name": "policy-previews",
       "description": "What a draft policy would refuse, were it in force."
+    },
+    {
+      "name": "policy",
+      "description": "The policy in force, read and replaced over the version read."
     },
     {
       "name": "advisory-feeds",

@@ -1,0 +1,351 @@
+//! `/api/policy`: the policy in force, read with its rules and their authorship, and replaced by
+//! a draft only over the version it was read at.
+
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::http::{Method, Request, StatusCode, header};
+use serde_json::{Value, json};
+use time::macros::datetime;
+use tower::ServiceExt;
+use uuid::Uuid;
+use vauban_identity_contract::{
+    Action, Audit, AuditCode, AuditError, AuditEvent, Authorisation, AuthorisationError, Caller,
+    Decision, Decision as Authorised, IdentityError, PrincipalId, Resource, Sessions,
+};
+use vauban_policy::application::port::{Policies, PoliciesError};
+use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
+use vauban_policy::infrastructure::http::{POLICY, PolicyApi, policy_router};
+
+const SESSION: &str = "vauban_session=a-live-session";
+const VERSION: i64 = 3;
+
+fn alice() -> PrincipalId {
+    PrincipalId::from_uuid(Uuid::from_u128(7))
+}
+
+fn in_force() -> Policy {
+    Policy::new(vec![AuthoredRule {
+        id: "worst-findings".to_owned(),
+        author: "bob".to_owned(),
+        modified_at: datetime!(2026-12-01 09:00 UTC),
+        disabled_for: vec!["staging/app".to_owned()],
+        rule: Rule::SeverityThreshold {
+            minimum: Severity::Critical,
+        },
+    }])
+    .expect("one rule")
+}
+
+fn draft() -> String {
+    Policy::new(vec![AuthoredRule {
+        id: "signed".to_owned(),
+        author: "anyone".to_owned(),
+        modified_at: datetime!(2026-12-02 09:00 UTC),
+        disabled_for: vec![],
+        rule: Rule::SignatureRequired,
+    }])
+    .expect("one rule")
+    .to_text()
+}
+
+/// The policy kept, one version after another.
+#[derive(Clone)]
+struct Kept(Arc<Mutex<(i64, Policy)>>);
+
+impl Kept {
+    fn holding() -> Self {
+        Self(Arc::new(Mutex::new((VERSION, in_force()))))
+    }
+
+    fn version(&self) -> i64 {
+        self.0.lock().expect("unpoisoned").0
+    }
+}
+
+impl Policies for Kept {
+    async fn current(&self) -> Result<(i64, Policy), PoliciesError> {
+        Ok(self.0.lock().expect("unpoisoned").clone())
+    }
+
+    async fn current_version(&self) -> Result<i64, PoliciesError> {
+        Ok(self.version())
+    }
+
+    async fn supersede(&self, superseded: i64, policy: &Policy) -> Result<i64, PoliciesError> {
+        let mut kept = self.0.lock().expect("unpoisoned");
+        if kept.0 != superseded {
+            return Err(PoliciesError::Superseded);
+        }
+        *kept = (superseded + 1, policy.clone());
+        Ok(kept.0)
+    }
+}
+
+/// Whether the caller may set the install's policy.
+struct Grants(bool);
+
+impl Authorisation for Grants {
+    async fn check(
+        &self,
+        actor: PrincipalId,
+        action: Action,
+        resource: Resource,
+    ) -> Result<Authorised, AuthorisationError> {
+        assert_eq!((action, resource), (Action::SetPolicy, Resource::install()));
+        Ok(if self.0 {
+            Authorised::permitted(actor, action, resource)
+        } else {
+            Authorised::denied(actor, action, resource)
+        })
+    }
+}
+
+/// The codes recorded, in order.
+#[derive(Clone, Default)]
+struct Recorded(Arc<Mutex<Vec<AuditCode>>>);
+
+impl Recorded {
+    fn codes(&self) -> Vec<AuditCode> {
+        self.0.lock().expect("unpoisoned").clone()
+    }
+}
+
+impl Audit for Recorded {
+    async fn record(&self, _: &Decision, event: AuditEvent) -> Result<(), AuditError> {
+        self.0.lock().expect("unpoisoned").push(event.code);
+        Ok(())
+    }
+}
+
+struct Session;
+
+impl Sessions for Session {
+    async fn caller(&self, cookie_header: &str) -> Result<Option<Caller>, IdentityError> {
+        Ok((cookie_header == SESSION).then(|| Caller::unscoped(alice())))
+    }
+}
+
+struct Install {
+    kept: Kept,
+    may_set_policy: bool,
+    recorded: Recorded,
+}
+
+impl Install {
+    fn new(may_set_policy: bool) -> Self {
+        Self {
+            kept: Kept::holding(),
+            may_set_policy,
+            recorded: Recorded::default(),
+        }
+    }
+
+    fn router(&self) -> Router {
+        policy_router(PolicyApi::new(
+            self.kept.clone(),
+            Grants(self.may_set_policy),
+            self.recorded.clone(),
+            Session,
+        ))
+    }
+
+    async fn send(&self, request: Request<Body>) -> (StatusCode, Option<String>, Value) {
+        let response = self.router().oneshot(request).await.expect("an answer");
+        let status = response.status();
+        let etag = response
+            .headers()
+            .get(header::ETAG)
+            .map(|value| value.to_str().expect("an ASCII ETag").to_owned());
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("a body");
+        (
+            status,
+            etag,
+            serde_json::from_slice(&body).unwrap_or_default(),
+        )
+    }
+
+    async fn read(&self) -> (StatusCode, Option<String>, Value) {
+        let request = Request::get(POLICY)
+            .header(header::COOKIE, SESSION)
+            .body(Body::empty())
+            .expect("a request");
+        self.send(request).await
+    }
+
+    async fn save(
+        &self,
+        if_match: Option<&str>,
+        text: String,
+    ) -> (StatusCode, Option<String>, Value) {
+        let mut request = Request::builder()
+            .method(Method::PUT)
+            .uri(POLICY)
+            .header(header::COOKIE, SESSION)
+            .header(header::CONTENT_TYPE, "text/plain");
+        if let Some(if_match) = if_match {
+            request = request.header(header::IF_MATCH, if_match);
+        }
+        self.send(request.body(Body::from(text)).expect("a request"))
+            .await
+    }
+}
+
+#[tokio::test]
+async fn reads_the_policy_in_force_with_its_version_as_the_etag() {
+    let install = Install::new(true);
+
+    let (status, etag, policy) = install.read().await;
+
+    assert_eq!(
+        (status, etag.as_deref(), &policy["version"], &policy["text"]),
+        (
+            StatusCode::OK,
+            Some("\"3\""),
+            &json!(3),
+            &json!(in_force().to_text())
+        )
+    );
+}
+
+#[tokio::test]
+async fn reads_each_rule_with_what_it_asks_and_who_last_changed_it() {
+    let install = Install::new(true);
+
+    let (_, _, policy) = install.read().await;
+
+    assert_eq!(
+        policy["rules"],
+        json!([{
+            "id": "worst-findings",
+            "kind": "severity_threshold",
+            "parameters": [{ "name": "minimum", "value": "critical" }],
+            "author": "bob",
+            "modifiedAt": "2026-12-01T09:00:00Z",
+            "disabledFor": ["staging/app"],
+        }])
+    );
+}
+
+#[tokio::test]
+async fn offers_previewing_and_saving_a_draft_to_who_may_set_policy() {
+    let install = Install::new(true);
+
+    let (_, _, policy) = install.read().await;
+
+    assert_eq!(
+        policy["affordances"],
+        json!({
+            "preview": { "method": "POST", "href": "/api/policy-previews" },
+            "save": { "method": "PUT", "href": "/api/policy" },
+        })
+    );
+}
+
+#[tokio::test]
+async fn offers_neither_previewing_nor_saving_to_who_may_not_set_policy() {
+    let install = Install::new(false);
+
+    let (status, _, policy) = install.read().await;
+
+    assert_eq!(
+        (status, &policy["affordances"]),
+        (StatusCode::OK, &json!({}))
+    );
+}
+
+#[tokio::test]
+async fn puts_a_changed_draft_in_force_and_accounts_for_it() {
+    let install = Install::new(true);
+
+    let (status, etag, _) = install.save(Some("\"3\""), draft()).await;
+
+    assert_eq!(
+        (status, etag.as_deref(), install.kept.version()),
+        (StatusCode::NO_CONTENT, Some("\"4\""), 4)
+    );
+    assert_eq!(install.recorded.codes(), [AuditCode::PolicyImported]);
+}
+
+#[tokio::test]
+async fn refuses_the_change_to_who_may_not_set_policy() {
+    let install = Install::new(false);
+
+    let (status, _, problem) = install.save(Some("\"3\""), draft()).await;
+
+    assert_eq!(
+        (status, problem["type"].as_str(), install.kept.version()),
+        (
+            StatusCode::FORBIDDEN,
+            Some("urn:vauban:problem:policy-change-forbidden"),
+            VERSION
+        )
+    );
+}
+
+#[tokio::test]
+async fn saving_the_text_in_force_keeps_its_version_and_accounts_for_nothing() {
+    let install = Install::new(true);
+
+    let (status, etag, _) = install.save(Some("\"3\""), in_force().to_text()).await;
+
+    assert_eq!(
+        (status, etag.as_deref(), install.kept.version()),
+        (StatusCode::NO_CONTENT, Some("\"3\""), VERSION)
+    );
+    assert!(install.recorded.codes().is_empty());
+}
+
+#[tokio::test]
+async fn refuses_a_draft_read_over_a_version_no_longer_in_force() {
+    let install = Install::new(true);
+
+    let (status, _, problem) = install.save(Some("\"2\""), draft()).await;
+
+    assert_eq!(
+        (status, problem["type"].as_str(), install.kept.version()),
+        (
+            StatusCode::PRECONDITION_FAILED,
+            Some("urn:vauban:problem:policy-changed-meanwhile"),
+            VERSION
+        )
+    );
+}
+
+#[tokio::test]
+async fn asks_which_version_a_draft_was_read_over() {
+    let install = Install::new(true);
+
+    let (status, _, _) = install.save(None, draft()).await;
+
+    assert_eq!(status, StatusCode::PRECONDITION_REQUIRED);
+}
+
+#[tokio::test]
+async fn refuses_a_draft_that_is_not_a_policy() {
+    let install = Install::new(true);
+
+    let (status, _, problem) = install.save(Some("\"3\""), "rules = 3".to_owned()).await;
+
+    assert_eq!(
+        (status, problem["type"].as_str(), install.kept.version()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("urn:vauban:problem:policy-unreadable"),
+            VERSION
+        )
+    );
+}
+
+#[tokio::test]
+async fn asks_a_signed_out_visitor_to_sign_in() {
+    let install = Install::new(true);
+    let request = Request::get(POLICY).body(Body::empty()).expect("a request");
+
+    let (status, _, _) = install.send(request).await;
+
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
