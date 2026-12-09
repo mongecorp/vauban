@@ -1088,6 +1088,10 @@ export interface components {
         HomeAffordances: {
             audit?: components["schemas"]["Affordance"] | null;
             denial?: components["schemas"]["AffordanceTemplate"] | null;
+            invitations?: components["schemas"]["Affordance"] | null;
+            secondFactorPolicy?: components["schemas"]["Affordance"] | null;
+            serviceAccounts?: components["schemas"]["Affordance"] | null;
+            signUpRequests?: components["schemas"]["Affordance"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
         };
         /** @description A pending invitation, never with its secret. */

@@ -30,14 +30,16 @@ use vauban_identity_contract::{Audit, Authorisation, Reach};
 pub use audit::AUDIT;
 pub use client_address::{InvalidTrustedProxy, TrustedProxies};
 pub use invitations::{
-    AcceptInvitation, InvitationView, InvitationsView, Invite, IssuedInvitationView,
+    AcceptInvitation, INVITATIONS, InvitationView, InvitationsView, Invite, IssuedInvitationView,
     WeakPasswordProblem,
 };
 pub use passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
 pub use principals::{PrincipalAffordances, PrincipalView, PrincipalsView};
 pub use provider_sign_in::CALLBACK as PROVIDER_SIGN_IN_CALLBACK;
 pub use recovery_code::TypedRecoveryCode;
-pub use second_factor_policy::{ChangeSecondFactorPolicy, SecondFactorPolicyView};
+pub use second_factor_policy::{
+    ChangeSecondFactorPolicy, PATH as SECOND_FACTOR_POLICY, SecondFactorPolicyView,
+};
 pub use second_factors::{
     ChangeRefusedView, EnrolledPasskeyView, FactorNameBody, IssuedRecoveryCodesView,
     PasskeyCredential, PasskeyRegistrationView, PasskeyView, ProofAffordances, ProofRequiredView,
@@ -51,10 +53,14 @@ pub use session::{
 };
 pub use session_caller::SessionCaller;
 pub use session_proof::SessionProofBody;
-pub use sign_up::{RequestSignUp, SignUpRequestView, SignUpRequestsView, SwitchSignUp};
+pub use sign_up::{
+    REQUESTS as SIGN_UP_REQUESTS, RequestSignUp, SignUpRequestView, SignUpRequestsView,
+    SwitchSignUp,
+};
 pub use tokens::{
     CreateServiceAccount, MintToken, MintedTokenView, PersonalTokensView, ReachableView,
-    ScopeAction, ScopeEntry, ServiceAccountView, ServiceAccountsView, TokenView, TokensView,
+    SERVICE_ACCOUNTS, ScopeAction, ScopeEntry, ServiceAccountView, ServiceAccountsView, TokenView,
+    TokensView,
 };
 
 use crate::application::{
