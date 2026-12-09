@@ -41,6 +41,7 @@ fn deleted(artefact: Digest) -> AuditEvent {
         artefact: Some(artefact),
         principal: None,
         waiver: None,
+        token: None,
     }
 }
 
@@ -121,6 +122,31 @@ async fn carries_the_reference_of_a_decision_the_core_made() {
         recorded[0].decision_reference.as_deref(),
         Some("core-decision-1")
     );
+}
+
+#[tokio::test]
+async fn records_the_token_an_action_was_taken_through() {
+    let pool = audit_writer().await;
+    let repository = repository();
+    let token = uuid::Uuid::now_v7();
+    let decision = Decision::permitted(principal(), Action::Write, repository);
+    PostgresAudit::new(pool.clone())
+        .record(
+            &decision,
+            AuditEvent {
+                token: Some(token),
+                ..deleted(digest())
+            },
+        )
+        .await
+        .unwrap();
+    let recorded: Vec<Option<uuid::Uuid>> =
+        sqlx::query_scalar("SELECT token FROM audit_record WHERE repository = $1")
+            .bind(repository.repository_id())
+            .fetch_all(&pool)
+            .await
+            .expect("the audit writer reads the record");
+    assert_eq!(recorded, [Some(token)]);
 }
 
 async fn refused_as(pool: &PgPool, statement: &'static str) -> bool {
@@ -209,6 +235,7 @@ async fn a_waiver_event_records_the_waiver_it_is_about() {
                 artefact: None,
                 principal: None,
                 waiver: Some(waiver),
+                token: None,
             },
         )
         .await

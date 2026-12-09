@@ -97,6 +97,7 @@ async fn decide(
             artefact: None,
             principal: None,
             waiver: None,
+            token: None,
         };
         audit.record(&decision, refused).await?;
         return Err(WaiverError::Refused);
@@ -115,6 +116,7 @@ async fn record(
         artefact: None,
         principal: None,
         waiver: Some(waiver),
+        token: None,
     };
     audit.record(decision, event).await
 }

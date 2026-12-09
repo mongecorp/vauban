@@ -60,6 +60,7 @@ pub(super) async fn refuse_unless_fresh(
         artefact: None,
         principal: Some(decision.actor()),
         waiver: None,
+        token: None,
     };
     if let Err(error) = audit.record(decision, event).await {
         tracing::error!(%error, "a refusal for want of a fresh proof could not be audited");

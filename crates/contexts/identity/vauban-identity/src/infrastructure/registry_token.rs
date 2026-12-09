@@ -209,10 +209,11 @@ impl<K: Tokens> Identity for TokenIdentity<K> {
         if live.owner != principal {
             return Ok(None);
         }
-        Ok(Some(match live.scope {
+        let caller = match live.scope {
             TokenScope::Everything => Caller::unscoped(principal),
             TokenScope::Only(pairs) => Caller::scoped(principal, pairs),
-        }))
+        };
+        Ok(Some(caller.through(token)))
     }
 }
 
