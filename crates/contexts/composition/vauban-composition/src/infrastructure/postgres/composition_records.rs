@@ -7,9 +7,9 @@ use vauban_storage::contract::Digest;
 use crate::application::port::{CompositionRecords, RecordsError};
 use crate::contract::{
     ArtefactCompositions, ArtefactOccurrence, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED,
-    COMPOSITION_UNDETERMINED, Component, ComponentsExtracted, CompositionQuality,
-    CompositionRecorded, CompositionSource, CompositionUndetermined, Licence, Occurrence,
-    PackageName, PackageOccurrences, ReadModelError, SuppliedSbom, SuppliedSboms,
+    COMPOSITION_UNDETERMINED, Component, ComponentsExtracted, CompositionProgress,
+    CompositionQuality, CompositionRecorded, CompositionSource, CompositionUndetermined, Licence,
+    Occurrence, PackageName, PackageOccurrences, ReadModelError, SuppliedSbom, SuppliedSboms,
 };
 use crate::domain::{self, Composition, SuppliedClaims};
 
@@ -448,5 +448,16 @@ impl SuppliedSboms for PostgresCompositionRecords {
             Some(supplier) if row.quality == "unknown" => CompositionSource::Supplied { supplier },
             _ => CompositionSource::Extracted,
         }))
+    }
+}
+
+impl CompositionProgress for PostgresCompositionRecords {
+    async fn has_recorded_composition(&self) -> Result<bool, ReadModelError> {
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM artefact_composition) AS "has_recorded!""#
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| ReadModelError(Box::new(error)))
     }
 }

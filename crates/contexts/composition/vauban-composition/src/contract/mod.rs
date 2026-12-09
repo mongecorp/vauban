@@ -13,6 +13,7 @@ pub use events::{
 };
 pub use lineage::{Lineage, LineageError, Placement};
 pub use read_model::{
-    ArtefactCompositions, ArtefactOccurrence, PackageName, PackageOccurrences, ReadModelError,
+    ArtefactCompositions, ArtefactOccurrence, CompositionProgress, PackageName, PackageOccurrences,
+    ReadModelError,
 };
 pub use supplied_sbom::{CompositionSource, Divergence, SuppliedSbom, SuppliedSboms};

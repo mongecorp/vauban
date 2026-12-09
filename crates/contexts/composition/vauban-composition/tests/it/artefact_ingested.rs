@@ -15,7 +15,7 @@ use support::{
 use vauban_composition::application::port::{CompositionRecords, ExtractComposition};
 use vauban_composition::contract::{
     ArtefactCompositions, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED, COMPOSITION_UNDETERMINED,
-    CompositionQuality, Licence, UnknownReason,
+    CompositionProgress, CompositionQuality, Licence, UnknownReason,
 };
 use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
 use vauban_composition::infrastructure::{
@@ -432,5 +432,20 @@ async fn a_component_first_recorded_undetermined_takes_the_licence_a_later_artef
     assert_eq!(
         occurrences[0].component.licence,
         Licence::Expression("Zlib".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn once_an_image_has_its_composition_recorded_a_composition_is_recorded() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+
+    deliver(&pushed, &pool).await;
+
+    assert!(
+        compositions(&pool)
+            .has_recorded_composition()
+            .await
+            .expect("readable")
     );
 }
