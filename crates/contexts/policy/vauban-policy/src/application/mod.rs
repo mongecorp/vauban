@@ -9,7 +9,8 @@ mod waivers;
 
 pub use artefact_judging::{ArtefactJudging, JudgingError};
 pub use denial_reading::{
-    CurrentOutcome, CurrentVerdict, ReadDenial, ReadDenialError, Standing, read_denial,
+    CurrentOutcome, CurrentVerdict, ReadDenial, ReadDenialError, Standing, WaivableFinding,
+    read_denial,
 };
 pub use policy_text::{ImportError, export_policy, import_policy};
 pub use pull_enforcement::PullEnforcement;

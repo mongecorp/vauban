@@ -163,6 +163,21 @@ async fn exchanges_a_token_for_a_short_bearer_token_that_names_its_principal() {
 }
 
 #[tokio::test]
+async fn a_bearer_token_names_the_token_it_was_exchanged_for() {
+    let install = install().await;
+    let (name, _, secret, token) = holder(&install, TokenScope::Everything).await;
+    let answer = exchange(&install, Some((&name, &secret)), a_client_of_its_own()).await;
+
+    let caller = identity(&install, KEYS)
+        .resolve(answer.body["token"].as_str().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(caller.token(), Some(token));
+}
+
+#[tokio::test]
 async fn refuses_a_wrong_secret_and_a_name_that_is_not_the_owner_s_alike() {
     let someone_else = format!("someone-else-{}", uuid::Uuid::now_v7().simple());
     let install = install().await;

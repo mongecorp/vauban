@@ -12,5 +12,8 @@ pub use events::{
     CompositionRecorded, CompositionUndetermined,
 };
 pub use lineage::{Lineage, LineageError, Placement};
-pub use read_model::{ArtefactCompositions, CompositionProgress, ReadModelError};
+pub use read_model::{
+    ArtefactCompositions, ArtefactOccurrence, CompositionProgress, PackageName, PackageOccurrences,
+    ReadModelError,
+};
 pub use supplied_sbom::{CompositionSource, Divergence, SuppliedSbom, SuppliedSboms};

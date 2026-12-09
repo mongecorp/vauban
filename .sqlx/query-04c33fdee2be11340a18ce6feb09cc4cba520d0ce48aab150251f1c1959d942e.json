@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT artefact.digest FROM manifest\n             JOIN repository ON repository.id = manifest.repository_id\n             JOIN artefact ON artefact.id = manifest.artefact_id\n             WHERE repository.name = $1 AND artefact.digest = ANY($2) AND manifest.last_pulled_at >= $3\n             ORDER BY artefact.digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "04c33fdee2be11340a18ce6feb09cc4cba520d0ce48aab150251f1c1959d942e"
+}

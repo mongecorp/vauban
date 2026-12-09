@@ -29,6 +29,29 @@ pub trait CompositionProgress: Send + Sync {
     -> impl Future<Output = Result<bool, ReadModelError>> + Send;
 }
 
+/// Where named packages occur across every recorded artefact: re-matching's candidates.
+pub trait PackageOccurrences: Send + Sync {
+    fn named(
+        &self,
+        packages: &[PackageName],
+    ) -> impl Future<Output = Result<Vec<ArtefactOccurrence>, ReadModelError>> + Send;
+}
+
+/// A package as purls name it. Without a namespace, any namespace answers; a distribution's
+/// binary is also named by the source package it was built from.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PackageName {
+    pub purl_type: String,
+    pub namespace: Option<String>,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtefactOccurrence {
+    pub artefact_digest: String,
+    pub occurrence: Occurrence,
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("the composition read model is unavailable: {0}")]
 pub struct ReadModelError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
