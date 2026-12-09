@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT now() AS \"as_of!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "as_of!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2dcd141dd1d75e5d812c6c0a6e0a7e3ee7e6bc596312261ac75b2da0bba9648a"
+}

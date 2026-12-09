@@ -7,6 +7,7 @@ mod layer_traversal;
 mod licences;
 mod lineage;
 mod lineage_api;
+mod package_occurrences;
 mod purl;
 mod reconciliation;
 mod sbom_referrer;

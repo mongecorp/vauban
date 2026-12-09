@@ -1,6 +1,6 @@
-use vauban_composition::contract::ArtefactCompositions;
+use vauban_composition::contract::{ArtefactCompositions, Occurrence};
 
-use super::port::{Findings, MatchArtefact, MatchingError, RangesByKey};
+use super::port::{FiledRange, Findings, MatchArtefact, MatchingError, RangesByKey};
 use crate::domain::{Candidate, Finding};
 
 /// The artefact's findings, from its composition and the advisories kept: the same
@@ -19,21 +19,26 @@ pub async fn match_artefact(
         };
         for filed in ranges.filed_under(&ecosystem, &package).await? {
             if filed.range.affects(&candidate) {
-                matched.push(Finding {
-                    artefact_digest: digest.to_owned(),
-                    component_purl: occurrence.component.purl.clone(),
-                    path: occurrence.path.clone(),
-                    feed: filed.feed,
-                    advisory_id: filed.advisory_id,
-                    severity: filed.severity,
-                    fixed_version: filed.range.upper.fixed_version().map(str::to_owned),
-                });
+                matched.push(finding(digest, &occurrence, &filed));
             }
         }
     }
     matched.sort();
     matched.dedup();
     findings.replace(digest, &matched).await
+}
+
+/// What `filed` finds in the artefact at `occurrence`.
+pub(super) fn finding(digest: &str, occurrence: &Occurrence, filed: &FiledRange) -> Finding {
+    Finding {
+        artefact_digest: digest.to_owned(),
+        component_purl: occurrence.component.purl.clone(),
+        path: occurrence.path.clone(),
+        feed: filed.feed.clone(),
+        advisory_id: filed.advisory_id.clone(),
+        severity: filed.severity.clone(),
+        fixed_version: filed.range.upper.fixed_version().map(str::to_owned),
+    }
 }
 
 /// Matching as composed over its out-ports, answering the in-port.

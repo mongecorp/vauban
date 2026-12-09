@@ -1,0 +1,138 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ac.artefact_digest, c.purl, c.purl_type, c.namespace, c.name,\n                    c.version, c.licence, c.source, ac.path, ac.layer_digest\n             FROM unnest($1::text[], $2::text[], $3::text[]) AS named (purl_type, namespace, name)\n             JOIN component c\n               ON c.purl_type = named.purl_type\n              AND (named.namespace IS NULL OR c.namespace = named.namespace)\n              AND (c.name = named.name OR c.source = named.name)\n             JOIN artefact_component ac ON ac.component_id = c.id\n             ORDER BY ac.artefact_digest, c.purl, ac.path",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "artefact_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact_component",
+            "name": "artefact_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "purl",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "component",
+            "name": "purl"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "purl_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "component",
+            "name": "purl_type"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "namespace",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "component",
+            "name": "namespace"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "component",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "component",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "licence",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "component",
+            "name": "licence"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "component",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact_component",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "layer_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact_component",
+            "name": "layer_digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "f5a22077db3a48367cff52448e220940c8e490d10fd36c9622e4bb988d36533c"
+}

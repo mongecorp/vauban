@@ -79,6 +79,51 @@ pub trait RangesByKey: Send + Sync {
     ) -> impl Future<Output = Result<Vec<FiledRange>, MatchingError>> + Send;
 }
 
+/// The committed advisory sets whose delta is still to be matched.
+pub trait AdvisorySetDeltas: Send + Sync {
+    /// Committed sets never matched, or changed since they were, oldest first.
+    fn unmatched(&self) -> impl Future<Output = Result<Vec<i64>, MatchingError>> + Send;
+
+    /// The advisories `set` added or changed, with every range they now assert.
+    fn changed_in(
+        &self,
+        set: i64,
+    ) -> impl Future<Output = Result<ChangedAdvisories, MatchingError>> + Send;
+
+    /// Marks `set` matched as of when its changes were read: a later change matches it again.
+    fn rematched(
+        &self,
+        set: i64,
+        as_of: OffsetDateTime,
+    ) -> impl Future<Output = Result<(), MatchingError>> + Send;
+}
+
+/// An advisory by the feed that publishes it and its id there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdvisoryReference {
+    pub feed: String,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangedAdvisories {
+    pub advisories: Vec<AdvisoryReference>,
+    pub ranges: Vec<FiledRange>,
+    /// When they were read.
+    pub as_of: OffsetDateTime,
+}
+
+/// The finding projection, replaced an advisory set's changed advisories at a time.
+pub trait FindingsByAdvisory: Send + Sync {
+    /// Replaces every finding of `advisories` with `findings`, and answers the artefacts whose
+    /// findings changed.
+    fn replace_advisories(
+        &self,
+        advisories: &[AdvisoryReference],
+        findings: &[Finding],
+    ) -> impl Future<Output = Result<Vec<String>, MatchingError>> + Send;
+}
+
 /// The finding projection, kept per artefact.
 pub trait Findings: Send + Sync {
     /// Replaces every finding of the artefact: matching it again changes nothing.
