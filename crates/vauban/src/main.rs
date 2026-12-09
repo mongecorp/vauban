@@ -1091,6 +1091,10 @@ async fn web_session(
         PostgresPendingSessions::new(pool.clone()),
         PostgresSecondFactorPolicy::new(pool.clone()),
     );
+    let invitations = match settings.public_url.as_deref() {
+        Some(public_url) => invitations.linking_at(public_url),
+        None => invitations,
+    };
     let sign_up = SignUpApi::new(
         PostgresSessions::new(pool.clone()),
         lifetime,
@@ -1157,6 +1161,7 @@ async fn web_session(
         )));
     let served = HomeAffordances {
         audit: Some(Affordance::get(session::AUDIT)),
+        invitation_acceptances: Some(Affordance::post(session::INVITATION_ACCEPTANCES)),
         invitations: Some(Affordance::get(session::INVITATIONS)),
         second_factor_policy: Some(Affordance::get(session::SECOND_FACTOR_POLICY)),
         service_accounts: Some(Affordance::get(session::SERVICE_ACCOUNTS)),

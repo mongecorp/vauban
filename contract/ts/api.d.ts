@@ -1152,6 +1152,7 @@ export interface components {
         HomeAffordances: {
             audit?: components["schemas"]["Affordance"] | null;
             denial?: components["schemas"]["AffordanceTemplate"] | null;
+            invitationAcceptances?: components["schemas"]["Affordance"] | null;
             invitations?: components["schemas"]["Affordance"] | null;
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;
             serviceAccounts?: components["schemas"]["Affordance"] | null;
@@ -1185,6 +1186,12 @@ export interface components {
              * @description Seconds since the Unix epoch.
              */
             expiresAt: number;
+            /**
+             * @description The page that opens the invitation, the secret only in its fragment; absent where no
+             *     public URL is set.
+             * @example https://vauban.example/join#3q2l7Vx9mZJ0aQh8sYw1kR5nT6uE4oPd
+             */
+            link?: string | null;
             /** @example sam */
             name: string;
             secret: string;
