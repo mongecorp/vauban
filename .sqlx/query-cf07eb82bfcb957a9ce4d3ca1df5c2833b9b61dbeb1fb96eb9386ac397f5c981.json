@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE manifest SET last_pulled_at = now()\n             FROM repository, artefact, unnest($1::text[], $2::text[]) AS pulled(name, digest)\n             WHERE repository.name = pulled.name AND artefact.digest = pulled.digest\n               AND manifest.repository_id = repository.id AND manifest.artefact_id = artefact.id\n               AND (manifest.last_pulled_at IS NULL\n                    OR manifest.last_pulled_at < now() - interval '1 hour')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cf07eb82bfcb957a9ce4d3ca1df5c2833b9b61dbeb1fb96eb9386ac397f5c981"
+}

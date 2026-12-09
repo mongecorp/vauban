@@ -201,3 +201,15 @@ pub enum ManifestsError {
     #[error("the manifests are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
+
+/// Where pulls are kept, at most once an hour per manifest.
+pub trait PullLog: Send + Sync {
+    fn record_pulled(
+        &self,
+        pulled: &[(RepositoryName, Digest)],
+    ) -> impl Future<Output = Result<(), PullLogError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the pulls could not be recorded: {0}")]
+pub struct PullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
