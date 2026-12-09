@@ -185,7 +185,8 @@ migrate:
     key: uri
   # Bytes the PostgreSQL volume holds. Declared, the preflight refuses to migrate when the
   # database leaves no room for a second finding table, which a full rebuild writes beside the
-  # first. Empty, no room is checked.
+  # first: allow about 12 GB per 500,000 artefacts, at about 350 findings each. Empty, no room
+  # is checked.
   databaseStorageBytes: ""
 
 # The Gateway API in place of the Ingress: the same split, serve.pathPrefixes to serve and every
