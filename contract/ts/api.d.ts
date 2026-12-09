@@ -1255,6 +1255,7 @@ export interface components {
             invitationAcceptances?: components["schemas"]["Affordance"] | null;
             invitations?: components["schemas"]["Affordance"] | null;
             outboundDestinations?: components["schemas"]["Affordance"] | null;
+            principals?: components["schemas"]["Affordance"] | null;
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;
             serviceAccounts?: components["schemas"]["Affordance"] | null;
             signUpRequests?: components["schemas"]["Affordance"] | null;

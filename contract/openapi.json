@@ -4965,6 +4965,17 @@
               }
             ]
           },
+          "principals": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The install's principals, a page at a time."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "secondFactorPolicy": {
             "oneOf": [
               {

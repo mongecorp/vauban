@@ -67,18 +67,15 @@ export class FreshProof {
   }
 
   /** Proves the second factor with a code, then sends the change held again. */
-  async proveWithCode(code: string): Promise<void> {
-    const offered = this.asked()?.refusal.affordances.proveWithTotp;
-    const held = this.held;
-    if (!offered || !held) {
-      return;
-    }
-    const proven = await held.send(offered, { code });
-    if ('problem' in proven) {
-      this.refusal.set(proven.problem.detail);
-      return;
-    }
-    this.settleOrRefuse(await held.send(held.offered, held.body));
+  proveWithCode(code: string): Promise<void> {
+    return this.proveThenResend(this.asked()?.refusal.affordances.proveWithTotp, { code });
+  }
+
+  /** Proves the session of a principal holding no second factor by its password. */
+  proveWithPassword(password: string): Promise<void> {
+    return this.proveThenResend(this.asked()?.refusal.affordances.proveWithPassword, {
+      password,
+    });
   }
 
   /** Proves the second factor with the browser's passkey, then sends the change held again. */
@@ -110,6 +107,19 @@ export class FreshProof {
 
   cancel(): void {
     this.settle({ isCancelled: true });
+  }
+
+  private async proveThenResend(offered: Affordance | null | undefined, proof: object) {
+    const held = this.held;
+    if (!offered || !held) {
+      return;
+    }
+    const proven = await held.send(offered, proof);
+    if ('problem' in proven) {
+      this.refusal.set(proven.problem.detail);
+      return;
+    }
+    this.settleOrRefuse(await held.send(held.offered, held.body));
   }
 
   private settleOrRefuse(sent: Sent<unknown>): void {
