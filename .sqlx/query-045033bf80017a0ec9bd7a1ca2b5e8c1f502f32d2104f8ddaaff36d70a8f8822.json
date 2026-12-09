@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT now() AS \"as_of!\"",
+  "query": "SELECT clock_timestamp() AS \"as_of!\"",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       null
     ]
   },
-  "hash": "2dcd141dd1d75e5d812c6c0a6e0a7e3ee7e6bc596312261ac75b2da0bba9648a"
+  "hash": "045033bf80017a0ec9bd7a1ca2b5e8c1f502f32d2104f8ddaaff36d70a8f8822"
 }
