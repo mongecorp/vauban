@@ -43,3 +43,24 @@ fn the_home_offers_no_denial_template_when_policy_is_not_served() {
 
     assert_eq!(home["affordances"].get("denial"), None);
 }
+
+#[test]
+fn the_home_offers_previewing_a_draft_policy_when_policy_is_served() {
+    let serving = serving(Some(AUDIT));
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(
+        home["affordances"]["policyPreviews"],
+        json!({ "method": "POST", "href": "/api/policy-previews" })
+    );
+}
+
+#[test]
+fn the_home_offers_no_draft_policy_preview_when_policy_is_not_served() {
+    let serving = serving(None);
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(home["affordances"].get("policyPreviews"), None);
+}

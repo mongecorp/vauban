@@ -3,39 +3,38 @@ use time::{Duration, OffsetDateTime};
 use vauban_composition::contract::{CompositionQuality, Licence, Occurrence};
 
 use super::{
-    ArtefactFacts, AuthoredRule, Denial, Finding, Judged, Policy, Rule, UnevaluableReason, Verdict,
-    VerdictKey,
+    ArtefactFacts, AuthoredRule, Decision, Denial, Finding, Judged, Policy, Rule,
+    UnevaluableReason, Verdict, VerdictKey,
 };
 
 impl Policy {
     /// The first rule that fires, in policy order, is the one the denial names.
     pub fn judge(&self, key: VerdictKey, facts: &ArtefactFacts, now: OffsetDateTime) -> Verdict {
+        let judged = Judged {
+            repository: key.repository.clone(),
+            artefact: key.artefact_digest.clone(),
+            advisory_set: key.advisory_set_version,
+        };
+        self.decide(facts, judged, now).under(key)
+    }
+
+    /// The same judgement, its denial naming what was `judged`, with no key to keep it under.
+    pub fn decide(&self, facts: &ArtefactFacts, judged: Judged, now: OffsetDateTime) -> Decision {
         if let Some((fired, cause)) = self
             .rules()
             .iter()
             .find_map(|rule| cause(&rule.rule, facts, now).map(|cause| (rule, cause)))
         {
-            let judged = Judged {
-                repository: key.repository.clone(),
-                artefact: key.artefact_digest.clone(),
-                advisory_set: key.advisory_set_version,
-            };
-            return Verdict::NonCompliant {
-                key,
-                denial: Box::new(Denial {
-                    authority: Some(facts.authority),
-                    judged: Some(judged),
-                    ..denial_naming(fired, cause)
-                }),
-            };
+            return Decision::NonCompliant(Box::new(Denial {
+                authority: Some(facts.authority),
+                judged: Some(judged),
+                ..denial_naming(fired, cause)
+            }));
         }
         if matches!(facts.composition, CompositionQuality::Unknown { .. }) {
-            return Verdict::Unevaluable {
-                key,
-                reason: UnevaluableReason::CompositionUnknown,
-            };
+            return Decision::Unevaluable(UnevaluableReason::CompositionUnknown);
         }
-        Verdict::Compliant { key }
+        Decision::Compliant
     }
 }
 

@@ -35,7 +35,35 @@ pub enum Verdict {
     },
 }
 
+/// What a policy decides of an artefact, before a key says under which versions: a decision
+/// alone is never cached.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    Compliant,
+    NonCompliant(Box<Denial>),
+    Unevaluable(UnevaluableReason),
+}
+
+impl Decision {
+    /// The verdict this decision is under `key`.
+    pub fn under(self, key: VerdictKey) -> Verdict {
+        match self {
+            Decision::Compliant => Verdict::Compliant { key },
+            Decision::NonCompliant(denial) => Verdict::NonCompliant { key, denial },
+            Decision::Unevaluable(reason) => Verdict::Unevaluable { key, reason },
+        }
+    }
+}
+
 impl Verdict {
+    pub fn decision(self) -> Decision {
+        match self {
+            Verdict::Compliant { .. } => Decision::Compliant,
+            Verdict::NonCompliant { denial, .. } => Decision::NonCompliant(denial),
+            Verdict::Unevaluable { reason, .. } => Decision::Unevaluable(reason),
+        }
+    }
+
     pub fn key(&self) -> &VerdictKey {
         match self {
             Verdict::Compliant { key }

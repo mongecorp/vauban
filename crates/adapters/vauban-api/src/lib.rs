@@ -129,6 +129,9 @@ pub struct HomeAffordances {
     /// How the platform is working today.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overview: Option<Affordance>,
+    /// Previewing what a draft policy would refuse, sent as text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub policy_previews: Option<Affordance>,
     /// The install's principals, a page at a time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub principals: Option<Affordance>,

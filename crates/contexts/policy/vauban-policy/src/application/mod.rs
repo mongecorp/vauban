@@ -1,7 +1,9 @@
 mod advisory_set_report;
 mod artefact_judging;
 mod denial_reading;
+mod draft_preview;
 mod enforcement_preview;
+mod impact_tally;
 mod policy_text;
 pub mod port;
 mod pull_enforcement;
@@ -18,6 +20,7 @@ pub use denial_reading::{
     CurrentOutcome, CurrentVerdict, ReadDenial, ReadDenialError, Standing, WaivableFinding,
     read_denial,
 };
+pub use draft_preview::{DraftImpact, DraftPreview, DraftPreviewError, RepositoryCount};
 pub use enforcement_preview::EnforcementPreview;
 pub use policy_text::{ImportError, export_policy, import_policy};
 pub use pull_enforcement::PullEnforcement;

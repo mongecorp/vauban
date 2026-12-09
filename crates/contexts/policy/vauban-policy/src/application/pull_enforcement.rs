@@ -4,7 +4,7 @@ use vauban_storage::contract::Digest;
 use vauban_telemetry::{Kind, Sample};
 
 use super::port::{VerdictCache, VerdictKeys};
-use crate::domain::{Denial, Verdict};
+use crate::domain::{Decision, Denial, Verdict};
 use vauban_policy_contract::{DenialReference, Enforcement, PullDecision, Refusal, RefusalKind};
 
 /// The pull gate: judges by the cached verdict alone, and fails open.
@@ -43,7 +43,11 @@ impl<K: VerdictKeys, C: VerdictCache> PullEnforcement<K, C> {
 
 impl<K: VerdictKeys, C: VerdictCache> Enforcement for PullEnforcement<K, C> {
     async fn on_pull(&self, repository: &str, digest: &Digest) -> PullDecision {
-        let decision = pull_decision(self.cached_verdict(repository, digest).await);
+        let decision = pull_decision(
+            self.cached_verdict(repository, digest)
+                .await
+                .map(Verdict::decision),
+        );
         if decision == PullDecision::ServeUnevaluated {
             self.unevaluated.fetch_add(1, Ordering::Relaxed);
         }
@@ -51,12 +55,12 @@ impl<K: VerdictKeys, C: VerdictCache> Enforcement for PullEnforcement<K, C> {
     }
 }
 
-/// What a pull does with an artefact judged so, or not judged at all: it fails open.
-pub(super) fn pull_decision(verdict: Option<Verdict>) -> PullDecision {
-    match verdict {
-        Some(Verdict::Compliant { .. }) => PullDecision::Serve,
-        Some(Verdict::NonCompliant { denial, .. }) => PullDecision::Refuse(refusal(*denial)),
-        Some(Verdict::Unevaluable { .. }) | None => PullDecision::ServeUnevaluated,
+/// What a pull does with an artefact decided so, or not judged at all: it fails open.
+pub(super) fn pull_decision(decision: Option<Decision>) -> PullDecision {
+    match decision {
+        Some(Decision::Compliant) => PullDecision::Serve,
+        Some(Decision::NonCompliant(denial)) => PullDecision::Refuse(refusal(*denial)),
+        Some(Decision::Unevaluable(_)) | None => PullDecision::ServeUnevaluated,
     }
 }
 

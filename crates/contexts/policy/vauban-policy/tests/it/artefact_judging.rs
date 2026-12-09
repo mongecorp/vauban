@@ -13,11 +13,12 @@ use vauban_intel::contract::{
 };
 use vauban_policy::application::ArtefactJudging;
 use vauban_policy::application::port::{
-    Evidence, ForeseeVerdict, Policies, PoliciesError, ProvenanceEvidence, ProvenanceEvidenceError,
-    VerdictCache, VerdictCacheError, VerdictKeys, VerdictKeysError, Waivers, WaiversError,
+    DecideUnderDraft, Evidence, ForeseeVerdict, Policies, PoliciesError, ProvenanceEvidence,
+    ProvenanceEvidenceError, VerdictCache, VerdictCacheError, VerdictKeys, VerdictKeysError,
+    Waivers, WaiversError,
 };
 use vauban_policy::domain::{
-    AuthoredRule, Policy, Rule, Severity, UnevaluableReason, Verdict, VerdictKey, Waiver,
+    AuthoredRule, Decision, Policy, Rule, Severity, UnevaluableReason, Verdict, VerdictKey, Waiver,
     WaiverRequest, WaiverScope,
 };
 use vauban_policy_contract::{PromotionDecision, PromotionGate, Unevaluable};
@@ -482,4 +483,61 @@ async fn foreseeing_answers_with_the_verdict_cached_under_the_current_key() {
         .expect("every input is readable");
 
     assert_eq!(verdict, Verdict::Compliant { key: key() });
+}
+
+/// A cache that counts every read and write it is asked for.
+#[derive(Default)]
+struct Watched {
+    reads: Mutex<u32>,
+    kept: Mutex<u32>,
+}
+
+impl VerdictCache for &Watched {
+    async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
+        *self.reads.lock().expect("unpoisoned") += 1;
+        Ok(None)
+    }
+    async fn keep(&self, _: &Verdict) -> Result<(), VerdictCacheError> {
+        *self.kept.lock().expect("unpoisoned") += 1;
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn deciding_under_a_draft_neither_reads_nor_keeps_a_verdict() {
+    let cache = Watched::default();
+    let judging = ArtefactJudging {
+        keys: Keys,
+        cache: &cache,
+        compositions: Compositions(Some(CompositionQuality::Complete)),
+        findings: Findings(Ok(vec![critical_finding()])),
+        advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
+        policies: Install(only(Rule::SignatureRequired)),
+        waivers: Register(vec![]),
+        provenance: Unsigned,
+    };
+
+    let decision = judging
+        .decide_under(
+            &above_high(),
+            REPOSITORY,
+            AUTHORITY,
+            &digest(),
+            PUSHED_AT,
+            NOW,
+        )
+        .await
+        .expect("every input is readable");
+
+    let Decision::NonCompliant(denial) = decision else {
+        panic!("the draft refuses a critical finding");
+    };
+    assert_eq!(
+        (
+            denial.rule.as_str(),
+            *cache.reads.lock().expect("unpoisoned"),
+            *cache.kept.lock().expect("unpoisoned")
+        ),
+        ("the-rule", 0, 0)
+    );
 }
