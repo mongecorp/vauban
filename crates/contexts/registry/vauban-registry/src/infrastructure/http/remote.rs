@@ -13,7 +13,7 @@ use vauban_policy_contract::Enforcement;
 use super::error::OciError;
 use super::{Oci, manifests};
 use crate::application::port::{AuditTrail, Manifests, Repositories, RepositoryAccess};
-use crate::domain::{Repository, TagName, Upstream};
+use crate::domain::{Repository, TagName, Upstream, UpstreamOutcome};
 use crate::infrastructure::upstream::UpstreamError;
 
 /// Fetches what `reference` names from the upstream, layers and platform manifests first,
@@ -34,10 +34,13 @@ where
 {
     Box::pin(async move {
         let path = upstream.repository_for("");
-        let fetched = oci
-            .upstream
-            .manifest(upstream, &path, reference)
-            .await
+        let answered = oci.upstream.manifest(upstream, &path, reference).await;
+        let outcome = match answered {
+            Ok(_) => UpstreamOutcome::Reached,
+            Err(_) => UpstreamOutcome::Failed,
+        };
+        record(oci, repository, outcome).await;
+        let fetched = answered
             .map_err(unreachable)?
             .ok_or(OciError::ManifestUnknown)?;
         let document: serde_json::Value =
@@ -66,6 +69,21 @@ where
         .await?;
         Ok(stored.digest)
     })
+}
+
+/// Keeps what asking the upstream came to; failing to keep it never fails the pull.
+async fn record<R: Repositories, M, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
+    repository: &Repository,
+    outcome: UpstreamOutcome,
+) {
+    if let Err(error) = oci
+        .repositories
+        .record_upstream(repository.authority(), outcome)
+        .await
+    {
+        tracing::warn!(%error, "what the upstream answered could not be recorded");
+    }
 }
 
 async fn keep_blob<R, M, S, T, G, E>(

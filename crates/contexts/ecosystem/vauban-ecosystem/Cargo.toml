@@ -9,4 +9,3 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-vauban-telemetry.workspace = true

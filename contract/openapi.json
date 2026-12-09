@@ -39,7 +39,7 @@
         "tags": [
           "denials"
         ],
-        "operationId": "read",
+        "operationId": "read_denial",
         "parameters": [
           {
             "name": "reference",
@@ -218,7 +218,7 @@
           "invitations"
         ],
         "summary": "The invitations not yet accepted; only an install administrator may see them.",
-        "operationId": "list",
+        "operationId": "list_invitations",
         "responses": {
           "200": {
             "description": "The pending invitations",
@@ -453,6 +453,68 @@
         }
       }
     },
+    "/api/principals": {
+      "get": {
+        "tags": [
+          "principals"
+        ],
+        "summary": "The install's principals, a page at a time; only an install administrator may list them.",
+        "operationId": "list_principals",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page to answer, as a previous answer's `next` names it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of principals, by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrincipalsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Principals cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/principals/{name}/second-factors": {
       "delete": {
         "tags": [
@@ -514,7 +576,7 @@
           "second-factors"
         ],
         "summary": "Whether the install requires a second factor of every local principal.",
-        "operationId": "read",
+        "operationId": "read_second_factor_policy",
         "responses": {
           "200": {
             "description": "The policy",
@@ -597,7 +659,7 @@
           "second-factors"
         ],
         "summary": "The caller's second factors.",
-        "operationId": "list",
+        "operationId": "list_second_factors",
         "responses": {
           "200": {
             "description": "The caller's second factors, never their secrets",
@@ -763,7 +825,7 @@
           "second-factors"
         ],
         "summary": "Begins enrolling a passkey: the options for the browser, kept for this session alone for five\nminutes.",
-        "operationId": "begin_passkey",
+        "operationId": "begin_passkey_second_factor",
         "requestBody": {
           "description": "A current code, when the caller holds a factor and its second step is not fresh",
           "content": {
@@ -851,7 +913,7 @@
           "second-factors"
         ],
         "summary": "Enrols the passkey that answers this session's registration in flight.",
-        "operationId": "finish_passkey",
+        "operationId": "finish_passkey_second_factor",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1209,7 +1271,7 @@
           "second-factors"
         ],
         "summary": "Begins enrolling a TOTP factor: its secret, shown this once, awaiting a first code.",
-        "operationId": "begin_totp",
+        "operationId": "begin_totp_second_factor",
         "requestBody": {
           "description": "A current code, when the caller holds a factor and its second step is not fresh",
           "content": {
@@ -1400,7 +1462,7 @@
           "second-factors"
         ],
         "summary": "Enrols the awaiting TOTP factor with a code its authenticator shows.",
-        "operationId": "confirm_totp",
+        "operationId": "confirm_totp_second_factor",
         "parameters": [
           {
             "name": "id",
@@ -1852,7 +1914,7 @@
           "session"
         ],
         "summary": "The session the cookie refers to.",
-        "operationId": "read",
+        "operationId": "read_session",
         "responses": {
           "200": {
             "description": "The signed-in principal",
@@ -2020,7 +2082,7 @@
           "session"
         ],
         "summary": "Begins registering a passkey for the principal the pending session waits for: the options for\n`navigator.credentials.create`, and where to answer.",
-        "operationId": "begin_passkey",
+        "operationId": "begin_passkey_enrolment",
         "responses": {
           "200": {
             "description": "A registration in flight for five minutes",
@@ -2071,7 +2133,7 @@
           "session"
         ],
         "summary": "Enrols the passkey that answers the pending session's registration, which completes the\nsession; the cookie is set anew.",
-        "operationId": "finish_passkey",
+        "operationId": "finish_passkey_enrolment",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2190,7 +2252,7 @@
           "session"
         ],
         "summary": "Begins enrolling a TOTP factor for the principal the pending session waits for: its secret,\nshown this once, awaiting a first code.",
-        "operationId": "begin_totp",
+        "operationId": "begin_totp_enrolment",
         "responses": {
           "201": {
             "description": "The factor awaits its first code",
@@ -2241,7 +2303,7 @@
           "session"
         ],
         "summary": "Enrols the awaiting TOTP factor with a code its authenticator shows, which completes the\npending session; the cookie is set anew.",
-        "operationId": "confirm_totp",
+        "operationId": "confirm_totp_enrolment",
         "parameters": [
           {
             "name": "id",
@@ -2859,7 +2921,7 @@
           "sign-up"
         ],
         "summary": "Whether sign-up is open, and the requests waiting; only an install administrator may see them.",
-        "operationId": "list",
+        "operationId": "list_sign_up_requests",
         "responses": {
           "200": {
             "description": "The switch and the pending requests",
@@ -3082,7 +3144,7 @@
           "tokens"
         ],
         "summary": "The caller's own tokens, revoked ones included.",
-        "operationId": "list",
+        "operationId": "list_tokens",
         "responses": {
           "200": {
             "description": "The caller's tokens, never their secrets",
@@ -3182,7 +3244,7 @@
           "tokens"
         ],
         "summary": "Revokes one of the caller's live tokens; it stays listed, as revoked.",
-        "operationId": "revoke",
+        "operationId": "revoke_token",
         "parameters": [
           {
             "name": "id",
@@ -3349,7 +3411,7 @@
           "waivers"
         ],
         "summary": "Revokes a waiver in force, audited; it stays registered as revoked.",
-        "operationId": "revoke",
+        "operationId": "revoke_waiver",
         "parameters": [
           {
             "name": "id",
@@ -3444,6 +3506,24 @@
           "method": {
             "type": "string",
             "example": "DELETE"
+          }
+        }
+      },
+      "AffordanceTemplate": {
+        "type": "object",
+        "description": "A transition to any one of a kind of resource: its `href` is an RFC 6570 URI template the\nclient expands, and nothing else.",
+        "required": [
+          "method",
+          "href"
+        ],
+        "properties": {
+          "href": {
+            "type": "string",
+            "example": "/api/denials/{reference}"
+          },
+          "method": {
+            "type": "string",
+            "example": "GET"
           }
         }
       },
@@ -3572,6 +3652,17 @@
         "properties": {
           "self": {
             "$ref": "#/components/schemas/Affordance"
+          },
+          "waive": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WaiveAffordance",
+                "description": "Granting a waiver of the finding, offered only to whoever may waive in its repository."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -3843,6 +3934,17 @@
         "type": "object",
         "description": "One entry per resource this install serves; absent where it serves none.",
         "properties": {
+          "denial": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "One denial, by the reference a refusal names: the address a CLI error prints."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "invitations": {
             "oneOf": [
               {
@@ -4234,6 +4336,70 @@
               "$ref": "#/components/schemas/HoldingView"
             },
             "description": "The repositories holding the artefact that the caller may read."
+          }
+        }
+      },
+      "PrincipalAffordances": {
+        "type": "object",
+        "properties": {
+          "resetFactors": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Removes a person's second factors and recovery codes; a service account has none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PrincipalView": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/PrincipalAffordances"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`person` or `service`.",
+            "example": "person"
+          },
+          "name": {
+            "type": "string",
+            "example": "jordan"
+          }
+        }
+      },
+      "PrincipalsView": {
+        "type": "object",
+        "description": "A page of the install's principals, by name, and how to read the next.",
+        "required": [
+          "principals"
+        ],
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Absent on the last page."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "principals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrincipalView"
+            }
           }
         }
       },
@@ -5146,6 +5312,49 @@
           }
         }
       },
+      "WaiveAffordance": {
+        "type": "object",
+        "description": "`POST` a waiver, prefilled with the finding the refusal names; the caller adds why and until when.",
+        "required": [
+          "method",
+          "href",
+          "prefill"
+        ],
+        "properties": {
+          "href": {
+            "type": "string",
+            "example": "/api/waivers"
+          },
+          "method": {
+            "type": "string",
+            "example": "POST"
+          },
+          "prefill": {
+            "$ref": "#/components/schemas/WaiverPrefill"
+          }
+        }
+      },
+      "WaiverPrefill": {
+        "type": "object",
+        "required": [
+          "advisory",
+          "scope",
+          "repository"
+        ],
+        "properties": {
+          "advisory": {
+            "type": "string",
+            "example": "CVE-2026-1234"
+          },
+          "repository": {
+            "type": "string",
+            "example": "team-a/api"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScopeView"
+          }
+        }
+      },
       "WaiverView": {
         "type": "object",
         "description": "A registered waiver.",
@@ -5317,6 +5526,10 @@
     {
       "name": "invitations",
       "description": "Joining by an administrator's invitation."
+    },
+    {
+      "name": "principals",
+      "description": "The install's principals, for an administrator to act on."
     },
     {
       "name": "sign-up",
