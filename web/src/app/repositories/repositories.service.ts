@@ -4,6 +4,7 @@ import { components } from '@contract';
 import { Observable } from 'rxjs';
 
 type Affordance = components['schemas']['Affordance'];
+type EnforcementImpactView = components['schemas']['EnforcementImpactView'];
 type RepositoriesView = components['schemas']['RepositoriesView'];
 type RepositoryView = components['schemas']['RepositoryView'];
 
@@ -26,5 +27,13 @@ export class RepositoriesService {
 
   read(offered: Affordance): Observable<RepositoryView> {
     return this.http.request<RepositoryView>(offered.method, offered.href);
+  }
+
+  previewEnforcement(offered: Affordance): Observable<EnforcementImpactView> {
+    return this.http.request<EnforcementImpactView>(offered.method, offered.href);
+  }
+
+  enableEnforcement(offered: Affordance): Observable<void> {
+    return this.http.request<void>(offered.method, offered.href);
   }
 }

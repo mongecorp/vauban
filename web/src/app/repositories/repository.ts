@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input } from '@angular/core';
 import { components } from '@contract';
+import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { Refusal } from '@shared/refusal';
+import { EnforcementDialog } from './enforcement-dialog';
 import { RepositorySettings } from './repository-settings';
 
 type QuotaView = components['schemas']['RepositoryQuotaView'];
@@ -11,7 +13,7 @@ const GIBIBYTE = 1024 ** 3;
 /** Repository: one repository's settings, read-only. */
 @Component({
   selector: 'vb-repository',
-  imports: [Refusal],
+  imports: [EnforcementDialog, HlmButtonImports, Refusal],
   providers: [RepositorySettings],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -32,7 +34,20 @@ const GIBIBYTE = 1024 ** 3;
           <dt class="text-muted-foreground">Ecosystem</dt>
           <dd>{{ repository.ecosystem }}</dd>
           <dt class="text-muted-foreground">Enforcement</dt>
-          <dd>{{ repository.isEnforcementEnabled ? 'Enforced' : 'Not enforced' }}</dd>
+          <dd class="flex flex-wrap items-center gap-3">
+            {{ repository.isEnforcementEnabled ? 'Enforced' : 'Not enforced' }}
+            @if (repository.links.enableEnforcement) {
+              <button
+                hlmBtn
+                variant="outline"
+                size="sm"
+                type="button"
+                (click)="settings.previewEnforcement()"
+              >
+                Enforce policy…
+              </button>
+            }
+          </dd>
           <dt class="text-muted-foreground">Tags</dt>
           <dd>{{ repository.isImmutable ? 'Immutable' : 'Movable' }}</dd>
           <dt class="text-muted-foreground">Retention</dt>
@@ -59,6 +74,13 @@ const GIBIBYTE = 1024 ** 3;
             </p>
           </section>
         }
+        <vb-enforcement-dialog
+          [repository]="repository.name"
+          [impact]="settings.impact()"
+          [refusal]="settings.enforcementRefusal()"
+          (confirmed)="settings.enforce()"
+          (cancelled)="settings.dismissEnforcement()"
+        />
       }
     </section>
   `,

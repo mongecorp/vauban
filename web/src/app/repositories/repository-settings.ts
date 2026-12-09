@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { listed, problemOf } from './declared-repositories';
 import { RepositoriesService } from './repositories.service';
 
+type EnforcementImpactView = components['schemas']['EnforcementImpactView'];
 type Problem = components['schemas']['Problem'];
 type RepositoryView = components['schemas']['RepositoryView'];
 
@@ -34,5 +35,41 @@ export class RepositorySettings {
     } catch (refusal) {
       this.refusal.set(problemOf(refusal));
     }
+  }
+
+  /** What enforcing policy would refuse, while the person decides whether to enforce it. */
+  readonly impact = signal<EnforcementImpactView | undefined>(undefined);
+  readonly enforcementRefusal = signal<Problem | undefined>(undefined);
+
+  async previewEnforcement(): Promise<void> {
+    const offered = this.repository()?.links.enforcementImpact;
+    if (!offered) {
+      return;
+    }
+    try {
+      this.impact.set(await firstValueFrom(this.server.previewEnforcement(offered)));
+    } catch (refusal) {
+      this.refusal.set(problemOf(refusal));
+    }
+  }
+
+  async enforce(): Promise<void> {
+    const repository = this.repository();
+    const offered = repository?.links.enableEnforcement;
+    if (!repository || !offered) {
+      return;
+    }
+    try {
+      await firstValueFrom(this.server.enableEnforcement(offered));
+      this.dismissEnforcement();
+      this.repository.set(await firstValueFrom(this.server.read(repository.links.self)));
+    } catch (refusal) {
+      this.enforcementRefusal.set(problemOf(refusal));
+    }
+  }
+
+  dismissEnforcement(): void {
+    this.impact.set(undefined);
+    this.enforcementRefusal.set(undefined);
   }
 }
