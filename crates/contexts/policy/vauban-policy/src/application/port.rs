@@ -7,7 +7,7 @@ use vauban_storage::contract::Digest;
 
 use super::JudgingError;
 use crate::domain::{
-    Denial, DenialRef, Policy, Provenance, RegisteredWaiver, Verdict, VerdictKey, Waiver,
+    Decision, Denial, DenialRef, Policy, Provenance, RegisteredWaiver, Verdict, VerdictKey, Waiver,
 };
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
@@ -209,6 +209,20 @@ pub trait ForeseeVerdict: Send + Sync {
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Verdict, JudgingError>> + Send;
+}
+
+/// What a draft policy would decide of an artefact now, with no verdict read or kept: what a
+/// preview of a draft asks.
+pub trait DecideUnderDraft: Send + Sync {
+    fn decide_under(
+        &self,
+        draft: &Policy,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Decision, JudgingError>> + Send;
 }
 
 /// What re-evaluation remembers: the verdicts before a set, and the released artefacts that

@@ -5,10 +5,14 @@ use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, PublishedFind
 use vauban_storage::contract::Digest;
 
 use super::port::{
-    ForeseeVerdict, JudgeArtefact, Policies, ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers,
+    DecideUnderDraft, ForeseeVerdict, JudgeArtefact, Policies, ProvenanceEvidence, VerdictCache,
+    VerdictKeys, Waivers,
 };
 use super::pull_enforcement::refusal;
-use crate::domain::{ArtefactFacts, Finding, Severity, UnevaluableReason, Verdict, VerdictKey};
+use crate::domain::{
+    ArtefactFacts, Decision, Finding, Judged, Policy, Severity, UnevaluableReason, Verdict,
+    VerdictKey,
+};
 use vauban_policy_contract::{PromotionDecision, PromotionGate, Unevaluable};
 
 /// An artefact judged against a repository's policy, as every input stands now.
@@ -73,16 +77,34 @@ where
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
     ) -> Result<Verdict, JudgingError> {
-        let artefact = digest.to_string();
-        let Some(composition) = self.compositions.quality(&artefact).await.map_err(failed)? else {
+        let Some(facts) = self
+            .facts(repository, authority, digest, pushed_at, now)
+            .await?
+        else {
             return Ok(Verdict::Unevaluable {
                 key,
                 reason: UnevaluableReason::CompositionUnknown,
             });
         };
         let (_, policy) = self.policies.current().await.map_err(failed)?;
+        Ok(policy.for_repository(repository).judge(key, &facts, now))
+    }
+
+    /// What judging reads of an artefact; none before composition records it.
+    async fn facts(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<Option<ArtefactFacts>, JudgingError> {
+        let artefact = digest.to_string();
+        let Some(composition) = self.compositions.quality(&artefact).await.map_err(failed)? else {
+            return Ok(None);
+        };
         let evidence = self.provenance.of(digest).await.map_err(failed)?;
-        let facts = ArtefactFacts {
+        Ok(Some(ArtefactFacts {
             repository: repository.to_owned(),
             authority,
             waivers: self.waivers.live(now).await.map_err(failed)?,
@@ -110,8 +132,7 @@ where
                 .map_err(failed)?
                 .unwrap_or(OffsetDateTime::UNIX_EPOCH),
             artefact,
-        };
-        Ok(policy.for_repository(repository).judge(key, &facts, now))
+        }))
     }
 }
 
@@ -168,6 +189,46 @@ where
         }
         self.judged(key, repository, authority, digest, pushed_at, now)
             .await
+    }
+}
+
+impl<K, C, O, F, A, P, W, E> DecideUnderDraft for ArtefactJudging<K, C, O, F, A, P, W, E>
+where
+    K: VerdictKeys,
+    C: VerdictCache,
+    O: ArtefactCompositions,
+    F: ArtefactFindings,
+    A: CurrentAdvisorySet,
+    P: Policies,
+    W: Waivers,
+    E: ProvenanceEvidence,
+{
+    async fn decide_under(
+        &self,
+        draft: &Policy,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<Decision, JudgingError> {
+        let key = self
+            .keys
+            .current(repository, digest)
+            .await
+            .map_err(failed)?;
+        let Some(facts) = self
+            .facts(repository, authority, digest, pushed_at, now)
+            .await?
+        else {
+            return Ok(Decision::Unevaluable(UnevaluableReason::CompositionUnknown));
+        };
+        let judged = Judged {
+            repository: key.repository,
+            artefact: key.artefact_digest,
+            advisory_set: key.advisory_set_version,
+        };
+        Ok(draft.for_repository(repository).decide(&facts, judged, now))
     }
 }
 
