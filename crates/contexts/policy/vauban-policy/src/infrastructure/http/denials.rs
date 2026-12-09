@@ -234,6 +234,7 @@ fn unavailable() -> Response {
 #[utoipa::path(
     get,
     path = DENIAL,
+    operation_id = "read_denial",
     tag = "denials",
     params(("reference" = String, Path, description = "The denial's permanent reference, `dn_…`")),
     responses(
@@ -308,4 +309,9 @@ where
     paths(read),
     tags((name = "denials", description = "A refusal's permanent address: the rule, the finding and who set the rule."))
 )]
-pub(super) struct DenialsDocument;
+struct DenialsDocument;
+
+/// The denial routes as the API document describes them.
+pub fn openapi() -> utoipa::openapi::OpenApi {
+    DenialsDocument::openapi()
+}
