@@ -66,8 +66,8 @@ use vauban_intel::infrastructure::postgres::{
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
 use vauban_policy::application::{
-    ArtefactJudging, CurrentVerdictKeys, PullEnforcement, ReleasedArtefact, expiring_waivers,
-    lapse_waivers, reevaluate_released,
+    ArtefactJudging, CurrentVerdictKeys, EnforcementPreview, PullEnforcement, ReleasedArtefact,
+    expiring_waivers, lapse_waivers, reevaluate_released,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, AdvisorySetChangesApi, DenialsApi, WaiversApi,
@@ -1203,9 +1203,25 @@ async fn web_session(
         .merge(repositories_router(RepositoriesApi::new(
             PostgresRepositories::new(pool.clone()),
             RegistryReading::new(authorisation()),
+            RegistryReading::new(authorisation()),
             PostgresManifests::new(pool.clone()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
+        .merge(oci::repository_enforcement_router(
+            oci::EnforcementApi::new(
+                PostgresRepositories::new(pool.clone()),
+                RegistryReading::new(authorisation()),
+                RegistryReading::new(authorisation()),
+                EnforcementPreview {
+                    holdings: PostgresArtefactHoldings::new(pool.clone()),
+                    pulls: PostgresPullLog::new(pool.clone()),
+                    judging: artefact_judging(pool.clone()),
+                    advisory_sets: PostgresAdvisorySets::new(pool.clone()),
+                },
+                AuditedTrail::new(authorisation(), audit.clone()),
+                SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            ),
+        ))
         .merge(advisory_set_changes_router(AdvisorySetChangesApi::new(
             PostgresAdvisorySets::new(pool.clone()),
             PostgresReevaluations::new(pool.clone()),
@@ -1616,6 +1632,7 @@ fn contexts_openapi() -> utoipa::openapi::OpenApi {
         intel_http::openapi(),
         oci::openapi(),
         repositories_openapi(),
+        oci::repository_enforcement_openapi(),
     ])
     .expect("no two contexts define a schema differently or declare the same operation id")
 }

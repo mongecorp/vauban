@@ -13,7 +13,8 @@ use utoipa::{IntoParams, OpenApi, ToSchema};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Caller, Sessions};
 
-use crate::application::port::{Repositories, RepositoryReading, RepositoryUsage};
+use super::enforcement::REPOSITORY_ENFORCEMENT_ROOT;
+use crate::application::port::{PolicySetting, Repositories, RepositoryReading, RepositoryUsage};
 use crate::application::{RepositorySettings, readable_repositories, readable_repository};
 use crate::domain::{Repository, RepositoryFilter, RepositoryKind, RepositoryName};
 
@@ -21,25 +22,27 @@ pub const REPOSITORIES: &str = "/api/repositories";
 const REPOSITORY: &str = "/api/repositories/{*name}";
 
 /// What the repository routes answer from.
-pub struct RepositoriesApi<R, A, U, S> {
+pub struct RepositoriesApi<R, A, P, U, S> {
     repositories: R,
     reading: A,
+    setting: P,
     usage: U,
     sessions: S,
 }
 
-impl<R, A, U, S> RepositoriesApi<R, A, U, S> {
-    pub fn new(repositories: R, reading: A, usage: U, sessions: S) -> Self {
+impl<R, A, P, U, S> RepositoriesApi<R, A, P, U, S> {
+    pub fn new(repositories: R, reading: A, setting: P, usage: U, sessions: S) -> Self {
         Self {
             repositories,
             reading,
+            setting,
             usage,
             sessions,
         }
     }
 }
 
-type Shared<R, A, U, S> = State<Arc<RepositoriesApi<R, A, U, S>>>;
+type Shared<R, A, P, U, S> = State<Arc<RepositoriesApi<R, A, P, U, S>>>;
 
 /// A transition the server offers: the request that takes it.
 #[derive(Debug, Serialize, ToSchema)]
@@ -51,9 +54,16 @@ pub struct Affordance {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct RepositoryLinks {
     #[serde(rename = "self")]
     own: Affordance,
+    /// What enforcing policy would refuse: offered with `enableEnforcement`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    enforcement_impact: Option<Affordance>,
+    /// Making the repository enforce policy: offered to who may set its policy, until it does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    enable_enforcement: Option<Affordance>,
 }
 
 /// One repository in the list.
@@ -191,6 +201,23 @@ fn links(repository: &Repository) -> RepositoryLinks {
             method: "GET",
             href: format!("{REPOSITORIES}/{}", repository.name()),
         },
+        enforcement_impact: None,
+        enable_enforcement: None,
+    }
+}
+
+fn enforcement_links(repository: &Repository) -> RepositoryLinks {
+    let href = format!("{REPOSITORY_ENFORCEMENT_ROOT}/{}", repository.name());
+    RepositoryLinks {
+        enforcement_impact: Some(Affordance {
+            method: "GET",
+            href: href.clone(),
+        }),
+        enable_enforcement: Some(Affordance {
+            method: "PUT",
+            href,
+        }),
+        ..links(repository)
     }
 }
 
@@ -211,7 +238,11 @@ impl From<RepositorySettings> for RepositoryView {
         let repository = settings.repository;
         let rules = repository.rules();
         Self {
-            links: links(&repository),
+            links: if settings.can_enable_enforcement {
+                enforcement_links(&repository)
+            } else {
+                links(&repository)
+            },
             name: repository.name().to_string(),
             kind: kind_text(repository.kind()),
             ecosystem: ecosystem_text(repository.ecosystem()),
@@ -245,7 +276,7 @@ pub struct Problem {
     pub status: u16,
 }
 
-fn problem(status: StatusCode, kind: &'static str, detail: &'static str) -> Response {
+pub(super) fn problem(status: StatusCode, kind: &'static str, detail: &'static str) -> Response {
     let body = Problem {
         kind: kind.to_owned(),
         detail,
@@ -276,7 +307,7 @@ fn filter_invalid() -> Response {
 }
 
 /// One answer for a repository never declared and one the caller may not read.
-fn unknown() -> Response {
+pub(super) fn unknown() -> Response {
     problem(
         StatusCode::NOT_FOUND,
         "urn:vauban:problem:repository-unknown",
@@ -284,7 +315,7 @@ fn unknown() -> Response {
     )
 }
 
-fn unavailable() -> Response {
+pub(super) fn unavailable() -> Response {
     problem(
         StatusCode::SERVICE_UNAVAILABLE,
         "urn:vauban:problem:repositories-unavailable",
@@ -293,7 +324,7 @@ fn unavailable() -> Response {
 }
 
 /// Why a request names no principal.
-enum Unidentified {
+pub(super) enum Unidentified {
     NoSession,
     Unavailable,
 }
@@ -308,7 +339,10 @@ impl IntoResponse for Unidentified {
 }
 
 /// Who the session names.
-async fn caller(sessions: &impl Sessions, headers: &HeaderMap) -> Result<Caller, Unidentified> {
+pub(super) async fn caller(
+    sessions: &impl Sessions,
+    headers: &HeaderMap,
+) -> Result<Caller, Unidentified> {
     let Some(cookies) = headers
         .get(header::COOKIE)
         .and_then(|value| value.to_str().ok())
@@ -338,14 +372,15 @@ async fn caller(sessions: &impl Sessions, headers: &HeaderMap) -> Result<Caller,
         (status = 503, description = "Repositories cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn list<R, A, U, S>(
-    State(api): Shared<R, A, U, S>,
+pub async fn list<R, A, P, U, S>(
+    State(api): Shared<R, A, P, U, S>,
     Query(query): Query<ListQuery>,
     headers: HeaderMap,
 ) -> Response
 where
     R: Repositories,
     A: RepositoryReading,
+    P: PolicySetting,
     U: RepositoryUsage,
     S: Sessions,
 {
@@ -384,14 +419,15 @@ where
         (status = 503, description = "Repositories cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<R, A, U, S>(
-    State(api): Shared<R, A, U, S>,
+pub async fn read<R, A, P, U, S>(
+    State(api): Shared<R, A, P, U, S>,
     Path(name): Path<String>,
     headers: HeaderMap,
 ) -> Response
 where
     R: Repositories,
     A: RepositoryReading,
+    P: PolicySetting,
     U: RepositoryUsage,
     S: Sessions,
 {
@@ -402,7 +438,16 @@ where
     let Ok(name) = name.parse::<RepositoryName>() else {
         return unknown();
     };
-    match readable_repository(&api.repositories, &api.reading, &api.usage, &caller, &name).await {
+    match readable_repository(
+        &api.repositories,
+        &api.reading,
+        &api.usage,
+        &api.setting,
+        &caller,
+        &name,
+    )
+    .await
+    {
         Ok(Some(settings)) => Json(RepositoryView::from(settings)).into_response(),
         Ok(None) => unknown(),
         Err(error) => {
@@ -412,16 +457,17 @@ where
     }
 }
 
-pub fn repositories_router<R, A, U, S>(api: RepositoriesApi<R, A, U, S>) -> Router
+pub fn repositories_router<R, A, P, U, S>(api: RepositoriesApi<R, A, P, U, S>) -> Router
 where
     R: Repositories + 'static,
     A: RepositoryReading + 'static,
+    P: PolicySetting + 'static,
     U: RepositoryUsage + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(REPOSITORIES, get(list::<R, A, U, S>))
-        .route(REPOSITORY, get(read::<R, A, U, S>))
+        .route(REPOSITORIES, get(list::<R, A, P, U, S>))
+        .route(REPOSITORY, get(read::<R, A, P, U, S>))
         .with_state(Arc::new(api))
 }
 

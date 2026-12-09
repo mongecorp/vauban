@@ -1,8 +1,9 @@
-//! Which repositories a caller may read, as the authorisation port decides it.
+//! Which repositories a caller may read, and whose policy they may set, as the authorisation
+//! port decides it.
 
 use vauban_identity_contract::{Action, Authorisation, Caller, Outcome, Reach, Resource};
 
-use crate::application::port::{ReadingError, RepositoryReading};
+use crate::application::port::{PolicySetting, ReadingError, RepositoryReading};
 use crate::domain::RepositoryId;
 
 pub struct AuthorisedReading<Z> {
@@ -12,6 +13,27 @@ pub struct AuthorisedReading<Z> {
 impl<Z> AuthorisedReading<Z> {
     pub fn new(authorisation: Z) -> Self {
         Self { authorisation }
+    }
+}
+
+impl<Z: Authorisation> AuthorisedReading<Z> {
+    /// Decided on the repository's authority, within what the caller's credential reaches.
+    async fn may(
+        &self,
+        caller: &Caller,
+        action: Action,
+        authority: RepositoryId,
+    ) -> Result<bool, ReadingError> {
+        let resource = Resource::repository(authority.as_uuid());
+        if !caller.reaches(action, resource) {
+            return Ok(false);
+        }
+        let decision = self
+            .authorisation
+            .check(caller.principal(), action, resource)
+            .await
+            .map_err(|error| ReadingError(Box::new(error)))?;
+        Ok(decision.outcome() == Outcome::Permitted)
     }
 }
 
@@ -30,21 +52,21 @@ impl<Z: Authorisation + Reach> RepositoryReading for AuthorisedReading<Z> {
             .collect())
     }
 
-    /// Decided on the repository's authority, within what the caller's credential reaches.
     async fn may_read(
         &self,
         caller: &Caller,
         authority: RepositoryId,
     ) -> Result<bool, ReadingError> {
-        let resource = Resource::repository(authority.as_uuid());
-        if !caller.reaches(Action::Read, resource) {
-            return Ok(false);
-        }
-        let decision = self
-            .authorisation
-            .check(caller.principal(), Action::Read, resource)
-            .await
-            .map_err(|error| ReadingError(Box::new(error)))?;
-        Ok(decision.outcome() == Outcome::Permitted)
+        self.may(caller, Action::Read, authority).await
+    }
+}
+
+impl<Z: Authorisation + Reach> PolicySetting for AuthorisedReading<Z> {
+    async fn may_set_policy(
+        &self,
+        caller: &Caller,
+        authority: RepositoryId,
+    ) -> Result<bool, ReadingError> {
+        self.may(caller, Action::SetPolicy, authority).await
     }
 }
