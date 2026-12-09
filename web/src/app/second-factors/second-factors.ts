@@ -2,10 +2,11 @@ import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@ang
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleCheck } from '@ng-icons/lucide';
+import { FreshProof } from '@core/fresh-proof/fresh-proof';
+import { FreshProofDialog } from '@shared/fresh-proof-dialog';
 import { RecoveryCodes } from '@shared/recovery-codes';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { FactorRow } from './components/factor-row';
-import { FreshProofDialog } from './components/fresh-proof-dialog';
 import { PasskeyEnrolment } from './components/passkey-enrolment';
 import { Refusal } from '@shared/refusal';
 import { TotpEnrolment } from './components/totp-enrolment';
@@ -27,7 +28,7 @@ type Problem = components['schemas']['Problem'];
     Refusal,
     TotpEnrolment,
   ],
-  providers: [OwnFactors, provideIcons({ lucideCircleCheck })],
+  providers: [FreshProof, OwnFactors, provideIcons({ lucideCircleCheck })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="flex max-w-3xl flex-col gap-8 p-6">
@@ -105,7 +106,13 @@ type Problem = components['schemas']['Problem'];
           }
         </section>
       }
-      <vb-fresh-proof-dialog />
+      <vb-fresh-proof-dialog
+        [asked]="own.proof.asked()"
+        [refusal]="own.proof.refusal()"
+        (code)="own.proof.proveWithCode($event)"
+        (passkey)="own.proof.proveWithPasskey()"
+        (cancelled)="own.proof.cancel()"
+      />
     </section>
   `,
 })
