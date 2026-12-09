@@ -3,7 +3,7 @@
 # environment's settings at claude.ai/code. It runs as root before each new session.
 set -euo pipefail
 
-RUST_TOOLCHAIN=1.98.0 # rust-toolchain.toml
+RUST_TOOLCHAIN=1.100.0 # rust-toolchain.toml
 PNPM=11.24.0          # web/package.json
 SQLX_CLI=0.9.0        # .github/workflows/ci.yml
 OASDIFF=1.29.1        # .github/workflows/ci.yml
