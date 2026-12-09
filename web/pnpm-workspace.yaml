@@ -5,3 +5,6 @@ allowBuilds:
   lmdb: true
   msgpackr-extract: true
   nx: true
+
+overrides:
+  fast-uri: ^3.1.9
