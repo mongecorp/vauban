@@ -67,6 +67,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `secret-check-test` | what `secret-check` refuses and passes, against throwaway repositories. Run by `ci` |
 | `shell-check` | every shell script and git hook through shellcheck, warnings included. Run by `ci` |
 | `workflow-check` | every workflow through actionlint (what breaks it) and zizmor (what makes it unsafe). Run by `ci` |
+| `hooks-test` | the pre-commit hook refuses a commit when gitleaks is missing, passes a clean one, and `VAUBAN_SKIP_HOOKS` still bypasses it. Run by `ci` |
 | `pg-floor` | the oldest PostgreSQL major supported; CI runs the gates against it |
 
 `web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm e2e` — see [web/README.md](./web/README.md).
