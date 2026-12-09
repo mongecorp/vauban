@@ -75,8 +75,13 @@ export const routes: Routes = [
           {
             path: '',
             title: 'Settings',
-            loadComponent: unbuilt,
-            data: { heading: 'Settings' },
+            loadComponent: () => import('./settings/settings').then((m) => m.Settings),
+          },
+          {
+            path: 'feeds',
+            title: 'Feeds',
+            loadComponent: () => import('./feeds/feeds').then((m) => m.Feeds),
+            data: { trail: 'Feeds' },
           },
           {
             path: 'principals',

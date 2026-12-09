@@ -1,0 +1,54 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { ApiHome } from '@core/api-home/api-home';
+import { Settings } from './settings';
+
+const GET = (href: string) => ({ method: 'GET', href });
+
+describe('Settings', () => {
+  async function opened(affordances: object) {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+    const server = TestBed.inject(HttpTestingController);
+    const loading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({ affordances });
+    await loading;
+    const fixture = TestBed.createComponent(Settings);
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  function areas(element: HTMLElement) {
+    return Array.from(element.querySelectorAll('a')).map((link) => [
+      link.textContent?.trim(),
+      link.getAttribute('href'),
+    ]);
+  }
+
+  it('leads to each area the home offers', async () => {
+    const element = await opened({
+      advisoryFeeds: GET('/api/advisory-feeds'),
+      principals: GET('/api/principals'),
+    });
+
+    expect(areas(element)).toEqual([
+      ['Principals', '/supply/settings/principals'],
+      ['Feeds', '/supply/settings/feeds'],
+    ]);
+  });
+
+  it('leads to an area through any of the links it reads', async () => {
+    const element = await opened({ outboundDestinations: GET('/api/outbound-destinations') });
+
+    expect(areas(element)).toEqual([['Feeds', '/supply/settings/feeds']]);
+  });
+
+  it('says so when the home offers nothing to set', async () => {
+    const element = await opened({});
+
+    expect(element.textContent).toContain('This install offers nothing to set here.');
+  });
+});

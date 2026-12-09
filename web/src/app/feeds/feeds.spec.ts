@@ -1,0 +1,133 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ApiHome } from '@core/api-home/api-home';
+import { Feeds } from './feeds';
+
+const ADVISORY_FEEDS = { method: 'GET', href: '/api/advisory-feeds' };
+const OUTBOUND = { method: 'GET', href: '/api/outbound-destinations' };
+
+const SYNCED = {
+  advisorySet: { version: 7, committedAt: '2026-12-07T12:00:00Z' },
+  feeds: [
+    { name: 'Debian', lastRefreshedAt: '2026-12-07T11:30:00Z' },
+    { name: 'npm', lastRefreshedAt: '2026-12-07T11:45:00Z' },
+  ],
+};
+
+const CONNECTING = {
+  settings: [
+    { setting: 'DATABASE_URL', destinations: ['db.internal:5432'] },
+    { setting: 'VAUBAN_S3_ENDPOINT', destinations: [] },
+  ],
+};
+
+const FORBIDDEN = { status: 403, statusText: 'Forbidden' };
+
+describe('Feeds', () => {
+  let server: HttpTestingController;
+
+  async function served(affordances: object) {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    server = TestBed.inject(HttpTestingController);
+    const loading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({ affordances });
+    await loading;
+  }
+
+  afterEach(() => server.verify());
+
+  async function settled(fixture: ComponentFixture<Feeds>) {
+    await new Promise((answered) => setTimeout(answered));
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  async function opened(feeds: object = SYNCED, outbound: object = CONNECTING) {
+    const fixture = TestBed.createComponent(Feeds);
+    fixture.detectChanges();
+    server.expectOne(ADVISORY_FEEDS.href).flush(feeds);
+    server.expectOne(OUTBOUND.href).flush(outbound);
+    await settled(fixture);
+    return fixture;
+  }
+
+  function rows(fixture: ComponentFixture<Feeds>, table: string) {
+    const element = fixture.nativeElement as HTMLElement;
+    return Array.from(element.querySelectorAll(`table[aria-label="${table}"] tbody tr`)).map(
+      (row) => Array.from(row.querySelectorAll('td, th'), (cell) => cell.textContent?.trim()),
+    );
+  }
+
+  function text(fixture: ComponentFixture<Feeds>) {
+    return ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+  }
+
+  it('names each feed with when it last refreshed, in UTC', async () => {
+    await served({ advisoryFeeds: ADVISORY_FEEDS, outboundDestinations: OUTBOUND });
+
+    const fixture = await opened();
+
+    expect(rows(fixture, 'Advisory feeds')).toEqual([
+      ['Debian', '2026-12-07 11:30 UTC'],
+      ['npm', '2026-12-07 11:45 UTC'],
+    ]);
+  });
+
+  it('names the advisory set verdicts stand on', async () => {
+    await served({ advisoryFeeds: ADVISORY_FEEDS, outboundDestinations: OUTBOUND });
+
+    const fixture = await opened();
+
+    expect(text(fixture)).toContain('Advisory set 7, committed 2026-12-07 12:00 UTC');
+  });
+
+  it('says no feed has synced yet before the first sync', async () => {
+    await served({ advisoryFeeds: ADVISORY_FEEDS, outboundDestinations: OUTBOUND });
+
+    const fixture = await opened({ advisorySet: { version: 0 }, feeds: [] });
+
+    expect(text(fixture)).toContain('No feed has synced yet.');
+  });
+
+  it('names every outbound setting and where it leads, or that it is not set', async () => {
+    await served({ advisoryFeeds: ADVISORY_FEEDS, outboundDestinations: OUTBOUND });
+
+    const fixture = await opened();
+
+    expect(rows(fixture, 'Outbound destinations')).toEqual([
+      ['DATABASE_URL', 'db.internal:5432'],
+      ['VAUBAN_S3_ENDPOINT', 'Not set'],
+    ]);
+  });
+
+  it('shows the server refusing a read, in place', async () => {
+    await served({ advisoryFeeds: ADVISORY_FEEDS, outboundDestinations: OUTBOUND });
+    const fixture = TestBed.createComponent(Feeds);
+    fixture.detectChanges();
+    server.expectOne(ADVISORY_FEEDS.href).flush(
+      {
+        type: 'urn:vauban:problem:not-install-administrator',
+        detail: 'Only an install administrator may do this.',
+        status: 403,
+      },
+      FORBIDDEN,
+    );
+    server.expectOne(OUTBOUND.href).flush(CONNECTING);
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('Only an install administrator may do this.');
+  });
+
+  it('says this install offers neither when the home leads to none', async () => {
+    await served({});
+
+    const fixture = TestBed.createComponent(Feeds);
+    fixture.detectChanges();
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('This install offers no feeds or destinations to read.');
+  });
+});
