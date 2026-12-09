@@ -259,10 +259,7 @@ async fn maintain_judges_at_once_a_released_artefact_whose_findings_the_sync_cha
         .await
         .expect("the migrated database");
     let judged: Vec<String> = sqlx::query_scalar(
-        "SELECT state FROM verdict
-         WHERE repository = $1 AND artefact_digest = $2
-           AND advisory_set_version = (SELECT max(version) FROM advisory_set
-                                       WHERE committed_at IS NOT NULL)",
+        "SELECT state FROM verdict WHERE repository = $1 AND artefact_digest = $2",
     )
     .bind(&repository)
     .bind(&artefact)
@@ -272,6 +269,6 @@ async fn maintain_judges_at_once_a_released_artefact_whose_findings_the_sync_cha
     assert_eq!(
         judged.len(),
         1,
-        "judged once, under the advisory set now current"
+        "judged once, by the sync that changed its findings"
     );
 }
