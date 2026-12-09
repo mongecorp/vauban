@@ -1,0 +1,381 @@
+//! `/api/overview`: how the platform is working today. The health strip to everyone signed
+//! in, and what changed to an install administrator; assembled here from what the composition
+//! root reads in each context's contract, as the frame is.
+
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use serde::Serialize;
+use utoipa::ToSchema;
+use vauban_identity_contract::Sessions;
+
+use crate::outbound_destinations::{InstallAdministration, Problem, caller, problem};
+
+pub const OVERVIEW: &str = "/api/overview";
+
+/// How far back the overview's changes reach: since yesterday.
+pub const CHANGES_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The advisory feed age the chart alerts on (`VaubanAdvisoryFeedStale`).
+const FEED_AGE_THRESHOLD: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The outbox age the chart alerts on.
+const OUTBOX_AGE_THRESHOLD: Duration = Duration::from_secs(15 * 60);
+
+/// The correctness signals as the contexts read them.
+#[derive(Debug, Clone, Copy)]
+pub struct PlatformHealth {
+    /// Since the least recently refreshed feed last synced; none before the first sync.
+    pub feed_age: Option<Duration>,
+    /// How long the event waiting longest for any subscriber has waited.
+    pub outbox_age: Duration,
+}
+
+/// What changed within the window, and what needs attention soon.
+#[derive(Debug, Clone, Copy)]
+pub struct PlatformChanges {
+    pub ingested: u64,
+    pub composition_undetermined: u64,
+    pub waivers_expiring: u64,
+}
+
+/// What the overview reads from the contexts.
+pub trait OverviewState: Send + Sync {
+    fn health(
+        &self,
+    ) -> impl Future<Output = Result<PlatformHealth, OverviewStateUnavailable>> + Send;
+
+    fn changes_within(
+        &self,
+        window: Duration,
+    ) -> impl Future<Output = Result<PlatformChanges, OverviewStateUnavailable>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("what the overview shows cannot be read: {0}")]
+pub struct OverviewStateUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// A correctness signal against the threshold it is alerted at.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OverviewSignal {
+    /// Null where there is nothing to measure yet, such as a feed that never synced.
+    #[schema(example = 840)]
+    pub age_seconds: Option<u64>,
+    #[schema(example = 86400)]
+    pub threshold_seconds: u64,
+    pub is_breaching: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OverviewHealth {
+    pub feed: OverviewSignal,
+    pub outbox: OverviewSignal,
+}
+
+/// What changed since yesterday, and the waivers lapsing within their notice.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OverviewChanges {
+    pub ingested: u64,
+    pub composition_undetermined: u64,
+    pub waivers_expiring: u64,
+}
+
+/// How the platform is working today: the health strip, and what changed to an install
+/// administrator.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OverviewView {
+    pub health: OverviewHealth,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub since_yesterday: Option<OverviewChanges>,
+}
+
+pub(crate) struct OverviewApi<O, S, A> {
+    state: O,
+    sessions: S,
+    administration: A,
+}
+
+/// How the platform is working today, for the caller.
+#[utoipa::path(
+    get,
+    path = OVERVIEW,
+    operation_id = "read_overview",
+    tag = "operations",
+    responses(
+        (status = 200, description = "How the platform is working today", body = OverviewView),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The overview cannot be read for now", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub(crate) async fn read<O: OverviewState, S: Sessions, A: InstallAdministration>(
+    State(api): State<Arc<OverviewApi<O, S, A>>>,
+    headers: HeaderMap,
+) -> Response {
+    let caller = match caller(&api.sessions, &headers).await {
+        Ok(Some(caller)) => caller,
+        Ok(None) => {
+            return problem(
+                StatusCode::UNAUTHORIZED,
+                "urn:vauban:problem:session-required",
+                "Sign in to see how the platform is working.",
+            );
+        }
+        Err(()) => return unavailable(),
+    };
+    let Ok(health) = api.state.health().await else {
+        return unavailable();
+    };
+    let since_yesterday = match api.administration.is_administering(&caller).await {
+        Ok(false) => None,
+        Ok(true) => match api.state.changes_within(CHANGES_WINDOW).await {
+            Ok(changes) => Some(OverviewChanges::from(changes)),
+            Err(_) => return unavailable(),
+        },
+        Err(_) => return unavailable(),
+    };
+    Json(OverviewView {
+        health: OverviewHealth::from(health),
+        since_yesterday,
+    })
+    .into_response()
+}
+
+impl From<PlatformHealth> for OverviewHealth {
+    fn from(health: PlatformHealth) -> Self {
+        Self {
+            feed: OverviewSignal::against(health.feed_age, FEED_AGE_THRESHOLD),
+            outbox: OverviewSignal::against(Some(health.outbox_age), OUTBOX_AGE_THRESHOLD),
+        }
+    }
+}
+
+impl OverviewSignal {
+    /// An age against its threshold: breaching past it, and where there is no age to measure.
+    fn against(age: Option<Duration>, threshold: Duration) -> Self {
+        Self {
+            age_seconds: age.map(|age| age.as_secs()),
+            threshold_seconds: threshold.as_secs(),
+            is_breaching: age.is_none_or(|age| age > threshold),
+        }
+    }
+}
+
+impl From<PlatformChanges> for OverviewChanges {
+    fn from(changes: PlatformChanges) -> Self {
+        Self {
+            ingested: changes.ingested,
+            composition_undetermined: changes.composition_undetermined,
+            waivers_expiring: changes.waivers_expiring,
+        }
+    }
+}
+
+fn unavailable() -> Response {
+    problem(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "urn:vauban:problem:overview-unavailable",
+        "How the platform is working cannot be read for now.",
+    )
+}
+
+/// The route the overview is read by, answering what the composition root was given.
+pub fn overview_router<O, S, A>(state: O, sessions: S, administration: A) -> Router
+where
+    O: OverviewState + 'static,
+    S: Sessions + 'static,
+    A: InstallAdministration + 'static,
+{
+    Router::new()
+        .route(OVERVIEW, get(read::<O, S, A>))
+        .with_state(Arc::new(OverviewApi {
+            state,
+            sessions,
+            administration,
+        }))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Request, StatusCode};
+    use serde_json::{Value, json};
+    use tower::ServiceExt;
+    use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+
+    use super::*;
+    use crate::outbound_destinations::AdministrationUndecidable;
+
+    const SESSION: &str = "vauban_session=a-live-session";
+
+    struct Session;
+
+    impl Sessions for Session {
+        async fn caller(&self, cookie_header: &str) -> Result<Option<Caller>, IdentityError> {
+            Ok((cookie_header == SESSION)
+                .then(|| Caller::unscoped(PrincipalId::from_uuid(uuid::Uuid::from_u128(7)))))
+        }
+    }
+
+    struct Administering(bool);
+
+    impl InstallAdministration for Administering {
+        async fn is_administering(&self, _: &Caller) -> Result<bool, AdministrationUndecidable> {
+            Ok(self.0)
+        }
+    }
+
+    struct Install(Option<PlatformHealth>);
+
+    impl OverviewState for Install {
+        async fn health(&self) -> Result<PlatformHealth, OverviewStateUnavailable> {
+            self.0
+                .ok_or_else(|| OverviewStateUnavailable("the database is down".into()))
+        }
+
+        async fn changes_within(
+            &self,
+            window: Duration,
+        ) -> Result<PlatformChanges, OverviewStateUnavailable> {
+            assert_eq!(window, CHANGES_WINDOW);
+            Ok(PlatformChanges {
+                ingested: 847,
+                composition_undetermined: 31,
+                waivers_expiring: 2,
+            })
+        }
+    }
+
+    const HEALTHY: PlatformHealth = PlatformHealth {
+        feed_age: Some(Duration::from_secs(840)),
+        outbox_age: Duration::from_secs(3),
+    };
+
+    async fn get(
+        state: Install,
+        is_administering: bool,
+        cookie: Option<&str>,
+    ) -> (StatusCode, Value) {
+        let app = overview_router(state, Session, Administering(is_administering));
+        let mut request = Request::get(OVERVIEW);
+        if let Some(cookie) = cookie {
+            request = request.header("cookie", cookie);
+        }
+        let response = app
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    #[tokio::test]
+    async fn shows_an_install_administrator_the_health_strip_and_what_changed_since_yesterday() {
+        let (status, body) = get(Install(Some(HEALTHY)), true, Some(SESSION)).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body,
+            json!({
+                "health": {
+                    "feed": { "ageSeconds": 840, "thresholdSeconds": 86400, "isBreaching": false },
+                    "outbox": { "ageSeconds": 3, "thresholdSeconds": 900, "isBreaching": false },
+                },
+                "sinceYesterday": {
+                    "ingested": 847,
+                    "compositionUndetermined": 31,
+                    "waiversExpiring": 2,
+                },
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn shows_anyone_else_only_the_health_strip() {
+        let (status, body) = get(Install(Some(HEALTHY)), false, Some(SESSION)).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body.get("sinceYesterday"), None);
+        assert_eq!(body["health"]["feed"]["ageSeconds"], 840);
+    }
+
+    #[tokio::test]
+    async fn marks_a_feed_older_than_its_threshold_as_breaching() {
+        let stale = PlatformHealth {
+            feed_age: Some(FEED_AGE_THRESHOLD + Duration::from_secs(1)),
+            ..HEALTHY
+        };
+
+        let (_, body) = get(Install(Some(stale)), false, Some(SESSION)).await;
+
+        assert_eq!(body["health"]["feed"]["isBreaching"], true);
+    }
+
+    #[tokio::test]
+    async fn marks_a_feed_exactly_at_its_threshold_as_not_breaching() {
+        let at_threshold = PlatformHealth {
+            feed_age: Some(FEED_AGE_THRESHOLD),
+            ..HEALTHY
+        };
+
+        let (_, body) = get(Install(Some(at_threshold)), false, Some(SESSION)).await;
+
+        assert_eq!(body["health"]["feed"]["isBreaching"], false);
+    }
+
+    #[tokio::test]
+    async fn marks_a_feed_that_never_synced_as_breaching() {
+        let never_synced = PlatformHealth {
+            feed_age: None,
+            ..HEALTHY
+        };
+
+        let (_, body) = get(Install(Some(never_synced)), false, Some(SESSION)).await;
+
+        assert_eq!(
+            body["health"]["feed"],
+            json!({ "ageSeconds": null, "thresholdSeconds": 86400, "isBreaching": true })
+        );
+    }
+
+    #[tokio::test]
+    async fn marks_an_outbox_older_than_its_threshold_as_breaching() {
+        let lagging = PlatformHealth {
+            outbox_age: OUTBOX_AGE_THRESHOLD + Duration::from_secs(1),
+            ..HEALTHY
+        };
+
+        let (_, body) = get(Install(Some(lagging)), false, Some(SESSION)).await;
+
+        assert_eq!(body["health"]["outbox"]["isBreaching"], true);
+    }
+
+    #[tokio::test]
+    async fn refuses_a_request_without_a_session() {
+        let (status, body) = get(Install(Some(HEALTHY)), true, None).await;
+
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(body["type"], "urn:vauban:problem:session-required");
+    }
+
+    #[tokio::test]
+    async fn says_the_overview_is_unavailable_when_the_health_cannot_be_read() {
+        let (status, body) = get(Install(None), true, Some(SESSION)).await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body["type"], "urn:vauban:problem:overview-unavailable");
+    }
+}

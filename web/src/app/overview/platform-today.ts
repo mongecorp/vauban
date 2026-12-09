@@ -1,0 +1,88 @@
+import { computed, inject, Injectable, signal } from '@angular/core';
+import { components } from '@contract';
+import { ApiHome } from '@core/api-home/api-home';
+import { firstValueFrom } from 'rxjs';
+import { FrameState } from '../shell/frame-state';
+import { OverviewService } from './overview.service';
+
+type OverviewView = components['schemas']['OverviewView'];
+type OverviewSignal = components['schemas']['OverviewSignal'];
+
+/** A health signal as a sentence, and whether it is past its threshold. */
+export interface HealthSignal {
+  readonly sentence: string;
+  readonly isBreaching: boolean;
+}
+
+const MINUTE = 60;
+const HOUR = 60 * MINUTE;
+const TWO_DAYS = 48 * HOUR;
+
+/** An age in the largest unit that keeps it readable: seconds, minutes, hours, then days. */
+export function spoken(seconds: number): string {
+  if (seconds < MINUTE) {
+    return `${seconds} s`;
+  }
+  if (seconds < HOUR) {
+    return `${Math.floor(seconds / MINUTE)} min`;
+  }
+  if (seconds < TWO_DAYS) {
+    return `${Math.floor(seconds / HOUR)} h`;
+  }
+  return `${Math.floor(seconds / (24 * HOUR))} d`;
+}
+
+function sentence(signal: OverviewSignal, name: string, measured: (age: string) => string) {
+  if (signal.ageSeconds === null || signal.ageSeconds === undefined) {
+    return `No advisory ${name.toLowerCase()} has synced yet`;
+  }
+  const said = `${name} ${measured(spoken(signal.ageSeconds))}`;
+  return signal.isBreaching
+    ? `${said}, past its ${spoken(signal.thresholdSeconds)} threshold`
+    : said;
+}
+
+/** How the platform is working today: the health strip and what changed. */
+@Injectable()
+export class PlatformToday {
+  private readonly server = inject(OverviewService);
+  private readonly home = inject(ApiHome);
+  private readonly frame = inject(FrameState);
+  private readonly read = signal<OverviewView | undefined>(undefined);
+
+  readonly isUnreadable = signal(false);
+
+  readonly changes = computed(() => this.read()?.sinceYesterday);
+
+  readonly isFreshInstall = computed(() => !!this.frame.view()?.gettingStarted);
+
+  readonly signals = computed<readonly HealthSignal[]>(() => {
+    const health = this.read()?.health;
+    if (!health) {
+      return [];
+    }
+    const signals = [
+      {
+        sentence: sentence(health.feed, 'Feed', (age) => `${age} old`),
+        isBreaching: health.feed.isBreaching,
+      },
+      {
+        sentence: sentence(health.outbox, 'Outbox', (age) => `${age} behind`),
+        isBreaching: health.outbox.isBreaching,
+      },
+    ];
+    return [...signals.filter((s) => s.isBreaching), ...signals.filter((s) => !s.isBreaching)];
+  });
+
+  async load(): Promise<void> {
+    const offered = this.home.affordances().overview;
+    if (!offered) {
+      return;
+    }
+    try {
+      this.read.set(await firstValueFrom(this.server.read(offered)));
+    } catch {
+      this.isUnreadable.set(true);
+    }
+  }
+}
