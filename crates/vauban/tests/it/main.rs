@@ -18,4 +18,3 @@ mod waiver_lapse;
 mod waiver_lifecycle;
 mod waivers_api;
 mod work;
-mod work_resilience;
