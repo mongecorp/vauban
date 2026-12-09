@@ -12,8 +12,11 @@ use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::{Caller, Sessions};
 
+use super::waivers::{ScopeView, WAIVERS};
 use crate::application::port::{DenialAccess, Denials, VerdictCache, VerdictKeys};
-use crate::application::{CurrentOutcome, CurrentVerdict, ReadDenial, Standing, read_denial};
+use crate::application::{
+    CurrentOutcome, CurrentVerdict, ReadDenial, Standing, WaivableFinding, read_denial,
+};
 use crate::domain::DenialRef;
 
 pub const DENIAL: &str = "/api/denials/{reference}";
@@ -54,6 +57,45 @@ pub struct Affordance {
 pub struct DenialLinks {
     #[serde(rename = "self")]
     own: Affordance,
+    /// Granting a waiver of the finding, offered only to whoever may waive in its repository.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    waive: Option<WaiveAffordance>,
+}
+
+/// `POST` a waiver, prefilled with the finding the refusal names; the caller adds why and until when.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WaiveAffordance {
+    #[schema(example = "POST")]
+    method: &'static str,
+    #[schema(example = "/api/waivers")]
+    href: &'static str,
+    prefill: WaiverPrefill,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WaiverPrefill {
+    #[schema(example = "CVE-2026-1234")]
+    advisory: String,
+    scope: ScopeView,
+    #[schema(example = "team-a/api")]
+    repository: String,
+}
+
+impl From<WaivableFinding> for WaiveAffordance {
+    fn from(finding: WaivableFinding) -> Self {
+        Self {
+            method: "POST",
+            href: WAIVERS,
+            prefill: WaiverPrefill {
+                advisory: finding.advisory,
+                scope: ScopeView::Finding {
+                    artefact: finding.artefact,
+                    component: finding.component,
+                },
+                repository: finding.repository,
+            },
+        }
+    }
 }
 
 /// Why something may not pass: the rule that fired, the finding behind it, who set the rule and
@@ -163,7 +205,13 @@ fn link_to(reference: &DenialRef) -> Affordance {
 }
 
 impl From<ReadDenial> for DenialView {
-    fn from(ReadDenial { denial, standing }: ReadDenial) -> Self {
+    fn from(
+        ReadDenial {
+            denial,
+            standing,
+            waivable,
+        }: ReadDenial,
+    ) -> Self {
         let judged = denial.judged;
         Self {
             reference: denial.reference.as_str().to_owned(),
@@ -184,6 +232,7 @@ impl From<ReadDenial> for DenialView {
             standing: standing.map(DenialStandingView::from),
             links: DenialLinks {
                 own: link_to(&denial.reference),
+                waive: waivable.map(WaiveAffordance::from),
             },
         }
     }
@@ -234,6 +283,7 @@ fn unavailable() -> Response {
 #[utoipa::path(
     get,
     path = DENIAL,
+    operation_id = "read_denial",
     tag = "denials",
     params(("reference" = String, Path, description = "The denial's permanent reference, `dn_…`")),
     responses(

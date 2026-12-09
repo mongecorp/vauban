@@ -2,7 +2,9 @@ use sqlx::PgPool;
 use vauban_identity_contract::PrincipalId;
 
 use super::store_error;
-use crate::application::{HeldCredential, IdentityStoreError, Principals};
+use crate::application::{
+    HeldCredential, IdentityStoreError, ListedPrincipal, PrincipalDirectory, Principals,
+};
 use crate::domain::{PasswordHash, PrincipalName};
 
 #[derive(Clone)]
@@ -105,6 +107,38 @@ impl Principals for PostgresPrincipals {
             .map(|name| {
                 name.parse()
                     .map_err(|_| IdentityStoreError(format!("a stored name is invalid: {name}")))
+            })
+            .collect()
+    }
+}
+
+impl PrincipalDirectory for PostgresPrincipals {
+    async fn listed_after(
+        &self,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<ListedPrincipal>, IdentityStoreError> {
+        let rows = sqlx::query!(
+            r#"SELECT name, kind = 'service' AS "is_service_account!"
+             FROM principal
+             WHERE state = 'active' AND ($1::text IS NULL OR name COLLATE "C" > $1)
+             ORDER BY name COLLATE "C"
+             LIMIT $2"#,
+            after,
+            i64::try_from(limit).unwrap_or(i64::MAX)
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(store_error)?;
+        rows.into_iter()
+            .map(|row| {
+                let name = row.name.parse().map_err(|_| {
+                    IdentityStoreError(format!("a stored name is invalid: {}", row.name))
+                })?;
+                Ok(ListedPrincipal {
+                    name,
+                    is_service_account: row.is_service_account,
+                })
             })
             .collect()
     }
