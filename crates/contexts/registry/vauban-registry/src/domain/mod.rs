@@ -26,4 +26,4 @@ pub use retention::{HeldManifest, expired};
 pub use tag_move::TagMove;
 pub use tag_name::{InvalidTagName, TagName};
 pub use upstream::{InvalidUpstream, Upstream};
-pub use upstream_outcome::UpstreamOutcome;
+pub use upstream_outcome::{UpstreamOutcome, UpstreamStanding};

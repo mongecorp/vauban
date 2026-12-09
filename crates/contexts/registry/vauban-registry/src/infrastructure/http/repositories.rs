@@ -9,6 +9,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Caller, Sessions};
@@ -16,7 +17,9 @@ use vauban_identity_contract::{Caller, Sessions};
 use super::enforcement::REPOSITORY_ENFORCEMENT_ROOT;
 use crate::application::port::{PolicySetting, Repositories, RepositoryReading, RepositoryUsage};
 use crate::application::{RepositorySettings, readable_repositories, readable_repository};
-use crate::domain::{Repository, RepositoryFilter, RepositoryKind, RepositoryName};
+use crate::domain::{
+    Repository, RepositoryFilter, RepositoryKind, RepositoryName, UpstreamStanding,
+};
 
 pub const REPOSITORIES: &str = "/api/repositories";
 const REPOSITORY: &str = "/api/repositories/{*name}";
@@ -123,7 +126,36 @@ pub struct RepositoryView {
     upstream: Option<String>,
     /// A virtual repository's members, locals before remotes, as a pull resolves through them.
     resolution_order: Vec<String>,
+    /// A remote's upstream standing; absent for another kind.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    upstream_standing: Option<UpstreamStandingView>,
     links: RepositoryLinks,
+}
+
+/// Whether a remote's upstream answered when last asked: `unasked` before any pull through it,
+/// `reachable`, or `servingFromCache` once it failed, since `since`.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpstreamStandingView {
+    #[schema(example = "servingFromCache")]
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "2026-12-01T09:00:00Z")]
+    since: Option<String>,
+}
+
+impl From<UpstreamStanding> for UpstreamStandingView {
+    fn from(standing: UpstreamStanding) -> Self {
+        let (kind, since) = match standing {
+            UpstreamStanding::Unasked => ("unasked", None),
+            UpstreamStanding::Reachable { since } => ("reachable", Some(since)),
+            UpstreamStanding::ServingFromCache { since } => ("servingFromCache", Some(since)),
+        };
+        Self {
+            kind,
+            since: since.map(|at| at.format(&Rfc3339).expect("a recorded time is RFC 3339")),
+        }
+    }
 }
 
 /// The filters of the list, each left out to admit every repository.
@@ -262,6 +294,7 @@ impl From<RepositorySettings> for RepositoryView {
                 .iter()
                 .map(ToString::to_string)
                 .collect(),
+            upstream_standing: settings.upstream_standing.map(UpstreamStandingView::from),
         }
     }
 }
