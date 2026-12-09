@@ -65,6 +65,12 @@ export const routes: Routes = [
         data: { trail: 'Policies' },
       },
       {
+        path: 'denials/:reference',
+        title: 'Denial',
+        loadComponent: () => import('./denials/denial').then((m) => m.Denial),
+        data: { trail: 'Denial' },
+      },
+      {
         path: 'waivers',
         title: 'Waivers',
         loadComponent: () => import('./waivers/waivers').then((m) => m.Waivers),
