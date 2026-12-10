@@ -311,6 +311,57 @@
         }
       }
     },
+    "/api/artefacts/{digest}/findings": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "read_artefact_findings",
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "description": "The artefact's digest, `sha256:` and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The advisories that affect what the artefact is made of",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtefactFindingsView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No artefact the caller may read is known under this digest",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The findings cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/artefacts/{digest}/verdicts": {
       "get": {
         "tags": [
@@ -5100,6 +5151,20 @@
           }
         }
       },
+      "ArtefactFindingsView": {
+        "type": "object",
+        "required": [
+          "findings"
+        ],
+        "properties": {
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FindingView"
+            }
+          }
+        }
+      },
       "ArtefactLinks": {
         "type": "object",
         "description": "What may be read about the artefact; each other link is offered by the context that answers it.",
@@ -5840,6 +5905,50 @@
           "name": {
             "type": "string",
             "example": "Work laptop"
+          }
+        }
+      },
+      "FindingView": {
+        "type": "object",
+        "description": "An advisory that affects a component at one path of the artefact.",
+        "required": [
+          "advisory",
+          "feed",
+          "component",
+          "path"
+        ],
+        "properties": {
+          "advisory": {
+            "type": "string",
+            "example": "GHSA-7fh5-64p2-3v2j"
+          },
+          "component": {
+            "type": "string",
+            "example": "pkg:npm/rxjs@7.8.1"
+          },
+          "feed": {
+            "type": "string",
+            "example": "GHSA"
+          },
+          "fixedVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first version that fixes it; absent when none is published.",
+            "example": "7.8.2"
+          },
+          "path": {
+            "type": "string",
+            "example": "app/node_modules/rxjs/package.json"
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As the feed states it; absent when it states none.",
+            "example": "HIGH"
           }
         }
       },

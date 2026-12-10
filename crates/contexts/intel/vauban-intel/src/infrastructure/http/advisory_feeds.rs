@@ -11,7 +11,7 @@ use axum::{Json, Router};
 use serde::Serialize;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use utoipa::{OpenApi, ToSchema};
+use utoipa::ToSchema;
 use vauban_identity_contract::{Caller, Sessions};
 
 use crate::application::port::{AdvisorySets, FeedRefresh, FeedsAccess};
@@ -120,7 +120,10 @@ pub async fn read<A: AdvisorySets, F: FeedsAccess, S: Sessions>(
 }
 
 /// The caller a live session names; none without one, and an error when identity cannot say.
-async fn caller(sessions: &impl Sessions, headers: &HeaderMap) -> Result<Option<Caller>, ()> {
+pub(super) async fn caller(
+    sessions: &impl Sessions,
+    headers: &HeaderMap,
+) -> Result<Option<Caller>, ()> {
     let Some(cookies) = headers
         .get(header::COOKIE)
         .and_then(|value| value.to_str().ok())
@@ -160,7 +163,7 @@ fn unavailable() -> Response {
     )
 }
 
-fn problem(status: StatusCode, kind: &'static str, detail: &'static str) -> Response {
+pub(super) fn problem(status: StatusCode, kind: &'static str, detail: &'static str) -> Response {
     let body = Problem {
         kind: kind.to_owned(),
         detail,
@@ -184,16 +187,4 @@ where
     Router::new()
         .route(ADVISORY_FEEDS, get(read::<A, F, S>))
         .with_state(Arc::new(api))
-}
-
-#[derive(OpenApi)]
-#[openapi(
-    paths(read),
-    tags((name = "advisory-feeds", description = "The advisory feeds the install syncs."))
-)]
-struct AdvisoryFeedsDocument;
-
-/// Intel's routes as the API document describes them.
-pub fn openapi() -> utoipa::openapi::OpenApi {
-    AdvisoryFeedsDocument::openapi()
 }

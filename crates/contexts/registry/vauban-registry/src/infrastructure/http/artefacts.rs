@@ -28,6 +28,8 @@ pub struct ArtefactsApi<P, R, A, S> {
     placements: ReadablePlacements<P, R, A>,
     /// Where the composition root says an artefact's composition is answered.
     composition_of: fn(&str) -> String,
+    /// Where the composition root says an artefact's findings are answered.
+    findings_of: fn(&str) -> String,
     sessions: S,
 }
 
@@ -35,11 +37,13 @@ impl<P, R, A, S> ArtefactsApi<P, R, A, S> {
     pub fn new(
         placements: ReadablePlacements<P, R, A>,
         composition_of: fn(&str) -> String,
+        findings_of: fn(&str) -> String,
         sessions: S,
     ) -> Self {
         Self {
             placements,
             composition_of,
+            findings_of,
             sessions,
         }
     }
@@ -94,7 +98,12 @@ pub struct ArtefactView {
 }
 
 impl ArtefactView {
-    fn of(digest: &Digest, placements: Vec<Placement>, composition_of: fn(&str) -> String) -> Self {
+    fn of(
+        digest: &Digest,
+        placements: Vec<Placement>,
+        composition_of: fn(&str) -> String,
+        findings_of: fn(&str) -> String,
+    ) -> Self {
         Self {
             digest: digest.to_string(),
             media_type: placements
@@ -127,7 +136,10 @@ impl ArtefactView {
                     method: "GET",
                     href: composition_of(&digest.to_string()),
                 }),
-                findings: None,
+                findings: Some(Affordance {
+                    method: "GET",
+                    href: findings_of(&digest.to_string()),
+                }),
             },
         }
     }
@@ -184,9 +196,13 @@ where
     };
     match api.placements.readable(&caller, &digest).await {
         Ok(placements) if placements.is_empty() => unknown(),
-        Ok(placements) => {
-            Json(ArtefactView::of(&digest, placements, api.composition_of)).into_response()
-        }
+        Ok(placements) => Json(ArtefactView::of(
+            &digest,
+            placements,
+            api.composition_of,
+            api.findings_of,
+        ))
+        .into_response(),
         Err(error) => {
             tracing::error!(%error, "an artefact could not be read");
             unavailable()
