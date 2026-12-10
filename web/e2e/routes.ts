@@ -6,6 +6,7 @@ export const ROUTES = [
   '/supply',
   '/supply/start',
   '/supply/artefacts',
+  `/supply/artefacts/sha256:${'0'.repeat(64)}`,
   '/supply/affected',
   '/supply/findings',
   '/supply/policies',

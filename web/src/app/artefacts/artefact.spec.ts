@@ -1,0 +1,440 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ApiHome } from '@core/api-home/api-home';
+import { Artefact } from './artefact';
+
+const TEMPLATE = { method: 'GET', href: '/api/artefacts/{digest}' };
+const DIGEST = `sha256:${'4f2a9c0e'.repeat(8)}`;
+const READ = `/api/artefacts/${encodeURIComponent(DIGEST)}`;
+
+const OK = { status: 200, statusText: 'OK' };
+const NOT_FOUND = { status: 404, statusText: 'Not Found' };
+
+function placement(repository: string, overrides: object = {}) {
+  return {
+    repository,
+    tags: ['1.4.2'],
+    pushedAt: '2026-12-01T09:00:00Z',
+    isReleased: false,
+    links: {
+      promotionTargets: {
+        method: 'GET',
+        href: `/api/artefacts/${DIGEST}/promotion-targets?from=${repository}`,
+      },
+    },
+    ...overrides,
+  };
+}
+
+function artefact(overrides: object = {}) {
+  return {
+    digest: DIGEST,
+    mediaType: 'application/vnd.oci.image.manifest.v1+json',
+    placements: [placement('team/app'), placement('released/app', { isReleased: true, tags: [] })],
+    links: { self: { method: 'GET', href: READ } },
+    ...overrides,
+  };
+}
+
+describe('Artefact', () => {
+  let server: HttpTestingController;
+
+  beforeEach(async () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    server = TestBed.inject(HttpTestingController);
+    const loading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({ affordances: { artefact: TEMPLATE } });
+    await loading;
+  });
+
+  afterEach(() => server.verify());
+
+  async function settled(fixture: ComponentFixture<Artefact>) {
+    await new Promise((answered) => setTimeout(answered));
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  /** Opens the page; each placement's promotion targets are answered from `targets`, or none. */
+  async function opened(
+    answer: object = artefact(),
+    status = OK,
+    targets: Record<string, object[]> = {},
+  ) {
+    const fixture = TestBed.createComponent(Artefact);
+    fixture.componentRef.setInput('digest', DIGEST);
+    fixture.detectChanges();
+    server.expectOne({ method: 'GET', url: READ }).flush(answer, status);
+    await settled(fixture);
+    for (const held of (answer as { placements?: ReturnType<typeof placement>[] }).placements ??
+      []) {
+      server
+        .expectOne({ method: 'GET', url: held.links.promotionTargets.href })
+        .flush({ targets: targets[held.repository] ?? [] }, OK);
+    }
+    await settled(fixture);
+    return fixture;
+  }
+
+  function page(fixture: ComponentFixture<Artefact>): string {
+    return ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+  }
+
+  function placements(fixture: ComponentFixture<Artefact>): string[] {
+    return Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('[aria-label="Held in"] li'),
+    ).map((item) => item.textContent?.replace(/\s+/g, ' ').trim() ?? '');
+  }
+
+  it('reads the artefact at the address the home’s template gives for its digest', async () => {
+    const fixture = await opened();
+
+    expect(page(fixture)).toContain(DIGEST);
+    expect(page(fixture)).toContain('application/vnd.oci.image.manifest.v1+json');
+  });
+
+  it('names each repository you may read that holds it, with its tags and when it was pushed', async () => {
+    const fixture = await opened();
+
+    expect(placements(fixture)).toEqual([
+      expect.stringMatching(/team\/app.*1\.4\.2.*2026-12-01 09:00 UTC/),
+      expect.stringMatching(/released\/app.*2026-12-01 09:00 UTC/),
+    ]);
+  });
+
+  it('marks where it is held by an immutable repository as released', async () => {
+    const fixture = await opened();
+
+    expect(placements(fixture)[0]).not.toContain('Released');
+    expect(placements(fixture)[1]).toContain('Released');
+  });
+
+  it('says no artefact you may read is known by the digest when the server knows none', async () => {
+    const fixture = await opened(
+      {
+        type: 'about:blank',
+        detail: 'No artefact you may read is known by this digest.',
+        status: 404,
+      },
+      NOT_FOUND,
+    );
+
+    expect(page(fixture)).toContain('No artefact you may read is known by this digest.');
+  });
+
+  const VERDICTS = { method: 'GET', href: `${READ}/verdicts` };
+  const AS_OF = { advisorySet: 42, policyVersion: 3, waiverSet: 7 };
+
+  async function judged(verdicts: object[]) {
+    const fixture = await opened(
+      artefact({ links: { self: { method: 'GET', href: READ }, verdicts: VERDICTS } }),
+    );
+    server.expectOne({ method: 'GET', url: VERDICTS.href }).flush({ verdicts }, OK);
+    await settled(fixture);
+    return fixture;
+  }
+
+  function verdicts(fixture: ComponentFixture<Artefact>): string[] {
+    return Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('[aria-label="Verdicts"] li'),
+    ).map((item) => item.textContent?.replace(/\s+/g, ' ').trim() ?? '');
+  }
+
+  it('says the verdict a pull from each repository would meet, and against which inputs', async () => {
+    const fixture = await judged([{ repository: 'team/app', verdict: 'compliant', asOf: AS_OF }]);
+
+    expect(verdicts(fixture)).toEqual([
+      expect.stringMatching(
+        /team\/app.*Compliant.*advisory set 42, policy version 3, waiver set 7/,
+      ),
+    ]);
+  });
+
+  it('names the rule, advisory and component that make it non-compliant', async () => {
+    const fixture = await judged([
+      {
+        repository: 'released/app',
+        verdict: 'non-compliant',
+        asOf: AS_OF,
+        refusal: {
+          rule: 'no-critical',
+          advisory: 'CVE-2026-1234',
+          component: 'pkg:deb/debian/openssl@3.0.9-1',
+        },
+      },
+    ]);
+
+    expect(verdicts(fixture)[0]).toMatch(
+      /Non-compliant.*no-critical.*CVE-2026-1234.*pkg:deb\/debian\/openssl@3\.0\.9-1/,
+    );
+  });
+
+  it('says an unevaluable artefact is served without a policy check, and why, never as refused', async () => {
+    const fixture = await judged([
+      {
+        repository: 'team/app',
+        verdict: 'unevaluable',
+        asOf: AS_OF,
+        unevaluable: 'composition-unknown',
+      },
+    ]);
+
+    expect(verdicts(fixture)[0]).toContain(
+      'Not evaluated — served without a policy check: its composition is unknown.',
+    );
+    expect(verdicts(fixture)[0]).not.toContain('Non-compliant');
+  });
+
+  const COMPOSITION = { method: 'GET', href: `${READ}/composition` };
+  const OPENSSL = {
+    name: 'openssl',
+    version: '3.0.9-1',
+    purl: 'pkg:deb/debian/openssl@3.0.9-1',
+    layer: 'sha256:9b0a',
+    path: 'var/lib/dpkg/status',
+    licence: 'Apache-2.0',
+  };
+
+  async function composed(composition: object) {
+    const fixture = await opened(
+      artefact({ links: { self: { method: 'GET', href: READ }, composition: COMPOSITION } }),
+    );
+    server.expectOne({ method: 'GET', url: COMPOSITION.href }).flush(composition, OK);
+    await settled(fixture);
+    return fixture;
+  }
+
+  function composition(fixture: ComponentFixture<Artefact>): string {
+    return (
+      (fixture.nativeElement as HTMLElement)
+        .querySelector('[aria-labelledby="composition"]')
+        ?.textContent?.replace(/\s+/g, ' ') ?? ''
+    );
+  }
+
+  it('lists the components it is made of, each by name, version and package URL', async () => {
+    const fixture = await composed({ quality: 'complete', components: [OPENSSL] });
+
+    expect(composition(fixture)).toMatch(/openssl.*3\.0\.9-1.*pkg:deb\/debian\/openssl@3\.0\.9-1/);
+  });
+
+  it('says a completely read artefact without packages contains none', async () => {
+    const fixture = await composed({ quality: 'complete', components: [] });
+
+    expect(composition(fixture)).toContain('It contains no packages.');
+  });
+
+  it('explains in place why its composition is unknown, rather than listing nothing', async () => {
+    const fixture = await composed({
+      quality: 'unknown',
+      components: [],
+      unknown: {
+        reason: 'limit-crossed',
+        explanation: 'Reading layer sha256:9b0a crossed the entry count limit.',
+      },
+    });
+
+    expect(composition(fixture)).toContain(
+      'Its composition is unknown: Reading layer sha256:9b0a crossed the entry count limit.',
+    );
+    expect(composition(fixture)).not.toContain('It contains no packages.');
+  });
+
+  it('names each record it could not read when its composition is partial', async () => {
+    const fixture = await composed({
+      quality: 'partial',
+      components: [OPENSSL],
+      partial: [{ path: 'usr/lib/apk/db/installed', detail: 'truncated' }],
+    });
+
+    expect(composition(fixture)).toMatch(/partly read.*usr\/lib\/apk\/db\/installed.*truncated/);
+  });
+
+  it('says its composition is not recorded yet while it is pending', async () => {
+    const fixture = await composed({ quality: 'pending', components: [] });
+
+    expect(composition(fixture)).toContain('Its composition is not recorded yet.');
+  });
+
+  const FINDINGS = { method: 'GET', href: `${READ}/findings` };
+  const WAIVERS = { method: 'GET', href: `${READ}/waivers` };
+
+  async function read(links: object, answers: [string, object][]) {
+    const fixture = await opened(
+      artefact({ links: { self: { method: 'GET', href: READ }, ...links } }),
+    );
+    for (const [url, answer] of answers) {
+      server.expectOne({ method: 'GET', url }).flush(answer, OK);
+    }
+    await settled(fixture);
+    return fixture;
+  }
+
+  function section(fixture: ComponentFixture<Artefact>, id: string): string {
+    return (
+      (fixture.nativeElement as HTMLElement)
+        .querySelector(`[aria-labelledby="${id}"]`)
+        ?.textContent?.replace(/\s+/g, ' ') ?? ''
+    );
+  }
+
+  it('lists each advisory that affects it, with its severity, component and fix', async () => {
+    const fixture = await read({ findings: FINDINGS }, [
+      [
+        FINDINGS.href,
+        {
+          findings: [
+            {
+              advisory: 'CVE-2026-1234',
+              severity: 'critical',
+              component: 'pkg:deb/debian/openssl@3.0.9-1',
+              path: 'var/lib/dpkg/status',
+              feed: 'osv',
+              fixedVersion: '3.0.13-1',
+            },
+            {
+              advisory: 'CVE-2026-5678',
+              component: 'pkg:deb/debian/zlib@1.2.13',
+              path: 'var/lib/dpkg/status',
+              feed: 'osv',
+            },
+          ],
+        },
+      ],
+    ]);
+
+    expect(section(fixture, 'findings')).toMatch(
+      /CVE-2026-1234.*critical.*openssl@3\.0\.9-1.*Fixed in 3\.0\.13-1.*CVE-2026-5678.*No fixed version is known yet/,
+    );
+  });
+
+  it('says no known advisory affects it when there is no finding', async () => {
+    const fixture = await read({ findings: FINDINGS }, [[FINDINGS.href, { findings: [] }]]);
+
+    expect(section(fixture, 'findings')).toContain('No known advisory affects it.');
+  });
+
+  it('names each waiver that covers it, in the repository that granted it, why and until when', async () => {
+    const fixture = await read({ waivers: WAIVERS }, [
+      [
+        WAIVERS.href,
+        {
+          repositories: [
+            {
+              repository: 'team/app',
+              waivers: [
+                {
+                  id: '0190c8f0-0000-7000-8000-0000000000a1',
+                  advisory: 'CVE-2026-1234',
+                  justification: 'Not reachable from the service.',
+                  grantedAt: '2026-12-01T09:00:00Z',
+                  expiresAt: '2026-12-31T00:00:00Z',
+                  scope: { kind: 'artefact', artefact: DIGEST },
+                  covers: [],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    ]);
+
+    expect(section(fixture, 'waivers')).toMatch(
+      /team\/app.*CVE-2026-1234.*Not reachable from the service\..*until 2026-12-31/,
+    );
+  });
+
+  it('says no waiver covers it when none does', async () => {
+    const fixture = await read({ waivers: WAIVERS }, [[WAIVERS.href, { repositories: [] }]]);
+
+    expect(section(fixture, 'waivers')).toContain('No waiver covers it.');
+  });
+
+  const PREVIEW = {
+    method: 'GET',
+    href: `/api/artefacts/${DIGEST}/promotion-preview?from=team/app&to=releases/app`,
+  };
+
+  async function promotable() {
+    return opened(artefact({ placements: [placement('team/app')] }), OK, {
+      'team/app': [{ repository: 'releases/app', links: { preview: PREVIEW } }],
+    });
+  }
+
+  async function previewed(answer: object) {
+    const fixture = await promotable();
+    button(fixture, 'Preview promotion into releases/app')!.click();
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: PREVIEW.href }).flush(answer, OK);
+    await settled(fixture);
+    return fixture;
+  }
+
+  function button(fixture: ComponentFixture<Artefact>, name: string) {
+    return Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('button'),
+    ).find(
+      (candidate) =>
+        candidate.getAttribute('aria-label') === name || candidate.textContent?.trim() === name,
+    );
+  }
+
+  it('names where it could be promoted from each repository holding it', async () => {
+    const fixture = await promotable();
+
+    expect(section(fixture, 'promotion')).toMatch(/From team\/app.*releases\/app/);
+  });
+
+  it('says a promotion policy would allow now', async () => {
+    const fixture = await previewed({
+      decision: 'promotable',
+      from: 'team/app',
+      to: 'releases/app',
+    });
+
+    expect(section(fixture, 'promotion')).toContain(
+      'Promotion into releases/app would be allowed by policy now.',
+    );
+  });
+
+  it('says a promotion would be refused, and the refusal it would produce', async () => {
+    const fixture = await previewed({
+      decision: 'refused',
+      from: 'team/app',
+      to: 'releases/app',
+      refusal: {
+        rule: 'no-critical',
+        ruleAuthor: 'bob',
+        ruleModifiedAt: '2026-12-01T09:00:00Z',
+        advisory: 'CVE-2026-1234',
+        component: 'pkg:deb/debian/openssl@3.0.9-1',
+      },
+    });
+
+    expect(section(fixture, 'promotion')).toMatch(
+      /Promotion into releases\/app would be refused by rule no-critical, set by bob on 2026-12-01.*CVE-2026-1234.*openssl@3\.0\.9-1/,
+    );
+  });
+
+  it('says a promotion would be refused when the artefact cannot be judged, and why', async () => {
+    const fixture = await previewed({
+      decision: 'refused',
+      from: 'team/app',
+      to: 'releases/app',
+      unevaluable: 'composition-unknown',
+    });
+
+    expect(section(fixture, 'promotion')).toContain(
+      'Promotion into releases/app would be refused: its composition is unknown.',
+    );
+  });
+
+  it('offers no promotion while the server offers none', async () => {
+    const fixture = await promotable();
+
+    expect(button(fixture, 'Promote')).toBeUndefined();
+  });
+});

@@ -1,0 +1,112 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { inject, Injectable, signal } from '@angular/core';
+import { components } from '@contract';
+import { ApiHome } from '@core/api-home/api-home';
+import { expanded } from '@core/api-home/uri-template';
+import { firstValueFrom } from 'rxjs';
+import { ArtefactsService } from './artefacts.service';
+
+type Affordance = components['schemas']['Affordance'];
+type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
+type ArtefactView = components['schemas']['ArtefactView'];
+type FindingView = components['schemas']['FindingView'];
+type PromotionPreviewView = components['schemas']['PromotionPreviewView'];
+type PromotionTargetView = components['schemas']['PromotionTargetView'];
+type RepositoryWaiversView = components['schemas']['RepositoryWaiversView'];
+type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
+type Problem = components['schemas']['Problem'];
+
+const UNAVAILABLE: Problem = {
+  type: 'about:blank',
+  detail: 'The artefact cannot be read for now. Try again in a moment.',
+  status: 503,
+};
+
+/** One artefact, by its digest, and where it is held. */
+@Injectable()
+export class ArtefactPage {
+  private readonly server = inject(ArtefactsService);
+  private readonly home = inject(ApiHome);
+
+  readonly artefact = signal<ArtefactView | undefined>(undefined);
+  readonly refusal = signal<Problem | undefined>(undefined);
+  readonly verdicts = signal<RepositoryVerdictView[] | undefined>(undefined);
+  readonly composition = signal<ArtefactCompositionView | undefined>(undefined);
+  readonly findings = signal<FindingView[] | undefined>(undefined);
+  readonly waivers = signal<RepositoryWaiversView[] | undefined>(undefined);
+  /** Where it could be promoted, by the repository it would be promoted from. */
+  readonly targets = signal<Readonly<Record<string, PromotionTargetView[]>>>({});
+  /** What policy said of each promotion previewed, by its source, then its target. */
+  readonly previews = signal<Readonly<Record<string, Record<string, PromotionPreviewView>>>>({});
+
+  /** Reads the artefact at the address the home's template gives for `digest`. */
+  async load(digest: string): Promise<void> {
+    const template = this.home.affordances().artefact;
+    if (!template) {
+      return;
+    }
+    try {
+      const href = expanded(template.href, { digest });
+      const artefact = await firstValueFrom(this.server.read(template.method, href));
+      this.artefact.set(artefact);
+      await Promise.all([
+        this.judge(artefact.links.verdicts),
+        this.compose(artefact.links.composition),
+        this.find(artefact.links.findings),
+        this.cover(artefact.links.waivers),
+        ...artefact.placements.map((held) =>
+          this.reach(held.repository, held.links.promotionTargets),
+        ),
+      ]);
+    } catch (refusal) {
+      this.refusal.set(problemOf(refusal));
+    }
+  }
+
+  private async compose(offered: Affordance | null | undefined): Promise<void> {
+    if (offered) {
+      this.composition.set(await firstValueFrom(this.server.composition(offered)));
+    }
+  }
+
+  /** Asks what policy would decide now of promoting from `from` into `target`. */
+  async preview(from: string, target: PromotionTargetView): Promise<void> {
+    try {
+      const foreseen = await firstValueFrom(this.server.promotionPreview(target.links.preview));
+      this.previews.update((previews) => ({
+        ...previews,
+        [from]: { ...previews[from], [target.repository]: foreseen },
+      }));
+    } catch (refusal) {
+      this.refusal.set(problemOf(refusal));
+    }
+  }
+
+  private async reach(from: string, offered: Affordance): Promise<void> {
+    const { targets } = await firstValueFrom(this.server.promotionTargets(offered));
+    this.targets.update((reached) => ({ ...reached, [from]: targets }));
+  }
+
+  private async find(offered: Affordance | null | undefined): Promise<void> {
+    if (offered) {
+      this.findings.set((await firstValueFrom(this.server.findings(offered))).findings);
+    }
+  }
+
+  private async cover(offered: Affordance | null | undefined): Promise<void> {
+    if (offered) {
+      this.waivers.set((await firstValueFrom(this.server.waivers(offered))).repositories);
+    }
+  }
+
+  private async judge(offered: Affordance | null | undefined): Promise<void> {
+    if (offered) {
+      this.verdicts.set((await firstValueFrom(this.server.verdicts(offered))).verdicts);
+    }
+  }
+}
+
+function problemOf(refusal: unknown): Problem {
+  const problem = refusal instanceof HttpErrorResponse ? (refusal.error as Problem | null) : null;
+  return problem?.detail ? problem : UNAVAILABLE;
+}
