@@ -126,6 +126,35 @@ impl EnforcedHoldings for PostgresArtefactHoldings {
             })
             .collect()
     }
+
+    async fn enforced_holding(&self, digest: &str) -> Result<Vec<Holding>, HoldingsError> {
+        let rows = sqlx::query!(
+            r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
+                    m.pushed_at
+               FROM repository declared
+               JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
+               JOIN manifest m ON m.repository_id = r.id
+               JOIN artefact a ON a.id = m.artefact_id
+              WHERE declared.declared_by IS NULL AND declared.is_enforcement_enabled
+                AND a.digest = $1
+              ORDER BY r.name"#,
+            digest,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(Holding {
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    repository: row.repository,
+                    authority: row.authority,
+                    is_released: row.is_immutable,
+                    pushed_at: row.pushed_at,
+                })
+            })
+            .collect()
+    }
 }
 
 impl RegistryProgress for PostgresArtefactHoldings {

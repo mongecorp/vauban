@@ -8,7 +8,7 @@ use vauban_outbox::Handler;
 struct Matched(Mutex<Vec<String>>);
 
 impl MatchArtefact for Matched {
-    async fn match_artefact(&self, digest: &str) -> Result<(), MatchingError> {
+    async fn match_artefact(&self, digest: &str, _facts_version: i64) -> Result<(), MatchingError> {
         self.0.lock().unwrap().push(digest.to_owned());
         Ok(())
     }

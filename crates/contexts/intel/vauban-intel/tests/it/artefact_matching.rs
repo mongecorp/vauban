@@ -47,7 +47,12 @@ impl RangesByKey for Ranges {
 struct Kept(Mutex<HashMap<String, Vec<Finding>>>);
 
 impl Findings for Kept {
-    async fn replace(&self, digest: &str, findings: &[Finding]) -> Result<(), MatchingError> {
+    async fn replace(
+        &self,
+        digest: &str,
+        _facts_version: i64,
+        findings: &[Finding],
+    ) -> Result<(), MatchingError> {
         self.0
             .lock()
             .unwrap()
@@ -109,6 +114,7 @@ async fn findings_of(occurrences: Vec<Occurrence>, ranges: Vec<FiledRange>) -> V
         &kept,
         &Unshared,
         DIGEST,
+        1,
     )
     .await
     .expect("matching runs");
@@ -171,10 +177,11 @@ async fn matching_an_artefact_again_replaces_its_findings() {
         &kept,
         &Unshared,
         DIGEST,
+        1,
     )
     .await
     .unwrap();
-    match_artefact(&composition, &Ranges(vec![]), &kept, &Unshared, DIGEST)
+    match_artefact(&composition, &Ranges(vec![]), &kept, &Unshared, DIGEST, 1)
         .await
         .unwrap();
     assert_eq!(kept.0.lock().unwrap().get(DIGEST), Some(&vec![]));
@@ -196,7 +203,7 @@ async fn matching_composed_over_its_ports_answers_the_in_port() {
         findings: Kept::default(),
         turns: Unshared,
     };
-    matching.match_artefact(DIGEST).await.unwrap();
+    matching.match_artefact(DIGEST, 1).await.unwrap();
     assert_eq!(matching.findings.0.lock().unwrap()[DIGEST].len(), 1);
 }
 

@@ -29,6 +29,12 @@ pub trait EnforcedHoldings: Send + Sync {
         after: Option<&HoldingCursor>,
         limit: usize,
     ) -> impl Future<Output = Result<Vec<Holding>, HoldingsError>> + Send;
+
+    /// Where repositories that enforce policy hold the artefact.
+    fn enforced_holding(
+        &self,
+        digest: &str,
+    ) -> impl Future<Output = Result<Vec<Holding>, HoldingsError>> + Send;
 }
 
 /// Where a reading of holdings in order of repository and digest left off.

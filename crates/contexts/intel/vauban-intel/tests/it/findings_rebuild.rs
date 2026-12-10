@@ -99,6 +99,7 @@ async fn stale_finding_of(pool: &PgPool, artefact: &str) {
     PostgresFindings::new(pool.clone())
         .replace(
             artefact,
+            1,
             &[Finding {
                 artefact_digest: artefact.to_owned(),
                 component_purl: "pkg:npm/gone@1.0.0".to_owned(),
@@ -311,7 +312,7 @@ impl PackageOccurrences for RecordedDuringTheRebuild {
         let digest = self.holding.artefact_digest.clone();
         let ingest = tokio::spawn(async move {
             matching
-                .match_artefact(&digest)
+                .match_artefact(&digest, 1)
                 .await
                 .expect("matching at ingest reads its inputs");
         });

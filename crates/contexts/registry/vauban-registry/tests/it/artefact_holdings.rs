@@ -359,3 +359,34 @@ async fn what_a_repository_that_does_not_enforce_policy_holds_is_not_read() {
             .all(|(repository, _)| *repository != registry.name)
     );
 }
+
+async fn enforced_holdings_of(registry: &Registry, digest: &str) -> Vec<String> {
+    registry
+        .holdings()
+        .enforced_holding(digest)
+        .await
+        .expect("the enforced holdings are readable")
+        .into_iter()
+        .map(|holding: Holding| holding.repository)
+        .collect()
+}
+
+#[tokio::test]
+async fn an_artefact_is_read_where_a_repository_that_enforces_policy_holds_it() {
+    let registry = Registry::start().await;
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+    enforcing(&registry).await;
+
+    assert_eq!(
+        enforced_holdings_of(&registry, &digest).await,
+        vec![registry.name.clone()]
+    );
+}
+
+#[tokio::test]
+async fn an_artefact_held_where_no_repository_enforces_policy_is_not_read() {
+    let registry = Registry::start().await;
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+
+    assert!(enforced_holdings_of(&registry, &digest).await.is_empty());
+}

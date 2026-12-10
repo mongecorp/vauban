@@ -30,7 +30,7 @@ impl Reevaluations for PostgresReevaluations {
             "SELECT state FROM verdict
              WHERE repository = $1 AND artefact_digest = $2 AND advisory_set_version < $3
              ORDER BY advisory_set_version DESC, policy_version DESC, waiver_set_version DESC,
-                      artefact_facts_version DESC
+                      artefact_facts_version DESC, matched_facts_version DESC
              LIMIT 1",
             repository,
             digest,

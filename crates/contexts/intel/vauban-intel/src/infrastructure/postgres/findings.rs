@@ -1,12 +1,17 @@
 //! The finding projection kept in PostgreSQL, replaced an artefact at a time.
 
+use std::collections::BTreeMap;
+
 use sqlx::PgPool;
 
 use crate::application::port::{
     AdvisoryReference, AffectedArtefacts, ArtefactFound, Findings, FindingsByAdvisory,
     MatchingError,
 };
-use crate::contract::{ArtefactFindings, FindingsCount, FindingsUnavailable, PublishedFinding};
+use crate::contract::{
+    ArtefactFindings, FINDINGS_CHANGED, FindingsChanged, FindingsCount, FindingsUnavailable,
+    MatchedFactsVersions, PublishedFinding,
+};
 use crate::domain::Finding;
 
 pub struct PostgresFindings {
@@ -20,7 +25,12 @@ impl PostgresFindings {
 }
 
 impl Findings for PostgresFindings {
-    async fn replace(&self, digest: &str, findings: &[Finding]) -> Result<(), MatchingError> {
+    async fn replace(
+        &self,
+        digest: &str,
+        facts_version: i64,
+        findings: &[Finding],
+    ) -> Result<(), MatchingError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         sqlx::query!(
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))",
@@ -30,14 +40,31 @@ impl Findings for PostgresFindings {
         .await
         .map_err(unavailable)?;
         let before = advisories_of(&mut transaction, digest).await?;
-        sqlx::query!("DELETE FROM finding WHERE artefact_digest = $1", digest)
-            .execute(&mut *transaction)
-            .await
-            .map_err(unavailable)?;
+        let removed = sqlx::query_as!(
+            Finding,
+            "DELETE FROM finding WHERE artefact_digest = $1
+             RETURNING artefact_digest, component_purl, path, feed, advisory_id, severity,
+                       fixed_version",
+            digest
+        )
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
         insert(&mut transaction, findings).await?;
         let after = advisories_of(&mut transaction, digest).await?;
         count_in(&mut transaction, &missing_from(&after, &before)).await?;
         count_out(&mut transaction, &missing_from(&before, &after)).await?;
+        sqlx::query!(
+            "INSERT INTO findings_matched (artefact_digest, facts_version) VALUES ($1, $2)
+             ON CONFLICT (artefact_digest)
+             DO UPDATE SET facts_version = greatest(findings_matched.facts_version, $2)",
+            digest,
+            facts_version,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        publish(&mut transaction, &changed_artefacts(removed, findings)).await?;
         transaction.commit().await.map_err(unavailable)
     }
 }
@@ -51,11 +78,14 @@ impl FindingsByAdvisory for PostgresFindings {
         let feeds: Vec<&str> = advisories.iter().map(|a| a.feed.as_str()).collect();
         let ids: Vec<&str> = advisories.iter().map(|a| a.id.as_str()).collect();
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
-        let mut touched = sqlx::query_scalar!(
+        let removed = sqlx::query_as!(
+            Finding,
             "DELETE FROM finding
              USING unnest($1::text[], $2::text[]) AS changed (feed, id)
              WHERE finding.feed = changed.feed AND finding.advisory_id = changed.id
-             RETURNING finding.artefact_digest",
+             RETURNING finding.artefact_digest, finding.component_purl, finding.path,
+                       finding.feed, finding.advisory_id, finding.severity,
+                       finding.fixed_version",
             &feeds as &[&str],
             &ids as &[&str],
         )
@@ -64,16 +94,55 @@ impl FindingsByAdvisory for PostgresFindings {
         .map_err(unavailable)?;
         insert(&mut transaction, findings).await?;
         recount(&mut transaction, &feeds, &ids).await?;
+        let changed = changed_artefacts(removed, findings);
+        publish(&mut transaction, &changed).await?;
         transaction.commit().await.map_err(unavailable)?;
-        touched.extend(
-            findings
-                .iter()
-                .map(|finding| finding.artefact_digest.clone()),
-        );
-        touched.sort();
-        touched.dedup();
-        Ok(touched)
+        Ok(changed)
     }
+}
+
+/// The artefacts whose findings differ between `removed` and `kept`, in digest order.
+fn changed_artefacts(removed: Vec<Finding>, kept: &[Finding]) -> Vec<String> {
+    let mut by_artefact: BTreeMap<String, (Vec<Finding>, Vec<Finding>)> = BTreeMap::new();
+    for finding in removed {
+        by_artefact
+            .entry(finding.artefact_digest.clone())
+            .or_default()
+            .0
+            .push(finding);
+    }
+    for finding in kept {
+        by_artefact
+            .entry(finding.artefact_digest.clone())
+            .or_default()
+            .1
+            .push(finding.clone());
+    }
+    by_artefact
+        .into_iter()
+        .filter_map(|(digest, (mut before, mut after))| {
+            before.sort();
+            before.dedup();
+            after.sort();
+            after.dedup();
+            (before != after).then_some(digest)
+        })
+        .collect()
+}
+
+async fn publish(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    artefacts: &[String],
+) -> Result<(), MatchingError> {
+    if artefacts.is_empty() {
+        return Ok(());
+    }
+    let changed = FindingsChanged {
+        artefacts: artefacts.to_vec(),
+    };
+    vauban_outbox::enqueue(transaction, FINDINGS_CHANGED, &changed)
+        .await
+        .map_err(|error| MatchingError::Unavailable(Box::new(error)))
 }
 
 async fn insert(
@@ -296,5 +365,28 @@ impl AffectedArtefacts for PostgresFindings {
             }
         }
         Ok(found)
+    }
+}
+
+impl MatchedFactsVersions for PostgresFindings {
+    async fn matched_facts_versions(
+        &self,
+        digests: &[String],
+    ) -> Result<Vec<i64>, FindingsUnavailable> {
+        let matched: std::collections::HashMap<String, i64> = sqlx::query!(
+            "SELECT artefact_digest, facts_version FROM findings_matched
+             WHERE artefact_digest = ANY($1)",
+            digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| FindingsUnavailable(Box::new(error)))?
+        .into_iter()
+        .map(|row| (row.artefact_digest, row.facts_version))
+        .collect();
+        Ok(digests
+            .iter()
+            .map(|digest| matched.get(digest).copied().unwrap_or(0))
+            .collect())
     }
 }

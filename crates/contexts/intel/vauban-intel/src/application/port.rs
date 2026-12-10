@@ -185,10 +185,12 @@ pub trait MatchingTurns: Send + Sync {
 
 /// The finding projection, kept per artefact.
 pub trait Findings: Send + Sync {
-    /// Replaces every finding of the artefact: matching it again changes nothing.
+    /// Replaces every finding of the artefact, matched against its facts at `facts_version`:
+    /// matching it again changes nothing.
     fn replace(
         &self,
         digest: &str,
+        facts_version: i64,
         findings: &[Finding],
     ) -> impl Future<Output = Result<(), MatchingError>> + Send;
 }
@@ -203,9 +205,11 @@ pub enum MatchingError {
 
 /// Matching's in-port: an artefact's findings brought up to its composition.
 pub trait MatchArtefact: Send + Sync {
+    /// Matches the artefact's composition as recorded at `facts_version`.
     fn match_artefact(
         &self,
         digest: &str,
+        facts_version: i64,
     ) -> impl Future<Output = Result<(), MatchingError>> + Send;
 }
 
@@ -213,8 +217,9 @@ impl<M: MatchArtefact> MatchArtefact for &M {
     fn match_artefact(
         &self,
         digest: &str,
+        facts_version: i64,
     ) -> impl Future<Output = Result<(), MatchingError>> + Send {
-        (**self).match_artefact(digest)
+        (**self).match_artefact(digest, facts_version)
     }
 }
 

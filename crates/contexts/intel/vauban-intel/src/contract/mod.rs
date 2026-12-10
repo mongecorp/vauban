@@ -1,9 +1,11 @@
 mod addresses;
 mod advisory_set;
 mod findings;
+mod findings_changed;
 
 pub use addresses::findings_of;
 pub use advisory_set::{
     AdvisorySetChanges, AdvisorySetUnavailable, ChangedAdvisory, CurrentAdvisorySet, SetChanges,
 };
 pub use findings::{ArtefactFindings, FindingsCount, FindingsUnavailable, PublishedFinding};
+pub use findings_changed::{FINDINGS_CHANGED, FindingsChanged, MatchedFactsVersions};

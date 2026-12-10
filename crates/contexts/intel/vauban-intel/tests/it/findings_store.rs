@@ -91,11 +91,11 @@ async fn replacing_an_artefacts_findings_keeps_only_the_new_ones() {
     let findings = PostgresFindings::new(pool.clone());
     let digest = unique("sha256:test");
     findings
-        .replace(&digest, &[finding(&digest, "OLD")])
+        .replace(&digest, 1, &[finding(&digest, "OLD")])
         .await
         .unwrap();
     findings
-        .replace(&digest, &[finding(&digest, "NEW")])
+        .replace(&digest, 1, &[finding(&digest, "NEW")])
         .await
         .unwrap();
     assert_eq!(findings_kept(&pool, &digest).await, vec!["NEW".to_owned()]);
@@ -108,10 +108,10 @@ async fn replacing_one_artefacts_findings_leaves_anothers() {
     let findings = PostgresFindings::new(pool.clone());
     let (one, other) = (unique("sha256:one"), unique("sha256:other"));
     findings
-        .replace(&other, &[finding(&other, "KEPT")])
+        .replace(&other, 1, &[finding(&other, "KEPT")])
         .await
         .unwrap();
-    findings.replace(&one, &[]).await.unwrap();
+    findings.replace(&one, 1, &[]).await.unwrap();
     assert_eq!(findings_kept(&pool, &other).await, vec!["KEPT".to_owned()]);
 }
 
@@ -122,7 +122,7 @@ async fn an_artefacts_findings_are_published_as_matching_kept_them() {
     let findings = PostgresFindings::new(pool);
     let digest = unique("sha256:published");
     findings
-        .replace(&digest, &[finding(&digest, "GHSA-0000-0000-0002")])
+        .replace(&digest, 1, &[finding(&digest, "GHSA-0000-0000-0002")])
         .await
         .unwrap();
     assert_eq!(
@@ -147,11 +147,15 @@ async fn counts_each_advisory_found_once_however_many_artefacts_it_is_found_in()
     let (shared, alone) = (unique("GHSA-shared"), unique("GHSA-alone"));
 
     findings
-        .replace(&first, &[finding(&first, &shared), finding(&first, &alone)])
+        .replace(
+            &first,
+            1,
+            &[finding(&first, &shared), finding(&first, &alone)],
+        )
         .await
         .unwrap();
     findings
-        .replace(&second, &[finding(&second, &shared)])
+        .replace(&second, 1, &[finding(&second, &shared)])
         .await
         .unwrap();
 
@@ -165,11 +169,11 @@ async fn an_advisory_no_longer_found_anywhere_is_no_longer_counted() {
     let before = findings.advisories_found().await.unwrap();
     let digest = unique("sha256:cleared");
     findings
-        .replace(&digest, &[finding(&digest, &unique("GHSA-cleared"))])
+        .replace(&digest, 1, &[finding(&digest, &unique("GHSA-cleared"))])
         .await
         .unwrap();
 
-    findings.replace(&digest, &[]).await.unwrap();
+    findings.replace(&digest, 1, &[]).await.unwrap();
 
     assert_eq!(findings.advisories_found().await.unwrap(), before);
 }

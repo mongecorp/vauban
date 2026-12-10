@@ -45,7 +45,7 @@ fn finding(digest: &str, advisory: &AdvisoryReference, component: &str) -> Findi
 
 async fn found(findings: &PostgresFindings, digest: &str, found: &[Finding]) {
     findings
-        .replace(digest, found)
+        .replace(digest, 1, found)
         .await
         .expect("the findings are kept");
 }
