@@ -57,6 +57,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artefacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_artefacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/artefacts/resolve": {
         parameters: {
             query?: never;
@@ -1349,6 +1365,11 @@ export interface components {
             /** @description Each repository the caller may read that holds it, by name. */
             placements: components["schemas"]["ArtefactPlacementView"][];
         };
+        /** @description A page of the artefacts the caller may read, newest push first, and how to read the next. */
+        ArtefactsView: {
+            artefacts: components["schemas"]["ListedArtefactView"][];
+            next?: components["schemas"]["Affordance"] | null;
+        };
         /** @description A page of the audit record, newest first. */
         AuditRecordPageView: {
             /** @description Every record these filters select, as CSV. */
@@ -1745,6 +1766,26 @@ export interface components {
         LineageView: {
             next?: components["schemas"]["Affordance"] | null;
             placements: components["schemas"]["PlacementView"][];
+        };
+        ListedArtefactLinks: {
+            self: components["schemas"]["Affordance"];
+        };
+        /** @description An artefact held in one repository the caller may read. */
+        ListedArtefactView: {
+            /** @example sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e */
+            digest: string;
+            /** @example oci */
+            ecosystem: string;
+            /** @description Held by a repository declared immutable. */
+            isReleased: boolean;
+            links: components["schemas"]["ListedArtefactLinks"];
+            /** @example application/vnd.oci.image.manifest.v1+json */
+            mediaType: string;
+            /** @example 2026-12-01T09:00:00Z */
+            pushedAt: string;
+            /** @example released/app */
+            repository: string;
+            tags: string[];
         };
         /** @description A token to mint: it must expire, and may be narrowed to some repositories and actions. */
         MintToken: {
@@ -2592,6 +2633,62 @@ export interface operations {
                 };
             };
             /** @description Advisory sets cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_artefacts: {
+        parameters: {
+            query?: {
+                /** @description Part of a repository's name, a tag or a digest, in any case. */
+                q?: string;
+                /** @description A repository's whole name. */
+                repository?: string;
+                /** @description `oci`. */
+                ecosystem?: string;
+                /** @description The page to read, as a previous answer's `next` names it. */
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the artefacts the caller may read, newest push first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtefactsView"];
+                };
+            };
+            /** @description An ecosystem not known, or a page this did not offer */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Artefacts cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;

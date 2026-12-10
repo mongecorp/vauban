@@ -137,6 +137,94 @@
         }
       }
     },
+    "/api/artefacts": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "list_artefacts",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Part of a repository's name, a tag or a digest, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository",
+            "in": "query",
+            "description": "A repository's whole name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ecosystem",
+            "in": "query",
+            "description": "`oci`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page to read, as a previous answer's `next` names it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the artefacts the caller may read, newest push first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtefactsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An ecosystem not known, or a page this did not offer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Artefacts cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/artefacts/resolve": {
       "get": {
         "tags": [
@@ -5460,6 +5548,31 @@
           }
         }
       },
+      "ArtefactsView": {
+        "type": "object",
+        "description": "A page of the artefacts the caller may read, newest push first, and how to read the next.",
+        "required": [
+          "artefacts"
+        ],
+        "properties": {
+          "artefacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListedArtefactView"
+            }
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "AuditRecordPageView": {
         "type": "object",
         "description": "A page of the audit record, newest first.",
@@ -6693,6 +6806,66 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PlacementView"
+            }
+          }
+        }
+      },
+      "ListedArtefactLinks": {
+        "type": "object",
+        "required": [
+          "self"
+        ],
+        "properties": {
+          "self": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "ListedArtefactView": {
+        "type": "object",
+        "description": "An artefact held in one repository the caller may read.",
+        "required": [
+          "digest",
+          "repository",
+          "ecosystem",
+          "mediaType",
+          "tags",
+          "isReleased",
+          "pushedAt",
+          "links"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "example": "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e"
+          },
+          "ecosystem": {
+            "type": "string",
+            "example": "oci"
+          },
+          "isReleased": {
+            "type": "boolean",
+            "description": "Held by a repository declared immutable."
+          },
+          "links": {
+            "$ref": "#/components/schemas/ListedArtefactLinks"
+          },
+          "mediaType": {
+            "type": "string",
+            "example": "application/vnd.oci.image.manifest.v1+json"
+          },
+          "pushedAt": {
+            "type": "string",
+            "example": "2026-12-01T09:00:00Z"
+          },
+          "repository": {
+            "type": "string",
+            "example": "released/app"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         }

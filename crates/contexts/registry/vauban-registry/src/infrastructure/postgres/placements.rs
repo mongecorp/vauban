@@ -3,7 +3,8 @@
 use sqlx::PgPool;
 use vauban_storage::contract::Digest;
 
-use crate::application::port::Placements;
+use super::repositories::{ecosystem_from, ecosystem_text};
+use crate::application::port::{ArtefactQuery, ListCursor, ListedPlacement, Placements};
 use crate::contract::{Placement, PlacementsError};
 
 pub struct PostgresPlacements {
@@ -70,5 +71,65 @@ impl Placements for PostgresPlacements {
         .map_err(unavailable)?;
         row.map(|row| Ok((row.authority, row.digest.parse().map_err(unavailable)?)))
             .transpose()
+    }
+
+    async fn listed(
+        &self,
+        authorities: &[uuid::Uuid],
+        query: &ArtefactQuery,
+        after: Option<&ListCursor>,
+        limit: u32,
+    ) -> Result<Vec<ListedPlacement>, PlacementsError> {
+        let rows = sqlx::query!(
+            r#"SELECT a.digest, r.name AS repository, coalesce(r.declared_by, r.id) AS "authority!",
+                    r.ecosystem, m.media_type, r.is_immutable, m.pushed_at,
+                    array(SELECT t.name FROM tag t
+                           WHERE t.repository_id = m.repository_id AND t.artefact_id = a.id
+                           ORDER BY t.name) AS "tags!"
+               FROM manifest m
+               JOIN artefact a ON a.id = m.artefact_id
+               JOIN repository r ON r.id = m.repository_id
+              WHERE coalesce(r.declared_by, r.id) = ANY($1)
+                AND NOT EXISTS (SELECT 1 FROM referrer f
+                                 WHERE f.repository_id = m.repository_id AND f.artefact_id = a.id)
+                AND ($2::text IS NULL
+                     OR strpos(lower(r.name), lower($2)) > 0
+                     OR strpos(lower(a.digest), lower($2)) > 0
+                     OR EXISTS (SELECT 1 FROM tag t
+                                 WHERE t.repository_id = m.repository_id AND t.artefact_id = a.id
+                                   AND strpos(lower(t.name), lower($2)) > 0))
+                AND ($3::text IS NULL OR r.name = $3)
+                AND ($4::text IS NULL OR r.ecosystem = $4)
+                AND ($5::timestamptz IS NULL OR (m.pushed_at, r.name, a.digest) < ($5, $6, $7))
+              ORDER BY m.pushed_at DESC, r.name DESC, a.digest DESC
+              LIMIT $8"#,
+            authorities,
+            query.text.as_deref(),
+            query.repository.as_deref(),
+            query.ecosystem.map(ecosystem_text),
+            after.map(|cursor| cursor.pushed_at),
+            after.map(|cursor| cursor.repository.as_str()),
+            after.map(|cursor| cursor.digest.as_str()),
+            i64::from(limit),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(ListedPlacement {
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    ecosystem: ecosystem_from(&row.ecosystem).map_err(unavailable)?,
+                    placement: Placement {
+                        repository: row.repository,
+                        authority: row.authority,
+                        media_type: row.media_type,
+                        tags: row.tags,
+                        is_released: row.is_immutable,
+                        pushed_at: row.pushed_at,
+                    },
+                })
+            })
+            .collect()
     }
 }
