@@ -1,0 +1,145 @@
+import { APIRequestContext, expect, request as requests } from '@playwright/test';
+import { createHash } from 'node:crypto';
+
+const OCI_MANIFEST = 'application/vnd.oci.image.manifest.v1+json';
+
+/** Where serve answers the registry API: tests/e2e/run.sh's serve, which the dev server does not proxy. */
+const REGISTRY = process.env['VAUBAN_REGISTRY_URL'] ?? 'http://127.0.0.1:8080';
+
+/** What a browser sends with a request from the SPA's own origin, which the API asks of a write. */
+const SAME_ORIGIN = { 'sec-fetch-site': 'same-origin' };
+
+/** A Debian 12 package, as a pushed image's dpkg database lists it. */
+export interface DebianPackage {
+  readonly name: string;
+  readonly version: string;
+}
+
+function digestOf(content: Buffer): string {
+  return `sha256:${createHash('sha256').update(content).digest('hex')}`;
+}
+
+/** One ustar entry: its 512-byte header, then its content padded to a whole block. */
+function tarEntry(path: string, content: Buffer): Buffer {
+  const header = Buffer.alloc(512);
+  const field = (text: string, offset: number, length: number) =>
+    header.write(text.padEnd(length, '\0').slice(0, length), offset, 'ascii');
+  field(path, 0, 100);
+  field('0000644', 100, 8);
+  field('0000000', 108, 8);
+  field('0000000', 116, 8);
+  field(content.length.toString(8).padStart(11, '0'), 124, 12);
+  field('00000000000', 136, 12);
+  field('        ', 148, 8);
+  field('0', 156, 1);
+  field('ustar\x0000', 257, 8);
+  const checksum = header.reduce((sum, byte) => sum + byte, 0);
+  field(`${checksum.toString(8).padStart(6, '0')}\0 `, 148, 8);
+  const padding = Buffer.alloc((512 - (content.length % 512)) % 512);
+  return Buffer.concat([header, content, padding]);
+}
+
+/** A Debian 12 layer whose dpkg database holds `packages`, marked with `tag` so each is new. */
+function debianLayer(tag: string, packages: readonly DebianPackage[]): Buffer {
+  const status = packages
+    .map((p) => `Package: ${p.name}\nStatus: install ok installed\nVersion: ${p.version}\n`)
+    .join('\n');
+  return Buffer.concat([
+    tarEntry('etc/os-release', Buffer.from('ID=debian\nVERSION_ID="12"\n')),
+    tarEntry('etc/vauban-journeys', Buffer.from(tag)),
+    tarEntry('var/lib/dpkg/status', Buffer.from(status)),
+    Buffer.alloc(1024),
+  ]);
+}
+
+/** A bearer token for `repository`, exchanged for a Vauban token the signed-in principal mints. */
+async function bearerFor(
+  app: APIRequestContext,
+  registry: APIRequestContext,
+  principal: string,
+  repository: string,
+): Promise<string> {
+  const minted = await app.post('/api/tokens', {
+    headers: SAME_ORIGIN,
+    data: { name: `journeys-${Date.now()}`, expiresInDays: 1 },
+  });
+  expect(minted.status(), await minted.text()).toBe(201);
+  const { secret } = (await minted.json()) as { secret: string };
+  const basic = Buffer.from(`${principal}:${secret}`).toString('base64');
+  const issued = await registry.get(
+    `/v2/token?scope=repository:${repository}:push,pull&service=vauban`,
+    { headers: { authorization: `Basic ${basic}` } },
+  );
+  expect(issued.status(), await issued.text()).toBe(200);
+  return ((await issued.json()) as { token: string }).token;
+}
+
+async function pushedBlob(
+  request: APIRequestContext,
+  bearer: string,
+  repository: string,
+  content: Buffer,
+): Promise<string> {
+  const digest = digestOf(content);
+  const authorization = { authorization: `Bearer ${bearer}` };
+  const started = await request.post(`/v2/${repository}/blobs/uploads/`, {
+    headers: authorization,
+  });
+  expect(started.status(), await started.text()).toBe(202);
+  const location = new URL(started.headers()['location'] ?? '', 'http://registry');
+  location.searchParams.set('digest', digest);
+  const finished = await request.put(`${location.pathname}${location.search}`, {
+    headers: { ...authorization, 'content-type': 'application/octet-stream' },
+    data: content,
+  });
+  expect(finished.status(), await finished.text()).toBe(201);
+  return digest;
+}
+
+/**
+ * Pushes, as the principal `app` is signed in as, a Debian 12 image holding `packages` to
+ * `repository` under `tag`, through the registry's own API; answers its manifest digest.
+ */
+export async function pushedImage(
+  app: APIRequestContext,
+  principal: string,
+  repository: string,
+  tag: string,
+  packages: readonly DebianPackage[],
+): Promise<string> {
+  const request = await requests.newContext({ baseURL: REGISTRY });
+  const bearer = await bearerFor(app, request, principal, repository);
+  const layer = debianLayer(tag, packages);
+  const config = Buffer.from(
+    JSON.stringify({ architecture: 'amd64', os: 'linux', rootfs: { type: 'layers' } }),
+  );
+  const [layerDigest, configDigest] = [
+    await pushedBlob(request, bearer, repository, layer),
+    await pushedBlob(request, bearer, repository, config),
+  ];
+  const manifest = Buffer.from(
+    JSON.stringify({
+      schemaVersion: 2,
+      mediaType: OCI_MANIFEST,
+      config: {
+        mediaType: 'application/vnd.oci.image.config.v1+json',
+        digest: configDigest,
+        size: config.length,
+      },
+      layers: [
+        {
+          mediaType: 'application/vnd.oci.image.layer.v1.tar',
+          digest: layerDigest,
+          size: layer.length,
+        },
+      ],
+    }),
+  );
+  const put = await request.put(`/v2/${repository}/manifests/${tag}`, {
+    headers: { authorization: `Bearer ${bearer}`, 'content-type': OCI_MANIFEST },
+    data: manifest,
+  });
+  expect(put.status(), await put.text()).toBe(201);
+  await request.dispose();
+  return digestOf(manifest);
+}

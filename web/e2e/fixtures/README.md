@@ -16,5 +16,7 @@ frontend: a mocked `unevaluable` proves nothing about the path that produces it.
 are the hardest to reach by hand, so if reaching them is contrived they will silently stop
 being tested.
 
-Nothing here yet — seeding needs the write side of the API. The fixture helper lands with the
-first state that becomes reachable, and each journey spec takes its state from here.
+`registry.ts` pushes an image through the registry's own API, as the signed-in principal, with
+the packages a journey needs. `tests/e2e/run.sh` runs `work` beside serve, so what is pushed is
+composed and matched, and imports the advisories in `tests/e2e/advisories` as a feed's mirror.
+Each journey spec takes its state from here.
