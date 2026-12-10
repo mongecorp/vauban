@@ -344,7 +344,14 @@ promote tag chart_version: release-test (release-images tag) (web-check REGISTRY
     {{ just_executable() }} attest-provenance "$chart"
     {{ just_executable() }} release-verify "$chart"
 
-ci: (disk "before") lint shell-check workflow-check secret-check-test hooks-test empty-outbox-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check release-test check-sql api-check test budget golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after")
+# Every gate, in three parts CI runs side by side on separate runners.
+ci: ci-static ci-test ci-system
+
+ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test hooks-test empty-outbox-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check release-test check-sql api-check && (disk "after ci-static")
+
+ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
+
+ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after ci-system")
 
 # The disk in use and the build output's share of it, for reading CI's peak from its log (#153).
 disk moment:
@@ -360,6 +367,7 @@ prune-build: (disk "before pruning")
       cargo check --workspace --all-targets --message-format=json
       cargo test --workspace --no-run --message-format=json
       cargo test -p vauban-composition --test it --no-run --message-format=json
+      cargo test --workspace --test budget --no-run --message-format=json
       cargo build --bin vauban --message-format=json
     } 2>/dev/null | jq -r '
         (select(.reason == "compiler-artifact") | .filenames[], (.executable // empty)),

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
-use vauban_policy_contract::verdicts_of;
+use vauban_policy_contract::{verdicts_of, waivers_of};
 use vauban_storage::contract::Digest;
 
 use super::repositories::{Affordance, Problem, caller, problem, unavailable};
@@ -156,7 +156,10 @@ impl ArtefactView {
                     method: "GET",
                     href: verdicts_of(&digest.to_string()),
                 }),
-                waivers: None,
+                waivers: Some(Affordance {
+                    method: "GET",
+                    href: waivers_of(&digest.to_string()),
+                }),
                 composition: Some(Affordance {
                     method: "GET",
                     href: composition_of(&digest.to_string()),

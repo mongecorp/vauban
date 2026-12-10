@@ -326,6 +326,7 @@ async fn reads_an_artefact_where_it_is_held_with_its_tags() {
                 "links": {
                     "self": { "method": "GET", "href": artefact_address() },
                     "verdicts": { "method": "GET", "href": format!("{}/verdicts", artefact_address()) },
+                    "waivers": { "method": "GET", "href": format!("{}/waivers", artefact_address()) },
                     "composition": { "method": "GET", "href": composition_of(DIGEST) },
                     "findings": { "method": "GET", "href": findings_of(DIGEST) },
                 },
