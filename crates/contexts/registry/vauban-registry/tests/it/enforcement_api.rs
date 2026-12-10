@@ -39,11 +39,12 @@ fn local(n: u128, name: &str, is_enforcement_enabled: bool) -> Repository {
     )
 }
 
-/// The repositories kept, and the names enforcement was enabled on.
+/// The repositories kept, and the names enforcement was enabled and disabled on.
 #[derive(Clone, Default)]
 struct Kept {
     kept: Vec<Repository>,
     enabled: Arc<Mutex<Vec<String>>>,
+    disabled: Arc<Mutex<Vec<String>>>,
 }
 
 impl Kept {
@@ -58,6 +59,13 @@ impl Kept {
         self.enabled
             .lock()
             .expect("the enabled names are never poisoned")
+            .clone()
+    }
+
+    fn disabled(&self) -> Vec<String> {
+        self.disabled
+            .lock()
+            .expect("the disabled names are never poisoned")
             .clone()
     }
 }
@@ -110,8 +118,12 @@ impl Repositories for Kept {
         Ok(())
     }
 
-    async fn disable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
-        unreachable!("enabling enforcement never disables it")
+    async fn disable_enforcement(&self, name: &RepositoryName) -> Result<(), RepositoriesError> {
+        self.disabled
+            .lock()
+            .expect("the disabled names are never poisoned")
+            .push(name.to_string());
+        Ok(())
     }
 }
 
@@ -162,13 +174,17 @@ impl ImpactPreview for Previewed {
     }
 }
 
-/// The repositories it accounted enforcement enabled on.
+/// The repositories it accounted enforcement enabled and disabled on.
 #[derive(Clone, Default)]
-struct Trail(Arc<Mutex<Vec<String>>>);
+struct Trail(Arc<Mutex<Vec<String>>>, Arc<Mutex<Vec<String>>>);
 
 impl Trail {
     fn enabled(&self) -> Vec<String> {
         self.0.lock().expect("the trail is never poisoned").clone()
+    }
+
+    fn disabled(&self) -> Vec<String> {
+        self.1.lock().expect("the trail is never poisoned").clone()
     }
 }
 
@@ -181,6 +197,13 @@ impl AuditTrail for Trail {
 
     async fn enforcement_enabled(&self, _: &Caller, repository: &Repository) {
         self.0
+            .lock()
+            .expect("the trail is never poisoned")
+            .push(repository.name().to_string());
+    }
+
+    async fn enforcement_disabled(&self, _: &Caller, repository: &Repository) {
+        self.1
             .lock()
             .expect("the trail is never poisoned")
             .push(repository.name().to_string());
@@ -353,5 +376,118 @@ async fn answers_alike_for_a_repository_never_declared_and_one_the_person_may_no
     assert_eq!(
         (unreadable, unknown),
         (StatusCode::NOT_FOUND, StatusCode::NOT_FOUND)
+    );
+}
+
+fn declared_enforcing(n: u128, name: &str) -> Repository {
+    local(n, name, true).with_rules(RepositoryRules {
+        enforcement: Some(true),
+        ..RepositoryRules::default()
+    })
+}
+
+#[tokio::test]
+async fn stops_enforcing_policy_on_a_repository_and_accounts_for_it() {
+    let kept = Kept::holding(local(1, "released/app", true));
+    let trail = Trail::default();
+    let install = Install {
+        kept: &kept,
+        readable: &[1],
+        settable: &[1],
+        trail: &trail,
+    };
+
+    let (status, _) = install.send(Method::DELETE, RELEASED).await;
+
+    assert_eq!(
+        (status, kept.disabled(), trail.disabled()),
+        (
+            StatusCode::NO_CONTENT,
+            vec!["released/app".to_owned()],
+            vec!["released/app".to_owned()]
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_to_stop_enforcing_for_a_person_who_may_not_set_the_repository_s_policy() {
+    let kept = Kept::holding(local(1, "released/app", true));
+    let trail = Trail::default();
+    let install = Install {
+        kept: &kept,
+        readable: &[1],
+        settable: &[],
+        trail: &trail,
+    };
+
+    let (status, _) = install.send(Method::DELETE, RELEASED).await;
+
+    assert_eq!(
+        (status, kept.disabled()),
+        (StatusCode::FORBIDDEN, Vec::<String>::new())
+    );
+}
+
+#[tokio::test]
+async fn stopping_a_repository_that_does_not_enforce_changes_nothing_and_accounts_for_nothing() {
+    let kept = Kept::holding(local(1, "released/app", false));
+    let trail = Trail::default();
+    let install = Install {
+        kept: &kept,
+        readable: &[1],
+        settable: &[1],
+        trail: &trail,
+    };
+
+    let (status, _) = install.send(Method::DELETE, RELEASED).await;
+
+    assert_eq!(
+        (status, kept.disabled(), trail.disabled()),
+        (StatusCode::NO_CONTENT, Vec::new(), Vec::new())
+    );
+}
+
+#[tokio::test]
+async fn refuses_to_stop_enforcing_on_a_repository_whose_declaration_names_its_enforcement() {
+    let kept = Kept::holding(declared_enforcing(1, "released/app"));
+    let trail = Trail::default();
+    let install = Install {
+        kept: &kept,
+        readable: &[1],
+        settable: &[1],
+        trail: &trail,
+    };
+
+    let (status, problem) = install.send(Method::DELETE, RELEASED).await;
+
+    assert_eq!(
+        (status, &problem["type"], kept.disabled()),
+        (
+            StatusCode::CONFLICT,
+            &json!("urn:vauban:problem:enforcement-declared"),
+            Vec::new()
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_to_enforce_on_a_repository_whose_declaration_names_its_enforcement() {
+    let kept = Kept::holding(local(1, "released/app", false).with_rules(RepositoryRules {
+        enforcement: Some(false),
+        ..RepositoryRules::default()
+    }));
+    let trail = Trail::default();
+    let install = Install {
+        kept: &kept,
+        readable: &[1],
+        settable: &[1],
+        trail: &trail,
+    };
+
+    let (status, _) = install.send(Method::PUT, RELEASED).await;
+
+    assert_eq!(
+        (status, kept.enabled()),
+        (StatusCode::CONFLICT, Vec::<String>::new())
     );
 }

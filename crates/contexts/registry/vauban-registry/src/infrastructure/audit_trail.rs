@@ -128,6 +128,18 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
         .await;
     }
 
+    async fn enforcement_disabled(&self, actor: &Caller, repository: &Repository) {
+        self.account(
+            actor.principal(),
+            actor.token(),
+            Action::SetPolicy,
+            repository,
+            AuditCode::EnforcementDisabled,
+            None,
+        )
+        .await;
+    }
+
     async fn enforcement_declared(&self, repository: &Repository, is_enforced: bool) {
         let code = match is_enforced {
             true => AuditCode::EnforcementEnabled,

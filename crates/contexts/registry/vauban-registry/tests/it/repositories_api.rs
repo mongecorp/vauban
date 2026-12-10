@@ -494,3 +494,57 @@ async fn a_repository_leads_to_the_policy_rules_it_inherits() {
         json!({ "method": "GET", "href": "/api/policy/repositories/released/app" })
     );
 }
+
+#[tokio::test]
+async fn a_repository_that_enforces_offers_to_stop_to_who_may_set_its_policy() {
+    let kept = vec![enforced(1, "released/app")];
+
+    let (_, repository) = get_settable(
+        kept,
+        &[1],
+        &[1],
+        "/api/repositories/released/app",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(
+        repository["links"]["disableEnforcement"],
+        json!({ "method": "DELETE", "href": "/api/repository-enforcement/released/app" })
+    );
+}
+
+#[tokio::test]
+async fn a_repository_that_enforces_offers_no_stopping_to_who_may_not_set_its_policy() {
+    let kept = vec![enforced(1, "released/app")];
+
+    let (_, repository) = get(kept, &[1], "/api/repositories/released/app", Some(SESSION)).await;
+
+    assert_eq!(repository["links"].get("disableEnforcement"), None);
+}
+
+#[tokio::test]
+async fn a_repository_whose_configuration_names_its_enforcement_offers_no_switch_and_says_so() {
+    let kept = vec![enforced(1, "released/app").with_rules(RepositoryRules {
+        enforcement: Some(true),
+        ..RepositoryRules::default()
+    })];
+
+    let (_, repository) = get_settable(
+        kept,
+        &[1],
+        &[1],
+        "/api/repositories/released/app",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(
+        (
+            &repository["isEnforcementDeclared"],
+            repository["links"].get("enableEnforcement"),
+            repository["links"].get("disableEnforcement")
+        ),
+        (&json!(true), None, None)
+    );
+}

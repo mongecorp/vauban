@@ -264,6 +264,10 @@ impl AuditTrail for RecordingTrail {
         unreachable!("the registry's protocol enforces nothing")
     }
 
+    async fn enforcement_disabled(&self, _: &Caller, _: &Repository) {
+        unreachable!("the registry's protocol enforces nothing")
+    }
+
     async fn enforcement_declared(&self, repository: &Repository, is_enforced: bool) {
         self.keep(Accounted::EnforcementDeclared {
             repository: repository.name().to_string(),

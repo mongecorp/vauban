@@ -218,6 +218,13 @@ pub trait AuditTrail: Send + Sync {
         repository: &Repository,
     ) -> impl Future<Output = ()> + Send;
 
+    /// `actor` made `repository` stop enforcing policy.
+    fn enforcement_disabled(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+    ) -> impl Future<Output = ()> + Send;
+
     /// `repository`'s declaration made it enforce policy, or stop.
     fn enforcement_declared(
         &self,

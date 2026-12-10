@@ -68,6 +68,10 @@ pub struct RepositoryLinks {
     /// Making the repository enforce policy: offered to who may set its policy, until it does.
     #[serde(skip_serializing_if = "Option::is_none")]
     enable_enforcement: Option<Affordance>,
+    /// Making the repository stop enforcing policy: offered to who may set its policy, while it
+    /// does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    disable_enforcement: Option<Affordance>,
     /// The rules of the policy in force the repository inherits: offered on its settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     inherited_rules: Option<Affordance>,
@@ -119,6 +123,9 @@ pub struct RepositoryView {
     #[schema(example = "oci")]
     ecosystem: &'static str,
     is_enforcement_enabled: bool,
+    /// Whether the repository's configuration says if it enforces policy, which the screen then
+    /// cannot switch.
+    is_enforcement_declared: bool,
     is_immutable: bool,
     retention: RepositoryRetentionView,
     /// Absent without a quota.
@@ -239,6 +246,7 @@ fn links(repository: &Repository) -> RepositoryLinks {
         },
         enforcement_impact: None,
         enable_enforcement: None,
+        disable_enforcement: None,
         inherited_rules: None,
     }
 }
@@ -247,6 +255,14 @@ fn settings_links(settings: &RepositorySettings) -> RepositoryLinks {
     let repository = &settings.repository;
     let links = if settings.can_enable_enforcement {
         enforcement_links(repository)
+    } else if settings.can_disable_enforcement {
+        RepositoryLinks {
+            disable_enforcement: Some(Affordance {
+                method: "DELETE",
+                href: format!("{REPOSITORY_ENFORCEMENT_ROOT}/{}", repository.name()),
+            }),
+            ..links(repository)
+        }
     } else {
         links(repository)
     };
@@ -297,6 +313,7 @@ impl From<RepositorySettings> for RepositoryView {
             kind: kind_text(repository.kind()),
             ecosystem: ecosystem_text(repository.ecosystem()),
             is_enforcement_enabled: repository.is_enforcement_enabled(),
+            is_enforcement_declared: rules.enforcement.is_some(),
             is_immutable: rules.is_immutable,
             retention: RepositoryRetentionView {
                 keep_days: rules.keep_days,
