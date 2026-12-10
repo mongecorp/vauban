@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use time::OffsetDateTime;
@@ -15,7 +16,7 @@ pub struct PullEnforcement<K, C> {
     keys: K,
     cache: C,
     unevaluated: AtomicU64,
-    unevaluated_by_hour: UnevaluatedPulls,
+    unevaluated_by_hour: Arc<UnevaluatedPulls>,
 }
 
 impl<K, C> PullEnforcement<K, C> {
@@ -24,7 +25,16 @@ impl<K, C> PullEnforcement<K, C> {
             keys,
             cache,
             unevaluated: AtomicU64::new(0),
-            unevaluated_by_hour: UnevaluatedPulls::default(),
+            unevaluated_by_hour: Arc::default(),
+        }
+    }
+
+    /// Counts the pulls served without a verdict, by the hour, where `pulls` holds them until
+    /// they are written down.
+    pub fn counting_hours_in(self, pulls: Arc<UnevaluatedPulls>) -> Self {
+        Self {
+            unevaluated_by_hour: pulls,
+            ..self
         }
     }
 
