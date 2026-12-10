@@ -117,7 +117,7 @@ jobs:
       - name: install the toolchain rust-toolchain.toml names
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3 # zizmor: ignore[cache-poisoning]
-        with: { shared-key: gate, save-if: "${{ github.ref == 'refs/heads/main' && matrix.part == 'test' }}" }
+        with: { prefix-key: v1-rust, shared-key: gate, save-if: "${{ github.ref == 'refs/heads/main' && matrix.part == 'test' }}" }
 
       - run: just migrate
 
