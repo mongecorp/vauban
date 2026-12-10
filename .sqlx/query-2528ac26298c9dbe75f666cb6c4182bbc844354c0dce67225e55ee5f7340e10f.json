@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT artefact_digest AS digest, component_purl AS component\n               FROM finding WHERE feed = $1 AND advisory_id = $2\n               ORDER BY artefact_digest, component_purl",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "artefact_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "component",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "component_purl"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "2528ac26298c9dbe75f666cb6c4182bbc844354c0dce67225e55ee5f7340e10f"
+}

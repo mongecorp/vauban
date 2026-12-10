@@ -1,0 +1,69 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT summary.feed, summary.advisory_id, summary.affected,\n                      (SELECT finding.severity FROM finding\n                       WHERE finding.feed = summary.feed\n                         AND finding.advisory_id = summary.advisory_id\n                         AND finding.severity IS NOT NULL\n                       LIMIT 1) AS severity,\n                      EXISTS (SELECT 1 FROM finding\n                              WHERE finding.feed = summary.feed\n                                AND finding.advisory_id = summary.advisory_id\n                                AND finding.fixed_version IS NOT NULL) AS \"is_fix_available!\"\n               FROM advisory_summary AS summary\n               WHERE $1::bigint IS NULL\n                  OR summary.affected < $1\n                  OR (summary.affected = $1 AND (summary.feed, summary.advisory_id) > ($2, $3))\n               ORDER BY summary.affected DESC, summary.feed, summary.advisory_id\n               LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "feed",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_summary",
+            "name": "feed"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "advisory_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_summary",
+            "name": "advisory_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "affected",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "advisory_summary",
+            "name": "affected"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "is_fix_available!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "c29fbb0f7cde16c7821cf1de2d81e04eff1b66995211143c1a56fd834c26e5c3"
+}

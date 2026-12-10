@@ -7,6 +7,7 @@ mod components_extracted;
 mod feed_age;
 mod findings_rebuild;
 mod findings_register;
+mod findings_register_store;
 mod findings_store;
 mod matching;
 mod mirror_import;
