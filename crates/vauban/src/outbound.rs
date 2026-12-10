@@ -2,8 +2,8 @@
 //! one leads.
 
 use url::Url;
-use vauban_api::OutboundSetting;
-use vauban_registry::domain::{DeclaredKind, RepositoryDeclaration};
+use vauban_api::{OutboundSetting, OutboundSettings, OutboundUnavailable};
+use vauban_registry::application::port::Repositories;
 
 /// Settings naming a destination Vauban connects to.
 pub const OUTBOUND: &[&str] = &[
@@ -18,31 +18,58 @@ pub const OUTBOUND: &[&str] = &[
     "VAUBAN_S3_ENDPOINT",
 ];
 
-/// Every outbound setting, and where `read` says each leads.
-pub fn destinations(read: impl Fn(&str) -> Option<String>) -> Vec<OutboundSetting> {
+/// Every outbound setting, and where it leads: the URL `read` gives, or, for the repositories,
+/// each kept remote's `upstreams`, whatever this process was handed.
+pub fn destinations(
+    read: impl Fn(&str) -> Option<String>,
+    upstreams: &[String],
+) -> Vec<OutboundSetting> {
     OUTBOUND
         .iter()
         .map(|&setting| OutboundSetting {
             setting,
-            destinations: read(setting)
-                .map_or_else(Vec::new, |value| leading_from(setting, &value)),
+            destinations: if setting == "VAUBAN_REPOSITORIES" {
+                upstreams
+                    .iter()
+                    .filter_map(|upstream| host_and_port(upstream))
+                    .collect()
+            } else {
+                read(setting).map_or_else(Vec::new, |value| {
+                    host_and_port(&value).into_iter().collect()
+                })
+            },
         })
         .collect()
 }
 
-/// Where a setting's value leads: each remote's upstream for the repositories, the URL otherwise.
-fn leading_from(setting: &str, value: &str) -> Vec<String> {
-    if setting != "VAUBAN_REPOSITORIES" {
-        return host_and_port(value).into_iter().collect();
+/// Where this process connects: its environment, and the remote repositories kept.
+pub struct InstallDestinations<R> {
+    repositories: R,
+}
+
+impl<R> InstallDestinations<R> {
+    pub fn new(repositories: R) -> Self {
+        Self { repositories }
     }
-    value
-        .split(',')
-        .filter_map(|declared| declared.trim().parse::<RepositoryDeclaration>().ok())
-        .filter_map(|declared| match declared.kind {
-            DeclaredKind::Remote(upstream) => host_and_port(upstream.registry()),
-            DeclaredKind::Local | DeclaredKind::Virtual(_) => None,
-        })
-        .collect()
+}
+
+impl<R: Repositories> OutboundSettings for InstallDestinations<R> {
+    async fn settings(&self) -> Result<Vec<OutboundSetting>, OutboundUnavailable> {
+        let kept = self
+            .repositories
+            .listed()
+            .await
+            .map_err(|error| OutboundUnavailable(Box::new(error)))?;
+        let upstreams: Vec<String> = kept
+            .iter()
+            .filter_map(|repository| repository.upstream())
+            .map(|upstream| upstream.registry().to_owned())
+            .collect();
+        Ok(destinations(
+            |setting| std::env::var(setting).ok(),
+            &upstreams,
+        ))
+    }
 }
 
 /// A URL's `host:port`, or its host alone when it names no port; never its credentials, path or
@@ -144,7 +171,16 @@ mod tests {
     }
 
     fn leading_from(setting: &str, pairs: &[(&str, &str)]) -> Vec<String> {
-        destinations(holding(pairs))
+        leading_from_kept(setting, pairs, &[])
+    }
+
+    /// Where a setting leads, with the remote repositories' upstreams as the database keeps them.
+    fn leading_from_kept(setting: &str, pairs: &[(&str, &str)], upstreams: &[&str]) -> Vec<String> {
+        let upstreams: Vec<String> = upstreams
+            .iter()
+            .map(|upstream| upstream.to_string())
+            .collect();
+        destinations(holding(pairs), &upstreams)
             .into_iter()
             .find(|outbound| outbound.setting == setting)
             .expect("every outbound setting is listed")
@@ -153,7 +189,7 @@ mod tests {
 
     #[test]
     fn every_outbound_setting_is_listed_whether_set_or_not() {
-        let listed: Vec<&str> = destinations(holding(&[]))
+        let listed: Vec<&str> = destinations(holding(&[]), &[])
             .iter()
             .map(|outbound| outbound.setting)
             .collect();
@@ -209,13 +245,22 @@ mod tests {
     }
 
     #[test]
-    fn the_repositories_lead_to_each_remote_s_upstream_only() {
-        let declared = "docker-hub=https://registry-1.docker.io/library,released/app,\
-                        quay=https://quay.example:5000";
+    fn the_repositories_lead_to_each_kept_remote_s_upstream() {
+        let kept = ["https://registry-1.docker.io", "https://quay.example:5000"];
 
         assert_eq!(
-            leading_from("VAUBAN_REPOSITORIES", &[("VAUBAN_REPOSITORIES", declared)]),
+            leading_from_kept("VAUBAN_REPOSITORIES", &[], &kept),
             ["registry-1.docker.io", "quay.example:5000"]
+        );
+    }
+
+    #[test]
+    fn the_repositories_lead_where_the_kept_remotes_do_whatever_this_process_was_handed() {
+        let handed = [("VAUBAN_REPOSITORIES", "old=https://old.example")];
+
+        assert_eq!(
+            leading_from_kept("VAUBAN_REPOSITORIES", &handed, &["https://new.example"]),
+            ["new.example"]
         );
     }
 }
