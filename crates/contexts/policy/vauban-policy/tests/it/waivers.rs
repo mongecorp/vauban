@@ -5,13 +5,14 @@ use vauban_policy::domain::{Finding, InvalidWaiver, Severity, Waiver, WaiverRequ
 const NOW: OffsetDateTime = datetime!(2026-12-06 12:00 UTC);
 const DIGEST: &str = "sha256:aaaa";
 const REPOSITORY: &str = "team/app";
+const AUTHORITY: uuid::Uuid = uuid::Uuid::from_u128(42);
 const OPENSSL: &str = "pkg:deb/debian/openssl@3.0.9-1?distro=debian-12";
 
 fn request(scope: WaiverScope) -> WaiverRequest {
     WaiverRequest {
         advisory: "CVE-2026-1234".to_owned(),
         scope,
-        authority: uuid::Uuid::nil(),
+        authority: AUTHORITY,
         justification: "Not reachable: the service never parses certificates".to_owned(),
         expires_at: NOW + Duration::days(30),
     }
@@ -72,7 +73,13 @@ fn refuses_a_waiver_that_has_already_expired() {
 #[test]
 fn a_finding_waiver_covers_that_finding() {
     let waiver = granted(the_finding());
-    assert!(waiver.covers(DIGEST, REPOSITORY, &finding("CVE-2026-1234", OPENSSL), NOW));
+    assert!(waiver.covers(
+        DIGEST,
+        REPOSITORY,
+        AUTHORITY,
+        &finding("CVE-2026-1234", OPENSSL),
+        NOW
+    ));
 }
 
 #[test]
@@ -81,6 +88,7 @@ fn a_finding_waiver_leaves_the_same_advisory_on_another_artefact() {
     assert!(!waiver.covers(
         "sha256:bbbb",
         REPOSITORY,
+        AUTHORITY,
         &finding("CVE-2026-1234", OPENSSL),
         NOW
     ));
@@ -89,7 +97,13 @@ fn a_finding_waiver_leaves_the_same_advisory_on_another_artefact() {
 #[test]
 fn a_waiver_never_covers_another_advisory() {
     let waiver = granted(the_finding());
-    assert!(!waiver.covers(DIGEST, REPOSITORY, &finding("CVE-2026-9999", OPENSSL), NOW));
+    assert!(!waiver.covers(
+        DIGEST,
+        REPOSITORY,
+        AUTHORITY,
+        &finding("CVE-2026-9999", OPENSSL),
+        NOW
+    ));
 }
 
 #[test]
@@ -100,6 +114,7 @@ fn an_artefact_waiver_covers_the_advisory_on_any_component_of_it() {
     assert!(waiver.covers(
         DIGEST,
         REPOSITORY,
+        AUTHORITY,
         &finding("CVE-2026-1234", "pkg:npm/x@1.0.0"),
         NOW
     ));
@@ -113,6 +128,7 @@ fn a_repository_waiver_covers_the_advisory_on_any_artefact_of_it() {
     assert!(waiver.covers(
         "sha256:bbbb",
         REPOSITORY,
+        AUTHORITY,
         &finding("CVE-2026-1234", OPENSSL),
         NOW
     ));
@@ -126,19 +142,35 @@ fn a_repository_waiver_leaves_another_repository() {
     assert!(!waiver.covers(
         DIGEST,
         "team/other",
+        AUTHORITY,
         &finding("CVE-2026-1234", OPENSSL),
         NOW
     ));
 }
 
 #[test]
-fn a_component_waiver_covers_the_advisory_on_that_component_anywhere() {
+fn a_component_waiver_covers_the_advisory_on_that_component_in_any_artefact() {
     let waiver = granted(WaiverScope::Component {
         component: OPENSSL.to_owned(),
     });
     assert!(waiver.covers(
         "sha256:bbbb",
-        "team/other",
+        REPOSITORY,
+        AUTHORITY,
+        &finding("CVE-2026-1234", OPENSSL),
+        NOW
+    ));
+}
+
+#[test]
+fn a_waiver_covers_nothing_judged_under_another_authority() {
+    let waiver = granted(WaiverScope::Component {
+        component: OPENSSL.to_owned(),
+    });
+    assert!(!waiver.covers(
+        DIGEST,
+        REPOSITORY,
+        uuid::Uuid::from_u128(7),
         &finding("CVE-2026-1234", OPENSSL),
         NOW
     ));
@@ -151,6 +183,7 @@ fn a_lapsed_waiver_covers_nothing() {
     assert!(!waiver.covers(
         DIGEST,
         REPOSITORY,
+        AUTHORITY,
         &finding("CVE-2026-1234", OPENSSL),
         after_expiry
     ));

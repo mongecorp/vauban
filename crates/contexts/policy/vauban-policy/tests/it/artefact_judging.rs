@@ -21,7 +21,7 @@ use vauban_policy::domain::{
     AuthoredRule, Decision, Policy, Rule, Severity, UnevaluableReason, Verdict, VerdictKey, Waiver,
     WaiverRequest, WaiverScope,
 };
-use vauban_policy_contract::{PromotionDecision, PromotionGate, Unevaluable};
+use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
 use vauban_storage::contract::Digest;
 
 const NOW: OffsetDateTime = datetime!(2026-12-06 12:00 UTC);
@@ -301,27 +301,57 @@ async fn a_moderate_finding_counts_as_medium() {
     assert_eq!(verdict, Verdict::Compliant { key: key() });
 }
 
-#[tokio::test]
-async fn a_live_waiver_covers_the_finding_it_names() {
-    let cache = Cache::default();
-    let waiver = Waiver::grant(
+fn granted_on(authority: Uuid, scope: WaiverScope) -> Waiver {
+    Waiver::grant(
         WaiverRequest {
             advisory: "CVE-2026-1234".to_owned(),
-            scope: WaiverScope::Repository {
-                repository: REPOSITORY.to_owned(),
-            },
-            authority: Uuid::nil(),
+            scope,
+            authority,
             justification: "Not reachable from the service".to_owned(),
             expires_at: NOW + Duration::days(7),
         },
         NOW - Duration::days(1),
     )
-    .expect("a justified waiver within the cap");
+    .expect("a justified waiver within the cap")
+}
+
+async fn judged_under(waiver: Waiver) -> Verdict {
+    let cache = Cache::default();
     let judging = Judging {
         waivers: Register(vec![waiver]),
         ..judging(&cache, above_high(), vec![critical_finding()])
     };
-    assert_eq!(judged(&judging).await, Verdict::Compliant { key: key() });
+    judged(&judging).await
+}
+
+fn this_repository() -> WaiverScope {
+    WaiverScope::Repository {
+        repository: REPOSITORY.to_owned(),
+    }
+}
+
+fn the_component() -> WaiverScope {
+    WaiverScope::Component {
+        component: critical_finding().component,
+    }
+}
+
+#[tokio::test]
+async fn a_live_waiver_covers_the_finding_it_names() {
+    let verdict = judged_under(granted_on(AUTHORITY, this_repository())).await;
+    assert_eq!(verdict, Verdict::Compliant { key: key() });
+}
+
+#[tokio::test]
+async fn a_waiver_naming_the_repository_granted_on_another_authority_leaves_the_finding_refusing() {
+    let verdict = judged_under(granted_on(Uuid::from_u128(7), this_repository())).await;
+    assert!(matches!(verdict, Verdict::NonCompliant { .. }));
+}
+
+#[tokio::test]
+async fn a_component_waiver_granted_on_another_authority_leaves_the_finding_refusing() {
+    let verdict = judged_under(granted_on(Uuid::from_u128(7), the_component())).await;
+    assert!(matches!(verdict, Verdict::NonCompliant { .. }));
 }
 
 #[tokio::test]
@@ -539,5 +569,40 @@ async fn deciding_under_a_draft_neither_reads_nor_keeps_a_verdict() {
             *cache.kept.lock().expect("unpoisoned")
         ),
         ("the-rule", 0, 0)
+    );
+}
+
+#[tokio::test]
+async fn foreseeing_a_promotion_refuses_a_non_compliant_artefact_as_promoting_would() {
+    let cache = Cache::default();
+    let judging = judging(&cache, above_high(), vec![critical_finding()]);
+
+    let PromotionDecision::Refuse(refusal) = judging
+        .foresee_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .await
+    else {
+        panic!("a critical finding is above high");
+    };
+
+    assert_eq!(
+        (refusal.rule.as_str(), refusal.advisory.as_deref()),
+        ("the-rule", Some("CVE-2026-1234"))
+    );
+}
+
+#[tokio::test]
+async fn foreseeing_a_promotion_keeps_no_verdict() {
+    let cache = Cache::default();
+
+    judging(&cache, above_high(), vec![critical_finding()])
+        .foresee_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .await;
+
+    assert!(
+        cache
+            .kept
+            .lock()
+            .expect("the cache is not poisoned")
+            .is_empty()
     );
 }

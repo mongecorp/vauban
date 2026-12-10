@@ -105,6 +105,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artefacts/{digest}/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_artefact_findings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artefacts/{digest}/promotion-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["preview_promotion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artefacts/{digest}/promotion-targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_promotion_targets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/artefacts/{digest}/verdicts": {
         parameters: {
             query?: never;
@@ -1262,6 +1310,9 @@ export interface components {
             quality: string;
             unknown?: components["schemas"]["UnknownCompositionView"] | null;
         };
+        ArtefactFindingsView: {
+            findings: components["schemas"]["FindingView"][];
+        };
         /** @description What may be read about the artefact; each other link is offered by the context that answers it. */
         ArtefactLinks: {
             composition?: components["schemas"]["Affordance"] | null;
@@ -1270,10 +1321,15 @@ export interface components {
             verdicts?: components["schemas"]["Affordance"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
         };
+        ArtefactPlacementLinks: {
+            /** @description The released repositories the caller may promote it into from here. */
+            promotionTargets: components["schemas"]["Affordance"];
+        };
         /** @description Where the artefact is held. */
         ArtefactPlacementView: {
             /** @description Held by a repository declared immutable. */
             isReleased: boolean;
+            links: components["schemas"]["ArtefactPlacementLinks"];
             /** @example 2026-12-01T09:00:00Z */
             pushedAt: string;
             /** @example released/app */
@@ -1495,6 +1551,37 @@ export interface components {
         FactorNameBody: {
             /** @example Work laptop */
             name: string;
+        };
+        /** @description An advisory that affects a component at one path of the artefact. */
+        FindingView: {
+            /** @example GHSA-7fh5-64p2-3v2j */
+            advisory: string;
+            /** @example pkg:npm/rxjs@7.8.1 */
+            component: string;
+            /** @example GHSA */
+            feed: string;
+            /**
+             * @description The first version that fixes it; absent when none is published.
+             * @example 7.8.2
+             */
+            fixedVersion?: string | null;
+            /** @example app/node_modules/rxjs/package.json */
+            path: string;
+            /**
+             * @description As the feed states it; absent when it states none.
+             * @example HIGH
+             */
+            severity?: string | null;
+        };
+        ForeseenRefusalView: {
+            advisory?: string | null;
+            component?: string | null;
+            path?: string | null;
+            /** @example no-critical */
+            rule: string;
+            ruleAuthor: string;
+            /** @description RFC 3339. */
+            ruleModifiedAt: string;
         };
         /**
          * @description Whether this install answers alone or federated with a core.
@@ -1892,6 +1979,24 @@ export interface components {
             /** @example releases/app */
             target: string;
         };
+        /** @description What policy would decide of the promotion now. A preview is never a refusal recorded. */
+        PromotionPreviewView: {
+            /**
+             * @description `promotable` or `refused`.
+             * @example refused
+             */
+            decision: string;
+            /** @example team/app */
+            from: string;
+            refusal?: components["schemas"]["ForeseenRefusalView"] | null;
+            /** @example releases/app */
+            to: string;
+            /**
+             * @description Why it would be refused when it cannot be judged yet: `composition-unknown`,
+             *     `composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`.
+             */
+            unevaluable?: string | null;
+        };
         PromotionRefusalLinks: {
             /** @description The refusal's permanent address. */
             denial: components["schemas"]["Affordance"];
@@ -1916,6 +2021,19 @@ export interface components {
             status: number;
             /** @example urn:vauban:problem:promotion-refused */
             type: string;
+        };
+        PromotionTargetLinks: {
+            /** @description What policy would decide of promoting it there. */
+            preview: components["schemas"]["Affordance"];
+        };
+        /** @description A released repository the caller may promote the artefact into. */
+        PromotionTargetView: {
+            links: components["schemas"]["PromotionTargetLinks"];
+            /** @example releases/app */
+            repository: string;
+        };
+        PromotionTargetsView: {
+            targets: components["schemas"]["PromotionTargetView"][];
         };
         ProofAffordances: {
             proveWithPasskey?: components["schemas"]["Affordance"] | null;
@@ -2614,6 +2732,155 @@ export interface operations {
                 };
             };
             /** @description The composition cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_artefact_findings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The artefact's digest, `sha256:` and all */
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The advisories that affect what the artefact is made of */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtefactFindingsView"];
+                };
+            };
+            /** @description No artefact the caller may read is known under this digest */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The findings cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    preview_promotion: {
+        parameters: {
+            query?: {
+                /** @description A repository holding the artefact that the caller may read. */
+                from?: string;
+                /** @description A released repository the caller may promote into. */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The artefact's digest, `sha256:` and all */
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What policy would decide of the promotion now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionPreviewView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No artefact the caller may promote from `from` into `to` is known */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Policy or access could not be asked */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_promotion_targets: {
+        parameters: {
+            query?: {
+                /** @description A repository holding the artefact that the caller may read. */
+                from?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The artefact's digest, `sha256:` and all */
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The released repositories the caller may promote the artefact into */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionTargetsView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No artefact the caller may read is known in `from` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Access could not be asked */
             503: {
                 headers: {
                     [name: string]: unknown;

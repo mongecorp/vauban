@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO repository_blob (repository_id, blob_digest)\n             SELECT id, $2 FROM repository WHERE name = $1\n             ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "688c780ed57d0c00dfe02a9b3501e3c983957abe50268d1db403c809df1f9fe3"
+}

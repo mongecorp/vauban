@@ -93,6 +93,15 @@ pub trait PolicySetting: Send + Sync {
     ) -> impl Future<Output = Result<bool, ReadingError>> + Send;
 }
 
+/// Whether a caller may promote an artefact into a repository.
+pub trait Promoting: Send + Sync {
+    fn may_promote(
+        &self,
+        caller: &Caller,
+        authority: RepositoryId,
+    ) -> impl Future<Output = Result<bool, ReadingError>> + Send;
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("which repositories the caller may read could not be told: {0}")]
 pub struct ReadingError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
@@ -234,6 +243,21 @@ pub trait Manifests: Send + Sync {
         &self,
         repository: &RepositoryName,
     ) -> impl Future<Output = Result<Vec<HeldManifest>, ManifestsError>> + Send;
+
+    /// Whether `repository` holds `digest`: as a manifest, as a blob one of its manifests
+    /// references, or as a blob uploaded or mounted into it.
+    fn holds(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Records that a blob was uploaded or mounted into `repository`.
+    fn hold(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
 
     /// Bytes the repository holds: its manifests and every blob they reference, each counted once.
     fn usage(
