@@ -10,17 +10,26 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
+use vauban_identity_contract::Sessions;
 use vauban_policy_contract::{PromotionGate, Refusal, Unevaluable};
 
 use crate::application::port::{Asking, AuditTrail, Manifests, Repositories, RepositoryAccess};
 use crate::application::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
+
+use super::repositories::caller;
 
 pub const PROMOTIONS: &str = "/api/promotions";
 
 /// What the promotion route answers from.
 pub type Promotions<R, M, T, A, G> = PromoteArtefact<R, M, T, A, G>;
 
-type Shared<R, M, T, A, G> = State<Arc<Promotions<R, M, T, A, G>>>;
+/// The promotions, and the sessions that name a person promoting from Vauban's own pages.
+pub struct PromotionsApi<R, M, T, A, G, S> {
+    promotions: Promotions<R, M, T, A, G>,
+    sessions: S,
+}
+
+type Shared<R, M, T, A, G, S> = State<Arc<PromotionsApi<R, M, T, A, G, S>>>;
 
 /// An artefact to move from `source` into `target`, tagged `tag` there.
 #[derive(Debug, Deserialize, ToSchema)]
@@ -117,15 +126,15 @@ pub struct PromotionUnevaluableProblem {
     responses(
         (status = 201, description = "The artefact is in its target, under its tag", body = PromotedView),
         (status = 400, description = "A name, digest or tag that is not well formed", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "A bearer token that names nobody", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "A bearer token that names nobody, or no session", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Policy refused the artefact for its target", body = PromotionRefusedProblem, content_type = "application/problem+json"),
         (status = 404, description = "No artefact the caller may promote is known there", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The tag is held on another artefact in an immutable target, the target is full, or it is no longer declared", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Policy or access could not be asked, so nothing is promoted", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn promote<R, M, T, A, G>(
-    State(promotions): Shared<R, M, T, A, G>,
+pub async fn promote<R, M, T, A, G, S>(
+    State(api): Shared<R, M, T, A, G, S>,
     headers: HeaderMap,
     Json(body): Json<PromotionBody>,
 ) -> Response
@@ -135,6 +144,7 @@ where
     T: AuditTrail,
     A: RepositoryAccess,
     G: PromotionGate,
+    S: Sessions,
 {
     let Some(request) = request(&body) else {
         return problem(
@@ -143,18 +153,25 @@ where
             "The source, target, digest or tag is not well formed.",
         );
     };
-    let caller = match promotions.access.caller(bearer(&headers)).await {
-        Asking::As(caller) => caller,
-        Asking::Nobody => {
-            return problem(
-                StatusCode::UNAUTHORIZED,
-                "token-invalid",
-                "The bearer token names nobody: it expired, was revoked, or is not this install's.",
-            );
-        }
-        Asking::Undecidable => return unavailable(),
+    let has_session_cookie = headers.contains_key(header::COOKIE);
+    let caller = match bearer(&headers) {
+        None if has_session_cookie => match caller(&api.sessions, &headers).await {
+            Ok(caller) => caller,
+            Err(unidentified) => return unidentified.into_response(),
+        },
+        token => match api.promotions.access.caller(token).await {
+            Asking::As(caller) => caller,
+            Asking::Nobody => {
+                return problem(
+                    StatusCode::UNAUTHORIZED,
+                    "token-invalid",
+                    "The bearer token names nobody: it expired, was revoked, or is not this install's.",
+                );
+            }
+            Asking::Undecidable => return unavailable(),
+        },
     };
-    match promotions.promote(&caller, &request).await {
+    match api.promotions.promote(&caller, &request).await {
         Ok(Promotion::Promoted) => promoted(&request),
         Ok(Promotion::Refused(refusal)) => refused(refusal),
         Ok(Promotion::Unevaluable(reason)) => unevaluable(reason),
@@ -289,17 +306,24 @@ fn problem_response(status: StatusCode, body: impl Serialize) -> Response {
         .into_response()
 }
 
-pub fn promotions_router<R, M, T, A, G>(promotions: Promotions<R, M, T, A, G>) -> Router
+pub fn promotions_router<R, M, T, A, G, S>(
+    promotions: Promotions<R, M, T, A, G>,
+    sessions: S,
+) -> Router
 where
     R: Repositories + 'static,
     M: Manifests + 'static,
     T: AuditTrail + 'static,
     A: RepositoryAccess + 'static,
     G: PromotionGate + 'static,
+    S: Sessions + 'static,
 {
     Router::new()
-        .route(PROMOTIONS, post(promote::<R, M, T, A, G>))
-        .with_state(Arc::new(promotions))
+        .route(PROMOTIONS, post(promote::<R, M, T, A, G, S>))
+        .with_state(Arc::new(PromotionsApi {
+            promotions,
+            sessions,
+        }))
 }
 
 #[derive(OpenApi)]

@@ -4125,7 +4125,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A bearer token that names nobody */
+            /** @description A bearer token that names nobody, or no session */
             401: {
                 headers: {
                     [name: string]: unknown;

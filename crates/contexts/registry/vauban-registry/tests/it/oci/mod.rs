@@ -13,7 +13,7 @@ use sqlx::PgPool;
 use std::collections::{HashMap, HashSet};
 use tower::ServiceExt;
 
-use vauban_identity_contract::{Action, Caller, PrincipalId};
+use vauban_identity_contract::{Action, Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy_contract::{Enforcement, PromotionDecision, PromotionGate};
 use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
@@ -308,6 +308,17 @@ impl AuditTrail for RecordingTrail {
             repository: repository.name().to_string(),
             members: members.iter().map(ToString::to_string).collect(),
         });
+    }
+}
+
+/// A session names the holder whose bearer its cookie carries, as `vauban_session=<bearer>`.
+impl Sessions for DecidedAccess {
+    async fn caller(&self, cookie_header: &str) -> Result<Option<Caller>, IdentityError> {
+        let Some(bearer) = cookie_header.strip_prefix("vauban_session=") else {
+            return Ok(None);
+        };
+        let holders = self.holders.lock().expect("an unpoisoned set of holders");
+        Ok(holders.get(bearer).map(|(caller, _)| caller.clone()))
     }
 }
 
@@ -678,13 +689,16 @@ impl Registry {
 
     /// The same registry, answering promotions as `gate` decides.
     pub fn promoting<G: PromotionGate + 'static>(self, gate: G) -> Self {
-        let router = self.router.clone().merge(promotions_router(Promotions {
-            repositories: PostgresRepositories::new(self.pool.clone()),
-            manifests: PostgresManifests::new(self.pool.clone()),
-            trail: self.trail.clone(),
-            access: self.access.clone(),
-            gate,
-        }));
+        let router = self.router.clone().merge(promotions_router(
+            Promotions {
+                repositories: PostgresRepositories::new(self.pool.clone()),
+                manifests: PostgresManifests::new(self.pool.clone()),
+                trail: self.trail.clone(),
+                access: self.access.clone(),
+                gate,
+            },
+            self.access.clone(),
+        ));
         Self { router, ..self }
     }
 
@@ -706,6 +720,24 @@ impl Registry {
             Method::POST,
             "/api/promotions",
             &headers,
+            serde_json::to_vec(&body).expect("a request serialises"),
+        )
+        .await
+    }
+
+    /// Asks to promote as [`Self::promote`] does, as the person a session cookie names.
+    pub async fn promote_in_session(
+        &self,
+        target: &str,
+        digest: &str,
+        tag: &str,
+        cookie: &str,
+    ) -> Response {
+        let body = serde_json::json!({ "source": self.name, "target": target, "digest": digest, "tag": tag });
+        self.send(
+            Method::POST,
+            "/api/promotions",
+            &[("content-type", "application/json"), ("cookie", cookie)],
             serde_json::to_vec(&body).expect("a request serialises"),
         )
         .await
