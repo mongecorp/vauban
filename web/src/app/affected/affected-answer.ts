@@ -18,20 +18,20 @@ const UNAVAILABLE: Problem = {
   status: 503,
 };
 
-const CAUSES: Readonly<Record<string, string>> = {
-  'not-analysed': 'Not yet analysed',
-  'partial-composition': 'Partial composition',
-  'no-package-database': 'No package database',
-  'unreadable-database': 'Package database unreadable',
-  'unsupported-database': 'Package database not supported',
-  'limit-crossed': 'Extraction limit crossed',
-  'escapes-root': 'A path escapes the image root',
-  'unreadable-layer': 'A layer is unreadable',
-};
+const causes = (): Readonly<Record<string, string>> => ({
+  'not-analysed': $localize`:@@cause.not-analysed:Not yet analysed`,
+  'partial-composition': $localize`:@@cause.partial-composition:Partial composition`,
+  'no-package-database': $localize`:@@cause.no-package-database:No package database`,
+  'unreadable-database': $localize`:@@cause.unreadable-database:Package database unreadable`,
+  'unsupported-database': $localize`:@@cause.unsupported-database:Package database not supported`,
+  'limit-crossed': $localize`:@@cause.limit-crossed:Extraction limit crossed`,
+  'escapes-root': $localize`:@@cause.escapes-root:A path escapes the image root`,
+  'unreadable-layer': $localize`:@@cause.unreadable-layer:A layer is unreadable`,
+});
 
 /** Why an artefact is undetermined, in words. */
 export function causeSaid(cause: string): string {
-  return CAUSES[cause] ?? cause;
+  return causes()[cause] ?? cause;
 }
 
 /** What an advisory affects, as read so far: the affected and the undetermined grow a page at a time. */

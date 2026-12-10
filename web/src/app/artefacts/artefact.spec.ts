@@ -300,7 +300,7 @@ describe('Artefact', () => {
           findings: [
             {
               advisory: 'CVE-2026-1234',
-              severity: 'critical',
+              severity: 'HIGH',
               component: 'pkg:deb/debian/openssl@3.0.9-1',
               path: 'var/lib/dpkg/status',
               feed: 'osv',
@@ -318,7 +318,7 @@ describe('Artefact', () => {
     ]);
 
     expect(section(fixture, 'findings')).toMatch(
-      /CVE-2026-1234.*critical.*openssl@3\.0\.9-1.*Fixed in 3\.0\.13-1.*CVE-2026-5678.*No fixed version is known yet/,
+      /CVE-2026-1234.*High.*openssl@3\.0\.9-1.*Fixed in 3\.0\.13-1.*CVE-2026-5678.*No fixed version is known yet/,
     );
   });
 

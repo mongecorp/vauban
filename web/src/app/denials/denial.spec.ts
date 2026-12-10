@@ -91,7 +91,7 @@ describe('Denial', () => {
     const fixture = await opened();
 
     expect(fact(fixture, 'Rule')).toBe('no-critical, set by bob on 2026-12-01 09:00 UTC');
-    expect(fact(fixture, 'Advisory')).toBe('CVE-2026-1234 (critical)');
+    expect(fact(fixture, 'Advisory')).toBe('CVE-2026-1234 (Critical)');
     expect(fact(fixture, 'Component')).toBe(OPENSSL);
     expect(fact(fixture, 'Found at')).toBe('/var/lib/dpkg/status');
     expect(fact(fixture, 'Repository')).toBe('team-a/api');
