@@ -1214,6 +1214,7 @@ async fn web_session(
             policy_http::ArtefactVerdictsApi::new(
                 ReadablePlacements::new(
                     PostgresPlacements::new(pool.clone()),
+                    PostgresRepositories::new(pool.clone()),
                     RegistryReading::new(authorisation()),
                 ),
                 artefact_judging(pool.clone()),
@@ -1223,6 +1224,7 @@ async fn web_session(
         .merge(oci::artefacts_router(oci::ArtefactsApi::new(
             ReadablePlacements::new(
                 PostgresPlacements::new(pool.clone()),
+                PostgresRepositories::new(pool.clone()),
                 RegistryReading::new(authorisation()),
             ),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
