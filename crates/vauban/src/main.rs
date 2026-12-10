@@ -880,6 +880,7 @@ async fn oci_registry(
         PullEnforcement::new(
             CurrentVerdictKeys::new(
                 PostgresCompositionRecords::new(pool.clone()),
+                PostgresFindings::new(pool.clone()),
                 PostgresAdvisorySets::new(pool.clone()),
                 PostgresPolicies::new(pool.clone()),
                 PostgresWaivers::new(pool.clone()),
@@ -917,6 +918,7 @@ async fn oci_registry(
 
 type VerdictKeys = CurrentVerdictKeys<
     PostgresCompositionRecords,
+    PostgresFindings,
     PostgresAdvisorySets,
     PostgresPolicies,
     PostgresWaivers,
@@ -939,6 +941,7 @@ fn artefact_judging(pool: PgPool) -> Judging {
     ArtefactJudging {
         keys: CurrentVerdictKeys::new(
             PostgresCompositionRecords::new(pool.clone()),
+            PostgresFindings::new(pool.clone()),
             PostgresAdvisorySets::new(pool.clone()),
             PostgresPolicies::new(pool.clone()),
             PostgresWaivers::new(pool.clone()),
@@ -1265,6 +1268,7 @@ async fn web_session(
             AuthorisedDenialAccess::new(authorisation()),
             CurrentVerdictKeys::new(
                 PostgresCompositionRecords::new(pool.clone()),
+                PostgresFindings::new(pool.clone()),
                 PostgresAdvisorySets::new(pool.clone()),
                 PostgresPolicies::new(pool.clone()),
                 PostgresWaivers::new(pool.clone()),
@@ -1385,6 +1389,7 @@ async fn web_session(
             ),
             PageVerdicts::new(
                 PostgresCompositionRecords::new(pool.clone()),
+                PostgresFindings::new(pool.clone()),
                 PostgresAdvisorySets::new(pool.clone()),
                 PostgresPolicies::new(pool.clone()),
                 PostgresWaivers::new(pool.clone()),

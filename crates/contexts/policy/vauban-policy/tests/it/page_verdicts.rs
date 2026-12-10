@@ -7,7 +7,9 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_composition::contract::{FactsVersions, ReadModelError};
 use vauban_identity_contract::PrincipalId;
-use vauban_intel::contract::{AdvisorySetUnavailable, CurrentAdvisorySet};
+use vauban_intel::contract::{
+    AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable, MatchedFactsVersions,
+};
 use vauban_policy::application::PageVerdicts;
 use vauban_policy::application::port::{
     CachedVerdictStates, Policies, PoliciesError, VerdictCacheError, Waivers, WaiversError,
@@ -31,6 +33,7 @@ fn key(repository: &str, digest: &str, facts_version: i64) -> VerdictKey {
         repository: repository.to_owned(),
         artefact_digest: digest.to_owned(),
         artefact_facts_version: facts_version,
+        matched_facts_version: 0,
         policy_version: POLICY_VERSION,
         advisory_set_version: ADVISORY_SET,
         waiver_set_version: WAIVER_SET,
@@ -141,8 +144,20 @@ impl CachedVerdictStates for &Judged {
     }
 }
 
+/// No artefact's findings matched yet.
+struct Unmatched;
+
+impl MatchedFactsVersions for Unmatched {
+    async fn matched_facts_versions(
+        &self,
+        digests: &[String],
+    ) -> Result<Vec<i64>, FindingsUnavailable> {
+        Ok(vec![0; digests.len()])
+    }
+}
+
 async fn states_of(facts: &Facts, judged: &Judged, held: &[HeldArtefact]) -> Vec<VerdictState> {
-    PageVerdicts::new(facts, AdvisorySet, Install, Register, judged)
+    PageVerdicts::new(facts, Unmatched, AdvisorySet, Install, Register, judged)
         .of(held)
         .await
         .expect("every input is readable")
