@@ -51,8 +51,14 @@ export const routes: Routes = [
       {
         path: 'affected',
         title: 'Find affected',
-        loadComponent: unbuilt,
-        data: { trail: 'Find affected', heading: 'Find affected', question: 'What is affected?' },
+        loadComponent: () => import('./affected/find-affected').then((m) => m.FindAffected),
+        data: { trail: 'Find affected' },
+      },
+      {
+        path: 'affected/:id',
+        title: 'Affected',
+        loadComponent: () => import('./affected/affected').then((m) => m.Affected),
+        data: { trail: 'Affected' },
       },
       {
         path: 'findings',
