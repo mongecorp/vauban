@@ -1260,7 +1260,7 @@ async fn web_session(
             AuthorisedAdministration::new(authorisation()),
         ))
         .merge(vauban_api::outbound_destinations_router(
-            outbound::destinations(|setting| std::env::var(setting).ok()),
+            outbound::InstallDestinations::new(PostgresRepositories::new(pool.clone())),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             AuthorisedAdministration::new(authorisation()),
         ))
