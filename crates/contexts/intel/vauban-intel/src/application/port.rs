@@ -232,6 +232,14 @@ pub enum FeedsAccessError {
     Undecidable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+/// Who may read the findings register: whoever administers the install.
+pub trait FindingsAccess: Send + Sync {
+    fn may_read(
+        &self,
+        caller: &Caller,
+    ) -> impl Future<Output = Result<bool, FeedsAccessError>> + Send;
+}
+
 /// The findings register: each advisory found in at least one artefact, the most widespread first.
 pub trait FindingsRegister: Send + Sync {
     /// Up to `limit` advisories after `after`, by artefacts affected, most first, then by feed and

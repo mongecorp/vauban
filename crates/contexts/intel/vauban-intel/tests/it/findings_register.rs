@@ -4,10 +4,12 @@
 use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
-use vauban_intel::application::findings_register;
+use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_intel::application::port::{
-    AffectedComponent, FindingsRegister, FoundAdvisory, RegisterCursor,
+    AffectedComponent, FeedsAccessError, FindingsAccess, FindingsRegister, FoundAdvisory,
+    RegisterCursor,
 };
+use vauban_intel::application::{FindingsRegisterError, findings_register};
 use vauban_intel::contract::FindingsUnavailable;
 use vauban_policy_contract::{HeldFinding, WaiversInForce, WaiversInForceUnavailable};
 use vauban_registry::contract::{ArtefactHoldings, Holding, HoldingsError};
@@ -105,15 +107,62 @@ impl WaiversInForce for Waived {
     }
 }
 
+/// Whether the caller administers the install.
+struct Administering(bool);
+
+impl FindingsAccess for Administering {
+    async fn may_read(&self, _: &Caller) -> Result<bool, FeedsAccessError> {
+        Ok(self.0)
+    }
+}
+
+fn someone() -> Caller {
+    Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7)))
+}
+
 async fn page(
     found: Found,
     held: Held,
     waived: Waived,
     limit: usize,
 ) -> vauban_intel::application::RegisterPage {
-    findings_register(&found, &held, &waived, None, limit, NOW)
-        .await
-        .expect("the register is readable")
+    findings_register(
+        &Administering(true),
+        &found,
+        &held,
+        &waived,
+        &someone(),
+        None,
+        limit,
+        NOW,
+    )
+    .await
+    .expect("the register is readable")
+}
+
+#[tokio::test]
+async fn refuses_whoever_does_not_administer_the_install() {
+    let found = Found {
+        advisories: vec![found(ADVISORY, 1)],
+        affected: vec![],
+    };
+
+    let refused = findings_register(
+        &Administering(false),
+        &found,
+        &Held(vec![]),
+        &Waived(vec![]),
+        &someone(),
+        None,
+        50,
+        NOW,
+    )
+    .await;
+
+    assert!(matches!(
+        refused,
+        Err(FindingsRegisterError::NotAdministrator)
+    ));
 }
 
 #[tokio::test]

@@ -6,11 +6,20 @@ use vauban_policy_contract::{HeldFinding, WaiversInForce, WaiversInForceUnavaila
 use vauban_registry::contract::{ArtefactHoldings, Holding, HoldingsError};
 use vauban_storage::contract::Digest;
 
-use super::port::{AffectedComponent, FindingsRegister, FoundAdvisory, RegisterCursor};
+use vauban_identity_contract::Caller;
+
+use super::port::{
+    AffectedComponent, FeedsAccessError, FindingsAccess, FindingsRegister, FoundAdvisory,
+    RegisterCursor,
+};
 use crate::contract::FindingsUnavailable;
 
 #[derive(Debug, thiserror::Error)]
 pub enum FindingsRegisterError {
+    #[error("only an install administrator may read the findings register")]
+    NotAdministrator,
+    #[error(transparent)]
+    Access(#[from] FeedsAccessError),
     #[error(transparent)]
     Findings(#[from] FindingsUnavailable),
     #[error(transparent)]
@@ -36,14 +45,20 @@ pub struct RegisterPage {
     pub next: Option<RegisterCursor>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn findings_register(
+    access: &impl FindingsAccess,
     register: &impl FindingsRegister,
     holdings: &impl ArtefactHoldings,
     waivers: &impl WaiversInForce,
+    caller: &Caller,
     after: Option<&RegisterCursor>,
     limit: usize,
     now: OffsetDateTime,
 ) -> Result<RegisterPage, FindingsRegisterError> {
+    if !access.may_read(caller).await? {
+        return Err(FindingsRegisterError::NotAdministrator);
+    }
     let found = register.page(after, limit).await?;
     let next = (found.len() == limit)
         .then(|| found.last().map(RegisterCursor::from))
