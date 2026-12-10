@@ -58,11 +58,23 @@ describe('Artefact', () => {
     fixture.detectChanges();
   }
 
-  async function opened(answer: object = artefact(), status = OK) {
+  /** Opens the page; each placement's promotion targets are answered from `targets`, or none. */
+  async function opened(
+    answer: object = artefact(),
+    status = OK,
+    targets: Record<string, object[]> = {},
+  ) {
     const fixture = TestBed.createComponent(Artefact);
     fixture.componentRef.setInput('digest', DIGEST);
     fixture.detectChanges();
     server.expectOne({ method: 'GET', url: READ }).flush(answer, status);
+    await settled(fixture);
+    for (const held of (answer as { placements?: ReturnType<typeof placement>[] }).placements ??
+      []) {
+      server
+        .expectOne({ method: 'GET', url: held.links.promotionTargets.href })
+        .flush({ targets: targets[held.repository] ?? [] }, OK);
+    }
     await settled(fixture);
     return fixture;
   }
@@ -339,5 +351,90 @@ describe('Artefact', () => {
     const fixture = await read({ waivers: WAIVERS }, [[WAIVERS.href, { repositories: [] }]]);
 
     expect(section(fixture, 'waivers')).toContain('No waiver covers it.');
+  });
+
+  const PREVIEW = {
+    method: 'GET',
+    href: `/api/artefacts/${DIGEST}/promotion-preview?from=team/app&to=releases/app`,
+  };
+
+  async function promotable() {
+    return opened(artefact({ placements: [placement('team/app')] }), OK, {
+      'team/app': [{ repository: 'releases/app', links: { preview: PREVIEW } }],
+    });
+  }
+
+  async function previewed(answer: object) {
+    const fixture = await promotable();
+    button(fixture, 'Preview promotion into releases/app')!.click();
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: PREVIEW.href }).flush(answer, OK);
+    await settled(fixture);
+    return fixture;
+  }
+
+  function button(fixture: ComponentFixture<Artefact>, name: string) {
+    return Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('button'),
+    ).find(
+      (candidate) =>
+        candidate.getAttribute('aria-label') === name || candidate.textContent?.trim() === name,
+    );
+  }
+
+  it('names where it could be promoted from each repository holding it', async () => {
+    const fixture = await promotable();
+
+    expect(section(fixture, 'promotion')).toMatch(/From team\/app.*releases\/app/);
+  });
+
+  it('says a promotion policy would allow now', async () => {
+    const fixture = await previewed({
+      decision: 'promotable',
+      from: 'team/app',
+      to: 'releases/app',
+    });
+
+    expect(section(fixture, 'promotion')).toContain(
+      'Promotion into releases/app would be allowed by policy now.',
+    );
+  });
+
+  it('says a promotion would be refused, and the refusal it would produce', async () => {
+    const fixture = await previewed({
+      decision: 'refused',
+      from: 'team/app',
+      to: 'releases/app',
+      refusal: {
+        rule: 'no-critical',
+        ruleAuthor: 'bob',
+        ruleModifiedAt: '2026-12-01T09:00:00Z',
+        advisory: 'CVE-2026-1234',
+        component: 'pkg:deb/debian/openssl@3.0.9-1',
+      },
+    });
+
+    expect(section(fixture, 'promotion')).toMatch(
+      /Promotion into releases\/app would be refused by rule no-critical, set by bob on 2026-12-01.*CVE-2026-1234.*openssl@3\.0\.9-1/,
+    );
+  });
+
+  it('says a promotion would be refused when the artefact cannot be judged, and why', async () => {
+    const fixture = await previewed({
+      decision: 'refused',
+      from: 'team/app',
+      to: 'releases/app',
+      unevaluable: 'composition-unknown',
+    });
+
+    expect(section(fixture, 'promotion')).toContain(
+      'Promotion into releases/app would be refused: its composition is unknown.',
+    );
+  });
+
+  it('offers no promotion while the server offers none', async () => {
+    const fixture = await promotable();
+
+    expect(button(fixture, 'Promote')).toBeUndefined();
   });
 });

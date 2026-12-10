@@ -7,6 +7,8 @@ type Affordance = components['schemas']['Affordance'];
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
 type ArtefactFindingsView = components['schemas']['ArtefactFindingsView'];
 type ArtefactWaiversView = components['schemas']['ArtefactWaiversView'];
+type PromotionPreviewView = components['schemas']['PromotionPreviewView'];
+type PromotionTargetsView = components['schemas']['PromotionTargetsView'];
 type ArtefactVerdictsView = components['schemas']['ArtefactVerdictsView'];
 type ArtefactView = components['schemas']['ArtefactView'];
 type ArtefactsView = components['schemas']['ArtefactsView'];
@@ -44,6 +46,16 @@ export class ArtefactsService {
   /** Each waiver that covers the artefact, by the repository that granted it. */
   waivers(offered: Affordance): Observable<ArtefactWaiversView> {
     return this.http.request<ArtefactWaiversView>(offered.method, offered.href);
+  }
+
+  /** Where the artefact could be promoted from one repository. */
+  promotionTargets(offered: Affordance): Observable<PromotionTargetsView> {
+    return this.http.request<PromotionTargetsView>(offered.method, offered.href);
+  }
+
+  /** What policy would decide now of one promotion; never a refusal recorded. */
+  promotionPreview(offered: Affordance): Observable<PromotionPreviewView> {
+    return this.http.request<PromotionPreviewView>(offered.method, offered.href);
   }
 
   /** Get started, read for where a registry client pushes. */

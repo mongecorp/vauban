@@ -10,6 +10,8 @@ type Affordance = components['schemas']['Affordance'];
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
 type ArtefactView = components['schemas']['ArtefactView'];
 type FindingView = components['schemas']['FindingView'];
+type PromotionPreviewView = components['schemas']['PromotionPreviewView'];
+type PromotionTargetView = components['schemas']['PromotionTargetView'];
 type RepositoryWaiversView = components['schemas']['RepositoryWaiversView'];
 type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
 type Problem = components['schemas']['Problem'];
@@ -32,6 +34,10 @@ export class ArtefactPage {
   readonly composition = signal<ArtefactCompositionView | undefined>(undefined);
   readonly findings = signal<FindingView[] | undefined>(undefined);
   readonly waivers = signal<RepositoryWaiversView[] | undefined>(undefined);
+  /** Where it could be promoted, by the repository it would be promoted from. */
+  readonly targets = signal<Readonly<Record<string, PromotionTargetView[]>>>({});
+  /** What policy said of each promotion previewed, by its source, then its target. */
+  readonly previews = signal<Readonly<Record<string, Record<string, PromotionPreviewView>>>>({});
 
   /** Reads the artefact at the address the home's template gives for `digest`. */
   async load(digest: string): Promise<void> {
@@ -48,6 +54,9 @@ export class ArtefactPage {
         this.compose(artefact.links.composition),
         this.find(artefact.links.findings),
         this.cover(artefact.links.waivers),
+        ...artefact.placements.map((held) =>
+          this.reach(held.repository, held.links.promotionTargets),
+        ),
       ]);
     } catch (refusal) {
       this.refusal.set(problemOf(refusal));
@@ -58,6 +67,24 @@ export class ArtefactPage {
     if (offered) {
       this.composition.set(await firstValueFrom(this.server.composition(offered)));
     }
+  }
+
+  /** Asks what policy would decide now of promoting from `from` into `target`. */
+  async preview(from: string, target: PromotionTargetView): Promise<void> {
+    try {
+      const foreseen = await firstValueFrom(this.server.promotionPreview(target.links.preview));
+      this.previews.update((previews) => ({
+        ...previews,
+        [from]: { ...previews[from], [target.repository]: foreseen },
+      }));
+    } catch (refusal) {
+      this.refusal.set(problemOf(refusal));
+    }
+  }
+
+  private async reach(from: string, offered: Affordance): Promise<void> {
+    const { targets } = await firstValueFrom(this.server.promotionTargets(offered));
+    this.targets.update((reached) => ({ ...reached, [from]: targets }));
   }
 
   private async find(offered: Affordance | null | undefined): Promise<void> {

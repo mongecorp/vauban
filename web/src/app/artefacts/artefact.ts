@@ -6,6 +6,7 @@ import { Refusal } from '@shared/refusal';
 import { ArtefactPage } from './artefact-page';
 import { ArtefactComposition } from './components/artefact-composition';
 import { ArtefactFindings } from './components/artefact-findings';
+import { ArtefactPromotion } from './components/artefact-promotion';
 import { ArtefactWaivers } from './components/artefact-waivers';
 import { unevaluableBecause, verdictSaid } from './verdicts';
 
@@ -14,7 +15,14 @@ type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
 /** Artefact: one digest, where it is held, and how it stands. */
 @Component({
   selector: 'vb-artefact',
-  imports: [ArtefactComposition, ArtefactFindings, ArtefactWaivers, NgIcon, Refusal],
+  imports: [
+    ArtefactComposition,
+    ArtefactFindings,
+    ArtefactPromotion,
+    ArtefactWaivers,
+    NgIcon,
+    Refusal,
+  ],
   providers: [
     ArtefactPage,
     provideIcons({ lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock }),
@@ -95,6 +103,19 @@ type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
             <vb-artefact-waivers [repositories]="waivers" />
           </section>
         }
+        <section aria-labelledby="promotion" class="flex flex-col gap-2">
+          <h2 id="promotion" class="text-lg font-semibold">Promotion</h2>
+          @for (placement of artefact.placements; track placement.repository) {
+            @if (page.targets()[placement.repository]; as targets) {
+              <vb-artefact-promotion
+                [from]="placement.repository"
+                [targets]="targets"
+                [previews]="page.previews()[placement.repository] ?? {}"
+                (preview)="page.preview(placement.repository, $event)"
+              />
+            }
+          }
+        </section>
       }
     </section>
   `,
