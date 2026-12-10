@@ -86,12 +86,13 @@ pub struct RegisteredAdvisoryView {
     waived: u64,
 }
 
+/// A transition the server offers: the request that takes it.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Affordance {
-    #[schema(example = "GET")]
-    method: &'static str,
-    #[schema(example = "/api/findings?after=WzEyLCJHSFNBIiwiR0hTQS03Zmg1In0")]
-    href: String,
+    #[schema(example = "DELETE")]
+    pub method: &'static str,
+    #[schema(example = "/api/session")]
+    pub href: String,
 }
 
 #[utoipa::path(

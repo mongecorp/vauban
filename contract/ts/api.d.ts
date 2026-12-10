@@ -254,6 +254,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_findings_register"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/frame": {
         parameters: {
             query?: never;
@@ -1641,6 +1657,11 @@ export interface components {
              */
             severity?: string | null;
         };
+        /** @description A page of the register, and how to read the next. */
+        FindingsRegisterView: {
+            advisories: components["schemas"]["RegisteredAdvisoryView"][];
+            next?: components["schemas"]["Affordance"] | null;
+        };
         ForeseenRefusalView: {
             advisory?: string | null;
             component?: string | null;
@@ -1746,6 +1767,7 @@ export interface components {
             artefacts?: components["schemas"]["Affordance"] | null;
             audit?: components["schemas"]["Affordance"] | null;
             denial?: components["schemas"]["AffordanceTemplate"] | null;
+            findings?: components["schemas"]["Affordance"] | null;
             frame?: components["schemas"]["Affordance"] | null;
             gettingStarted?: components["schemas"]["Affordance"] | null;
             invitationAcceptances?: components["schemas"]["Affordance"] | null;
@@ -2173,6 +2195,38 @@ export interface components {
             actions: components["schemas"]["ScopeAction"][];
             /** @example team-a/api */
             repository: string;
+        };
+        /** @description An advisory found in at least one artefact. */
+        RegisteredAdvisoryView: {
+            /** @example GHSA-7fh5-64p2-3v2j */
+            advisory: string;
+            /**
+             * Format: int64
+             * @description The artefacts it affects.
+             * @example 12
+             */
+            affected: number;
+            /** @example GHSA */
+            feed: string;
+            /** @description A version that fixes it is published. */
+            isFixAvailable: boolean;
+            /**
+             * Format: int64
+             * @description The holdings of an affected artefact in a repository declared immutable.
+             * @example 3
+             */
+            released: number;
+            /**
+             * @description As the feed states it; absent when it states none.
+             * @example HIGH
+             */
+            severity?: string | null;
+            /**
+             * Format: int64
+             * @description The released holdings in which a waiver in force suppresses every finding of it.
+             * @example 1
+             */
+            waived: number;
         };
         /** @enum {string} */
         ReleaseState: "released" | "quarantined";
@@ -3325,6 +3379,65 @@ export interface operations {
                 };
             };
             /** @description Denials cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_findings_register: {
+        parameters: {
+            query?: {
+                /** @description The page to read, as a previous answer's `next` names it. */
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the advisories found, most widespread first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingsRegisterView"];
+                };
+            };
+            /** @description A page that was not offered */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The register cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;
