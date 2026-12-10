@@ -59,6 +59,15 @@ impl EnforcedHoldings for Held {
             .cloned()
             .collect())
     }
+
+    async fn enforced_holding(&self, digest: &str) -> Result<Vec<Holding>, HoldingsError> {
+        Ok(self
+            .0
+            .iter()
+            .filter(|holding| holding.digest.to_string() == digest)
+            .cloned()
+            .collect())
+    }
 }
 
 /// Judges every artefact but `unreadable`, remembering what it was asked.
