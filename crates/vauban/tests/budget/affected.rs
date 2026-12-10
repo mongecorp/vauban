@@ -23,7 +23,7 @@ const FEED: &str = "budget-affected";
 const HELD: i64 = 100_000;
 const WIDELY_AFFECTED: i64 = 20_000;
 const RELEASED_ONE_IN: i64 = 10;
-const UNDETERMINED_ONE_IN: i64 = 20;
+const INCOMPLETE_ONE_IN: i64 = 10;
 
 async fn connected(setting: &str, default: &str) -> PgPool {
     let url = std::env::var(setting).unwrap_or_else(|_| default.to_owned());
@@ -50,8 +50,8 @@ async fn the_advisory(app: &PgPool) {
 }
 
 /// [`HELD`] artefacts in one repository, one in [`RELEASED_ONE_IN`] also in a repository declared
-/// immutable, all of complete composition but one in [`UNDETERMINED_ONE_IN`], a third of which
-/// are of unknown composition and the rest not yet analysed; the advisory found
+/// immutable; one in [`INCOMPLETE_ONE_IN`] of partial or unknown composition, for one of three
+/// causes, and as many not yet analysed, the rest of complete composition; the advisory found
 /// in two components of each of the first [`WIDELY_AFFECTED`]. Kept once, and kept again after a
 /// findings rebuild drops its findings.
 async fn a_widely_found_advisory() {
@@ -92,15 +92,23 @@ async fn a_widely_found_advisory() {
          WHERE digest LIKE 'sha256:af95%' AND ('x' || right(digest, 8))::bit(32)::int % $3 = 0
          ON CONFLICT DO NOTHING",
         "INSERT INTO artefact_composition (artefact_digest, quality, reasons)
-         SELECT digest, 'complete', '[]'
-         FROM artefact
-         WHERE digest LIKE 'sha256:af95%' AND ('x' || right(digest, 8))::bit(32)::int % $4 <> 0
+         SELECT digest,
+                CASE n % ($4 * 3) WHEN 0 THEN 'partial' ELSE 'unknown' END,
+                CASE n % ($4 * 3)
+                  WHEN 0 THEN
+                    '[{\"path\": \"/var/lib/rpm/rpmdb.sqlite\", \"detail\": \"unreadable\"}]'
+                  WHEN $4 THEN '{\"reason\": \"no_package_database\"}'
+                  ELSE '{\"reason\": \"limit_crossed\", \"layer\": \"sha256:0\", \"limit\": \"duration\"}'
+                END::jsonb
+         FROM (SELECT digest, ('x' || right(digest, 8))::bit(32)::int AS n
+               FROM artefact WHERE digest LIKE 'sha256:af95%') AS held
+         WHERE n % $4 = 0
          ON CONFLICT DO NOTHING",
         "INSERT INTO artefact_composition (artefact_digest, quality, reasons)
-         SELECT digest, 'unknown', '{\"reason\": \"no_package_database\"}'
-         FROM artefact
-         WHERE digest LIKE 'sha256:af95%'
-           AND ('x' || right(digest, 8))::bit(32)::int % ($4 * 3) = 0
+         SELECT digest, 'complete', '[]'
+         FROM (SELECT digest, ('x' || right(digest, 8))::bit(32)::int AS n
+               FROM artefact WHERE digest LIKE 'sha256:af95%') AS held
+         WHERE n % $4 <> 0 AND n % $4 <> $4 / 2
          ON CONFLICT DO NOTHING",
         "INSERT INTO finding (artefact_digest, component_purl, path, feed, advisory_id, severity,
                               fixed_version)
@@ -113,7 +121,7 @@ async fn a_widely_found_advisory() {
             .bind(HELD)
             .bind(WIDELY_AFFECTED)
             .bind(RELEASED_ONE_IN)
-            .bind(UNDETERMINED_ONE_IN)
+            .bind(INCOMPLETE_ONE_IN)
             .execute(&mut *transaction)
             .await
             .expect("the widely found advisory is kept");
