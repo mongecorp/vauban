@@ -15,6 +15,7 @@ const OVERVIEW = { method: 'GET', href: '/api/overview' };
 const HEALTHY = {
   feed: { ageSeconds: 840, thresholdSeconds: 86400, isBreaching: false },
   outbox: { ageSeconds: 3, thresholdSeconds: 900, isBreaching: false },
+  unevaluatedPulls: { count: 0, threshold: 0, isBreaching: false },
 };
 
 const ADMINISTERING = {
@@ -84,7 +85,11 @@ describe('Overview', () => {
 
     const fixture = await opened({ health: HEALTHY });
 
-    expect(signals(fixture)).toEqual(['✓ Feed 14 min old', '✓ Outbox 3 s behind']);
+    expect(signals(fixture)).toEqual([
+      '✓ Feed 14 min old',
+      '✓ Outbox 3 s behind',
+      '✓ No pull served without a verdict since yesterday',
+    ]);
   });
 
   it('puts a breaching signal first, naming the threshold it is past', async () => {
@@ -100,7 +105,23 @@ describe('Overview', () => {
     expect(signals(fixture)).toEqual([
       '⚠ Outbox 25 min behind, past its 15 min threshold',
       '✓ Feed 14 min old',
+      '✓ No pull served without a verdict since yesterday',
     ]);
+  });
+
+  it('names the pulls served without a verdict since yesterday, past a threshold of none', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      health: {
+        ...HEALTHY,
+        unevaluatedPulls: { count: 3, threshold: 0, isBreaching: true },
+      },
+    });
+
+    expect(signals(fixture)[0]).toBe(
+      '⚠ 3 pulls served without a verdict since yesterday, which enforcement did not judge',
+    );
   });
 
   it('says when no feed has synced yet', async () => {

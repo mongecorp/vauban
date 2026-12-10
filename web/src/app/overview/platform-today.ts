@@ -7,6 +7,7 @@ import { OverviewService } from './overview.service';
 
 type OverviewView = components['schemas']['OverviewView'];
 type OverviewSignal = components['schemas']['OverviewSignal'];
+type OverviewCount = components['schemas']['OverviewCount'];
 
 /** A health signal as a sentence, and whether it is past its threshold. */
 export interface HealthSignal {
@@ -42,6 +43,14 @@ function sentence(signal: OverviewSignal, name: string, measured: (age: string) 
     : said;
 }
 
+function unevaluated(pulls: OverviewCount): string {
+  if (pulls.count === 0) {
+    return 'No pull served without a verdict since yesterday';
+  }
+  const said = `${pulls.count} ${pulls.count === 1 ? 'pull' : 'pulls'} served without a verdict since yesterday`;
+  return pulls.isBreaching ? `${said}, which enforcement did not judge` : said;
+}
+
 /** How the platform is working today: the health strip and what changed. */
 @Injectable()
 export class PlatformToday {
@@ -69,6 +78,10 @@ export class PlatformToday {
       {
         sentence: sentence(health.outbox, 'Outbox', (age) => `${age} behind`),
         isBreaching: health.outbox.isBreaching,
+      },
+      {
+        sentence: unevaluated(health.unevaluatedPulls),
+        isBreaching: health.unevaluatedPulls.isBreaching,
       },
     ];
     return [...signals.filter((s) => s.isBreaching), ...signals.filter((s) => !s.isBreaching)];
