@@ -142,15 +142,6 @@ async fn ingest(pool: &PgPool, digest: &Digest) {
     vauban_outbox::enqueue(&mut transaction, ARTEFACT_INGESTED, &ingested)
         .await
         .expect("the event is enqueued");
-    sqlx::query(
-        "UPDATE outbox SET available_at = '-infinity'
-         WHERE topic = $1 AND payload->>'digest' = $2",
-    )
-    .bind(ARTEFACT_INGESTED)
-    .bind(digest.to_string())
-    .execute(&mut *transaction)
-    .await
-    .expect("the event is due before any other test's");
     transaction.commit().await.expect("the transaction commits");
 }
 
