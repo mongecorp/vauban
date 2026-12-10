@@ -1,5 +1,5 @@
 import { APIRequestContext, expect, request as requests } from '@playwright/test';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 const OCI_MANIFEST = 'application/vnd.oci.image.manifest.v1+json';
 
@@ -61,7 +61,7 @@ async function bearerFor(
 ): Promise<string> {
   const minted = await app.post('/api/tokens', {
     headers: SAME_ORIGIN,
-    data: { name: `journeys-${Date.now()}`, expiresInDays: 1 },
+    data: { name: `journeys-${randomUUID()}`, expiresInDays: 1 },
   });
   expect(minted.status(), await minted.text()).toBe(201);
   const { secret } = (await minted.json()) as { secret: string };
@@ -142,4 +142,28 @@ export async function pushedImage(
   expect(put.status(), await put.text()).toBe(201);
   await request.dispose();
   return digestOf(manifest);
+}
+
+/** What the registry answered a pull of a manifest: its status, and the body of a refusal. */
+export interface Pulled {
+  readonly status: number;
+  readonly refusal?: { readonly errors: { readonly detail: { readonly address: string } }[] };
+}
+
+/** Pulls, as the principal `app` is signed in as, the manifest `reference` from `repository`. */
+export async function pulledManifest(
+  app: APIRequestContext,
+  principal: string,
+  repository: string,
+  reference: string,
+): Promise<Pulled> {
+  const request = await requests.newContext({ baseURL: REGISTRY });
+  const bearer = await bearerFor(app, request, principal, repository);
+  const pulled = await request.get(`/v2/${repository}/manifests/${reference}`, {
+    headers: { authorization: `Bearer ${bearer}`, accept: OCI_MANIFEST },
+  });
+  if (pulled.status() === 403) {
+    return { status: 403, refusal: (await pulled.json()) as Pulled['refusal'] };
+  }
+  return { status: pulled.status() };
 }
