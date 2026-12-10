@@ -19,7 +19,7 @@ type Problem = components['schemas']['Problem'];
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
-  detail: 'The artefact cannot be read for now. Try again in a moment.',
+  detail: $localize`The artefact cannot be read for now. Try again in a moment.`,
   status: 503,
 };
 

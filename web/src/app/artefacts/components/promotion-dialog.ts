@@ -31,13 +31,13 @@ export type PromotionRefusal = Problem & Partial<RefusalFields> & { reference?: 
         @if (isAsking()) {
           <hlm-dialog-content [showCloseButton]="false">
             <hlm-dialog-header>
-              <h2 hlmDialogTitle>Promote from {{ from() }} into {{ target() }}?</h2>
-              <p hlmDialogDescription>
+              <h2 hlmDialogTitle i18n>Promote from {{ from() }} into {{ target() }}?</h2>
+              <p hlmDialogDescription i18n>
                 Policy judges the artefact for {{ target() }}; it is promoted only if policy allows.
               </p>
             </hlm-dialog-header>
             <div class="flex flex-col gap-1">
-              <label hlmLabel for="promotion-tag">Tag in {{ target() }}</label>
+              <label hlmLabel for="promotion-tag" i18n>Tag in {{ target() }}</label>
               <input
                 hlmInput
                 id="promotion-tag"
@@ -57,16 +57,17 @@ export type PromotionRefusal = Problem & Partial<RefusalFields> & { reference?: 
                   <a
                     class="underline underline-offset-4"
                     [routerLink]="'/supply/denials/' + reference"
+                    i18n
                     >See the refusal</a
                   >
                 }
               </div>
             }
             <hlm-dialog-footer>
-              <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()">
+              <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>
-              <button hlmBtn type="button" [disabled]="!tag()" (click)="confirmed.emit(tag())">
+              <button hlmBtn type="button" [disabled]="!tag()" (click)="confirmed.emit(tag())" i18n>
                 Promote
               </button>
             </hlm-dialog-footer>

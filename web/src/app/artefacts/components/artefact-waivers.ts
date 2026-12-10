@@ -18,13 +18,15 @@ type RepositoryWaiversView = components['schemas']['RepositoryWaiversView'];
                 <span>{{ waiver.advisory }}</span>
               </div>
               <p>{{ waiver.justification }}</p>
-              <p class="text-muted-foreground text-xs">until {{ waiver.expiresAt.slice(0, 10) }}</p>
+              <p class="text-muted-foreground text-xs" i18n>
+                until {{ waiver.expiresAt.slice(0, 10) }}
+              </p>
             </li>
           }
         }
       </ul>
     } @else {
-      <p class="text-sm">No waiver covers it.</p>
+      <p class="text-sm" i18n>No waiver covers it.</p>
     }
   `,
 })
