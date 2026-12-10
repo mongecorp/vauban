@@ -47,6 +47,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `serve` | `cargo watch` on the `serve` entry point |
 | `lint` | `cargo fmt --check`, clippy denying warnings, prettier over `web/src` |
 | `test` | `cargo test --workspace`, then the web unit suite |
+| `budget` · `empty-outbox` | the latency budgets alone, one test at a time, after the `just up` database's outbox is emptied; any other database is refused. Run by `ci` |
 | `e2e` | Playwright: journeys and AXE. Starts its own dev server |
 | `api-spec` · `api-check` | regenerate `contract/`, then fail on drift or a breaking diff |
 | `chart-check` | `helm lint --strict` on the chart, every optional branch on, then what it renders read back |
@@ -68,6 +69,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `shell-check` | every shell script and git hook through shellcheck, warnings included. Run by `ci` |
 | `workflow-check` | every workflow through actionlint (what breaks it) and zizmor (what makes it unsafe). Run by `ci` |
 | `hooks-test` | the pre-commit hook refuses a commit when gitleaks is missing, passes a clean one, and `VAUBAN_SKIP_HOOKS` still bypasses it. Run by `ci` |
+| `empty-outbox-test` | `empty-outbox` refuses any database but the `just up` one before psql runs, and empties that one's outbox. Run by `ci` |
 | `pg-floor` | the oldest PostgreSQL major supported; CI runs the gates against it |
 
 `web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm e2e` — see [web/README.md](./web/README.md).

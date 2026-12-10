@@ -1,7 +1,8 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-export DATABASE_URL := env_var_or_default("DATABASE_URL", \
-  "postgres://vauban_app:app_pw@localhost:5432/vauban")
+LOCAL_DATABASE_URL := "postgres://vauban_app:app_pw@localhost:5432/vauban"
+
+export DATABASE_URL := env_var_or_default("DATABASE_URL", LOCAL_DATABASE_URL)
 
 # The crane client `enforcement` pulls with, pinned by digest (v0.20.3).
 CRANE_IMAGE := "gcr.io/go-containerregistry/crane@sha256:fc86bcad43a000c2a1ca926a1e167db26c053cebc3fa5d14285c72773fb8c11d"
@@ -49,8 +50,8 @@ test:
     cargo test --workspace --locked
     cd web && pnpm test --no-watch
 
-# The latency budgets alone, one test at a time, so nothing else competes for the clock they measure.
-budget:
+# The latency budgets alone, one test at a time, from an empty outbox, so nothing else competes for the clock they measure.
+budget: empty-outbox
     cargo test --workspace --locked --test budget -- --test-threads=1
 
 # Re-evaluation's budgets on a generated corpus of `artefacts`, on a database emptied for it: a
@@ -104,6 +105,15 @@ workflow-check:
 # The pre-commit hook refuses what it cannot scan, against a throwaway repository.
 hooks-test:
     ./tests/hooks/run.sh
+
+# Every event still waiting in the `just up` database's outbox, dropped; any other database is refused.
+empty-outbox:
+    @[[ "$DATABASE_URL" == {{ quote(LOCAL_DATABASE_URL) }} ]] || { echo "empty-outbox empties only the just up database" >&2; exit 1; }
+    psql "$DATABASE_URL" -qc "DELETE FROM outbox"
+
+# What `empty-outbox` refuses and empties.
+empty-outbox-test:
+    ./tests/empty-outbox/run.sh
 
 # The locked dependencies against today's advisories and yanks, which change without a commit.
 advisories:
@@ -334,7 +344,7 @@ promote tag chart_version: release-test (release-images tag) (web-check REGISTRY
     {{ just_executable() }} attest-provenance "$chart"
     {{ just_executable() }} release-verify "$chart"
 
-ci: (disk "before") lint shell-check workflow-check secret-check-test hooks-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check check-sql api-check test budget golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after")
+ci: (disk "before") lint shell-check workflow-check secret-check-test hooks-test empty-outbox-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check check-sql api-check test budget golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after")
 
 # The disk in use and the build output's share of it, for reading CI's peak from its log (#153).
 disk moment:
