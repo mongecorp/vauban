@@ -151,6 +151,14 @@ impl Repositories for Kept {
     ) -> Result<(), RepositoriesError> {
         unreachable!("no upstream is declared here")
     }
+
+    async fn set_members(
+        &self,
+        _: &RepositoryName,
+        _: &[RepositoryName],
+    ) -> Result<(), RepositoriesError> {
+        unreachable!("no members are declared here")
+    }
 }
 
 /// The caller may read the repositories given, and nothing else.

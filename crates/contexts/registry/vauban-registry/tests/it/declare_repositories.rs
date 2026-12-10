@@ -363,3 +363,67 @@ async fn refuses_to_start_when_a_kept_repository_is_declared_as_another_kind() {
             if repository == name
     ));
 }
+
+#[tokio::test]
+async fn declaring_other_members_resolves_a_kept_virtual_repository_through_them() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    let first: RepositoryDeclaration = format!("{name}=[team/app+dockerhub]").parse().unwrap();
+    declare_repositories(&repositories, &RecordingTrail::default(), &[first])
+        .await
+        .unwrap();
+    let changed: RepositoryDeclaration = format!("{name}=[team/app+ghcr]").parse().unwrap();
+
+    declare_repositories(&repositories, &RecordingTrail::default(), &[changed])
+        .await
+        .unwrap();
+
+    let kept = repositories.find(&name).await.unwrap().expect("declared");
+    let members: Vec<String> = kept.members().iter().map(ToString::to_string).collect();
+    assert_eq!(members, ["team/app", "ghcr"]);
+}
+
+#[tokio::test]
+async fn accounts_for_a_virtual_repository_given_other_members() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    let first: RepositoryDeclaration = format!("{name}=[team/app+dockerhub]").parse().unwrap();
+    declare_repositories(&repositories, &RecordingTrail::default(), &[first])
+        .await
+        .unwrap();
+    let changed: RepositoryDeclaration = format!("{name}=[team/app+ghcr]").parse().unwrap();
+    let trail = RecordingTrail::default();
+
+    declare_repositories(&repositories, &trail, &[changed])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        trail.accounted(),
+        [Accounted::MembersDeclared {
+            repository: name.to_string(),
+            members: vec!["team/app".to_owned(), "ghcr".to_owned()],
+        }]
+    );
+}
+
+#[tokio::test]
+async fn accounts_for_nothing_when_the_members_declared_are_the_ones_kept() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    let declared: RepositoryDeclaration = format!("{name}=[team/app+dockerhub]").parse().unwrap();
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        std::slice::from_ref(&declared),
+    )
+    .await
+    .unwrap();
+    let trail = RecordingTrail::default();
+
+    declare_repositories(&repositories, &trail, &[declared])
+        .await
+        .unwrap();
+
+    assert_eq!(trail.accounted(), []);
+}

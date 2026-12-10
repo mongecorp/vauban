@@ -191,6 +191,10 @@ pub enum Accounted {
         repository: String,
         upstream: String,
     },
+    MembersDeclared {
+        repository: String,
+        members: Vec<String>,
+    },
 }
 
 impl RecordingTrail {
@@ -296,6 +300,13 @@ impl AuditTrail for RecordingTrail {
         self.keep(Accounted::UpstreamDeclared {
             repository: repository.name().to_string(),
             upstream: upstream.to_string(),
+        });
+    }
+
+    async fn members_declared(&self, repository: &Repository, members: &[RepositoryName]) {
+        self.keep(Accounted::MembersDeclared {
+            repository: repository.name().to_string(),
+            members: members.iter().map(ToString::to_string).collect(),
         });
     }
 }
