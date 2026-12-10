@@ -2264,6 +2264,7 @@ export interface components {
             repositories: components["schemas"]["RepositorySummaryView"][];
         };
         RepositoryLinks: {
+            adjustPolicy?: components["schemas"]["Affordance"] | null;
             disableEnforcement?: components["schemas"]["Affordance"] | null;
             enableEnforcement?: components["schemas"]["Affordance"] | null;
             enforcementImpact?: components["schemas"]["Affordance"] | null;

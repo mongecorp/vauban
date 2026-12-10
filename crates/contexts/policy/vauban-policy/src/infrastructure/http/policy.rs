@@ -22,7 +22,7 @@ use crate::application::{
 };
 use crate::domain::AuthoredRule;
 
-pub const POLICY: &str = "/api/policy";
+pub use vauban_policy_contract::POLICY;
 const INHERITED_BY: &str = "/api/policy/repositories/{*name}";
 
 /// What the policy route answers from.

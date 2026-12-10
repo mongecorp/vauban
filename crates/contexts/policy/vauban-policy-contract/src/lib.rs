@@ -6,7 +6,7 @@ mod impact;
 mod verdict_inputs;
 mod verdict_states;
 
-pub use addresses::{INHERITED_RULES, inherited_rules_of, verdicts_of, waivers_of};
+pub use addresses::{INHERITED_RULES, POLICY, inherited_rules_of, verdicts_of, waivers_of};
 pub use enforcement::{
     DenialReference, Enforcement, PromotionDecision, PromotionGate, PromotionPreview, PullDecision,
     Refusal, RefusalKind, Unevaluable,

@@ -8428,6 +8428,17 @@
           "self"
         ],
         "properties": {
+          "adjustPolicy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The policy to adjust before enabling enforcement: offered with `enableEnforcement`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "disableEnforcement": {
             "oneOf": [
               {

@@ -19,6 +19,8 @@
 | Each rule is read with how many it would refuse                                        |        |      |
 | What could not be judged, and would still be served, is read                           |        |      |
 | Cancel and Escape close the preview, and focus returns to "Enforce policy…"            |        |      |
+| "Adjust policy" is read beside "Enforce policy", and leads to the policies             |        |      |
+| On the policies, "Back to the enforcement preview" names the repository and reopens it |        |      |
 | A refused enforcement is announced in the preview, and says why                        |        |      |
 
 **Notes**

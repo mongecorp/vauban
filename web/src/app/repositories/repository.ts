@@ -8,6 +8,7 @@ import {
   input,
   LOCALE_ID,
 } from '@angular/core';
+import { Router } from '@angular/router';
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { Refusal } from '@shared/refusal';
@@ -144,6 +145,8 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
           [repository]="repository.name"
           [impact]="settings.impact()"
           [refusal]="settings.enforcementRefusal()"
+          [isAdjustable]="!!repository.links.adjustPolicy"
+          (adjusting)="adjustPolicy(repository.name)"
           (confirmed)="settings.enforce()"
           (cancelled)="settings.dismissEnforcement()"
         />
@@ -161,8 +164,12 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
 export class Repository {
   protected readonly settings = inject(RepositorySettings);
 
+  private readonly router = inject(Router);
+
   /** The repository's name, slashes and all, from the route. */
   readonly name = input.required<string>();
+  /** `enforcement` when the person comes back from adjusting the policy to preview it again. */
+  readonly preview = input<string>();
 
   protected readonly enforcement = computed(() => {
     const repository = this.settings.repository();
@@ -182,7 +189,18 @@ export class Repository {
   protected readonly described = describedRule;
 
   constructor() {
-    effect(() => void this.settings.load(this.name()));
+    effect(() => void this.open(this.name(), this.preview() === 'enforcement'));
+  }
+
+  private async open(name: string, isPreviewing: boolean): Promise<void> {
+    await this.settings.load(name);
+    if (isPreviewing) {
+      await this.settings.previewEnforcement();
+    }
+  }
+
+  protected adjustPolicy(repository: string): void {
+    void this.router.navigate(['/supply/policies'], { queryParams: { for: repository } });
   }
 }
 
