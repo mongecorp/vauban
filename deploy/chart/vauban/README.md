@@ -81,7 +81,8 @@ The images verify the same way, and everything verifies offline too:
 **4. Install.** Take the example, replace every `example.com` and the store's settings with
 your own, and declare your repositories in `registry.repositories`: a declaration with the
 `enforce` rule refuses pulls by policy from the first start, and one without it leaves that to the
-screen. Then install:
+screen. `serve` applies the declarations when it starts, so a change to them rolls its pods and takes
+effect as each one restarts; nothing reloads them in a running pod. Then install:
 
 ```sh
 helm pull oci://ghcr.io/mongecorp/charts/vauban --version <version> --untar
