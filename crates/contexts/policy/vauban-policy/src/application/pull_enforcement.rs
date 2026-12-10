@@ -1,8 +1,11 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use time::OffsetDateTime;
+
 use vauban_storage::contract::Digest;
 use vauban_telemetry::{Kind, Sample};
 
+use super::UnevaluatedPulls;
 use super::port::{VerdictCache, VerdictKeys};
 use crate::domain::{Decision, Denial, Verdict};
 use vauban_policy_contract::{DenialReference, Enforcement, PullDecision, Refusal, RefusalKind};
@@ -12,6 +15,7 @@ pub struct PullEnforcement<K, C> {
     keys: K,
     cache: C,
     unevaluated: AtomicU64,
+    unevaluated_by_hour: UnevaluatedPulls,
 }
 
 impl<K, C> PullEnforcement<K, C> {
@@ -20,7 +24,13 @@ impl<K, C> PullEnforcement<K, C> {
             keys,
             cache,
             unevaluated: AtomicU64::new(0),
+            unevaluated_by_hour: UnevaluatedPulls::default(),
         }
+    }
+
+    /// The pulls served without a verdict, by the hour, until written down.
+    pub fn unevaluated_by_hour(&self) -> &UnevaluatedPulls {
+        &self.unevaluated_by_hour
     }
 
     pub fn samples(&self) -> Vec<Sample> {
@@ -50,6 +60,8 @@ impl<K: VerdictKeys, C: VerdictCache> Enforcement for PullEnforcement<K, C> {
         );
         if decision == PullDecision::ServeUnevaluated {
             self.unevaluated.fetch_add(1, Ordering::Relaxed);
+            self.unevaluated_by_hour
+                .record_at(OffsetDateTime::now_utc());
         }
         decision
     }
