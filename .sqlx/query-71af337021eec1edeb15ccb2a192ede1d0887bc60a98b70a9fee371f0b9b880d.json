@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,\n                    is_immutable, keep_days, keep_last, quota_bytes, declared_enforcement, declared_by\n             FROM repository WHERE name = $1",
+  "query": "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,\n                    is_immutable, keep_days, keep_last, quota_bytes, declared_enforcement, declared_by,\n                    is_retired\n             FROM repository WHERE name = $1",
   "describe": {
     "columns": [
       {
@@ -145,6 +145,17 @@
             "name": "declared_by"
           }
         }
+      },
+      {
+        "ordinal": 13,
+        "name": "is_retired",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "is_retired"
+          }
+        }
       }
     ],
     "parameters": {
@@ -165,8 +176,9 @@
       true,
       true,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "3e1845be8b54874007b06dc753fc4f7493ff98234bb97d47f4912e58eb33a22e"
+  "hash": "71af337021eec1edeb15ccb2a192ede1d0887bc60a98b70a9fee371f0b9b880d"
 }

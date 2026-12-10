@@ -181,6 +181,10 @@ pub enum Accounted {
         repository: String,
         is_enforced: bool,
     },
+    RetirementDeclared {
+        repository: String,
+        is_retired: bool,
+    },
 }
 
 impl RecordingTrail {
@@ -272,6 +276,13 @@ impl AuditTrail for RecordingTrail {
         self.keep(Accounted::EnforcementDeclared {
             repository: repository.name().to_string(),
             is_enforced,
+        });
+    }
+
+    async fn retirement_declared(&self, repository: &Repository, is_retired: bool) {
+        self.keep(Accounted::RetirementDeclared {
+            repository: repository.name().to_string(),
+            is_retired,
         });
     }
 }

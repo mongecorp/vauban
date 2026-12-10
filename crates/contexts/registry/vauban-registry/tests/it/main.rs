@@ -24,5 +24,6 @@ mod reference_counts;
 mod repositories;
 mod repositories_api;
 mod retention;
+mod retirement;
 mod tag_history;
 mod upstream_reachability;

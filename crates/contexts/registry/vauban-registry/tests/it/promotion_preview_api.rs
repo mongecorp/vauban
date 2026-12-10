@@ -139,6 +139,14 @@ impl Repositories for Declared {
     async fn disable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
         unreachable!("a preview enforces nothing")
     }
+
+    async fn retire(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("nothing is retired here")
+    }
+
+    async fn unretire(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("nothing is retired here")
+    }
 }
 
 /// The caller may promote into the authorities given.

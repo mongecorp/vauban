@@ -134,6 +134,14 @@ impl Repositories for Kept {
     async fn disable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
         unreachable!("listing enforces nothing")
     }
+
+    async fn retire(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("nothing is retired here")
+    }
+
+    async fn unretire(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("nothing is retired here")
+    }
 }
 
 /// The caller may read the repositories given, and nothing else.
