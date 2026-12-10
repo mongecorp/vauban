@@ -16,6 +16,7 @@ use vauban_identity_contract::Sessions;
 use vauban_policy_contract::{PromotionDecision, PromotionPreview, Refusal, Unevaluable};
 use vauban_storage::contract::Digest;
 
+use super::promotions::PROMOTIONS;
 use super::repositories::{Affordance, Problem, caller, problem};
 use crate::application::port::{Promoting, Repositories};
 use crate::application::{PromotionPreviewError, PromotionPreviews};
@@ -82,6 +83,30 @@ pub struct PromotionTargetView {
 pub struct PromotionTargetLinks {
     /// What policy would decide of promoting it there.
     preview: Affordance,
+    /// The promotion itself, its body prefilled but for the tag; absent into a repository no
+    /// longer declared.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    promote: Option<PromoteAffordance>,
+}
+
+/// The promotion request to send, filled with all it needs but the tag.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PromoteAffordance {
+    #[schema(example = "POST")]
+    method: &'static str,
+    #[schema(example = "/api/promotions")]
+    href: &'static str,
+    prefill: PromotionPrefill,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PromotionPrefill {
+    #[schema(example = "team/app")]
+    source: String,
+    #[schema(example = "releases/app")]
+    target: String,
+    #[schema(example = "sha256:0d5f…")]
+    digest: String,
 }
 
 /// What policy would decide of the promotion now. A preview is never a refusal recorded.
@@ -171,6 +196,15 @@ fn targets_view(digest: &Digest, from: &str, targets: Vec<Repository>) -> Promot
             .into_iter()
             .map(|target| {
                 let repository = target.name().to_string();
+                let promote = (!target.is_retired()).then(|| PromoteAffordance {
+                    method: "POST",
+                    href: PROMOTIONS,
+                    prefill: PromotionPrefill {
+                        source: from.to_owned(),
+                        target: repository.clone(),
+                        digest: digest.to_string(),
+                    },
+                });
                 PromotionTargetView {
                     links: PromotionTargetLinks {
                         preview: Affordance {
@@ -179,6 +213,7 @@ fn targets_view(digest: &Digest, from: &str, targets: Vec<Repository>) -> Promot
                                 "/api/artefacts/{digest}/promotion-preview?from={from}&to={repository}"
                             ),
                         },
+                        promote,
                     },
                     repository,
                 }
