@@ -17,26 +17,27 @@ type Problem = components['schemas']['Problem'];
         @if (impact(); as impact) {
           <hlm-dialog-content [showCloseButton]="false">
             <hlm-dialog-header>
-              <h2 hlmDialogTitle>Save this policy?</h2>
-              <p hlmDialogDescription>
+              <h2 hlmDialogTitle i18n>Save this policy?</h2>
+              <p hlmDialogDescription i18n>
                 This draft would refuse {{ impact.refused }} of the {{ impact.judged }} artefacts
                 held, judged against advisory set {{ impact.advisorySet }}.
               </p>
             </hlm-dialog-header>
             <ul class="flex flex-col gap-1 text-sm">
               @if (impact.pulledRecently != null) {
-                <li>{{ impact.pulledRecently }} pulled in the last 7 days</li>
+                <li i18n>{{ impact.pulledRecently }} pulled in the last 7 days</li>
               } @else {
-                <li>How many were pulled in the last 7 days is unknown</li>
+                <li i18n>How many were pulled in the last 7 days is unknown</li>
               }
-              <li>{{ impact.released }} released</li>
-              <li>{{ impact.neither }} neither pulled lately nor released</li>
+              <li i18n>{{ impact.released }} released</li>
+              <li i18n>{{ impact.neither }} neither pulled lately nor released</li>
             </ul>
             @if (impact.refusedByRepository.length > 0) {
               <section aria-labelledby="refused-by-repository" class="flex flex-col gap-1">
                 <h3
                   id="refused-by-repository"
                   class="text-muted-foreground text-xs font-semibold uppercase"
+                  i18n
                 >
                   Refused by repository
                 </h3>
@@ -52,6 +53,7 @@ type Problem = components['schemas']['Problem'];
                 <h3
                   id="refused-by-rule"
                   class="text-muted-foreground text-xs font-semibold uppercase"
+                  i18n
                 >
                   Refused by rule
                 </h3>
@@ -62,7 +64,7 @@ type Problem = components['schemas']['Problem'];
                 </ul>
               </section>
             }
-            <p class="text-sm">
+            <p class="text-sm" i18n>
               {{ impact.servedUnevaluated }} could not be judged and would still be served, as a
               pull is when policy cannot judge it.
             </p>
@@ -70,10 +72,10 @@ type Problem = components['schemas']['Problem'];
               <p role="alert" class="text-destructive text-sm">{{ refusal.detail }}</p>
             }
             <hlm-dialog-footer>
-              <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()">
+              <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>
-              <button hlmBtn type="button" (click)="confirmed.emit()">Save policy</button>
+              <button hlmBtn type="button" (click)="confirmed.emit()" i18n>Save policy</button>
             </hlm-dialog-footer>
           </hlm-dialog-content>
         }
