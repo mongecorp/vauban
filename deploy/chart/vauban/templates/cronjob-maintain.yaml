@@ -51,6 +51,14 @@ spec:
                 - name: VAUBAN_ADVISORY_SOURCE
                   value: {{ . | quote }}
                 {{- end }}
+                {{- with .Values.maintain.gcGraceSeconds }}
+                - name: VAUBAN_GC_GRACE_SECONDS
+                  value: {{ . | quote }}
+                {{- end }}
+                {{- with .Values.maintain.auditRetentionMonths }}
+                - name: VAUBAN_AUDIT_RETENTION_MONTHS
+                  value: {{ . | quote }}
+                {{- end }}
               {{- if .Values.maintain.advisories.feeds }}
               volumeMounts:
                 - name: advisory-mirror
