@@ -210,4 +210,16 @@ done
 expect "nothing is exported unless a collector is named" \
   "$(env "$serve" OTEL_EXPORTER_OTLP_ENDPOINT) | .value" "" --set telemetry.otlp.endpoint=
 
+# Given only what the chart requires, the images are the ones this repository publishes.
+version=$(yq -r .appVersion "$chart/vauban/Chart.yaml")
+defaults=$(helm template vauban "$chart/vauban" --set migrate.databaseSecret.name=vauban-db-migration)
+for image in vauban vauban-web; do
+  if grep -qxE "\s+image: ghcr\.io/mongecorp/${image}:${version}" <<<"$defaults"; then
+    echo "ok   by default, ${image} is pulled from where this repository publishes it"
+  else
+    echo "FAIL by default, ${image} is not ghcr.io/mongecorp/${image}:${version}: $(grep -E 'image:' <<<"$defaults" | sort -u | xargs)"
+    failures=$((failures + 1))
+  fi
+done
+
 exit $((failures > 0))
