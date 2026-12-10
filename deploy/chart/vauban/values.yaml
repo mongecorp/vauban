@@ -82,7 +82,9 @@ serve:
 registry:
   enabled: false
   # One declaration per entry, rules and grants included, e.g.
-  # "team/app;read=jordan+ci;write=ci" (README, Configuration).
+  # "team/app;enforce;read=jordan+ci;write=ci" (README, Configuration). `enforce` or `enforce=off`
+  # fixes whether pulls are refused by policy, at each start; left out, the screen decides. A
+  # repository dropped from the list is retired at the next start, never deleted.
   repositories: []
   # The keys /v2/token signs bearer tokens with: `id=base64` pairs, comma-separated.
   signingKeysSecret:

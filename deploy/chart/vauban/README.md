@@ -1,0 +1,113 @@
+# Vauban
+
+Supply chain and registry — OCI, npm and Maven, with policy enforced at promotion and on the pull
+path. This chart installs one release of it:
+
+| Workload | Kind | Runs |
+| --- | --- | --- |
+| `serve` | Deployment | the API at `/api` and, once `registry.enabled`, the OCI registry at `/v2` |
+| `web` | Deployment | the web interface, a static server for every other path |
+| `work` | Deployment | delivers the outbox to the parts that react to it, once `serve.databaseSecret` is named |
+| `maintain` | CronJob | garbage collection, retention, session purge and advisory feeds, while the registry is on |
+| `migrate` | Job, a `pre-install` and `pre-upgrade` hook | checks the database, then migrates it, before any pod starts |
+
+The chart ships no database and no object store. It needs:
+
+- Kubernetes serving `apps/v1`, `batch/v1`, `autoscaling/v2`, `policy/v1` and `networking.k8s.io/v1`
+  (1.23 or later); the Gateway API (`gateway.networking.k8s.io/v1`) only with `gateway.enabled`;
+  the Prometheus Operator's CRDs only with `monitoring.*`.
+- PostgreSQL 14 or later, prepared once with three roles and a schema.
+- An S3-compatible store and its bucket, for the registry.
+- An ingress controller or a Gateway that terminates TLS in front of it.
+
+## Versions
+
+The chart is published at `oci://ghcr.io/mongecorp/charts/vauban`. A version tag `vX.Y.Z`
+publishes chart `X.Y.Z`; every commit on `main` publishes `X.Y.Z-main.N`. The chart's version
+names the images it installs: install a chart version, never an image tag of your own.
+
+## Installing
+
+`examples/first-install.yaml` is a complete first install: the web interface, sign-in and the
+registry behind ingress-nginx. The steps below create everything it names.
+
+**1. Prepare PostgreSQL.** Create the three roles and the schema, as the repository's README
+shows under [Installing](https://github.com/mongecorp/vauban#installing). The migrate hook's
+preflight refuses to migrate until they are there, and names every gap at once.
+
+**2. Create the Secrets.** Each database Secret holds that role's URL under the key `uri`; add
+`?sslmode=verify-full` to check the server's certificate:
+
+```sh
+kubectl create namespace vauban
+
+kubectl -n vauban create secret generic vauban-db-migration \
+  --from-literal=uri='postgres://vauban_migration:…@db.example.com:5432/vauban?sslmode=verify-full'
+kubectl -n vauban create secret generic vauban-db-app \
+  --from-literal=uri='postgres://vauban_app:…@db.example.com:5432/vauban?sslmode=verify-full'
+kubectl -n vauban create secret generic vauban-db-audit \
+  --from-literal=uri='postgres://vauban_audit_writer:…@db.example.com:5432/vauban?sslmode=verify-full'
+
+# The operator's principal, created at first start and never overwritten.
+kubectl -n vauban create secret generic vauban-bootstrap \
+  --from-literal=name=operator --from-literal=password="$(openssl rand -base64 24)"
+
+# The keys one-time-code secrets are encrypted under, and the keys /v2/token signs with.
+kubectl -n vauban create secret generic vauban-totp-keys \
+  --from-literal=keys="$(date +%Y-%m)=$(openssl rand -base64 32)"
+kubectl -n vauban create secret generic vauban-token-signing \
+  --from-literal=keys="$(date +%Y-%m)=$(openssl rand -base64 32)"
+
+# The store's credentials.
+kubectl -n vauban create secret generic vauban-s3 \
+  --from-literal=access-key-id=… --from-literal=secret-access-key=…
+
+# The certificate the Ingress presents, unless cert-manager issues it.
+kubectl -n vauban create secret tls vauban-tls --cert=tls.crt --key=tls.key
+```
+
+**3. Verify the chart.** It is signed keyless by the repository's `ci` workflow:
+
+```sh
+cosign verify \
+  --certificate-identity-regexp '^https://github\.com/mongecorp/vauban/\.github/workflows/ci\.yml@refs/(heads/main|tags/v[0-9].*)$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  ghcr.io/mongecorp/charts/vauban:<version>
+```
+
+The images verify the same way, and everything verifies offline too:
+[Verifying what you install](https://github.com/mongecorp/vauban#verifying-what-you-install).
+
+**4. Install.** Take the example, replace every `example.com` and the store's settings with
+your own, and declare your repositories in `registry.repositories`: a declaration with the
+`enforce` rule refuses pulls by policy from the first start, and one without it leaves that to the
+screen. `serve` applies the declarations when it starts, so a change to them rolls its pods and takes
+effect as each one restarts; nothing reloads them in a running pod. A repository left out of the
+list is retired at the next start, never deleted: it keeps what it holds and still serves pulls, but
+refuses pushes, deletions and promotions, and declaring it again returns it to service. Its grants
+stay as they were; whether retiring should take them back is an open question. Then install:
+
+```sh
+helm pull oci://ghcr.io/mongecorp/charts/vauban --version <version> --untar
+cp vauban/examples/first-install.yaml values.yaml   # then edit it
+helm install vauban oci://ghcr.io/mongecorp/charts/vauban --version <version> \
+  --namespace vauban --values values.yaml
+```
+
+The migrate hook runs first; if the preflight finds a gap, the install stops and its log says
+what is missing (`kubectl -n vauban logs job/vauban-migrate`). Once the pods are ready, sign in at
+`https://<ingress.host>` as the operator's principal.
+
+## Upgrading
+
+`helm upgrade` with the next chart version. The migrate hook runs before any pod is replaced, and
+every migration is forward-only and leaves the schema usable by the release before it, so the
+old pods keep serving until the rollout ends.
+
+## Configuring
+
+Every value is described where it is set, in `values.yaml` (`helm show values
+oci://ghcr.io/mongecorp/charts/vauban`). What each setting does, the edge's prerequisites, the
+destinations Vauban connects to, and the alerts are in the repository's README, under
+[Installing](https://github.com/mongecorp/vauban#installing) and
+[Configuration](https://github.com/mongecorp/vauban#configuration).
