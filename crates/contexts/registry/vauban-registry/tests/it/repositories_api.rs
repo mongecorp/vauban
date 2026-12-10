@@ -556,3 +556,30 @@ async fn a_repository_whose_configuration_names_its_enforcement_offers_no_switch
         (&json!(true), None, None)
     );
 }
+
+#[tokio::test]
+async fn a_repository_no_longer_declared_reads_as_retired() {
+    let kept = vec![local(1, "team/old").with_retirement(true)];
+
+    let (_, repository) = get(kept, &[1], "/api/repositories/team/old", Some(SESSION)).await;
+
+    assert_eq!(repository["isRetired"], true);
+}
+
+#[tokio::test]
+async fn a_declared_repository_reads_as_in_service() {
+    let kept = vec![local(1, "team/app")];
+
+    let (_, repository) = get(kept, &[1], "/api/repositories/team/app", Some(SESSION)).await;
+
+    assert_eq!(repository["isRetired"], false);
+}
+
+#[tokio::test]
+async fn a_repository_no_longer_declared_is_listed_as_retired() {
+    let kept = vec![local(1, "team/old").with_retirement(true)];
+
+    let (_, listed) = get(kept, &[1], "/api/repositories", Some(SESSION)).await;
+
+    assert_eq!(listed["repositories"][0]["isRetired"], true);
+}

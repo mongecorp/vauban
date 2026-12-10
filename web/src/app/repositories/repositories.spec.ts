@@ -101,6 +101,14 @@ describe('Repositories', () => {
     ]);
   });
 
+  it('marks a repository no longer declared, in words', async () => {
+    await served({ repositories: LIST });
+
+    const fixture = await opened({ repositories: [{ ...RELEASED, isRetired: true }] });
+
+    expect(text(fixture)).toContain('No longer declared');
+  });
+
   it('narrows the list by kind as the server filters it', async () => {
     await served({ repositories: LIST });
     const fixture = await opened();
