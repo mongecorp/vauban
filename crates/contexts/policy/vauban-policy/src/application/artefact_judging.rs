@@ -305,7 +305,7 @@ fn unevaluable(reason: UnevaluableReason) -> Unevaluable {
     }
 }
 
-fn judged_finding(published: PublishedFinding) -> Finding {
+pub(super) fn judged_finding(published: PublishedFinding) -> Finding {
     Finding {
         advisory: published.advisory,
         component: published.component,

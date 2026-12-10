@@ -1221,6 +1221,18 @@ async fn web_session(
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             ),
         ))
+        .merge(policy_http::artefact_waivers_router(
+            policy_http::ArtefactWaiversApi::new(
+                ReadablePlacements::new(
+                    PostgresPlacements::new(pool.clone()),
+                    PostgresRepositories::new(pool.clone()),
+                    RegistryReading::new(authorisation()),
+                ),
+                PostgresFindings::new(pool.clone()),
+                PostgresWaivers::new(pool.clone()),
+                SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            ),
+        ))
         .merge(composition_http::artefact_composition_router(
             composition_http::ArtefactCompositionApi::new(
                 ReadablePlacements::new(

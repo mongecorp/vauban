@@ -562,6 +562,57 @@
         }
       }
     },
+    "/api/artefacts/{digest}/waivers": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "read_artefact_waivers",
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "description": "The artefact's digest, `sha256:` and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "In each repository the caller may read, the live waivers covering its findings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtefactWaiversView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No artefact the caller may read is known under this digest",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The waivers cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/audit": {
       "get": {
         "tags": [
@@ -5460,6 +5511,20 @@
           }
         }
       },
+      "ArtefactWaiversView": {
+        "type": "object",
+        "required": [
+          "repositories"
+        ],
+        "properties": {
+          "repositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryWaiversView"
+            }
+          }
+        }
+      },
       "AuditRecordPageView": {
         "type": "object",
         "description": "A page of the audit record, newest first.",
@@ -5738,6 +5803,66 @@
           "repository": {
             "type": "string",
             "example": "team-a/api"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScopeView"
+          }
+        }
+      },
+      "CoveredFindingView": {
+        "type": "object",
+        "required": [
+          "component",
+          "path"
+        ],
+        "properties": {
+          "component": {
+            "type": "string",
+            "example": "pkg:npm/rxjs@7.8.1"
+          },
+          "path": {
+            "type": "string",
+            "example": "app/node_modules/rxjs/package.json"
+          }
+        }
+      },
+      "CoveringWaiverView": {
+        "type": "object",
+        "description": "A live waiver, and the findings of the artefact it covers.",
+        "required": [
+          "id",
+          "advisory",
+          "scope",
+          "justification",
+          "grantedAt",
+          "expiresAt",
+          "covers"
+        ],
+        "properties": {
+          "advisory": {
+            "type": "string",
+            "example": "CVE-2026-1234"
+          },
+          "covers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoveredFindingView"
+            }
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "RFC 3339."
+          },
+          "grantedAt": {
+            "type": "string",
+            "description": "RFC 3339."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "justification": {
+            "type": "string"
           },
           "scope": {
             "$ref": "#/components/schemas/ScopeView"
@@ -7894,6 +8019,26 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "RepositoryWaiversView": {
+        "type": "object",
+        "description": "The waivers granted in one repository holding the artefact that cover some of its findings.",
+        "required": [
+          "repository",
+          "waivers"
+        ],
+        "properties": {
+          "repository": {
+            "type": "string",
+            "example": "released/app"
+          },
+          "waivers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoveringWaiverView"
+            }
           }
         }
       },

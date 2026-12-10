@@ -4,6 +4,7 @@
 
 mod advisory_sets;
 mod artefact_verdicts;
+mod artefact_waivers;
 mod denials;
 mod policy;
 mod policy_previews;
@@ -13,6 +14,7 @@ use utoipa::OpenApi;
 
 pub use advisory_sets::{AdvisorySetChangesApi, advisory_set_changes_router};
 pub use artefact_verdicts::{ArtefactVerdictsApi, artefact_verdicts_router};
+pub use artefact_waivers::{ArtefactWaiversApi, artefact_waivers_router};
 pub use denials::{DENIAL, DenialsApi, denials_router};
 pub use policy::{POLICY, PolicyApi, policy_router};
 pub use policy_previews::{
@@ -28,6 +30,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     vauban_openapi::fold([
         denials::openapi(),
         artefact_verdicts::ArtefactVerdictsDocument::openapi(),
+        artefact_waivers::ArtefactWaiversDocument::openapi(),
         waivers::openapi(),
         advisory_sets::AdvisorySetsDocument::openapi(),
         policy_previews::PolicyPreviewsDocument::openapi(),

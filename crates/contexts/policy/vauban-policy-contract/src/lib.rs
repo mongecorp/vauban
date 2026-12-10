@@ -4,7 +4,7 @@ mod addresses;
 mod enforcement;
 mod impact;
 
-pub use addresses::{INHERITED_RULES, inherited_rules_of, verdicts_of};
+pub use addresses::{INHERITED_RULES, inherited_rules_of, verdicts_of, waivers_of};
 pub use enforcement::{
     DenialReference, Enforcement, PromotionDecision, PromotionGate, PromotionPreview, PullDecision,
     Refusal, RefusalKind, Unevaluable,
