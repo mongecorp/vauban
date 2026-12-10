@@ -74,3 +74,9 @@ pub trait CompositionActivity: Send + Sync {
         since: OffsetDateTime,
     ) -> impl Future<Output = Result<u64, ReadModelError>> + Send;
 }
+
+/// How many artefacts have a composition determined: complete, or partial with its package
+/// databases read. One of unknown composition, or not yet analysed, is not among them.
+pub trait DeterminedCompositions: Send + Sync {
+    fn determined(&self) -> impl Future<Output = Result<u64, ReadModelError>> + Send;
+}

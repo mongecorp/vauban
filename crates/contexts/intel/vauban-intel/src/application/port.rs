@@ -3,6 +3,7 @@ use std::future::Future;
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 
+use crate::contract::FindingsUnavailable;
 use crate::domain::{Advisory, AdvisoryRange, Finding};
 
 /// Where advisories are kept, one advisory set after another: each sync commits one.
@@ -229,4 +230,21 @@ pub trait FeedsAccess: Send + Sync {
 pub enum FeedsAccessError {
     #[error("who may read the feeds cannot be decided: {0}")]
     Undecidable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// The advisories an id names: its own record in each feed, and every record that aliases it.
+pub trait AdvisoryResolution: Send + Sync {
+    fn resolve(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<Vec<AdvisoryReference>, FindingsUnavailable>> + Send;
+}
+
+/// The artefacts any of a set of advisories is found in.
+pub trait AffectedArtefacts: Send + Sync {
+    /// How many, each counted once.
+    fn affected(
+        &self,
+        advisories: &[AdvisoryReference],
+    ) -> impl Future<Output = Result<u64, FindingsUnavailable>> + Send;
 }
