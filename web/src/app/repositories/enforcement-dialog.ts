@@ -60,6 +60,9 @@ type Problem = components['schemas']['Problem'];
               <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>
+              @if (isAdjustable()) {
+                <button hlmBtn type="button" (click)="adjusting.emit()" i18n>Adjust policy</button>
+              }
               <button hlmBtn type="button" (click)="confirmed.emit()" i18n>Enforce policy</button>
             </hlm-dialog-footer>
           </hlm-dialog-content>
@@ -72,7 +75,10 @@ export class EnforcementDialog {
   readonly repository = input.required<string>();
   readonly impact = input<EnforcementImpactView | undefined>();
   readonly refusal = input<Problem | undefined>();
+  /** Whether the server offers adjusting the policy before enforcing it. */
+  readonly isAdjustable = input(false);
 
   readonly confirmed = output();
+  readonly adjusting = output();
   readonly cancelled = output();
 }
