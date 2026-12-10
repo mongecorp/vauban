@@ -4,6 +4,7 @@ use crate::oci::{Accounted, RecordingTrail};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_registry::application::port::{Repositories, RepositoriesError};
 use vauban_registry::application::retire_undeclared_repositories;
+use vauban_registry::domain::Upstream;
 use vauban_registry::domain::{
     DeclaredKind, Repository, RepositoryDeclaration, RepositoryId, RepositoryName, RepositoryRules,
     UpstreamOutcome, UpstreamStanding,
@@ -112,6 +113,14 @@ impl Repositories for Kept {
     async fn unretire(&self, declared: &RepositoryName) -> Result<(), RepositoriesError> {
         self.set_retirement(declared, false);
         Ok(())
+    }
+
+    async fn set_upstream(
+        &self,
+        _: &RepositoryName,
+        _: &Upstream,
+    ) -> Result<(), RepositoriesError> {
+        unreachable!("no upstream is declared here")
     }
 }
 

@@ -14,6 +14,7 @@ use vauban_policy_contract::{Impact, ImpactPreview, PreviewUnavailable, RuleCoun
 use vauban_registry::application::port::{
     AuditTrail, PolicySetting, ReadingError, Repositories, RepositoriesError, RepositoryReading,
 };
+use vauban_registry::domain::Upstream;
 use vauban_registry::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, UpstreamOutcome,
     UpstreamStanding,
@@ -133,6 +134,14 @@ impl Repositories for Kept {
     async fn unretire(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
         unreachable!("nothing is retired here")
     }
+
+    async fn set_upstream(
+        &self,
+        _: &RepositoryName,
+        _: &Upstream,
+    ) -> Result<(), RepositoriesError> {
+        unreachable!("no upstream is declared here")
+    }
 }
 
 /// The caller may read the repositories given.
@@ -223,6 +232,10 @@ impl AuditTrail for Trail {
 
     async fn retirement_declared(&self, _: &Repository, _: bool) {
         unreachable!("switching enforcement retires nothing")
+    }
+
+    async fn upstream_declared(&self, _: &Repository, _: &Upstream) {
+        unreachable!("switching enforcement declares no upstream")
     }
 }
 
