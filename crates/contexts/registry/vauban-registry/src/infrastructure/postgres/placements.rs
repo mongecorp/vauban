@@ -80,6 +80,11 @@ impl Placements for PostgresPlacements {
         after: Option<&ListCursor>,
         limit: u32,
     ) -> Result<Vec<ListedPlacement>, PlacementsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query!("SET LOCAL plan_cache_mode = force_custom_plan")
+            .execute(&mut *transaction)
+            .await
+            .map_err(unavailable)?;
         let rows = sqlx::query!(
             r#"SELECT a.digest, r.name AS repository, coalesce(r.declared_by, r.id) AS "authority!",
                     r.ecosystem, m.media_type, r.is_immutable, m.pushed_at,
@@ -113,9 +118,10 @@ impl Placements for PostgresPlacements {
             after.map(|cursor| cursor.digest.as_str()),
             i64::from(limit),
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *transaction)
         .await
         .map_err(unavailable)?;
+        transaction.commit().await.map_err(unavailable)?;
         rows.into_iter()
             .map(|row| {
                 Ok(ListedPlacement {

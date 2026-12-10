@@ -1,5 +1,6 @@
 //! The artefacts list over the real store: four pages read in a row, what a list narrowed by
-//! verdict reads at most, within the list's budget at 100,000 placements.
+//! verdict reads at most, within the list's budget at 100,000 placements in one repository among
+//! hundreds of small ones.
 
 use std::time::{Duration, Instant};
 
@@ -15,6 +16,8 @@ const PLACEMENTS: i64 = 100_000;
 const PAGE: u32 = 51;
 const PAGES_A_REQUEST_READS: usize = 4;
 const REPOSITORY: Uuid = Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_b1d6);
+const SMALL_REPOSITORIES: i64 = 2_500;
+const SMALL_PLACEMENTS: i64 = 1;
 
 async fn connected(setting: &str, default: &str) -> PgPool {
     let url = std::env::var(setting).unwrap_or_else(|_| default.to_owned());
@@ -64,6 +67,51 @@ async fn a_crowded_repository() {
         .expect("the planner learns the new rows");
 }
 
+/// [`SMALL_REPOSITORIES`] repositories of [`SMALL_PLACEMENTS`] artefacts each, as an install with
+/// many teams holds; kept once, so every run after the first finds them.
+async fn many_small_repositories() {
+    let migration = connected("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
+    let kept: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM repository WHERE name = 'budget/small/1')",
+    )
+    .fetch_one(&migration)
+    .await
+    .expect("the repositories are readable");
+    if kept {
+        return;
+    }
+    let mut transaction = migration.begin().await.expect("a transaction");
+    for statement in [
+        "INSERT INTO repository (id, name, kind, ecosystem, is_immutable)
+         SELECT gen_random_uuid(), format('budget/small/%s', n), 'local', 'oci', false
+         FROM generate_series(1, $1) AS n",
+        "INSERT INTO artefact (id, digest)
+         SELECT gen_random_uuid(), format('sha256:5a11%s', lpad(to_hex(n), 60, '0'))
+         FROM generate_series(1, $1 * $2) AS n",
+        "INSERT INTO manifest (repository_id, artefact_id, media_type, pushed_at)
+         SELECT r.id, a.id, 'application/vnd.oci.image.manifest.v1+json', now()
+         FROM (SELECT id, row_number() OVER (ORDER BY name) - 1 AS n
+                 FROM repository WHERE name LIKE 'budget/small/%') r
+         JOIN (SELECT id, (row_number() OVER (ORDER BY digest) - 1) / $2 AS n
+                 FROM artefact WHERE digest LIKE 'sha256:5a11%') a USING (n)",
+    ] {
+        sqlx::query(statement)
+            .bind(SMALL_REPOSITORIES)
+            .bind(SMALL_PLACEMENTS)
+            .execute(&mut *transaction)
+            .await
+            .expect("the small repositories are kept");
+    }
+    transaction
+        .commit()
+        .await
+        .expect("the small repositories are kept");
+    sqlx::query("ANALYZE repository, manifest")
+        .execute(&migration)
+        .await
+        .expect("the planner learns the new rows");
+}
+
 /// Reads [`PAGES_A_REQUEST_READS`] pages in a row from `after`, as one narrowed request does.
 async fn one_request(placements: &PostgresPlacements, after: Option<ListCursor>) -> ListCursor {
     let mut after = after;
@@ -85,6 +133,7 @@ async fn one_request(placements: &PostgresPlacements, after: Option<ListCursor>)
 #[tokio::test]
 async fn a_list_request_reads_its_pages_within_the_list_budget_at_a_hundred_thousand_placements() {
     a_crowded_repository().await;
+    many_small_repositories().await;
     let placements = PostgresPlacements::new(connected("DATABASE_URL", APP).await);
     let mut took = Vec::new();
     let mut after = None;
