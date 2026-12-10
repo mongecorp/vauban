@@ -242,9 +242,9 @@ pub trait AdvisoryResolution: Send + Sync {
 
 /// The artefacts any of a set of advisories is found in.
 pub trait AffectedArtefacts: Send + Sync {
-    /// How many, each counted once.
+    /// Each one once, by digest.
     fn affected(
         &self,
         advisories: &[AdvisoryReference],
-    ) -> impl Future<Output = Result<u64, FindingsUnavailable>> + Send;
+    ) -> impl Future<Output = Result<Vec<String>, FindingsUnavailable>> + Send;
 }

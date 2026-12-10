@@ -1,7 +1,7 @@
 //! What an advisory affects across every held artefact: an artefact whose composition is not
 //! determined is undetermined, never unaffected.
 
-use vauban_composition::contract::{DeterminedCompositions, ReadModelError};
+use vauban_composition::contract::{CompleteCompositions, ReadModelError};
 use vauban_intel::application::port::{AdvisoryReference, AdvisoryResolution, AffectedArtefacts};
 use vauban_intel::application::{AffectedAnswer, AffectedBy};
 use vauban_intel::contract::FindingsUnavailable;
@@ -25,19 +25,28 @@ impl AdvisoryResolution for Known {
     }
 }
 
-struct Affected(u64);
+/// The artefacts the advisory is found in.
+struct Affected(Vec<&'static str>);
 
 impl AffectedArtefacts for Affected {
-    async fn affected(&self, _: &[AdvisoryReference]) -> Result<u64, FindingsUnavailable> {
-        Ok(self.0)
+    async fn affected(&self, _: &[AdvisoryReference]) -> Result<Vec<String>, FindingsUnavailable> {
+        Ok(self.0.iter().map(|digest| (*digest).to_owned()).collect())
     }
 }
 
-struct Determined(u64);
+/// The artefacts of complete composition.
+struct Complete(Vec<&'static str>);
 
-impl DeterminedCompositions for Determined {
-    async fn determined(&self) -> Result<u64, ReadModelError> {
-        Ok(self.0)
+impl CompleteCompositions for Complete {
+    async fn complete(&self) -> Result<u64, ReadModelError> {
+        Ok(self.0.len() as u64)
+    }
+
+    async fn complete_among(&self, digests: &[String]) -> Result<u64, ReadModelError> {
+        Ok(digests
+            .iter()
+            .filter(|digest| self.0.contains(&digest.as_str()))
+            .count() as u64)
     }
 }
 
@@ -49,45 +58,60 @@ impl HeldArtefacts for Held {
     }
 }
 
-async fn answer(held: u64, determined: u64, affected: u64) -> Option<AffectedAnswer> {
+/// Held: `held` artefacts in all, of which `complete` have a complete composition and the
+/// advisory is found in `affected`.
+async fn answer(
+    held: u64,
+    complete: Vec<&'static str>,
+    affected: Vec<&'static str>,
+) -> AffectedAnswer {
     AffectedBy::new(
         Known(true),
         Affected(affected),
-        Determined(determined),
+        Complete(complete),
         Held(held),
     )
     .answer(CVE)
     .await
     .expect("every count is readable")
+    .expect("the advisory is known")
+}
+
+fn counts(answer: &AffectedAnswer) -> (u64, u64, u64) {
+    (answer.affected, answer.undetermined, answer.unaffected)
 }
 
 #[tokio::test]
 async fn never_counts_an_artefact_of_unknown_composition_as_unaffected() {
-    let answer = answer(3, 2, 1).await.expect("the advisory is known");
+    let answer = answer(3, vec!["affected", "clean"], vec!["affected"]).await;
 
-    assert_eq!(
-        (answer.affected, answer.undetermined, answer.unaffected),
-        (1, 1, 1)
-    );
+    assert_eq!(counts(&answer), (1, 1, 1));
 }
 
 #[tokio::test]
 async fn counts_artefacts_still_being_analysed_as_undetermined() {
-    let answer = answer(5, 2, 0).await.expect("the advisory is known");
+    let answer = answer(5, vec!["clean", "also-clean"], vec![]).await;
 
-    assert_eq!((answer.undetermined, answer.unaffected), (3, 2));
+    assert_eq!(counts(&answer), (0, 3, 2));
+}
+
+#[tokio::test]
+async fn counts_an_artefact_of_partial_composition_found_affected_as_affected() {
+    let answer = answer(2, vec!["clean"], vec!["partial"]).await;
+
+    assert_eq!(counts(&answer), (1, 0, 1));
 }
 
 #[tokio::test]
 async fn names_the_records_the_id_resolves_to() {
-    let answer = answer(1, 1, 1).await.expect("the advisory is known");
+    let answer = answer(1, vec!["affected"], vec!["affected"]).await;
 
     assert_eq!(answer.advisories, vec![ghsa()]);
 }
 
 #[tokio::test]
 async fn answers_nothing_for_an_id_no_feed_knows() {
-    let answer = AffectedBy::new(Known(false), Affected(0), Determined(0), Held(0))
+    let answer = AffectedBy::new(Known(false), Affected(vec![]), Complete(vec![]), Held(0))
         .answer(CVE)
         .await
         .expect("every count is readable");

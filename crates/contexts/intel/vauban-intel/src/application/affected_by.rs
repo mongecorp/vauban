@@ -1,7 +1,7 @@
-//! What an advisory affects across every held artefact: affected, undetermined, unaffected. An
-//! artefact whose composition is not determined is never counted unaffected.
+//! What an advisory affects across every held artefact: affected, undetermined, unaffected. Only
+//! an artefact of complete composition is ever counted unaffected.
 
-use vauban_composition::contract::{DeterminedCompositions, ReadModelError};
+use vauban_composition::contract::{CompleteCompositions, ReadModelError};
 use vauban_registry::contract::{HeldArtefacts, HeldArtefactsUnavailable};
 
 use super::port::{AdvisoryReference, AdvisoryResolution, AffectedArtefacts};
@@ -23,7 +23,7 @@ pub struct AffectedAnswer {
     /// The records the id names, in each feed that knows it.
     pub advisories: Vec<AdvisoryReference>,
     pub affected: u64,
-    /// Held, but of a composition unknown or not yet analysed: not known to be unaffected.
+    /// Held, not found affected, and not of a complete composition: not known to be unaffected.
     pub undetermined: u64,
     pub unaffected: u64,
 }
@@ -39,7 +39,7 @@ impl<V, F, C, H> AffectedBy<V, F, C, H>
 where
     V: AdvisoryResolution,
     F: AffectedArtefacts,
-    C: DeterminedCompositions,
+    C: CompleteCompositions,
     H: HeldArtefacts,
 {
     pub fn new(resolution: V, findings: F, compositions: C, held: H) -> Self {
@@ -58,13 +58,16 @@ where
             return Ok(None);
         }
         let affected = self.findings.affected(&advisories).await?;
-        let determined = self.compositions.determined().await?;
         let held = self.held.held_artefacts().await?;
+        let complete = self.compositions.complete().await?;
+        let complete_and_affected = self.compositions.complete_among(&affected).await?;
+        let affected = affected.len() as u64;
+        let unaffected = complete.saturating_sub(complete_and_affected);
         Ok(Some(AffectedAnswer {
             advisories,
             affected,
-            undetermined: held.saturating_sub(determined),
-            unaffected: determined.saturating_sub(affected),
+            undetermined: held.saturating_sub(affected + unaffected),
+            unaffected,
         }))
     }
 }
