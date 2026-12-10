@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Policies } from './policies';
 
@@ -62,7 +63,7 @@ describe('Policies', () => {
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
     server = TestBed.inject(HttpTestingController);
     const loading = TestBed.inject(ApiHome).load();
@@ -78,8 +79,9 @@ describe('Policies', () => {
     fixture.detectChanges();
   }
 
-  async function opened(answer: object = policy()) {
+  async function opened(answer: object = policy(), previewedFor?: string) {
     const fixture = TestBed.createComponent(Policies);
+    fixture.componentRef.setInput('for', previewedFor);
     fixture.detectChanges();
     server.expectOne({ method: 'GET', url: POLICY.href }).flush(answer, OK);
     await settled(fixture);
@@ -115,6 +117,22 @@ describe('Policies', () => {
     await settled(fixture);
     return previewed;
   }
+
+  it('leads back to the enforcement preview of the repository it was reached from', async () => {
+    const fixture = await opened(policy(), 'released/app');
+
+    const back = (fixture.nativeElement as HTMLElement).querySelector('a');
+    expect(back?.textContent?.trim()).toBe('Back to the enforcement preview of released/app');
+    expect(back?.getAttribute('href')).toBe(
+      '/supply/repositories/released/app?preview=enforcement',
+    );
+  });
+
+  it('leads back to no preview when reached from none', async () => {
+    const fixture = await opened();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('a')).toBeNull();
+  });
 
   it('reads the policy in force through the link the home offers', async () => {
     const fixture = await opened();

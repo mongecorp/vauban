@@ -53,6 +53,15 @@ test('Alex, day 0: install to informed decision', async ({ page }) => {
   );
   expect(await accessibilityViolations(page), 'AXE violations on the preview').toEqual([]);
 
+  await preview.getByRole('button', { name: 'Adjust policy' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Policies' })).toBeVisible();
+  await page
+    .getByRole('link', { name: `Back to the enforcement preview of ${REPOSITORY}` })
+    .click();
+  await expect(preview).toContainText(
+    new RegExp(`would refuse [1-9]\\d* of the \\d+ artefacts ${REPOSITORY} holds`),
+  );
+
   await preview.getByRole('button', { name: 'Cancel' }).click();
   await expect(preview).toBeHidden();
   await expect(page.getByRole('button', { name: 'Enforce policy…' })).toBeVisible();

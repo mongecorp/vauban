@@ -1,5 +1,8 @@
 //! Where policy answers what other contexts link to.
 
+/// Where the policy in force is read, and a draft of the next one saved.
+pub const POLICY: &str = "/api/policy";
+
 /// Where the rules a repository inherits from the policy in force are read.
 pub const INHERITED_RULES: &str = "/api/policy/repositories";
 

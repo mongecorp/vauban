@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { Refusal } from '@shared/refusal';
 import { RuleList } from './components/rule-list';
@@ -8,7 +9,7 @@ import { PolicyDraft } from './policy-draft';
 /** Policies: the policy in force as rules and as text, a draft saved only once its consequence is shown. */
 @Component({
   selector: 'vb-policies',
-  imports: [HlmButtonImports, Refusal, RuleList, SaveDialog],
+  imports: [HlmButtonImports, Refusal, RouterLink, RuleList, SaveDialog],
   providers: [PolicyDraft],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -17,6 +18,15 @@ import { PolicyDraft } from './policy-draft';
         <h1 class="text-2xl font-semibold" i18n>Policies</h1>
         @if (policy.inForce(); as inForce) {
           <p class="text-muted-foreground text-sm" i18n>Version {{ inForce.version }} in force.</p>
+        }
+        @if (for(); as repository) {
+          <a
+            class="text-sm underline"
+            [routerLink]="'/supply/repositories/' + repository"
+            [queryParams]="{ preview: 'enforcement' }"
+            i18n
+            >Back to the enforcement preview of {{ repository }}</a
+          >
         }
       </header>
       @if (policy.refusal(); as refusal) {
@@ -72,6 +82,9 @@ import { PolicyDraft } from './policy-draft';
 })
 export class Policies {
   protected readonly policy = inject(PolicyDraft);
+
+  /** The repository whose enforcement preview the person came from to adjust the policy. */
+  readonly for = input<string>();
 
   constructor() {
     void this.policy.load();
