@@ -333,7 +333,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_LISTEN` | `serve` | The address to serve on, `0.0.0.0:8080` by default |
 | `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry at `/v2` on, off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
-| `VAUBAN_REPOSITORIES` | `serve` | The repositories to declare, comma-separated — see below |
+| `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously |
 | `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, a day by default; `maintain.gcGraceSeconds` in the chart |
@@ -342,7 +342,9 @@ lists them. The ones an operator sets:
 | `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
 
-A repository is declared as its name, then what it is, then its rules:
+The list is applied when `serve` starts, or by `vauban maintain --apply-declaration`, which applies
+it and exits: the chart runs that once per install or upgrade and passes `serve` no list. A
+repository is declared as its name, then what it is, then its rules:
 
 | Declaration | Repository |
 | --- | --- |
@@ -353,25 +355,25 @@ A repository is declared as its name, then what it is, then its rules:
 
 Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without a credential;
 off unless declared), `immutable` (a tag never moves once set), `enforce` and `enforce=off`
-(whether pulls are refused by policy, applied at each start and audited; declared, the screen
+(whether pulls are refused by policy, applied with the list and audited; declared, the screen
 offers no switch for it, and left out, it stays as it is and the screen decides), `keep-days=N` and
 `keep-last=N` (`vauban maintain` deletes manifests neither rule keeps), and `quota=SIZE` (bytes,
 or `KiB`, `MiB`, `GiB`, `TiB`; a write past it is refused). For example,
 `releases;immutable,dev;keep-last=20;quota=50GiB`.
 
-Declaring another upstream for a remote, or other members for a virtual repository, applies it at
-the next start, audited. A
-repository kept as one kind and declared as another (local, remote, virtual) stops the start with
+Declaring another upstream for a remote, or other members for a virtual repository, applies it with the
+list, audited. A
+repository kept as one kind and declared as another (local, remote, virtual) fails the apply with
 an error naming it, since changing kind would touch what it holds.
 
-A repository left out of the list is retired at the next start, never deleted: it keeps what it
+A repository left out of the list is retired when the list is applied, never deleted: it keeps what it
 holds and still serves pulls, but refuses pushes, deletions and promotions, and retention leaves it
 alone. Declaring it again returns it to service. Both are audited.
 
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in
 `releases;read=jordan+ci;write=ci;promote=lead`. These are a repository's grants, made exactly
-what is declared at each start: a grant no longer declared is taken back, and a name no principal
+what is declared each time the list is applied: a grant no longer declared is taken back, and a name no principal
 holds is skipped and logged. A grant on a remote or virtual repository covers everything reached
 below it.
 

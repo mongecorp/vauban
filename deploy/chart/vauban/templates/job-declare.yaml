@@ -1,0 +1,44 @@
+{{- if and .Values.registry.enabled .Values.registry.repositories }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-declare
+  labels:
+    {{- include "vauban.labels" . | nindent 4 }}
+    app.kubernetes.io/component: declare
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 1
+  template:
+    metadata:
+      labels:
+        {{- include "vauban.labels" . | nindent 8 }}
+        app.kubernetes.io/component: declare
+    spec:
+      restartPolicy: Never
+      {{- include "vauban.podDefaults" . | nindent 6 }}
+      containers:
+        - name: declare
+          image: {{ include "vauban.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [maintain, --apply-declaration]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.serve.databaseSecret.name }}
+                  key: {{ .Values.serve.databaseSecret.key }}
+            - name: VAUBAN_MIGRATION_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.migrate.databaseSecret.name }}
+                  key: {{ .Values.migrate.databaseSecret.key }}
+            {{- include "vauban.auditDatabaseEnv" . | nindent 12 }}
+            - name: VAUBAN_REPOSITORIES
+              value: {{ join "," .Values.registry.repositories | quote }}
+            {{- include "vauban.telemetryEnv" . | nindent 12 }}
+          securityContext:
+            {{- include "vauban.containerSecurityContext" . | nindent 12 }}
+{{- end }}
