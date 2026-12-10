@@ -23,10 +23,13 @@ impl<C: ComposeArtefact> Handler for ArtefactIngestedHandler<C> {
             let ingested = ArtefactIngested::deserialize(payload).map_err(|error| {
                 Failure::new(format!("not an artefact.ingested event: {error}"))
             })?;
-            self.composer
-                .compose(&ingested)
-                .await
-                .map_err(|failure| Failure::new(failure.to_string()))
+            self.composer.compose(&ingested).await.map_err(|failure| {
+                if failure.is_permanent() {
+                    Failure::permanent(failure.to_string())
+                } else {
+                    Failure::new(failure.to_string())
+                }
+            })
         })
     }
 }
