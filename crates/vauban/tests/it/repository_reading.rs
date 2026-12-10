@@ -1,7 +1,8 @@
 //! Which repositories the registry lists and shows a caller, as declared grants decide.
 
 use sqlx::PgPool;
-use vauban_identity::application::{Holder, LocalAuthorisation, declare_repository_grants};
+use vauban_identity::application::{Grants, Holder, LocalAuthorisation, declare_repository_grants};
+use vauban_identity::domain::Grant;
 use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
 use vauban_identity_contract::{Action, Caller, PrincipalId, Resource};
 use vauban_registry::application::port::RepositoryReading;
@@ -98,4 +99,51 @@ async fn a_credential_s_scope_narrows_the_repositories_its_caller_is_shown() {
             .await
             .unwrap()
     );
+}
+
+/// A repository whose read is granted to `principal`.
+async fn readable_by(pool: &PgPool, principal: PrincipalId) -> RepositoryId {
+    let authority = uuid::Uuid::now_v7();
+    PostgresGrants::new(pool.clone())
+        .give(
+            &Grant::new(principal, Action::Read, Resource::repository(authority))
+                .expect("read can be granted on a repository"),
+        )
+        .await
+        .expect("the grant is kept");
+    RepositoryId::from_uuid(authority)
+}
+
+/// Whether listing and showing agree on every repository given, for `caller`.
+async fn listing_agrees_with_showing(
+    pool: &PgPool,
+    caller: &Caller,
+    repositories: &[RepositoryId],
+) {
+    let reading = reading(pool);
+    let listed = reading.readable(caller).await.unwrap();
+    for repository in repositories {
+        assert_eq!(
+            listed.contains(repository),
+            reading.may_read(caller, *repository).await.unwrap(),
+            "listing and showing disagree on {repository:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn listing_and_showing_agree_on_every_repository_a_principal_may_or_may_not_read() {
+    let pool = pool().await;
+    let principal = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+    let someone_else = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+    let repositories = [
+        readable_by_anyone(&pool).await,
+        readable_by(&pool, principal).await,
+        readable_by(&pool, someone_else).await,
+        RepositoryId::from_uuid(uuid::Uuid::now_v7()),
+    ];
+
+    listing_agrees_with_showing(&pool, &Caller::unscoped(principal), &repositories).await;
+    listing_agrees_with_showing(&pool, &Caller::anonymous(), &repositories).await;
+    listing_agrees_with_showing(&pool, &scoped_elsewhere(), &repositories).await;
 }
