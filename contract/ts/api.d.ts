@@ -1319,10 +1319,36 @@ export interface components {
              */
             version: number;
         };
+        AdvisoryView: {
+            /** @example GHSA */
+            feed: string;
+            /** @example GHSA-7fh5-64p2-3v2j */
+            id: string;
+        };
+        AffectedArtefactView: {
+            /** @description The records found in it. */
+            advisories: components["schemas"]["AdvisoryView"][];
+            /** @example sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 */
+            digest: string;
+            /** @description Held by a repository declared immutable. */
+            isReleased: boolean;
+            /** @description Each repository that holds it. */
+            repositories: string[];
+        };
+        /** @description The held artefacts the advisory is found in: how many, and a page of them, released first. */
+        AffectedGroupView: {
+            artefacts: components["schemas"]["AffectedArtefactView"][];
+            /** Format: int64 */
+            count: number;
+            links: components["schemas"]["AffectedLinks"];
+        };
+        AffectedLinks: {
+            next?: components["schemas"]["Affordance"] | null;
+        };
         AffectedView: {
             /** @description The records the id names, in each feed that keeps one; none for an id no feed knows. */
             advisories: components["schemas"]["ResolvedAdvisoryView"][];
-            affected: components["schemas"]["GroupView"];
+            affected: components["schemas"]["AffectedGroupView"];
             unaffected: components["schemas"]["GroupView"];
             /** @description Held, not found affected, and of a composition not known complete. */
             undetermined: components["schemas"]["GroupView"];
@@ -2682,7 +2708,10 @@ export interface operations {
     };
     read_affected: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Where the previous page of affected artefacts ended, as its `next` link names it */
+                after?: string;
+            };
             header?: never;
             path: {
                 /** @description A CVE, a GHSA or a feed's own advisory id */
@@ -2699,6 +2728,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AffectedView"];
+                };
+            };
+            /** @description The page asked after is not one a `next` link names */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description No session */

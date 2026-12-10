@@ -49,6 +49,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Where the previous page of affected artefacts ended, as its `next` link names it",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -58,6 +67,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AffectedView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The page asked after is not one a `next` link names",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -5514,6 +5533,97 @@
           }
         }
       },
+      "AdvisoryView": {
+        "type": "object",
+        "required": [
+          "feed",
+          "id"
+        ],
+        "properties": {
+          "feed": {
+            "type": "string",
+            "example": "GHSA"
+          },
+          "id": {
+            "type": "string",
+            "example": "GHSA-7fh5-64p2-3v2j"
+          }
+        }
+      },
+      "AffectedArtefactView": {
+        "type": "object",
+        "required": [
+          "digest",
+          "repositories",
+          "isReleased",
+          "advisories"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdvisoryView"
+            },
+            "description": "The records found in it."
+          },
+          "digest": {
+            "type": "string",
+            "example": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+          },
+          "isReleased": {
+            "type": "boolean",
+            "description": "Held by a repository declared immutable."
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Each repository that holds it."
+          }
+        }
+      },
+      "AffectedGroupView": {
+        "type": "object",
+        "description": "The held artefacts the advisory is found in: how many, and a page of them, released first.",
+        "required": [
+          "count",
+          "artefacts",
+          "links"
+        ],
+        "properties": {
+          "artefacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AffectedArtefactView"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "links": {
+            "$ref": "#/components/schemas/AffectedLinks"
+          }
+        }
+      },
+      "AffectedLinks": {
+        "type": "object",
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The next page, when more affected artefacts follow."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "AffectedView": {
         "type": "object",
         "required": [
@@ -5531,7 +5641,7 @@
             "description": "The records the id names, in each feed that keeps one; none for an id no feed knows."
           },
           "affected": {
-            "$ref": "#/components/schemas/GroupView"
+            "$ref": "#/components/schemas/AffectedGroupView"
           },
           "unaffected": {
             "$ref": "#/components/schemas/GroupView"

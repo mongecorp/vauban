@@ -1,185 +1,362 @@
 //! What an advisory affects across every held artefact: an artefact whose composition is not
-//! determined is undetermined, never unaffected.
+//! determined is undetermined, never unaffected, and the affected are listed released first.
 
 use uuid::Uuid;
 use vauban_composition::contract::{CompleteCompositions, ReadModelError};
 use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_intel::application::port::{
-    AdvisoryReference, AdvisoryResolution, AffectedAccess, AffectedArtefacts, FeedsAccessError,
-    ResolvedAdvisory,
+    AdvisoryReference, AdvisoryResolution, AffectedAccess, AffectedArtefacts, ArtefactFound,
+    FeedsAccessError, ResolvedAdvisory,
 };
-use vauban_intel::application::{AffectedAnswer, AffectedBy, AffectedByError, FindAffected};
+use vauban_intel::application::{
+    AffectedAnswer, AffectedArtefact, AffectedBy, AffectedByError, AffectedCursor, FindAffected,
+};
 use vauban_intel::contract::FindingsUnavailable;
-use vauban_registry::contract::{HeldArtefacts, HeldArtefactsUnavailable};
+use vauban_registry::contract::{
+    ArtefactHoldings, HeldArtefacts, HeldArtefactsUnavailable, Holding, HoldingsError,
+};
+use vauban_storage::contract::Digest;
 
 const CVE: &str = "CVE-2026-1234";
-
-pub fn ghsa() -> ResolvedAdvisory {
-    ResolvedAdvisory {
-        advisory: AdvisoryReference {
-            feed: "GHSA".to_owned(),
-            id: "GHSA-7fh5-64p2-3v2j".to_owned(),
-        },
-        is_withdrawn: false,
-    }
-}
 
 fn administrator() -> Caller {
     Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7)))
 }
 
-/// Lets ask whoever it is told to.
-pub struct Administering(pub bool);
+pub fn ghsa() -> AdvisoryReference {
+    AdvisoryReference {
+        feed: "GHSA".to_owned(),
+        id: "GHSA-7fh5-64p2-3v2j".to_owned(),
+    }
+}
 
-impl AffectedAccess for Administering {
+/// The digest of the artefact `name` stands for.
+pub fn digest(name: &str) -> String {
+    let hex: String = name.bytes().map(|byte| format!("{byte:02x}")).collect();
+    format!("sha256:{hex:0>64}")
+}
+
+/// An install as the question reads it: who may ask, the GHSA the id names, what is held where,
+/// what is of complete composition and what the GHSA is found in.
+pub struct Install {
+    may_ask: bool,
+    knows_the_id: bool,
+    holdings: Vec<(String, &'static str, bool)>,
+    complete: Vec<String>,
+    found: Vec<String>,
+    unheld: Vec<String>,
+}
+
+impl Install {
+    pub fn knowing_the_advisory() -> Self {
+        Self {
+            may_ask: true,
+            knows_the_id: true,
+            holdings: Vec::new(),
+            complete: Vec::new(),
+            found: Vec::new(),
+            unheld: Vec::new(),
+        }
+    }
+
+    pub fn knowing_no_advisory() -> Self {
+        Self {
+            knows_the_id: false,
+            ..Self::knowing_the_advisory()
+        }
+    }
+
+    pub fn not_administered_by_the_caller(self) -> Self {
+        Self {
+            may_ask: false,
+            ..self
+        }
+    }
+
+    pub fn held(mut self, name: &str, repository: &'static str) -> Self {
+        self.holdings.push((digest(name), repository, false));
+        self
+    }
+
+    pub fn released(mut self, name: &str, repository: &'static str) -> Self {
+        self.holdings.push((digest(name), repository, true));
+        self
+    }
+
+    pub fn complete(mut self, name: &str) -> Self {
+        self.complete.push(digest(name));
+        self
+    }
+
+    pub fn found_in(mut self, name: &str) -> Self {
+        self.found.push(digest(name));
+        self
+    }
+
+    /// Received once, of complete composition, found affected, and held by no repository now.
+    pub fn no_longer_held(mut self, name: &str) -> Self {
+        self.unheld.push(digest(name));
+        self.complete.push(digest(name));
+        self.found.push(digest(name));
+        self
+    }
+}
+
+impl AffectedAccess for &Install {
     async fn may_ask(&self, _: &Caller) -> Result<bool, FeedsAccessError> {
-        Ok(self.0)
+        Ok(self.may_ask)
     }
 }
 
-/// The id names the GHSA record that aliases it, or nothing.
-pub struct Known(pub bool);
-
-impl AdvisoryResolution for Known {
+impl AdvisoryResolution for &Install {
     async fn resolve(&self, _: &str) -> Result<Vec<ResolvedAdvisory>, FindingsUnavailable> {
-        Ok(if self.0 { vec![ghsa()] } else { Vec::new() })
+        Ok(self
+            .knows_the_id
+            .then(|| ResolvedAdvisory {
+                advisory: ghsa(),
+                is_withdrawn: false,
+            })
+            .into_iter()
+            .collect())
     }
 }
 
-/// The artefacts the advisory is found in.
-pub struct Affected(pub Vec<&'static str>);
-
-impl AffectedArtefacts for Affected {
-    async fn affected(&self, _: &[AdvisoryReference]) -> Result<Vec<String>, FindingsUnavailable> {
-        Ok(self.0.iter().map(|digest| (*digest).to_owned()).collect())
+impl AffectedArtefacts for &Install {
+    async fn affected(
+        &self,
+        _: &[AdvisoryReference],
+    ) -> Result<Vec<ArtefactFound>, FindingsUnavailable> {
+        Ok(self
+            .found
+            .iter()
+            .map(|digest| ArtefactFound {
+                digest: digest.clone(),
+                advisories: vec![ghsa()],
+            })
+            .collect())
     }
 }
 
-/// The artefacts of complete composition.
-pub struct Complete(pub Vec<&'static str>);
-
-impl CompleteCompositions for Complete {
+impl CompleteCompositions for &Install {
     async fn complete(&self) -> Result<u64, ReadModelError> {
-        Ok(self.0.len() as u64)
+        Ok(self.complete.len() as u64)
     }
 
     async fn complete_among(&self, digests: &[String]) -> Result<u64, ReadModelError> {
         Ok(digests
             .iter()
-            .filter(|digest| self.0.contains(&digest.as_str()))
+            .filter(|digest| self.complete.contains(digest))
             .count() as u64)
     }
 }
 
-/// `0` artefacts held; those of `1` received once and held no more.
-pub struct Held(pub u64, pub Vec<&'static str>);
-
-impl HeldArtefacts for Held {
+impl HeldArtefacts for &Install {
     async fn held_artefacts(&self) -> Result<u64, HeldArtefactsUnavailable> {
-        Ok(self.0)
+        let mut held: Vec<&String> = self.holdings.iter().map(|(digest, ..)| digest).collect();
+        held.sort();
+        held.dedup();
+        Ok(held.len() as u64)
     }
 
     async fn unheld(&self) -> Result<Vec<String>, HeldArtefactsUnavailable> {
-        Ok(self.1.iter().map(|digest| (*digest).to_owned()).collect())
+        Ok(self.unheld.clone())
     }
 }
 
-/// Held: `held` artefacts in all, of which `complete` have a complete composition and the
-/// advisory is found in `affected`.
-async fn answer(
-    held: u64,
-    complete: Vec<&'static str>,
-    affected: Vec<&'static str>,
-) -> AffectedAnswer {
-    AffectedBy::new(
-        Administering(true),
-        Known(true),
-        Affected(affected),
-        Complete(complete),
-        Held(held, vec![]),
-    )
-    .answer(&administrator(), CVE)
-    .await
-    .expect("every count is readable")
-    .expect("the advisory is known")
+impl ArtefactHoldings for &Install {
+    async fn held(&self, digests: &[Digest]) -> Result<Vec<Holding>, HoldingsError> {
+        let asked: Vec<String> = digests.iter().map(Digest::to_string).collect();
+        Ok(self
+            .holdings
+            .iter()
+            .filter(|(digest, ..)| asked.contains(digest))
+            .map(|(digest, repository, is_released)| Holding {
+                digest: digest.parse().expect("a well-formed digest"),
+                repository: (*repository).to_owned(),
+                authority: Uuid::nil(),
+                is_released: *is_released,
+                pushed_at: time::OffsetDateTime::UNIX_EPOCH,
+            })
+            .collect())
+    }
+}
+
+async fn asked_of(install: &Install, after: Option<&AffectedCursor>) -> Option<AffectedAnswer> {
+    AffectedBy::new(install, install, install, install, install)
+        .answer(&administrator(), CVE, after)
+        .await
+        .expect("the install is readable")
+}
+
+async fn answer(install: &Install) -> AffectedAnswer {
+    asked_of(install, None)
+        .await
+        .expect("the advisory is known")
 }
 
 fn counts(answer: &AffectedAnswer) -> (u64, u64, u64) {
-    (answer.affected, answer.undetermined, answer.unaffected)
+    (
+        answer.affected.count,
+        answer.undetermined,
+        answer.unaffected,
+    )
+}
+
+fn listed(answer: &AffectedAnswer) -> Vec<String> {
+    answer
+        .affected
+        .artefacts
+        .iter()
+        .map(|artefact| artefact.digest.clone())
+        .collect()
 }
 
 #[tokio::test]
 async fn never_counts_an_artefact_of_unknown_composition_as_unaffected() {
-    let answer = answer(3, vec!["affected", "clean"], vec!["affected"]).await;
+    let install = Install::knowing_the_advisory()
+        .held("affected", "team/app")
+        .held("clean", "team/app")
+        .held("unknown", "team/app")
+        .complete("affected")
+        .complete("clean")
+        .found_in("affected");
 
-    assert_eq!(counts(&answer), (1, 1, 1));
+    assert_eq!(counts(&answer(&install).await), (1, 1, 1));
 }
 
 #[tokio::test]
 async fn counts_artefacts_still_being_analysed_as_undetermined() {
-    let answer = answer(5, vec!["clean", "also-clean"], vec![]).await;
+    let install = Install::knowing_the_advisory()
+        .held("clean", "team/app")
+        .held("analysing", "team/app")
+        .complete("clean");
 
-    assert_eq!(counts(&answer), (0, 3, 2));
+    assert_eq!(counts(&answer(&install).await), (0, 1, 1));
 }
 
 #[tokio::test]
 async fn counts_an_artefact_of_partial_composition_found_affected_as_affected() {
-    let answer = answer(2, vec!["clean"], vec!["partial"]).await;
+    let install = Install::knowing_the_advisory()
+        .held("partial", "team/app")
+        .found_in("partial");
 
-    assert_eq!(counts(&answer), (1, 0, 1));
+    assert_eq!(counts(&answer(&install).await), (1, 0, 0));
 }
 
 #[tokio::test]
 async fn counts_an_artefact_no_repository_holds_in_no_group() {
-    let answer = AffectedBy::new(
-        Administering(true),
-        Known(true),
-        Affected(vec!["held", "gone"]),
-        Complete(vec!["held", "gone"]),
-        Held(1, vec!["gone"]),
-    )
-    .answer(&administrator(), CVE)
-    .await
-    .expect("every count is readable")
-    .expect("the advisory is known");
+    let install = Install::knowing_the_advisory()
+        .held("affected", "team/app")
+        .complete("affected")
+        .found_in("affected")
+        .no_longer_held("gone");
 
-    assert_eq!(counts(&answer), (1, 0, 0));
+    assert_eq!(counts(&answer(&install).await), (1, 0, 0));
+}
+
+#[tokio::test]
+async fn lists_each_affected_artefact_with_its_repositories_and_the_records_found_in_it() {
+    let install = Install::knowing_the_advisory()
+        .held("affected", "team/app")
+        .released("affected", "released/app")
+        .found_in("affected");
+
+    assert_eq!(
+        answer(&install).await.affected.artefacts,
+        vec![AffectedArtefact {
+            digest: digest("affected"),
+            repositories: vec!["released/app".to_owned(), "team/app".to_owned()],
+            is_released: true,
+            advisories: vec![ghsa()],
+        }]
+    );
+}
+
+#[tokio::test]
+async fn lists_released_artefacts_first() {
+    let install = Install::knowing_the_advisory()
+        .held("a-team-build", "team/app")
+        .released("b-release", "released/app")
+        .found_in("a-team-build")
+        .found_in("b-release");
+
+    assert_eq!(
+        listed(&answer(&install).await),
+        vec![digest("b-release"), digest("a-team-build")]
+    );
+}
+
+#[tokio::test]
+async fn lists_no_artefact_no_repository_holds() {
+    let install = Install::knowing_the_advisory().no_longer_held("gone");
+
+    assert_eq!(listed(&answer(&install).await), Vec::<String>::new());
+}
+
+fn fifty_one_affected() -> Install {
+    (0..51).fold(Install::knowing_the_advisory(), |install, n| {
+        let name = format!("build-{n:02}");
+        install.held(&name, "team/app").found_in(&name)
+    })
+}
+
+#[tokio::test]
+async fn lists_fifty_affected_artefacts_a_page_and_leads_to_the_next() {
+    let install = fifty_one_affected();
+
+    let first = answer(&install).await;
+
+    assert_eq!(
+        (
+            first.affected.artefacts.len(),
+            first.affected.next.is_some()
+        ),
+        (50, true)
+    );
+}
+
+#[tokio::test]
+async fn the_next_page_lists_the_affected_artefacts_after_the_last_one_listed() {
+    let install = fifty_one_affected();
+    let first = answer(&install).await;
+
+    let next = asked_of(&install, first.affected.next.as_ref())
+        .await
+        .expect("the advisory is known");
+
+    assert_eq!(
+        (listed(&next), next.affected.next),
+        (vec![digest("build-50")], None)
+    );
 }
 
 #[tokio::test]
 async fn names_the_records_the_id_resolves_to() {
-    let answer = answer(1, vec!["affected"], vec!["affected"]).await;
+    let install = Install::knowing_the_advisory();
 
-    assert_eq!(answer.advisories, vec![ghsa()]);
+    assert_eq!(
+        answer(&install).await.advisories,
+        vec![ResolvedAdvisory {
+            advisory: ghsa(),
+            is_withdrawn: false
+        }]
+    );
 }
 
 #[tokio::test]
 async fn answers_nothing_for_an_id_no_feed_knows() {
-    let answer = AffectedBy::new(
-        Administering(true),
-        Known(false),
-        Affected(vec![]),
-        Complete(vec![]),
-        Held(0, vec![]),
-    )
-    .answer(&administrator(), CVE)
-    .await
-    .expect("every count is readable");
+    let install = Install::knowing_no_advisory();
 
-    assert_eq!(answer, None);
+    assert_eq!(asked_of(&install, None).await, None);
 }
 
 #[tokio::test]
 async fn refuses_a_caller_who_does_not_administer_the_install() {
-    let refused = AffectedBy::new(
-        Administering(false),
-        Known(true),
-        Affected(vec![]),
-        Complete(vec![]),
-        Held(0, vec![]),
-    )
-    .answer(&administrator(), CVE)
-    .await;
+    let install = Install::knowing_the_advisory().not_administered_by_the_caller();
+
+    let refused = AffectedBy::new(&install, &install, &install, &install, &install)
+        .answer(&administrator(), CVE, None)
+        .await;
 
     assert!(matches!(refused, Err(AffectedByError::NotAdministrator)));
 }

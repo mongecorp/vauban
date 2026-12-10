@@ -257,9 +257,16 @@ pub trait AffectedAccess: Send + Sync {
 
 /// The artefacts any of a set of advisories is found in.
 pub trait AffectedArtefacts: Send + Sync {
-    /// Each one once, by digest.
+    /// Each one once.
     fn affected(
         &self,
         advisories: &[AdvisoryReference],
-    ) -> impl Future<Output = Result<Vec<String>, FindingsUnavailable>> + Send;
+    ) -> impl Future<Output = Result<Vec<ArtefactFound>, FindingsUnavailable>> + Send;
+}
+
+/// An artefact, by digest, and those of the advisories asked about that are found in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtefactFound {
+    pub digest: String,
+    pub advisories: Vec<AdvisoryReference>,
 }

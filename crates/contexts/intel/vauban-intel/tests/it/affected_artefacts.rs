@@ -4,7 +4,9 @@ use crate::THE_ADVISORY_SET;
 
 use sqlx::PgPool;
 use uuid::Uuid;
-use vauban_intel::application::port::{AdvisoryReference, AffectedArtefacts, Findings};
+use vauban_intel::application::port::{
+    AdvisoryReference, AffectedArtefacts, ArtefactFound, Findings,
+};
 use vauban_intel::domain::Finding;
 use vauban_intel::infrastructure::postgres::PostgresFindings;
 
@@ -48,13 +50,24 @@ async fn found(findings: &PostgresFindings, digest: &str, found: &[Finding]) {
         .expect("the findings are kept");
 }
 
-async fn affected(findings: &PostgresFindings, advisories: &[AdvisoryReference]) -> Vec<String> {
-    let mut affected = findings
+async fn found_in(
+    findings: &PostgresFindings,
+    advisories: &[AdvisoryReference],
+) -> Vec<ArtefactFound> {
+    let mut found = findings
         .affected(advisories)
         .await
         .expect("the findings are readable");
-    affected.sort();
-    affected
+    found.sort_by(|a, b| a.digest.cmp(&b.digest));
+    found
+}
+
+async fn affected(findings: &PostgresFindings, advisories: &[AdvisoryReference]) -> Vec<String> {
+    found_in(findings, advisories)
+        .await
+        .into_iter()
+        .map(|artefact| artefact.digest)
+        .collect()
 }
 
 #[tokio::test]
@@ -92,6 +105,34 @@ async fn names_an_artefact_once_however_many_of_the_advisories_are_found_in_it()
     .await;
 
     assert_eq!(affected(&findings, &[github, osv]).await, vec![app]);
+}
+
+#[tokio::test]
+async fn names_the_advisories_found_in_each_artefact() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let findings = findings().await;
+    let (github, osv) = (
+        reference("github", &unique("GHSA")),
+        reference("osv", &unique("OSV")),
+    );
+    let app = unique("sha256:app");
+    found(
+        &findings,
+        &app,
+        &[
+            finding(&app, &github, "left-pad"),
+            finding(&app, &osv, "left-pad"),
+        ],
+    )
+    .await;
+
+    assert_eq!(
+        found_in(&findings, &[osv.clone(), github.clone()]).await,
+        vec![ArtefactFound {
+            digest: app,
+            advisories: vec![github, osv],
+        }]
+    );
 }
 
 #[tokio::test]

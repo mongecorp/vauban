@@ -9,7 +9,10 @@ mod rematch_advisories;
 mod sync_advisories;
 
 pub use advisory_feeds::{AdvisoryFeeds, AdvisoryFeedsError, read_advisory_feeds};
-pub use affected_by::{AffectedAnswer, AffectedBy, AffectedByError, FindAffected};
+pub use affected_by::{
+    AffectedAnswer, AffectedArtefact, AffectedBy, AffectedByError, AffectedCursor, AffectedGroup,
+    FindAffected,
+};
 pub use artefact_findings::{ArtefactFindingsError, artefact_findings};
 pub use feed_age::feed_age;
 pub use match_artefact::{ArtefactMatching, match_artefact};
