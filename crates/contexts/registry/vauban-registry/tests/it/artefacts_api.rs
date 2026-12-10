@@ -2,6 +2,8 @@
 //! the digest it points at.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
@@ -59,15 +61,32 @@ impl Placements for Held {
     }
 }
 
-/// The caller may read the authorities given.
-struct Readable(Vec<Uuid>);
+/// The caller may read the authorities given; counts each question asked of it.
+#[derive(Clone)]
+struct Readable(Vec<Uuid>, Arc<AtomicUsize>);
+
+impl Readable {
+    fn of(authorities: Vec<Uuid>) -> Self {
+        Self(authorities, Arc::default())
+    }
+
+    fn asked(&self) -> usize {
+        self.1.load(Ordering::SeqCst)
+    }
+}
 
 impl RepositoryReading for Readable {
     async fn readable(&self, _: &Caller) -> Result<Vec<RepositoryId>, ReadingError> {
-        unreachable!("an artefact is read by its placements")
+        self.1.fetch_add(1, Ordering::SeqCst);
+        Ok(self
+            .0
+            .iter()
+            .map(|authority| RepositoryId::from_uuid(*authority))
+            .collect())
     }
 
     async fn may_read(&self, _: &Caller, authority: RepositoryId) -> Result<bool, ReadingError> {
+        self.1.fetch_add(1, Ordering::SeqCst);
         Ok(self.0.contains(&authority.as_uuid()))
     }
 }
@@ -86,8 +105,17 @@ async fn get(
     readable: &[u128],
     uri: &str,
 ) -> (StatusCode, Option<String>, Value) {
+    let readable = Readable::of(readable.iter().map(|n| authority(*n)).collect());
+    get_asking(held, readable, uri).await
+}
+
+/// As [`get`], asking `readable` what the caller may read.
+async fn get_asking(
+    held: Vec<Placement>,
+    readable: Readable,
+    uri: &str,
+) -> (StatusCode, Option<String>, Value) {
     let held = Held(HashMap::from([(DIGEST.to_owned(), held)]));
-    let readable = Readable(readable.iter().map(|n| authority(*n)).collect());
     let router = artefacts_router(ArtefactsApi::new(
         ReadablePlacements::new(held, readable),
         Session,
@@ -217,4 +245,39 @@ async fn answers_a_tag_in_a_repository_the_caller_may_not_read_as_an_unknown_tag
         (StatusCode::NOT_FOUND, unknown_problem)
     );
     assert_eq!(unknown, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn asks_what_the_caller_may_read_once_however_many_repositories_hold_it() {
+    let readable = Readable::of(vec![authority(1), authority(2)]);
+    let held = (1..=3)
+        .map(|n| placement(n, &format!("team-{n}/app"), &[]))
+        .collect();
+
+    get_asking(held, readable.clone(), &artefact_address()).await;
+
+    assert_eq!(readable.asked(), 1);
+}
+
+#[tokio::test]
+async fn asks_what_the_caller_may_read_even_of_a_digest_no_repository_holds() {
+    let readable = Readable::of(vec![authority(1)]);
+
+    get_asking(vec![], readable.clone(), &artefact_address()).await;
+
+    assert_eq!(readable.asked(), 1);
+}
+
+#[tokio::test]
+async fn asks_what_the_caller_may_read_even_of_a_tag_no_repository_holds() {
+    let readable = Readable::of(vec![authority(1)]);
+
+    get_asking(
+        vec![placement(1, "released/app", &["1.4.2"])],
+        readable.clone(),
+        "/api/artefacts?repository=released/app&tag=9.9.9",
+    )
+    .await;
+
+    assert_eq!(readable.asked(), 1);
 }
