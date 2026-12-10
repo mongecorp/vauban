@@ -5,16 +5,25 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmLabelImports } from '@spartan-ng/helm/label';
+import { RefusalFacts, RefusalFields } from '@shared/refusal-facts';
 
 type Problem = components['schemas']['Problem'];
 
-/** A refusal as a promotion answers it: a policy refusal also names its permanent reference. */
-export type PromotionRefusal = Problem & { reference?: string };
+/** A refusal as a promotion answers it: a policy refusal also names its rule and finding, and
+ * its permanent reference. */
+export type PromotionRefusal = Problem & Partial<RefusalFields> & { reference?: string };
 
 /** Asks the tag an artefact takes in its target, then confirms the promotion. */
 @Component({
   selector: 'vb-promotion-dialog',
-  imports: [HlmButtonImports, HlmDialogImports, HlmInputImports, HlmLabelImports, RouterLink],
+  imports: [
+    HlmButtonImports,
+    HlmDialogImports,
+    HlmInputImports,
+    HlmLabelImports,
+    RefusalFacts,
+    RouterLink,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="isAsking() ? 'open' : 'closed'" (closed)="cancelled.emit()">
@@ -41,6 +50,9 @@ export type PromotionRefusal = Problem & { reference?: string };
             @if (refusal(); as refusal) {
               <div role="alert" class="flex flex-col gap-1 text-sm">
                 <p>{{ refusal.detail }}</p>
+                @if (refused(refusal); as fields) {
+                  <vb-refusal-facts [refusal]="fields" />
+                }
                 @if (refusal.reference; as reference) {
                   <a
                     class="underline underline-offset-4"
@@ -74,4 +86,12 @@ export class PromotionDialog {
   readonly cancelled = output();
 
   protected readonly tag = signal('');
+
+  /** The refusal's own fields, when policy refused rather than the target. */
+  protected refused(refusal: PromotionRefusal): RefusalFields | undefined {
+    const { rule, ruleAuthor, ruleModifiedAt } = refusal;
+    return rule && ruleAuthor && ruleModifiedAt
+      ? { ...refusal, rule, ruleAuthor, ruleModifiedAt }
+      : undefined;
+  }
 }

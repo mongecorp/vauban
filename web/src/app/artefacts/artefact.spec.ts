@@ -548,4 +548,46 @@ describe('Artefact', () => {
       'The target is immutable and holds this tag on another artefact.',
     );
   });
+
+  function refusalFact(term: string) {
+    return Array.from(document.querySelectorAll('[role="alert"] dt'))
+      .find((candidate) => candidate.textContent?.trim() === term)
+      ?.nextElementSibling?.textContent?.replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  it('shows a refused promotion with the refusal’s own fields, as the denial page does', async () => {
+    const fixture = await offeredPromotion();
+
+    const asked = await promoted(fixture, '1.4.2');
+    asked.flush(
+      {
+        type: 'urn:vauban:problem:promotion-refused',
+        detail: 'Policy refuses this artefact for the target repository.',
+        status: 403,
+        reference: 'dn_0190',
+        rule: 'no-critical',
+        ruleAuthor: 'bob',
+        ruleModifiedAt: '2026-12-01T09:00:00Z',
+        advisory: 'CVE-2026-1234',
+        component: 'pkg:deb/debian/openssl@3.0.9-1',
+        path: 'var/lib/dpkg/status',
+        links: { denial: { method: 'GET', href: '/api/denials/dn_0190' } },
+      },
+      FORBIDDEN,
+    );
+    await settled(fixture);
+
+    expect([
+      refusalFact('Rule'),
+      refusalFact('Advisory'),
+      refusalFact('Component'),
+      refusalFact('Found at'),
+    ]).toEqual([
+      'no-critical, set by bob on 2026-12-01 09:00 UTC',
+      'CVE-2026-1234',
+      'pkg:deb/debian/openssl@3.0.9-1',
+      'var/lib/dpkg/status',
+    ]);
+  });
 });

@@ -1,13 +1,13 @@
-import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, effect, inject, input } from '@angular/core';
 import { Refusal } from '@shared/refusal';
+import { RefusalFacts } from '@shared/refusal-facts';
 import { WaiveForm } from './components/waive-form';
 import { DenialPage } from './denial-page';
 
 /** Denial: one refusal, permanent at its reference, and what can be done about it. */
 @Component({
   selector: 'vb-denial',
-  imports: [DatePipe, Refusal, WaiveForm],
+  imports: [Refusal, RefusalFacts, WaiveForm],
   providers: [DenialPage],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -36,24 +36,8 @@ import { DenialPage } from './denial-page';
             <p class="font-medium">This refusal still stands.</p>
           }
         }
+        <vb-refusal-facts [refusal]="denial" />
         <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
-          <dt class="text-muted-foreground">Rule</dt>
-          <dd>
-            {{ denial.rule }}, set by {{ denial.ruleAuthor }} on
-            {{ denial.ruleModifiedAt | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC
-          </dd>
-          @if (denial.advisory) {
-            <dt class="text-muted-foreground">Advisory</dt>
-            <dd>{{ denial.advisory }}{{ denial.severity ? ' (' + denial.severity + ')' : '' }}</dd>
-          }
-          @if (denial.component) {
-            <dt class="text-muted-foreground">Component</dt>
-            <dd class="break-all">{{ denial.component }}</dd>
-          }
-          @if (denial.path) {
-            <dt class="text-muted-foreground">Found at</dt>
-            <dd class="break-all">{{ denial.path }}</dd>
-          }
           @if (denial.advisory) {
             <dt class="text-muted-foreground">Fix</dt>
             <dd>
