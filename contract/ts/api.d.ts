@@ -2051,6 +2051,14 @@ export interface components {
             /** @example urn:vauban:problem:session-required */
             type: string;
         };
+        /** @description The promotion request to send, filled with all it needs but the tag. */
+        PromoteAffordance: {
+            /** @example /api/promotions */
+            href: string;
+            /** @example POST */
+            method: string;
+            prefill: components["schemas"]["PromotionPrefill"];
+        };
         PromotedLinks: {
             /** @description The artefact as its target serves it. */
             manifest: components["schemas"]["Affordance"];
@@ -2066,6 +2074,14 @@ export interface components {
             source: string;
             /** @example 1.4.2 */
             tag: string;
+            /** @example releases/app */
+            target: string;
+        };
+        PromotionPrefill: {
+            /** @example sha256:0d5f… */
+            digest: string;
+            /** @example team/app */
+            source: string;
             /** @example releases/app */
             target: string;
         };
@@ -2115,6 +2131,7 @@ export interface components {
         PromotionTargetLinks: {
             /** @description What policy would decide of promoting it there. */
             preview: components["schemas"]["Affordance"];
+            promote?: components["schemas"]["PromoteAffordance"] | null;
         };
         /** @description A released repository the caller may promote the artefact into. */
         PromotionTargetView: {
