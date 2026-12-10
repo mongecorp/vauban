@@ -117,6 +117,9 @@ registry:
   # volume and serve's ephemeral-storage request and limit are sized from it, so the kubelet
   # never evicts a pod for a full cache.
   cacheDiskSize: 0
+  # Milliseconds a pull with no verdict, from a repository that enforces policy, waits for it to
+  # be judged before it is refused as being evaluated.
+  pullJudgingTimeoutMs: 300
 
 web:
   repository: vauban-web
