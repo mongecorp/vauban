@@ -12,14 +12,14 @@ type Problem = components['schemas']['Problem'];
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <form class="flex flex-col gap-3" (submit)="submitted($event)">
-      <label for="waiver-justification" class="text-sm font-medium">Why (required)</label>
+      <label for="waiver-justification" class="text-sm font-medium" i18n>Why (required)</label>
       <textarea
         id="waiver-justification"
         class="border-input bg-background min-h-24 rounded-md border p-2 text-sm"
         required
         (input)="justification.set($any($event.target).value)"
       ></textarea>
-      <label for="waiver-expires" class="text-sm font-medium">Expires on (required)</label>
+      <label for="waiver-expires" class="text-sm font-medium" i18n>Expires on (required)</label>
       <input
         hlmInput
         id="waiver-expires"
@@ -30,7 +30,7 @@ type Problem = components['schemas']['Problem'];
       @if (refusal(); as refusal) {
         <p role="alert" class="text-destructive text-sm">{{ refusal.detail }}</p>
       }
-      <button hlmBtn type="submit" class="self-start">Grant waiver</button>
+      <button hlmBtn type="submit" class="self-start" i18n>Grant waiver</button>
     </form>
   `,
 })

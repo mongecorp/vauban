@@ -27,21 +27,6 @@
       "count": 1
     }
   },
-  "src/app/denials/components/waive-form.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 3
-    }
-  },
-  "src/app/denials/denial-page.ts": {
-    "vauban/text-outside-localize": {
-      "count": 1
-    }
-  },
-  "src/app/denials/denial.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 11
-    }
-  },
   "src/app/feeds/feeds.ts": {
     "@angular-eslint/template/i18n": {
       "count": 15
@@ -243,32 +228,6 @@
   "src/app/settings/settings.ts": {
     "@angular-eslint/template/i18n": {
       "count": 3
-    }
-  },
-  "src/app/waivers/components/grant-form.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 12
-    },
-    "vauban/text-outside-localize": {
-      "count": 6
-    }
-  },
-  "src/app/waivers/components/waiver-row.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 1
-    },
-    "vauban/text-outside-localize": {
-      "count": 1
-    }
-  },
-  "src/app/waivers/waiver-register.service.ts": {
-    "vauban/text-outside-localize": {
-      "count": 1
-    }
-  },
-  "src/app/waivers/waivers.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 11
     }
   }
 }
