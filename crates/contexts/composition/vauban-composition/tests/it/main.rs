@@ -1,3 +1,4 @@
+mod artefact_composition_api;
 mod artefact_ingested;
 mod canonical_sbom;
 mod extraction;

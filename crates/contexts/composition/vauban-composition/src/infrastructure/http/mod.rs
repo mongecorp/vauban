@@ -1,5 +1,6 @@
 //! What composition answers under `/api`.
 
+mod artefact_composition;
 mod lineage;
 
 use std::sync::Arc;
@@ -8,11 +9,14 @@ use axum::Router;
 use axum::routing::get;
 use utoipa::OpenApi;
 use vauban_identity_contract::Sessions;
-use vauban_registry::contract::ArtefactHoldings;
+use vauban_registry::contract::{ArtefactHoldings, ArtefactPlacements};
 
 use crate::application::port::RepositoryReading;
-use crate::contract::Lineage;
+use crate::contract::{ArtefactCompositions, Lineage};
 
+pub use artefact_composition::{
+    ArtefactCompositionView, ComponentView, UnknownCompositionView, UnreadRecordView,
+};
 pub use lineage::{
     Affordance, HoldingView, LineageQuery, LineageView, PlacementView, Problem, ReleaseState,
 };
@@ -49,9 +53,41 @@ where
         .with_state(Arc::new(api))
 }
 
+/// What the composition route for one artefact needs: where the caller may read it, what it is
+/// made of, and who is calling.
+pub struct ArtefactCompositionApi<P, C, S> {
+    placements: P,
+    compositions: C,
+    sessions: S,
+}
+
+impl<P, C, S> ArtefactCompositionApi<P, C, S> {
+    pub fn new(placements: P, compositions: C, sessions: S) -> Self {
+        Self {
+            placements,
+            compositions,
+            sessions,
+        }
+    }
+}
+
+pub fn artefact_composition_router<P, C, S>(api: ArtefactCompositionApi<P, C, S>) -> Router
+where
+    P: ArtefactPlacements + 'static,
+    C: ArtefactCompositions + 'static,
+    S: Sessions + 'static,
+{
+    Router::new()
+        .route(
+            artefact_composition::PATH,
+            get(artefact_composition::read::<P, C, S>),
+        )
+        .with_state(Arc::new(api))
+}
+
 #[derive(OpenApi)]
 #[openapi(
-    paths(lineage::lookup),
+    paths(lineage::lookup, artefact_composition::read),
     tags((name = "lineage", description = "Which artefacts contain a component, and where."))
 )]
 struct LineageDocument;
