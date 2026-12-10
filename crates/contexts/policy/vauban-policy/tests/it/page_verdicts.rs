@@ -1,0 +1,222 @@
+//! The verdict states of a page of held artefacts, read at once from the verdicts already judged
+//! under each artefact's current key.
+
+use std::sync::Mutex;
+
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
+use vauban_composition::contract::{FactsVersions, ReadModelError};
+use vauban_identity_contract::PrincipalId;
+use vauban_intel::contract::{AdvisorySetUnavailable, CurrentAdvisorySet};
+use vauban_policy::application::PageVerdicts;
+use vauban_policy::application::port::{
+    CachedVerdictStates, Policies, PoliciesError, VerdictCacheError, Waivers, WaiversError,
+};
+use vauban_policy::domain::{Policy, VerdictKey, Waiver};
+use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates};
+
+const POLICY_VERSION: i64 = 7;
+const ADVISORY_SET: i64 = 42;
+const WAIVER_SET: i64 = 3;
+
+fn held(repository: &str, digest: &str) -> HeldArtefact {
+    HeldArtefact {
+        repository: repository.to_owned(),
+        digest: digest.to_owned(),
+    }
+}
+
+fn key(repository: &str, digest: &str, facts_version: i64) -> VerdictKey {
+    VerdictKey {
+        repository: repository.to_owned(),
+        artefact_digest: digest.to_owned(),
+        artefact_facts_version: facts_version,
+        policy_version: POLICY_VERSION,
+        advisory_set_version: ADVISORY_SET,
+        waiver_set_version: WAIVER_SET,
+    }
+}
+
+/// Every artefact's facts are at version 2; counts the times it is asked.
+#[derive(Default)]
+struct Facts(Mutex<usize>);
+
+impl FactsVersions for &Facts {
+    async fn facts_versions(&self, digests: &[String]) -> Result<Vec<i64>, ReadModelError> {
+        *self.0.lock().expect("the count is not poisoned") += 1;
+        Ok(vec![2; digests.len()])
+    }
+}
+
+struct AdvisorySet;
+
+impl CurrentAdvisorySet for AdvisorySet {
+    async fn version(&self) -> Result<i64, AdvisorySetUnavailable> {
+        Ok(ADVISORY_SET)
+    }
+
+    async fn refreshed_at(&self) -> Result<Option<OffsetDateTime>, AdvisorySetUnavailable> {
+        unreachable!("a verdict key reads no refresh")
+    }
+}
+
+struct Install;
+
+impl Policies for Install {
+    async fn current(&self) -> Result<(i64, Policy), PoliciesError> {
+        unreachable!("a verdict key reads the policy version only")
+    }
+
+    async fn current_version(&self) -> Result<i64, PoliciesError> {
+        Ok(POLICY_VERSION)
+    }
+
+    async fn supersede(&self, _: i64, _: &Policy) -> Result<i64, PoliciesError> {
+        unreachable!("reading verdict states changes no policy")
+    }
+}
+
+struct Register;
+
+impl Waivers for Register {
+    async fn current_version(&self) -> Result<i64, WaiversError> {
+        Ok(WAIVER_SET)
+    }
+
+    async fn keep(&self, _: &Waiver, _: PrincipalId) -> Result<i64, WaiversError> {
+        unreachable!("reading verdict states grants no waiver")
+    }
+
+    async fn revoke(
+        &self,
+        _: Uuid,
+        _: PrincipalId,
+        _: OffsetDateTime,
+    ) -> Result<i64, WaiversError> {
+        unreachable!("reading verdict states revokes no waiver")
+    }
+
+    async fn live(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
+        unreachable!("a verdict key reads the waiver-set version only")
+    }
+
+    async fn lapse(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
+        unreachable!("reading verdict states lapses no waiver")
+    }
+
+    async fn expiring_within(
+        &self,
+        _: OffsetDateTime,
+        _: Duration,
+    ) -> Result<Vec<Waiver>, WaiversError> {
+        unreachable!("reading verdict states surfaces no waiver")
+    }
+}
+
+/// The verdicts judged, by key; records each batch it is asked.
+#[derive(Default)]
+struct Judged {
+    states: Vec<(VerdictKey, VerdictState)>,
+    asked: Mutex<Vec<usize>>,
+}
+
+impl CachedVerdictStates for &Judged {
+    async fn states(
+        &self,
+        keys: &[VerdictKey],
+    ) -> Result<Vec<Option<VerdictState>>, VerdictCacheError> {
+        self.asked
+            .lock()
+            .expect("the record is not poisoned")
+            .push(keys.len());
+        Ok(keys
+            .iter()
+            .map(|wanted| {
+                self.states
+                    .iter()
+                    .find(|(key, _)| key == wanted)
+                    .map(|(_, state)| *state)
+            })
+            .collect())
+    }
+}
+
+async fn states_of(facts: &Facts, judged: &Judged, held: &[HeldArtefact]) -> Vec<VerdictState> {
+    PageVerdicts::new(facts, AdvisorySet, Install, Register, judged)
+        .of(held)
+        .await
+        .expect("every input is readable")
+}
+
+#[tokio::test]
+async fn answers_the_state_judged_under_each_artefact_s_current_key() {
+    let judged = Judged {
+        states: vec![
+            (
+                key("released/app", "sha256:a", 2),
+                VerdictState::NonCompliant,
+            ),
+            (key("team/app", "sha256:a", 2), VerdictState::Compliant),
+        ],
+        ..Judged::default()
+    };
+
+    let states = states_of(
+        &Facts::default(),
+        &judged,
+        &[
+            held("released/app", "sha256:a"),
+            held("team/app", "sha256:a"),
+        ],
+    )
+    .await;
+
+    assert_eq!(
+        states,
+        [VerdictState::NonCompliant, VerdictState::Compliant]
+    );
+}
+
+#[tokio::test]
+async fn answers_pending_where_no_verdict_was_judged_under_the_current_key() {
+    let judged = Judged {
+        states: vec![(key("released/app", "sha256:a", 1), VerdictState::Compliant)],
+        ..Judged::default()
+    };
+
+    let states = states_of(
+        &Facts::default(),
+        &judged,
+        &[held("released/app", "sha256:a")],
+    )
+    .await;
+
+    assert_eq!(states, [VerdictState::Pending]);
+}
+
+#[tokio::test]
+async fn asks_once_for_a_whole_page() {
+    let (facts, judged) = (Facts::default(), Judged::default());
+
+    states_of(
+        &facts,
+        &judged,
+        &[
+            held("released/app", "sha256:a"),
+            held("team/app", "sha256:b"),
+        ],
+    )
+    .await;
+
+    assert_eq!(
+        (
+            *facts.0.lock().expect("the count is not poisoned"),
+            judged
+                .asked
+                .lock()
+                .expect("the record is not poisoned")
+                .clone()
+        ),
+        (1, vec![2])
+    );
+}
