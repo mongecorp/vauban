@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { Audit } from './audit';
 
 const AUDIT = { method: 'GET', href: '/api/audit' };
@@ -49,10 +50,16 @@ function page(overrides: object = {}) {
 
 describe('Audit', () => {
   let server: HttpTestingController;
+  let route: { snapshot: { queryParamMap: ReturnType<typeof convertToParamMap> } };
 
   beforeEach(() => {
+    route = { snapshot: { queryParamMap: convertToParamMap({}) } };
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: ActivatedRoute, useValue: route },
+      ],
     });
     server = TestBed.inject(HttpTestingController);
   });
@@ -128,6 +135,18 @@ describe('Audit', () => {
 
     expect(rows()[0]).toContain('Denied');
     expect(rows()[0]).toContain('vd_7Kq2');
+  });
+
+  it('opens narrowed to the filters a link carries', async () => {
+    route.snapshot.queryParamMap = convertToParamMap({ action: 'promote' });
+    const fixture = TestBed.createComponent(Audit);
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: { audit: AUDIT } }, OK);
+    await settled(fixture);
+
+    server.expectOne({ method: 'GET', url: `${AUDIT.href}?action=promote` }).flush(page(), OK);
+    await settled(fixture);
+    expect(text(fixture)).toContain('Showing records action promote, newest first.');
   });
 
   it('states that every record is shown, newest first, when nothing narrows it', async () => {
