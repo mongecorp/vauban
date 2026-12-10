@@ -1,0 +1,23 @@
+import { HttpClient } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { components } from '@contract';
+import { Observable } from 'rxjs';
+
+type Affordance = components['schemas']['Affordance'];
+type ArtefactsView = components['schemas']['ArtefactsView'];
+type GettingStartedView = components['schemas']['GettingStartedView'];
+
+@Injectable({ providedIn: 'root' })
+export class ArtefactsService {
+  private readonly http = inject(HttpClient);
+
+  /** A page of the artefacts the caller may read, through a link the server offered. */
+  list(offered: Affordance, filters: Record<string, string> = {}): Observable<ArtefactsView> {
+    return this.http.get<ArtefactsView>(offered.href, { params: filters });
+  }
+
+  /** Get started, read for where a registry client pushes. */
+  gettingStarted(offered: Affordance): Observable<GettingStartedView> {
+    return this.http.get<GettingStartedView>(offered.href);
+  }
+}
