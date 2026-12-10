@@ -105,7 +105,7 @@ describe('Overview', () => {
     });
 
     expect(signals(fixture)).toEqual([
-      '⚠ Outbox 25 min behind, past its 15 min threshold',
+      '⚠ Outbox 25 min behind, past its 15 min threshold: check that work is running and keeping up',
       '✓ Feed 14 min old Check the feeds',
     ]);
   });

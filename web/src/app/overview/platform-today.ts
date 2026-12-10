@@ -39,14 +39,21 @@ export function spoken(seconds: number): string {
   return `${Math.floor(seconds / (24 * HOUR))} d`;
 }
 
-function sentence(signal: OverviewSignal, name: string, measured: (age: string) => string) {
+function sentence(
+  signal: OverviewSignal,
+  name: string,
+  measured: (age: string) => string,
+  check?: string,
+) {
   if (signal.ageSeconds === null || signal.ageSeconds === undefined) {
     return `No advisory ${name.toLowerCase()} has synced yet`;
   }
   const said = `${name} ${measured(spoken(signal.ageSeconds))}`;
-  return signal.isBreaching
-    ? `${said}, past its ${spoken(signal.thresholdSeconds)} threshold`
-    : said;
+  if (!signal.isBreaching) {
+    return said;
+  }
+  const breaching = `${said}, past its ${spoken(signal.thresholdSeconds)} threshold`;
+  return check ? `${breaching}: ${check}` : breaching;
 }
 
 /** How the platform is working today: the health strip and what changed. */
@@ -81,7 +88,12 @@ export class PlatformToday {
         resolution: { route: '/supply/settings/feeds', label: 'Check the feeds' },
       },
       {
-        sentence: sentence(health.outbox, 'Outbox', (age) => `${age} behind`),
+        sentence: sentence(
+          health.outbox,
+          'Outbox',
+          (age) => `${age} behind`,
+          'check that work is running and keeping up',
+        ),
         isBreaching: health.outbox.isBreaching,
       },
     ];
