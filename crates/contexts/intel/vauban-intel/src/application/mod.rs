@@ -10,8 +10,8 @@ mod sync_advisories;
 
 pub use advisory_feeds::{AdvisoryFeeds, AdvisoryFeedsError, read_advisory_feeds};
 pub use affected_by::{
-    AffectedAnswer, AffectedArtefact, AffectedBy, AffectedByError, AffectedCursor, AffectedGroup,
-    FindAffected,
+    AffectedAnswer, AffectedArtefact, AffectedBy, AffectedByError, AffectedGroup, CauseCount,
+    FindAffected, PageCursor, Pages, UndeterminedArtefact, UndeterminedCause, UndeterminedGroup,
 };
 pub use artefact_findings::{ArtefactFindingsError, artefact_findings};
 pub use feed_age::feed_age;

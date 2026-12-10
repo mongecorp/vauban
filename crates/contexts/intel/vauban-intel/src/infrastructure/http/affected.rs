@@ -15,7 +15,8 @@ use vauban_identity_contract::Sessions;
 use super::advisory_feeds::{Problem, caller, problem};
 use crate::application::port::{AdvisoryReference, ResolvedAdvisory};
 use crate::application::{
-    AffectedAnswer, AffectedArtefact, AffectedByError, AffectedCursor, AffectedGroup, FindAffected,
+    AffectedAnswer, AffectedArtefact, AffectedByError, AffectedGroup, CauseCount, FindAffected,
+    PageCursor, Pages, UndeterminedArtefact, UndeterminedCause, UndeterminedGroup,
 };
 
 pub const AFFECTED: &str = "/api/advisories/{id}/affected";
@@ -36,9 +37,8 @@ pub struct AffectedView {
     /// The records the id names, in each feed that keeps one; none for an id no feed knows.
     advisories: Vec<ResolvedAdvisoryView>,
     affected: AffectedGroupView,
-    /// Held, not found affected, and of a composition not known complete.
-    undetermined: GroupView,
-    unaffected: GroupView,
+    undetermined: UndeterminedGroupView,
+    unaffected: UnaffectedView,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -56,7 +56,7 @@ pub struct ResolvedAdvisoryView {
 pub struct AffectedGroupView {
     count: u64,
     artefacts: Vec<AffectedArtefactView>,
-    links: AffectedLinks,
+    links: PageLinks,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -80,9 +80,44 @@ pub struct AdvisoryView {
     id: String,
 }
 
+/// The held artefacts neither found affected nor of a complete composition: how many, how many
+/// for each cause, and a page of those of partial or unknown composition, released first. Those
+/// not yet analysed are counted, never listed.
 #[derive(Debug, Serialize, ToSchema)]
-pub struct AffectedLinks {
-    /// The next page, when more affected artefacts follow.
+pub struct UndeterminedGroupView {
+    count: u64,
+    causes: Vec<CauseCountView>,
+    artefacts: Vec<UndeterminedArtefactView>,
+    links: PageLinks,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CauseCountView {
+    #[schema(example = "not-analysed")]
+    cause: &'static str,
+    count: u64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UndeterminedArtefactView {
+    #[schema(example = "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08")]
+    digest: String,
+    repositories: Vec<String>,
+    is_released: bool,
+    #[schema(example = "partial-composition")]
+    cause: &'static str,
+}
+
+/// How many held artefacts are of complete composition and not found affected.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct UnaffectedView {
+    count: u64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PageLinks {
+    /// The next page, when more artefacts follow.
     #[serde(skip_serializing_if = "Option::is_none")]
     next: Option<Affordance>,
 }
@@ -97,14 +132,10 @@ pub struct Affordance {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AffectedQuery {
-    after: Option<String>,
-}
-
-/// How many held artefacts stand in one group, each counted once.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct GroupView {
-    count: u64,
+    affected_after: Option<String>,
+    undetermined_after: Option<String>,
 }
 
 impl From<ResolvedAdvisory> for ResolvedAdvisoryView {
@@ -137,8 +168,41 @@ impl From<AffectedArtefact> for AffectedArtefactView {
     }
 }
 
+impl From<UndeterminedArtefact> for UndeterminedArtefactView {
+    fn from(artefact: UndeterminedArtefact) -> Self {
+        Self {
+            digest: artefact.digest,
+            repositories: artefact.repositories,
+            is_released: artefact.is_released,
+            cause: cause_name(artefact.cause),
+        }
+    }
+}
+
+impl From<CauseCount> for CauseCountView {
+    fn from(counted: CauseCount) -> Self {
+        Self {
+            cause: cause_name(counted.cause),
+            count: counted.count,
+        }
+    }
+}
+
+fn cause_name(cause: UndeterminedCause) -> &'static str {
+    match cause {
+        UndeterminedCause::NotAnalysed => "not-analysed",
+        UndeterminedCause::PartialComposition => "partial-composition",
+        UndeterminedCause::NoPackageDatabase => "no-package-database",
+        UndeterminedCause::UnreadableDatabase => "unreadable-database",
+        UndeterminedCause::UnsupportedDatabase => "unsupported-database",
+        UndeterminedCause::LimitCrossed => "limit-crossed",
+        UndeterminedCause::EscapesRoot => "escapes-root",
+        UndeterminedCause::UnreadableLayer => "unreadable-layer",
+    }
+}
+
 /// `released:` or `held:`, then the digest of the last artefact listed.
-fn cursor_text(cursor: &AffectedCursor) -> String {
+fn cursor_text(cursor: &PageCursor) -> String {
     let standing = if cursor.is_released {
         "released"
     } else {
@@ -147,54 +211,95 @@ fn cursor_text(cursor: &AffectedCursor) -> String {
     format!("{standing}:{}", cursor.digest)
 }
 
-fn cursor_of(text: &str) -> Option<AffectedCursor> {
+fn cursor_of(text: &str) -> Option<PageCursor> {
     let (standing, digest) = text.split_once(':')?;
     let is_released = match standing {
         "released" => true,
         "held" => false,
         _ => return None,
     };
-    digest.starts_with("sha256:").then(|| AffectedCursor {
+    digest.starts_with("sha256:").then(|| PageCursor {
         is_released,
         digest: digest.to_owned(),
     })
 }
 
-fn affected_view(id: &str, group: AffectedGroup) -> AffectedGroupView {
-    AffectedGroupView {
-        count: group.count,
-        artefacts: group.artefacts.into_iter().map(Into::into).collect(),
-        links: AffectedLinks {
-            next: group.next.map(|cursor| Affordance {
-                method: "GET",
-                href: format!(
-                    "{}?after={}",
-                    AFFECTED.replace("{id}", id),
-                    cursor_text(&cursor)
-                ),
-            }),
-        },
+/// None when the query names a cursor this list never offered; Some(None) when it names none.
+fn cursor_named(text: Option<&str>) -> Option<Option<PageCursor>> {
+    match text {
+        None => Some(None),
+        Some(text) => cursor_of(text).map(Some),
     }
 }
 
-fn view_of(id: &str, answer: Option<AffectedAnswer>) -> AffectedView {
-    let answer = answer.unwrap_or(AffectedAnswer {
+fn pages_of(query: &AffectedQuery) -> Option<Pages> {
+    Some(Pages {
+        affected_after: cursor_named(query.affected_after.as_deref())?,
+        undetermined_after: cursor_named(query.undetermined_after.as_deref())?,
+    })
+}
+
+fn next_link(id: &str, list: &str, next: Option<PageCursor>) -> PageLinks {
+    PageLinks {
+        next: next.map(|cursor| Affordance {
+            method: "GET",
+            href: format!(
+                "{}?{list}={}",
+                AFFECTED.replace("{id}", id),
+                cursor_text(&cursor)
+            ),
+        }),
+    }
+}
+
+fn nothing_known() -> AffectedAnswer {
+    AffectedAnswer {
         advisories: Vec::new(),
         affected: AffectedGroup {
             count: 0,
             artefacts: Vec::new(),
             next: None,
         },
-        undetermined: 0,
+        undetermined: UndeterminedGroup {
+            count: 0,
+            causes: Vec::new(),
+            artefacts: Vec::new(),
+            next: None,
+        },
         unaffected: 0,
-    });
+    }
+}
+
+fn view_of(id: &str, answer: AffectedAnswer) -> AffectedView {
     AffectedView {
         advisories: answer.advisories.into_iter().map(Into::into).collect(),
-        affected: affected_view(id, answer.affected),
-        undetermined: GroupView {
-            count: answer.undetermined,
+        affected: AffectedGroupView {
+            count: answer.affected.count,
+            artefacts: answer
+                .affected
+                .artefacts
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            links: next_link(id, "affectedAfter", answer.affected.next),
         },
-        unaffected: GroupView {
+        undetermined: UndeterminedGroupView {
+            count: answer.undetermined.count,
+            causes: answer
+                .undetermined
+                .causes
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            artefacts: answer
+                .undetermined
+                .artefacts
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            links: next_link(id, "undeterminedAfter", answer.undetermined.next),
+        },
+        unaffected: UnaffectedView {
             count: answer.unaffected,
         },
     }
@@ -215,7 +320,8 @@ fn unavailable() -> Response {
     tag = "advisories",
     params(
         ("id" = String, Path, description = "A CVE, a GHSA or a feed's own advisory id"),
-        ("after" = Option<String>, Query, description = "Where the previous page of affected artefacts ended, as its `next` link names it")
+        ("affectedAfter" = Option<String>, Query, description = "Where the previous page of affected artefacts ended, as its `next` link names it"),
+        ("undeterminedAfter" = Option<String>, Query, description = "Where the previous page of undetermined artefacts ended, as its `next` link names it")
     ),
     responses(
         (status = 200, description = "What the advisory affects, in three groups", body = AffectedView),
@@ -245,19 +351,15 @@ pub async fn read<Q: FindAffected, S: Sessions>(
         }
         Err(()) => return unavailable(),
     };
-    let after = match query.after.as_deref().map(cursor_of) {
-        None => None,
-        Some(Some(cursor)) => Some(cursor),
-        Some(None) => {
-            return problem(
-                StatusCode::BAD_REQUEST,
-                "urn:vauban:problem:cursor-malformed",
-                "The page asked after is not one this list offered.",
-            );
-        }
+    let Some(pages) = pages_of(&query) else {
+        return problem(
+            StatusCode::BAD_REQUEST,
+            "urn:vauban:problem:cursor-malformed",
+            "The page asked after is not one this list offered.",
+        );
     };
-    match api.question.answer(&caller, &id, after.as_ref()).await {
-        Ok(answer) => Json(view_of(&id, answer)).into_response(),
+    match api.question.answer(&caller, &id, pages).await {
+        Ok(answer) => Json(view_of(&id, answer.unwrap_or_else(nothing_known))).into_response(),
         Err(AffectedByError::NotAdministrator) => problem(
             StatusCode::FORBIDDEN,
             "urn:vauban:problem:not-install-administrator",

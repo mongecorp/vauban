@@ -1340,18 +1340,14 @@ export interface components {
             artefacts: components["schemas"]["AffectedArtefactView"][];
             /** Format: int64 */
             count: number;
-            links: components["schemas"]["AffectedLinks"];
-        };
-        AffectedLinks: {
-            next?: components["schemas"]["Affordance"] | null;
+            links: components["schemas"]["PageLinks"];
         };
         AffectedView: {
             /** @description The records the id names, in each feed that keeps one; none for an id no feed knows. */
             advisories: components["schemas"]["ResolvedAdvisoryView"][];
             affected: components["schemas"]["AffectedGroupView"];
-            unaffected: components["schemas"]["GroupView"];
-            /** @description Held, not found affected, and of a composition not known complete. */
-            undetermined: components["schemas"]["GroupView"];
+            unaffected: components["schemas"]["UnaffectedView"];
+            undetermined: components["schemas"]["UndeterminedGroupView"];
         };
         /** @description A transition the server offers: the request that takes it. */
         Affordance: {
@@ -1498,6 +1494,12 @@ export interface components {
             repository: string;
             /** @example no-critical */
             rule: string;
+        };
+        CauseCountView: {
+            /** @example not-analysed */
+            cause: string;
+            /** Format: int64 */
+            count: number;
         };
         /** @description Why a change to the caller's second factors was refused. */
         ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
@@ -1774,11 +1776,6 @@ export interface components {
             repository: string;
             scope: components["schemas"]["ScopeView"];
         };
-        /** @description How many held artefacts stand in one group, each counted once. */
-        GroupView: {
-            /** Format: int64 */
-            count: number;
-        };
         Health: {
             /**
              * @description `ok` when the process is serving. Readiness is a separate route.
@@ -1970,6 +1967,9 @@ export interface components {
         OverviewView: {
             health: components["schemas"]["OverviewHealth"];
             sinceYesterday?: components["schemas"]["OverviewChanges"] | null;
+        };
+        PageLinks: {
+            next?: components["schemas"]["Affordance"] | null;
         };
         /** @description What `navigator.credentials.get` answered, as WebAuthn encodes it. */
         PasskeyAssertion: Record<string, never>;
@@ -2582,6 +2582,31 @@ export interface components {
             /** @example abcd-efgh-ijkm-npqr */
             code: string;
         };
+        /** @description How many held artefacts are of complete composition and not found affected. */
+        UnaffectedView: {
+            /** Format: int64 */
+            count: number;
+        };
+        UndeterminedArtefactView: {
+            /** @example partial-composition */
+            cause: string;
+            /** @example sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 */
+            digest: string;
+            isReleased: boolean;
+            repositories: string[];
+        };
+        /**
+         * @description The held artefacts neither found affected nor of a complete composition: how many, how many
+         *     for each cause, and a page of those of partial or unknown composition, released first. Those
+         *     not yet analysed are counted, never listed.
+         */
+        UndeterminedGroupView: {
+            artefacts: components["schemas"]["UndeterminedArtefactView"][];
+            causes: components["schemas"]["CauseCountView"][];
+            /** Format: int64 */
+            count: number;
+            links: components["schemas"]["PageLinks"];
+        };
         UnknownCompositionView: {
             /** @example Reading layer sha256:9b0a… crossed the entry count limit. */
             explanation: string;
@@ -2710,7 +2735,9 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Where the previous page of affected artefacts ended, as its `next` link names it */
-                after?: string;
+                affectedAfter?: string;
+                /** @description Where the previous page of undetermined artefacts ended, as its `next` link names it */
+                undeterminedAfter?: string;
             };
             header?: never;
             path: {

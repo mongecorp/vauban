@@ -11,7 +11,8 @@ use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_intel::application::port::{AdvisoryReference, ResolvedAdvisory};
 use vauban_intel::application::{
-    AffectedAnswer, AffectedArtefact, AffectedByError, AffectedCursor, AffectedGroup, FindAffected,
+    AffectedAnswer, AffectedArtefact, AffectedByError, AffectedGroup, CauseCount, FindAffected,
+    PageCursor, Pages, UndeterminedArtefact, UndeterminedCause, UndeterminedGroup,
 };
 use vauban_intel::infrastructure::http::{AffectedApi, affected_router};
 
@@ -46,7 +47,8 @@ fn affected(digest: &str, repository: &str, is_released: bool) -> AffectedArtefa
     }
 }
 
-/// One released artefact affected, one undetermined, one unaffected; more affected follow.
+/// One released artefact affected, two undetermined (one not yet analysed), one unaffected;
+/// more of the affected and of the undetermined follow.
 fn one_of_each() -> Option<AffectedAnswer> {
     Some(AffectedAnswer {
         advisories: vec![ResolvedAdvisory {
@@ -56,22 +58,44 @@ fn one_of_each() -> Option<AffectedAnswer> {
         affected: AffectedGroup {
             count: 2,
             artefacts: vec![affected(RELEASED, "released/app", true)],
-            next: Some(AffectedCursor {
+            next: Some(PageCursor {
                 is_released: true,
                 digest: RELEASED.to_owned(),
             }),
         },
-        undetermined: 1,
+        undetermined: UndeterminedGroup {
+            count: 2,
+            causes: vec![
+                CauseCount {
+                    cause: UndeterminedCause::NotAnalysed,
+                    count: 1,
+                },
+                CauseCount {
+                    cause: UndeterminedCause::PartialComposition,
+                    count: 1,
+                },
+            ],
+            artefacts: vec![UndeterminedArtefact {
+                digest: HELD.to_owned(),
+                repositories: vec!["team/app".to_owned()],
+                is_released: false,
+                cause: UndeterminedCause::PartialComposition,
+            }],
+            next: Some(PageCursor {
+                is_released: false,
+                digest: HELD.to_owned(),
+            }),
+        },
         unaffected: 1,
     })
 }
 
-/// Answers what it is given, or refuses the caller; remembers the cursor it was asked after.
+/// Answers what it is given, or refuses the caller; remembers the pages it was asked for.
 #[derive(Clone)]
 struct Answering {
     answer: Option<AffectedAnswer>,
     may_ask: bool,
-    asked_after: Arc<Mutex<Option<AffectedCursor>>>,
+    asked_for: Arc<Mutex<Pages>>,
 }
 
 impl Answering {
@@ -79,7 +103,7 @@ impl Answering {
         Self {
             answer,
             may_ask: true,
-            asked_after: Arc::default(),
+            asked_for: Arc::default(),
         }
     }
 
@@ -96,12 +120,12 @@ impl FindAffected for Answering {
         &self,
         _: &Caller,
         _: &str,
-        after: Option<&AffectedCursor>,
+        pages: Pages,
     ) -> Result<Option<AffectedAnswer>, AffectedByError> {
         if !self.may_ask {
             return Err(AffectedByError::NotAdministrator);
         }
-        *self.asked_after.lock().unwrap() = after.cloned();
+        *self.asked_for.lock().unwrap() = pages;
         Ok(self.answer.clone())
     }
 }
@@ -139,7 +163,7 @@ async fn answers_how_many_artefacts_are_affected_undetermined_and_unaffected() {
             &body["undetermined"]["count"],
             &body["unaffected"]["count"]
         ),
-        (&json!(2), &json!(1), &json!(1))
+        (&json!(2), &json!(2), &json!(1))
     );
 }
 
@@ -174,7 +198,7 @@ async fn leads_to_the_next_page_of_affected_artefacts() {
 
     assert_eq!(
         body["affected"]["links"]["next"],
-        json!({ "method": "GET", "href": format!("{ADDRESS}?after=released:{RELEASED}") })
+        json!({ "method": "GET", "href": format!("{ADDRESS}?affectedAfter=released:{RELEASED}") })
     );
 }
 
@@ -184,16 +208,77 @@ async fn reads_the_page_after_the_artefact_the_link_names() {
 
     get_at(
         answering.clone(),
-        &format!("{ADDRESS}?after=held:{HELD}"),
+        &format!("{ADDRESS}?affectedAfter=held:{HELD}"),
         Some(SESSION),
     )
     .await;
 
     assert_eq!(
-        *answering.asked_after.lock().unwrap(),
-        Some(AffectedCursor {
-            is_released: false,
-            digest: HELD.to_owned(),
+        *answering.asked_for.lock().unwrap(),
+        Pages {
+            affected_after: Some(PageCursor {
+                is_released: false,
+                digest: HELD.to_owned(),
+            }),
+            undetermined_after: None,
+        }
+    );
+}
+
+#[tokio::test]
+async fn lists_each_undetermined_artefact_with_its_repositories_and_why() {
+    let (_, body) = get(Answering::with(one_of_each())).await;
+
+    assert_eq!(
+        body["undetermined"]["artefacts"],
+        json!([{
+            "digest": HELD,
+            "repositories": ["team/app"],
+            "isReleased": false,
+            "cause": "partial-composition",
+        }])
+    );
+}
+
+#[tokio::test]
+async fn breaks_the_undetermined_down_by_cause_the_not_yet_analysed_included() {
+    let (_, body) = get(Answering::with(one_of_each())).await;
+
+    assert_eq!(
+        body["undetermined"]["causes"],
+        json!([
+            { "cause": "not-analysed", "count": 1 },
+            { "cause": "partial-composition", "count": 1 },
+        ])
+    );
+}
+
+#[tokio::test]
+async fn leads_to_the_next_page_of_undetermined_artefacts() {
+    let (_, body) = get(Answering::with(one_of_each())).await;
+
+    assert_eq!(
+        body["undetermined"]["links"]["next"],
+        json!({ "method": "GET", "href": format!("{ADDRESS}?undeterminedAfter=held:{HELD}") })
+    );
+}
+
+#[tokio::test]
+async fn reads_the_page_of_undetermined_artefacts_after_the_one_the_link_names() {
+    let answering = Answering::with(one_of_each());
+
+    get_at(
+        answering.clone(),
+        &format!("{ADDRESS}?undeterminedAfter=released:{RELEASED}"),
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(
+        answering.asked_for.lock().unwrap().undetermined_after,
+        Some(PageCursor {
+            is_released: true,
+            digest: RELEASED.to_owned(),
         })
     );
 }
@@ -202,7 +287,7 @@ async fn reads_the_page_after_the_artefact_the_link_names() {
 async fn refuses_a_page_after_a_cursor_it_never_offered() {
     let (status, body) = get_at(
         Answering::with(one_of_each()),
-        &format!("{ADDRESS}?after=somewhere"),
+        &format!("{ADDRESS}?affectedAfter=somewhere"),
         Some(SESSION),
     )
     .await;
@@ -221,7 +306,7 @@ async fn answers_an_id_no_feed_knows_with_no_record_and_nothing_counted() {
         json!({
             "advisories": [],
             "affected": { "count": 0, "artefacts": [], "links": {} },
-            "undetermined": { "count": 0 },
+            "undetermined": { "count": 0, "causes": [], "artefacts": [], "links": {} },
             "unaffected": { "count": 0 },
         })
     );

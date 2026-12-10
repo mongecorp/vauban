@@ -1,15 +1,20 @@
 //! What an advisory affects across every held artefact: an artefact whose composition is not
-//! determined is undetermined, never unaffected, and the affected are listed released first.
+//! determined is undetermined, never unaffected, and the affected and the undetermined are listed
+//! released first.
 
 use uuid::Uuid;
-use vauban_composition::contract::{CompleteCompositions, IncompleteComposition, ReadModelError};
+use vauban_composition::contract::{
+    CompleteCompositions, CompositionQuality, IncompleteComposition, PartialReason, ReadModelError,
+    UnknownReason,
+};
 use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_intel::application::port::{
     AdvisoryReference, AdvisoryResolution, AffectedAccess, AffectedArtefacts, ArtefactFound,
     FeedsAccessError, ResolvedAdvisory,
 };
 use vauban_intel::application::{
-    AffectedAnswer, AffectedArtefact, AffectedBy, AffectedByError, AffectedCursor, FindAffected,
+    AffectedAnswer, AffectedArtefact, AffectedBy, AffectedByError, CauseCount, FindAffected, Pages,
+    UndeterminedArtefact, UndeterminedCause,
 };
 use vauban_intel::contract::FindingsUnavailable;
 use vauban_registry::contract::{
@@ -45,6 +50,7 @@ pub struct Install {
     complete: Vec<String>,
     found: Vec<String>,
     unheld: Vec<String>,
+    incomplete: Vec<IncompleteComposition>,
 }
 
 impl Install {
@@ -56,6 +62,7 @@ impl Install {
             complete: Vec::new(),
             found: Vec::new(),
             unheld: Vec::new(),
+            incomplete: Vec::new(),
         }
     }
 
@@ -85,6 +92,29 @@ impl Install {
 
     pub fn complete(mut self, name: &str) -> Self {
         self.complete.push(digest(name));
+        self
+    }
+
+    pub fn partial(mut self, name: &str) -> Self {
+        self.incomplete.push(IncompleteComposition {
+            artefact_digest: digest(name),
+            quality: CompositionQuality::Partial {
+                reasons: vec![PartialReason {
+                    path: "/var/lib/rpm/rpmdb.sqlite".to_owned(),
+                    detail: "unreadable".to_owned(),
+                }],
+            },
+        });
+        self
+    }
+
+    pub fn without_package_database(mut self, name: &str) -> Self {
+        self.incomplete.push(IncompleteComposition {
+            artefact_digest: digest(name),
+            quality: CompositionQuality::Unknown {
+                reason: UnknownReason::NoPackageDatabase,
+            },
+        });
         self
     }
 
@@ -150,7 +180,7 @@ impl CompleteCompositions for &Install {
     }
 
     async fn incomplete(&self) -> Result<Vec<IncompleteComposition>, ReadModelError> {
-        Ok(Vec::new())
+        Ok(self.incomplete.clone())
     }
 }
 
@@ -185,15 +215,15 @@ impl ArtefactHoldings for &Install {
     }
 }
 
-async fn asked_of(install: &Install, after: Option<&AffectedCursor>) -> Option<AffectedAnswer> {
+async fn asked_of(install: &Install, pages: Pages) -> Option<AffectedAnswer> {
     AffectedBy::new(install, install, install, install, install)
-        .answer(&administrator(), CVE, after)
+        .answer(&administrator(), CVE, pages)
         .await
         .expect("the install is readable")
 }
 
 async fn answer(install: &Install) -> AffectedAnswer {
-    asked_of(install, None)
+    asked_of(install, Pages::default())
         .await
         .expect("the advisory is known")
 }
@@ -201,7 +231,7 @@ async fn answer(install: &Install) -> AffectedAnswer {
 fn counts(answer: &AffectedAnswer) -> (u64, u64, u64) {
     (
         answer.affected.count,
-        answer.undetermined,
+        answer.undetermined.count,
         answer.unaffected,
     )
 }
@@ -324,9 +354,15 @@ async fn the_next_page_lists_the_affected_artefacts_after_the_last_one_listed() 
     let install = fifty_one_affected();
     let first = answer(&install).await;
 
-    let next = asked_of(&install, first.affected.next.as_ref())
-        .await
-        .expect("the advisory is known");
+    let next = asked_of(
+        &install,
+        Pages {
+            affected_after: first.affected.next,
+            ..Pages::default()
+        },
+    )
+    .await
+    .expect("the advisory is known");
 
     assert_eq!(
         (listed(&next), next.affected.next),
@@ -351,7 +387,7 @@ async fn names_the_records_the_id_resolves_to() {
 async fn answers_nothing_for_an_id_no_feed_knows() {
     let install = Install::knowing_no_advisory();
 
-    assert_eq!(asked_of(&install, None).await, None);
+    assert_eq!(asked_of(&install, Pages::default()).await, None);
 }
 
 #[tokio::test]
@@ -359,8 +395,134 @@ async fn refuses_a_caller_who_does_not_administer_the_install() {
     let install = Install::knowing_the_advisory().not_administered_by_the_caller();
 
     let refused = AffectedBy::new(&install, &install, &install, &install, &install)
-        .answer(&administrator(), CVE, None)
+        .answer(&administrator(), CVE, Pages::default())
         .await;
 
     assert!(matches!(refused, Err(AffectedByError::NotAdministrator)));
+}
+
+fn undetermined(answer: &AffectedAnswer) -> Vec<String> {
+    answer
+        .undetermined
+        .artefacts
+        .iter()
+        .map(|artefact| artefact.digest.clone())
+        .collect()
+}
+
+fn cause(cause: UndeterminedCause, count: u64) -> CauseCount {
+    CauseCount { cause, count }
+}
+
+#[tokio::test]
+async fn lists_an_undetermined_artefact_with_its_repositories_and_why() {
+    let install = Install::knowing_the_advisory()
+        .held("partial", "team/app")
+        .partial("partial");
+
+    assert_eq!(
+        answer(&install).await.undetermined.artefacts,
+        vec![UndeterminedArtefact {
+            digest: digest("partial"),
+            repositories: vec!["team/app".to_owned()],
+            is_released: false,
+            cause: UndeterminedCause::PartialComposition,
+        }]
+    );
+}
+
+#[tokio::test]
+async fn never_lists_an_artefact_found_affected_as_undetermined() {
+    let install = Install::knowing_the_advisory()
+        .held("partial", "team/app")
+        .partial("partial")
+        .found_in("partial");
+
+    assert_eq!(undetermined(&answer(&install).await), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn never_lists_an_artefact_no_repository_holds_as_undetermined() {
+    let install = Install::knowing_the_advisory().partial("gone");
+
+    assert_eq!(undetermined(&answer(&install).await), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn lists_released_undetermined_artefacts_first() {
+    let install = Install::knowing_the_advisory()
+        .held("a-team-build", "team/app")
+        .released("b-release", "released/app")
+        .partial("a-team-build")
+        .without_package_database("b-release");
+
+    assert_eq!(
+        undetermined(&answer(&install).await),
+        vec![digest("b-release"), digest("a-team-build")]
+    );
+}
+
+#[tokio::test]
+async fn counts_the_artefacts_not_yet_analysed_without_naming_them() {
+    let install = Install::knowing_the_advisory().held("analysing", "team/app");
+
+    let answer = answer(&install).await;
+
+    assert_eq!(
+        (answer.undetermined.causes.clone(), undetermined(&answer)),
+        (vec![cause(UndeterminedCause::NotAnalysed, 1)], Vec::new())
+    );
+}
+
+#[tokio::test]
+async fn breaks_the_undetermined_down_by_why_each_is_undetermined() {
+    let install = Install::knowing_the_advisory()
+        .held("analysing", "team/app")
+        .held("partial", "team/app")
+        .held("also-partial", "team/app")
+        .held("bare", "team/app")
+        .partial("partial")
+        .partial("also-partial")
+        .without_package_database("bare");
+
+    assert_eq!(
+        answer(&install).await.undetermined.causes,
+        vec![
+            cause(UndeterminedCause::NotAnalysed, 1),
+            cause(UndeterminedCause::PartialComposition, 2),
+            cause(UndeterminedCause::NoPackageDatabase, 1),
+        ]
+    );
+}
+
+fn fifty_one_partial() -> Install {
+    (0..51).fold(Install::knowing_the_advisory(), |install, n| {
+        let name = format!("build-{n:02}");
+        install.held(&name, "team/app").partial(&name)
+    })
+}
+
+#[tokio::test]
+async fn the_next_page_lists_the_undetermined_artefacts_after_the_last_one_listed() {
+    let install = fifty_one_partial();
+    let first = answer(&install).await;
+
+    let next = asked_of(
+        &install,
+        Pages {
+            undetermined_after: first.undetermined.next.clone(),
+            ..Pages::default()
+        },
+    )
+    .await
+    .expect("the advisory is known");
+
+    assert_eq!(
+        (
+            first.undetermined.artefacts.len(),
+            undetermined(&next),
+            next.undetermined.next
+        ),
+        (50, vec![digest("build-50")], None)
+    );
 }

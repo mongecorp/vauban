@@ -51,9 +51,18 @@
             }
           },
           {
-            "name": "after",
+            "name": "affectedAfter",
             "in": "query",
             "description": "Where the previous page of affected artefacts ended, as its `next` link names it",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "undeterminedAfter",
+            "in": "query",
+            "description": "Where the previous page of undetermined artefacts ended, as its `next` link names it",
             "required": false,
             "schema": {
               "type": "string"
@@ -5604,23 +5613,7 @@
             "minimum": 0
           },
           "links": {
-            "$ref": "#/components/schemas/AffectedLinks"
-          }
-        }
-      },
-      "AffectedLinks": {
-        "type": "object",
-        "properties": {
-          "next": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Affordance",
-                "description": "The next page, when more affected artefacts follow."
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/PageLinks"
           }
         }
       },
@@ -5644,11 +5637,10 @@
             "$ref": "#/components/schemas/AffectedGroupView"
           },
           "unaffected": {
-            "$ref": "#/components/schemas/GroupView"
+            "$ref": "#/components/schemas/UnaffectedView"
           },
           "undetermined": {
-            "$ref": "#/components/schemas/GroupView",
-            "description": "Held, not found affected, and of a composition not known complete."
+            "$ref": "#/components/schemas/UndeterminedGroupView"
           }
         }
       },
@@ -6127,6 +6119,24 @@
           "rule": {
             "type": "string",
             "example": "no-critical"
+          }
+        }
+      },
+      "CauseCountView": {
+        "type": "object",
+        "required": [
+          "cause",
+          "count"
+        ],
+        "properties": {
+          "cause": {
+            "type": "string",
+            "example": "not-analysed"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -6855,20 +6865,6 @@
           }
         }
       },
-      "GroupView": {
-        "type": "object",
-        "description": "How many held artefacts stand in one group, each counted once.",
-        "required": [
-          "count"
-        ],
-        "properties": {
-          "count": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          }
-        }
-      },
       "Health": {
         "type": "object",
         "required": [
@@ -7537,6 +7533,22 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/OverviewChanges"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PageLinks": {
+        "type": "object",
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The next page, when more artefacts follow."
               },
               {
                 "type": "null"
@@ -9492,6 +9504,80 @@
           "code": {
             "type": "string",
             "example": "abcd-efgh-ijkm-npqr"
+          }
+        }
+      },
+      "UnaffectedView": {
+        "type": "object",
+        "description": "How many held artefacts are of complete composition and not found affected.",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "UndeterminedArtefactView": {
+        "type": "object",
+        "required": [
+          "digest",
+          "repositories",
+          "isReleased",
+          "cause"
+        ],
+        "properties": {
+          "cause": {
+            "type": "string",
+            "example": "partial-composition"
+          },
+          "digest": {
+            "type": "string",
+            "example": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+          },
+          "isReleased": {
+            "type": "boolean"
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "UndeterminedGroupView": {
+        "type": "object",
+        "description": "The held artefacts neither found affected nor of a complete composition: how many, how many\nfor each cause, and a page of those of partial or unknown composition, released first. Those\nnot yet analysed are counted, never listed.",
+        "required": [
+          "count",
+          "causes",
+          "artefacts",
+          "links"
+        ],
+        "properties": {
+          "artefacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UndeterminedArtefactView"
+            }
+          },
+          "causes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CauseCountView"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "links": {
+            "$ref": "#/components/schemas/PageLinks"
           }
         }
       },

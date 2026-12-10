@@ -8,7 +8,7 @@ use uuid::Uuid;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_intel::application::port::{AdvisorySets, AffectedAccess, FeedsAccessError};
-use vauban_intel::application::{AffectedBy, FindAffected};
+use vauban_intel::application::{AffectedBy, FindAffected, Pages};
 use vauban_intel::domain::Advisory;
 use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryResolution, PostgresAdvisorySets, PostgresFindings,
@@ -50,7 +50,8 @@ async fn the_advisory(app: &PgPool) {
 }
 
 /// [`HELD`] artefacts in one repository, one in [`RELEASED_ONE_IN`] also in a repository declared
-/// immutable, all of complete composition but one in [`UNDETERMINED_ONE_IN`]; the advisory found
+/// immutable, all of complete composition but one in [`UNDETERMINED_ONE_IN`], a third of which
+/// are of unknown composition and the rest not yet analysed; the advisory found
 /// in two components of each of the first [`WIDELY_AFFECTED`]. Kept once, and kept again after a
 /// findings rebuild drops its findings.
 async fn a_widely_found_advisory() {
@@ -94,6 +95,12 @@ async fn a_widely_found_advisory() {
          SELECT digest, 'complete', '[]'
          FROM artefact
          WHERE digest LIKE 'sha256:af95%' AND ('x' || right(digest, 8))::bit(32)::int % $4 <> 0
+         ON CONFLICT DO NOTHING",
+        "INSERT INTO artefact_composition (artefact_digest, quality, reasons)
+         SELECT digest, 'unknown', '{\"reason\": \"no_package_database\"}'
+         FROM artefact
+         WHERE digest LIKE 'sha256:af95%'
+           AND ('x' || right(digest, 8))::bit(32)::int % ($4 * 3) = 0
          ON CONFLICT DO NOTHING",
         "INSERT INTO finding (artefact_digest, component_purl, path, feed, advisory_id, severity,
                               fixed_version)
@@ -145,12 +152,13 @@ async fn what_a_widely_found_advisory_affects_is_answered_within_the_budget() {
     for _ in 0..20 {
         let started = Instant::now();
         let answer = question
-            .answer(&caller, CVE, None)
+            .answer(&caller, CVE, Pages::default())
             .await
             .expect("the install is readable")
             .expect("the advisory is known");
         took.push(started.elapsed());
         assert_eq!(answer.affected.count, WIDELY_AFFECTED as u64);
+        assert!(!answer.undetermined.artefacts.is_empty());
         assert!(answer.affected.artefacts[0].is_released);
     }
     took.sort();
