@@ -142,6 +142,14 @@ impl Repositories for Kept {
     ) -> Result<(), RepositoriesError> {
         unreachable!("no upstream is declared here")
     }
+
+    async fn set_members(
+        &self,
+        _: &RepositoryName,
+        _: &[RepositoryName],
+    ) -> Result<(), RepositoriesError> {
+        unreachable!("no members are declared here")
+    }
 }
 
 /// The caller may read the repositories given.
@@ -236,6 +244,10 @@ impl AuditTrail for Trail {
 
     async fn upstream_declared(&self, _: &Repository, _: &Upstream) {
         unreachable!("switching enforcement declares no upstream")
+    }
+
+    async fn members_declared(&self, _: &Repository, _: &[RepositoryName]) {
+        unreachable!("switching enforcement declares no members")
     }
 }
 

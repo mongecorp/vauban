@@ -201,6 +201,14 @@ impl Repositories for Declared {
     ) -> Result<(), RepositoriesError> {
         unreachable!("no upstream is declared here")
     }
+
+    async fn set_members(
+        &self,
+        _: &RepositoryName,
+        _: &[RepositoryName],
+    ) -> Result<(), RepositoriesError> {
+        unreachable!("no members are declared here")
+    }
 }
 
 fn declared(n: u128, name: &str, kind: RepositoryKind, members: &[&str]) -> Repository {

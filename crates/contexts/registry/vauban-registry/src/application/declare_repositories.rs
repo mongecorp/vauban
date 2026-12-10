@@ -19,8 +19,8 @@ pub enum DeclarationError {
     Repositories(#[from] RepositoriesError),
 }
 
-/// Makes every declared repository an OCI repository; one already kept takes the rules and the
-/// upstream declared now, and is refused another kind. Enforcement declared is applied, on the
+/// Makes every declared repository an OCI repository; one already kept takes the rules, the
+/// upstream and the members declared now, and is refused another kind. Enforcement declared is applied, on the
 /// declaration's account; left undeclared, it stays as it is.
 pub async fn declare_repositories(
     repositories: &impl Repositories,
@@ -35,6 +35,12 @@ pub async fn declare_repositories(
             {
                 repositories.set_upstream(&declared.name, upstream).await?;
                 trail.upstream_declared(&kept, upstream).await;
+            }
+            if let DeclaredKind::Virtual(members) = &declared.kind
+                && kept.members() != members.as_slice()
+            {
+                repositories.set_members(&declared.name, members).await?;
+                trail.members_declared(&kept, members).await;
             }
             if kept.rules() != declared.rules {
                 repositories
