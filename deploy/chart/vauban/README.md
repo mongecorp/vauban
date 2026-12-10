@@ -17,7 +17,8 @@ The chart ships no database and no object store. It needs:
   (1.23 or later); the Gateway API (`gateway.networking.k8s.io/v1`) only with `gateway.enabled`;
   the Prometheus Operator's CRDs only with `monitoring.*`.
 - PostgreSQL 14 or later, prepared once with three roles and a schema.
-- An S3-compatible store and its bucket, for the registry.
+- An S3-compatible store and its bucket, for the registry. It must be read-after-write consistent,
+  as Garage and S3 are: an object just written is read back.
 - An ingress controller or a Gateway that terminates TLS in front of it.
 
 ## Versions
