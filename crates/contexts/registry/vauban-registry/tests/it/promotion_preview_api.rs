@@ -135,6 +135,10 @@ impl Repositories for Declared {
     async fn enable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
         unreachable!("a preview enforces nothing")
     }
+
+    async fn disable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("a preview enforces nothing")
+    }
 }
 
 /// The caller may promote into the authorities given.

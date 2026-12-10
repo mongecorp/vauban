@@ -127,4 +127,20 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
         )
         .await;
     }
+
+    async fn enforcement_declared(&self, repository: &Repository, is_enforced: bool) {
+        let code = match is_enforced {
+            true => AuditCode::EnforcementEnabled,
+            false => AuditCode::EnforcementDisabled,
+        };
+        self.account(
+            PrincipalId::SYSTEM,
+            None,
+            Action::SetPolicy,
+            repository,
+            code,
+            None,
+        )
+        .await;
+    }
 }

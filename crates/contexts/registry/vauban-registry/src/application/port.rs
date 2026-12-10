@@ -55,6 +55,12 @@ pub trait Repositories: Send + Sync {
         &self,
         name: &RepositoryName,
     ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
+
+    /// Makes a repository already kept stop enforcing policy.
+    fn disable_enforcement(
+        &self,
+        name: &RepositoryName,
+    ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
 }
 
 /// Where artefacts are held, whoever asks: read only through [`crate::contract::ArtefactPlacements`].
@@ -210,6 +216,13 @@ pub trait AuditTrail: Send + Sync {
         &self,
         actor: &Caller,
         repository: &Repository,
+    ) -> impl Future<Output = ()> + Send;
+
+    /// `repository`'s declaration made it enforce policy, or stop.
+    fn enforcement_declared(
+        &self,
+        repository: &Repository,
+        is_enforced: bool,
     ) -> impl Future<Output = ()> + Send;
 }
 

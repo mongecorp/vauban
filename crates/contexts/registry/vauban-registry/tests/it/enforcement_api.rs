@@ -109,6 +109,10 @@ impl Repositories for Kept {
             .push(name.to_string());
         Ok(())
     }
+
+    async fn disable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("enabling enforcement never disables it")
+    }
 }
 
 /// The caller may read the repositories given.
@@ -180,6 +184,10 @@ impl AuditTrail for Trail {
             .lock()
             .expect("the trail is never poisoned")
             .push(repository.name().to_string());
+    }
+
+    async fn enforcement_declared(&self, _: &Repository, _: bool) {
+        unreachable!("the screen declares nothing")
     }
 }
 

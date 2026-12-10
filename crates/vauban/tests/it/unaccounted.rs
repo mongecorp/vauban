@@ -1,0 +1,24 @@
+//! An audit trail that keeps nothing, for properties that are not about the audit.
+
+use vauban_identity_contract::Caller;
+use vauban_registry::application::port::AuditTrail;
+use vauban_registry::domain::Repository;
+use vauban_storage::contract::Digest;
+
+pub struct Unaccounted;
+
+impl AuditTrail for Unaccounted {
+    async fn tag_move_refused(&self, _: &Caller, _: &Repository, _: &Digest) {}
+
+    async fn manifest_deleted(&self, _: &Caller, _: &Repository, _: &Digest) {}
+
+    async fn manifest_expired(&self, _: &Repository, _: &Digest) {}
+
+    async fn promoted(&self, _: &Caller, _: &Repository, _: &Digest) {}
+
+    async fn promotion_refused(&self, _: &Caller, _: &Repository, _: &Digest) {}
+
+    async fn enforcement_enabled(&self, _: &Caller, _: &Repository) {}
+
+    async fn enforcement_declared(&self, _: &Repository, _: bool) {}
+}

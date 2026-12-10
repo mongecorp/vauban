@@ -130,6 +130,10 @@ impl Repositories for Kept {
     async fn enable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
         unreachable!("listing enforces nothing")
     }
+
+    async fn disable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("listing enforces nothing")
+    }
 }
 
 /// The caller may read the repositories given, and nothing else.
@@ -327,6 +331,7 @@ async fn a_repository_s_settings_name_its_enforcement_retention_immutability_and
         keep_days: Some(30),
         keep_last: Some(5),
         quota: Some(1 << 30),
+        enforcement: None,
     });
 
     let (status, repository) = get(

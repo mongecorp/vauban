@@ -157,14 +157,38 @@ const OCI_EMPTY: &str = "application/vnd.oci.empty.v1+json";
 /// What the registry accounted for, as the audit trail heard it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Accounted {
-    TagMoveRefused { repository: String, digest: String },
-    ManifestDeleted { repository: String, digest: String },
-    ManifestExpired { repository: String, digest: String },
-    Promoted { repository: String, digest: String },
-    PromotionRefused { repository: String, digest: String },
+    TagMoveRefused {
+        repository: String,
+        digest: String,
+    },
+    ManifestDeleted {
+        repository: String,
+        digest: String,
+    },
+    ManifestExpired {
+        repository: String,
+        digest: String,
+    },
+    Promoted {
+        repository: String,
+        digest: String,
+    },
+    PromotionRefused {
+        repository: String,
+        digest: String,
+    },
+    EnforcementDeclared {
+        repository: String,
+        is_enforced: bool,
+    },
 }
 
 impl RecordingTrail {
+    /// What was accounted, in order.
+    pub fn accounted(&self) -> Vec<Accounted> {
+        self.0.lock().expect("an unpoisoned trail").clone()
+    }
+
     /// Who each event was accounted to, in order.
     pub fn actors(&self) -> Vec<Caller> {
         self.1.lock().expect("an unpoisoned trail").clone()
@@ -238,6 +262,13 @@ impl AuditTrail for RecordingTrail {
 
     async fn enforcement_enabled(&self, _: &Caller, _: &Repository) {
         unreachable!("the registry's protocol enforces nothing")
+    }
+
+    async fn enforcement_declared(&self, repository: &Repository, is_enforced: bool) {
+        self.keep(Accounted::EnforcementDeclared {
+            repository: repository.name().to_string(),
+            is_enforced,
+        });
     }
 }
 
@@ -699,7 +730,7 @@ impl Registry {
             .iter()
             .map(|declaration| declaration.parse().expect("a valid declaration"))
             .collect::<Vec<RepositoryDeclaration>>();
-        declare_repositories(&repositories, &declared)
+        declare_repositories(&repositories, &RecordingTrail::default(), &declared)
             .await
             .expect("the repository is declared");
         let store = std::sync::Arc::new(MemoryStore::recording_into(pool.clone()));

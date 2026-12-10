@@ -3,6 +3,8 @@
 //! its canonical SBOM listed among its referrers.
 
 use std::process::{Child, Command};
+
+use crate::unaccounted::Unaccounted;
 use std::time::{Duration, Instant};
 
 use sha2::{Digest as _, Sha256};
@@ -169,9 +171,13 @@ async fn pushed(pool: &PgPool, manifest: &Digest, layer: &Digest) -> RepositoryN
         .parse()
         .expect("a valid repository name");
     let declaration = repository.to_string().parse().expect("a valid declaration");
-    declare_repositories(&PostgresRepositories::new(pool.clone()), &[declaration])
-        .await
-        .expect("the repository is declared");
+    declare_repositories(
+        &PostgresRepositories::new(pool.clone()),
+        &Unaccounted,
+        &[declaration],
+    )
+    .await
+    .expect("the repository is declared");
     let pushed = PushedManifest {
         repository: repository.clone(),
         digest: manifest.clone(),
