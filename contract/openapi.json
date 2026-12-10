@@ -1037,6 +1037,77 @@
         }
       }
     },
+    "/api/findings": {
+      "get": {
+        "tags": [
+          "findings"
+        ],
+        "operationId": "read_findings_register",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page to read, as a previous answer's `next` names it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the advisories found, most widespread first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingsRegisterView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A page that was not offered",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The register cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/frame": {
       "get": {
         "tags": [
@@ -6462,6 +6533,31 @@
           }
         }
       },
+      "FindingsRegisterView": {
+        "type": "object",
+        "description": "A page of the register, and how to read the next.",
+        "required": [
+          "advisories"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegisteredAdvisoryView"
+            }
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "ForeseenRefusalView": {
         "type": "object",
         "required": [
@@ -6754,6 +6850,17 @@
               {
                 "$ref": "#/components/schemas/AffordanceTemplate",
                 "description": "One denial, by the reference a refusal names: the address a CLI error prints."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "findings": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The findings register: each advisory found, most widespread first, a page at a time."
               },
               {
                 "type": "null"
@@ -8110,6 +8217,61 @@
           "repository": {
             "type": "string",
             "example": "team-a/api"
+          }
+        }
+      },
+      "RegisteredAdvisoryView": {
+        "type": "object",
+        "description": "An advisory found in at least one artefact.",
+        "required": [
+          "advisory",
+          "feed",
+          "isFixAvailable",
+          "affected",
+          "released",
+          "waived"
+        ],
+        "properties": {
+          "advisory": {
+            "type": "string",
+            "example": "GHSA-7fh5-64p2-3v2j"
+          },
+          "affected": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The artefacts it affects.",
+            "example": 12,
+            "minimum": 0
+          },
+          "feed": {
+            "type": "string",
+            "example": "GHSA"
+          },
+          "isFixAvailable": {
+            "type": "boolean",
+            "description": "A version that fixes it is published."
+          },
+          "released": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The holdings of an affected artefact in a repository declared immutable.",
+            "example": 3,
+            "minimum": 0
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As the feed states it; absent when it states none.",
+            "example": "HIGH"
+          },
+          "waived": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The released holdings in which a waiver in force suppresses every finding of it.",
+            "example": 1,
+            "minimum": 0
           }
         }
       },

@@ -2,7 +2,10 @@
 
 use sqlx::PgPool;
 
-use crate::application::port::{AdvisoryReference, Findings, FindingsByAdvisory, MatchingError};
+use crate::application::port::{
+    AdvisoryReference, AffectedComponent, Findings, FindingsByAdvisory, FindingsRegister,
+    FoundAdvisory, MatchingError, RegisterCursor,
+};
 use crate::contract::{ArtefactFindings, FindingsCount, FindingsUnavailable, PublishedFinding};
 use crate::domain::Finding;
 
@@ -253,4 +256,79 @@ impl FindingsCount for PostgresFindings {
             .map_err(|error| FindingsUnavailable(Box::new(error)))?;
         Ok(u64::try_from(found).unwrap_or(0))
     }
+}
+
+impl FindingsRegister for PostgresFindings {
+    async fn page(
+        &self,
+        after: Option<&RegisterCursor>,
+        limit: usize,
+    ) -> Result<Vec<FoundAdvisory>, FindingsUnavailable> {
+        let affected = after.map(|cursor| i64::try_from(cursor.affected).unwrap_or(i64::MAX));
+        let feed = after.map(|cursor| cursor.feed.as_str());
+        let advisory = after.map(|cursor| cursor.advisory.as_str());
+        let mut transaction = self.pool.begin().await.map_err(findings_unavailable)?;
+        sqlx::query!("SET LOCAL plan_cache_mode = force_custom_plan")
+            .execute(&mut *transaction)
+            .await
+            .map_err(findings_unavailable)?;
+        let rows = sqlx::query!(
+            r#"SELECT summary.feed, summary.advisory_id, summary.affected,
+                      (SELECT finding.severity FROM finding
+                       WHERE finding.feed = summary.feed
+                         AND finding.advisory_id = summary.advisory_id
+                         AND finding.severity IS NOT NULL
+                       LIMIT 1) AS severity,
+                      EXISTS (SELECT 1 FROM finding
+                              WHERE finding.feed = summary.feed
+                                AND finding.advisory_id = summary.advisory_id
+                                AND finding.fixed_version IS NOT NULL) AS "is_fix_available!"
+               FROM advisory_summary AS summary
+               WHERE $1::bigint IS NULL
+                  OR summary.affected < $1
+                  OR (summary.affected = $1 AND (summary.feed, summary.advisory_id) > ($2, $3))
+               ORDER BY summary.affected DESC, summary.feed, summary.advisory_id
+               LIMIT $4"#,
+            affected,
+            feed,
+            advisory,
+            i64::try_from(limit).unwrap_or(i64::MAX),
+        )
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(findings_unavailable)?;
+        transaction.commit().await.map_err(findings_unavailable)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| FoundAdvisory {
+                feed: row.feed,
+                advisory: row.advisory_id,
+                severity: row.severity,
+                is_fix_available: row.is_fix_available,
+                affected: u64::try_from(row.affected).unwrap_or(0),
+            })
+            .collect())
+    }
+
+    async fn affected(
+        &self,
+        feed: &str,
+        advisory: &str,
+    ) -> Result<Vec<AffectedComponent>, FindingsUnavailable> {
+        sqlx::query_as!(
+            AffectedComponent,
+            r#"SELECT DISTINCT artefact_digest AS digest, component_purl AS component
+               FROM finding WHERE feed = $1 AND advisory_id = $2
+               ORDER BY artefact_digest, component_purl"#,
+            feed,
+            advisory,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(findings_unavailable)
+    }
+}
+
+fn findings_unavailable(error: sqlx::Error) -> FindingsUnavailable {
+    FindingsUnavailable(Box::new(error))
 }

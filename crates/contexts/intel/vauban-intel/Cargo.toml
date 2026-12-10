@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 axum.workspace = true
+base64 = "0.22"
 reqwest = { version = "0.12", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
@@ -22,6 +23,7 @@ vauban-composition.workspace = true
 vauban-ecosystem.workspace = true
 vauban-identity-contract.workspace = true
 vauban-outbox.workspace = true
+vauban-policy-contract.workspace = true
 vauban-registry.workspace = true
 vauban-storage.workspace = true
 vauban-telemetry.workspace = true

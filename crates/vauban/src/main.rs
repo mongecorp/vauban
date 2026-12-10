@@ -67,7 +67,7 @@ use vauban_outbox::Worker;
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
 use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
-    PageVerdicts, PullEnforcement, ReleasedArtefact, expiring_waivers, lapse_waivers,
+    LiveWaivers, PageVerdicts, PullEnforcement, ReleasedArtefact, expiring_waivers, lapse_waivers,
     reevaluate_released,
 };
 use vauban_policy::infrastructure::http::{
@@ -1230,6 +1230,15 @@ async fn web_session(
             AuthorisedFeedsAccess::new(authorisation()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
+        .merge(intel_http::findings_register_router(
+            intel_http::FindingsRegisterApi::new(
+                AuthorisedFeedsAccess::new(authorisation()),
+                PostgresFindings::new(pool.clone()),
+                PostgresArtefactHoldings::new(pool.clone()),
+                LiveWaivers::new(PostgresWaivers::new(pool.clone())),
+                SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            ),
+        ))
         .merge(repositories_router(RepositoriesApi::new(
             PostgresRepositories::new(pool.clone()),
             RegistryReading::new(authorisation()),
