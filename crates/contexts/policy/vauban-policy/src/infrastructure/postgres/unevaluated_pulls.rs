@@ -42,6 +42,14 @@ impl UnevaluatedPullLog for PostgresUnevaluatedPulls {
         .map_err(|error| UnevaluatedPullLogError(Box::new(error)))?;
         Ok(())
     }
+
+    async fn forget_before(&self, moment: OffsetDateTime) -> Result<(), UnevaluatedPullLogError> {
+        sqlx::query!("DELETE FROM unevaluated_pull WHERE hour < $1", moment)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| UnevaluatedPullLogError(Box::new(error)))?;
+        Ok(())
+    }
 }
 
 impl UnevaluatedPullActivity for PostgresUnevaluatedPulls {

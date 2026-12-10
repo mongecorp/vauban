@@ -68,3 +68,29 @@ async fn an_hour_a_replica_writes_again_holds_its_latest_count() {
         3
     );
 }
+
+#[tokio::test]
+async fn forgets_the_hours_older_than_a_moment_and_keeps_the_rest() {
+    let _turn = TURN.lock().await;
+    let log = log().await;
+    let replica = Uuid::now_v7();
+    let (old, recent) = (
+        an_hour_of_its_own() - Duration::hours(3_000_000),
+        an_hour_of_its_own(),
+    );
+    log.keep(replica, &[(old, 4), (recent, 1)])
+        .await
+        .expect("kept");
+
+    log.forget_before(recent - Duration::days(7))
+        .await
+        .expect("the old hours are forgotten");
+
+    assert_eq!(
+        (
+            since(&log, old).await - since(&log, old + Duration::hours(1)).await,
+            since(&log, recent).await - since(&log, recent + Duration::hours(1)).await
+        ),
+        (0, 1)
+    );
+}

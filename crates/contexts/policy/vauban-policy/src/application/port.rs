@@ -348,6 +348,12 @@ pub trait UnevaluatedPullLog: Send + Sync {
         replica: Uuid,
         hours: &[(OffsetDateTime, u64)],
     ) -> impl Future<Output = Result<(), UnevaluatedPullLogError>> + Send;
+
+    /// Drops every hour that began before `moment`, whichever replica wrote it.
+    fn forget_before(
+        &self,
+        moment: OffsetDateTime,
+    ) -> impl Future<Output = Result<(), UnevaluatedPullLogError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]

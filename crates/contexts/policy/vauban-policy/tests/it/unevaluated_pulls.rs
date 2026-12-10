@@ -48,6 +48,10 @@ impl UnevaluatedPullLog for Kept {
         rows.sort();
         Ok(())
     }
+
+    async fn forget_before(&self, _: OffsetDateTime) -> Result<(), UnevaluatedPullLogError> {
+        Ok(())
+    }
 }
 
 #[test]

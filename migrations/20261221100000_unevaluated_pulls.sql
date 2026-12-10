@@ -9,4 +9,4 @@ CREATE TABLE unevaluated_pull (
 
 CREATE INDEX unevaluated_pull_hour ON unevaluated_pull (hour);
 
-GRANT SELECT, INSERT, UPDATE ON unevaluated_pull TO vauban_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON unevaluated_pull TO vauban_app;

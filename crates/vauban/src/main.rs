@@ -64,7 +64,7 @@ use vauban_intel::infrastructure::postgres::{
     PostgresFindingsRebuilds, PostgresMatchingTurns,
 };
 use vauban_outbox::Worker;
-use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
+use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError, UnevaluatedPullLog};
 use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
     PageVerdicts, PullEnforcement, ReleasedArtefact, UnevaluatedPulls, expiring_waivers,
@@ -568,6 +568,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             reseal_totp(&durable, &totp).await?;
             apply_repository_retention(&durable, &audit).await?;
             lapse_expired_waivers(&durable, &audit).await?;
+            forget_old_unevaluated_pulls(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             sync_advisory_feeds(&durable, &advisories).await?;
             maintain(durable, Duration::from_secs(gc_grace_seconds)).await
@@ -1552,6 +1553,19 @@ async fn apply_repository_retention(
     )
     .await?;
     println!("vauban maintain: expired {} manifests", expired.len());
+    Ok(())
+}
+
+/// How long the hourly counts of unevaluated pulls are kept: longer than the overview reads.
+const UNEVALUATED_PULLS_KEPT: time::Duration = time::Duration::days(7);
+
+/// Forgets the hourly counts of unevaluated pulls older than [`UNEVALUATED_PULLS_KEPT`].
+async fn forget_old_unevaluated_pulls(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    PostgresUnevaluatedPulls::new(durable.pool().await?)
+        .forget_before(OffsetDateTime::now_utc() - UNEVALUATED_PULLS_KEPT)
+        .await?;
     Ok(())
 }
 
