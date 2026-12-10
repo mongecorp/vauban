@@ -22,7 +22,9 @@ use vauban_registry::application::{
     PulledManifests, ReferrerAttachment, apply_retention, declare_repositories, flush_pulls,
     keep_flushing,
 };
-use vauban_registry::domain::{Repository, RepositoryDeclaration, RepositoryId, RepositoryName};
+use vauban_registry::domain::{
+    Repository, RepositoryDeclaration, RepositoryId, RepositoryName, Upstream,
+};
 use vauban_registry::infrastructure::http::{Oci, Promotions, promotions_router, router};
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresPlacements, PostgresPullLog,
@@ -185,6 +187,10 @@ pub enum Accounted {
         repository: String,
         is_retired: bool,
     },
+    UpstreamDeclared {
+        repository: String,
+        upstream: String,
+    },
 }
 
 impl RecordingTrail {
@@ -283,6 +289,13 @@ impl AuditTrail for RecordingTrail {
         self.keep(Accounted::RetirementDeclared {
             repository: repository.name().to_string(),
             is_retired,
+        });
+    }
+
+    async fn upstream_declared(&self, repository: &Repository, upstream: &Upstream) {
+        self.keep(Accounted::UpstreamDeclared {
+            repository: repository.name().to_string(),
+            upstream: upstream.to_string(),
         });
     }
 }

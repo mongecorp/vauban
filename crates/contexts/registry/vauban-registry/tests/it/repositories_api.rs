@@ -13,6 +13,7 @@ use vauban_registry::application::port::{
     PolicySetting, ReadingError, Repositories, RepositoriesError, RepositoryReading,
     RepositoryUsage, UsageError,
 };
+use vauban_registry::domain::Upstream;
 use vauban_registry::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, UpstreamOutcome,
     UpstreamStanding,
@@ -141,6 +142,14 @@ impl Repositories for Kept {
 
     async fn unretire(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
         unreachable!("nothing is retired here")
+    }
+
+    async fn set_upstream(
+        &self,
+        _: &RepositoryName,
+        _: &Upstream,
+    ) -> Result<(), RepositoriesError> {
+        unreachable!("no upstream is declared here")
     }
 }
 
