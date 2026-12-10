@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT f.artefact_digest, f.feed, f.advisory_id\n               FROM finding f\n               JOIN unnest($1::text[], $2::text[]) AS asked (feed, advisory_id)\n                 ON (f.feed, f.advisory_id) = (asked.feed, asked.advisory_id)\n              ORDER BY f.artefact_digest, f.feed, f.advisory_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "artefact_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "artefact_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "feed",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "feed"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "advisory_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "advisory_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b20bb7487566dc8ab2fe6212255ec8b70189ade19dc668b64b9be2ab242b32de"
+}

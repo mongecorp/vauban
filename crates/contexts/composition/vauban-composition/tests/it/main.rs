@@ -1,6 +1,7 @@
 mod artefact_composition_api;
 mod artefact_ingested;
 mod canonical_sbom;
+mod complete_compositions;
 mod extraction;
 mod golden_corpus;
 mod language_manifests;

@@ -3,6 +3,7 @@ use std::future::Future;
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 
+use crate::contract::FindingsUnavailable;
 use crate::domain::{Advisory, AdvisoryRange, Finding};
 
 /// Where advisories are kept, one advisory set after another: each sync commits one.
@@ -229,4 +230,43 @@ pub trait FeedsAccess: Send + Sync {
 pub enum FeedsAccessError {
     #[error("who may read the feeds cannot be decided: {0}")]
     Undecidable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// The advisories an id names: its own record in each feed, and every record that aliases it.
+pub trait AdvisoryResolution: Send + Sync {
+    fn resolve(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<Vec<ResolvedAdvisory>, FindingsUnavailable>> + Send;
+}
+
+/// A record an id names, and whether its feed withdrew it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedAdvisory {
+    pub advisory: AdvisoryReference,
+    pub is_withdrawn: bool,
+}
+
+/// Who may ask what an advisory affects across the install: whoever administers it.
+pub trait AffectedAccess: Send + Sync {
+    fn may_ask(
+        &self,
+        caller: &Caller,
+    ) -> impl Future<Output = Result<bool, FeedsAccessError>> + Send;
+}
+
+/// The artefacts any of a set of advisories is found in.
+pub trait AffectedArtefacts: Send + Sync {
+    /// Each one once.
+    fn affected(
+        &self,
+        advisories: &[AdvisoryReference],
+    ) -> impl Future<Output = Result<Vec<ArtefactFound>, FindingsUnavailable>> + Send;
+}
+
+/// An artefact, by digest, and those of the advisories asked about that are found in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtefactFound {
+    pub digest: String,
+    pub advisories: Vec<AdvisoryReference>,
 }

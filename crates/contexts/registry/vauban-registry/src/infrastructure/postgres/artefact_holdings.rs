@@ -5,8 +5,9 @@ use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
 use crate::contract::{
-    ArtefactHoldings, EnforcedHoldings, Holding, HoldingCursor, HoldingsError, IngestActivity,
-    IngestActivityUnavailable, Progress, ProgressUnavailable, RegistryProgress, RepositoryHoldings,
+    ArtefactHoldings, EnforcedHoldings, HeldArtefacts, HeldArtefactsUnavailable, Holding,
+    HoldingCursor, HoldingsError, IngestActivity, IngestActivityUnavailable, Progress,
+    ProgressUnavailable, RegistryProgress, RepositoryHoldings,
 };
 
 pub struct PostgresArtefactHoldings {
@@ -159,5 +160,26 @@ impl IngestActivity for PostgresArtefactHoldings {
         .await
         .map_err(|error| IngestActivityUnavailable(Box::new(error)))?;
         Ok(u64::try_from(ingested).expect("a count is never negative"))
+    }
+}
+
+impl HeldArtefacts for PostgresArtefactHoldings {
+    async fn held_artefacts(&self) -> Result<u64, HeldArtefactsUnavailable> {
+        let held =
+            sqlx::query_scalar!(r#"SELECT count(DISTINCT artefact_id) AS "held!" FROM manifest"#)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|error| HeldArtefactsUnavailable(Box::new(error)))?;
+        Ok(u64::try_from(held).expect("a count is never negative"))
+    }
+
+    async fn unheld(&self) -> Result<Vec<String>, HeldArtefactsUnavailable> {
+        sqlx::query_scalar!(
+            "SELECT a.digest FROM artefact a
+              WHERE NOT EXISTS (SELECT 1 FROM manifest m WHERE m.artefact_id = a.id)"
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| HeldArtefactsUnavailable(Box::new(error)))
     }
 }

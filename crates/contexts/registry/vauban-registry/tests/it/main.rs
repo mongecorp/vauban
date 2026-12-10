@@ -5,6 +5,7 @@ mod attach_referrer;
 mod declaration_turns;
 mod declare_repositories;
 mod enforcement_api;
+mod held_artefacts;
 mod ingest_activity;
 mod oci;
 mod oci_access;
