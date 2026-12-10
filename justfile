@@ -107,6 +107,10 @@ workflow-check:
 hooks-test:
     ./tests/hooks/run.sh
 
+# What `prune-build` keeps and drops, against a stubbed cargo and a throwaway build directory.
+prune-test:
+    ./tests/prune/run.sh
+
 # Every event still waiting in the `just up` database's outbox, dropped; any other database is refused.
 empty-outbox:
     @[[ "$DATABASE_URL" == {{ quote(LOCAL_DATABASE_URL) }} ]] || { echo "empty-outbox empties only the just up database" >&2; exit 1; }
@@ -348,7 +352,7 @@ promote tag chart_version: release-test (release-images tag) (web-check REGISTRY
 # Every gate, in three parts CI runs side by side on separate runners.
 ci: ci-static ci-test ci-system
 
-ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test hooks-test empty-outbox-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check release-test check-sql api-check && (disk "after ci-static")
+ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test hooks-test prune-test empty-outbox-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check release-test check-sql api-check && (disk "after ci-static")
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 
@@ -373,15 +377,22 @@ prune-build: (disk "before pruning")
     } 2>/dev/null | jq -r '
         (select(.reason == "compiler-artifact") | .filenames[], (.executable // empty)),
         (select(.reason == "build-script-executed") | .out_dir)' \
-      | grep -oE '[-][0-9a-f]{16}([./]|$)' | tr -d './-' | sort -u > "$live"
-    for unit in target/debug/deps/* target/debug/build/* target/debug/.fingerprint/*; do
-      hash=$(basename "$unit" | grep -oE '[-][0-9a-f]{16}([.]|$)' | tr -d '.-' || true)
-      [[ -n "$hash" ]] && grep -qxF "$hash" "$live" && continue
+      | grep -oE '[-/][0-9a-f]{16}([./]|$)' | tr -d './-' | sort -u > "$live"
+    for unit in target/debug/deps/* target/debug/build/* target/debug/build/*/* target/debug/.fingerprint/*; do
+      [[ -e "$unit" ]] || continue
+      name=$(basename "$unit")
+      if [[ "$name" =~ ^[0-9a-f]{16}$ ]]; then
+        hash="$name"
+      else
+        hash=$(grep -oE '[-][0-9a-f]{16}([.]|$)' <<<"$name" | tr -d '.-' || true)
+      fi
+      [[ -z "$hash" ]] && continue
+      grep -qxF "$hash" "$live" && continue
       rm -rf "$unit"
     done
     rm -rf target/debug/incremental
     just disk "after pruning"
-    echo "── target/debug/deps: $(find target/debug/deps -maxdepth 1 -type f | wc -l) files"
+    echo "── build units kept: $(find target/debug/deps target/debug/build -mindepth 1 -maxdepth 2 2>/dev/null | wc -l)"
 
 # ── development ──────────────────────────────────────────────────────────────
 hooks:
