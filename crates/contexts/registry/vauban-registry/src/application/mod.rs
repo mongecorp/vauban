@@ -12,7 +12,7 @@ mod retire_undeclared_repositories;
 
 pub use apply_retention::{RetentionError, apply_retention};
 pub use attach_referrer::ReferrerAttachment;
-pub use declare_repositories::declare_repositories;
+pub use declare_repositories::{DeclarationError, declare_repositories};
 pub use enforce_policy::{
     EnforcePolicyError, Enforcing, disable_enforcement, enable_enforcement, enforcement_impact,
 };

@@ -66,7 +66,11 @@ import { InstallProgress } from './install-progress';
             @if (steps.isPolicySet) {
               <p class="text-sm">✓ Done</p>
             } @else {
-              <p class="text-muted-foreground text-sm">Not available yet</p>
+              <p class="text-sm">
+                Write the rules a pull must meet, and see what a rule would block before you save
+                it, in
+                <a class="underline" routerLink="/supply/policies">Policies</a>
+              </p>
             }
           </li>
           <li class="flex flex-col gap-3 p-4">
@@ -74,7 +78,11 @@ import { InstallProgress } from './install-progress';
             @if (steps.isEnforcementTurnedOn) {
               <p class="text-sm">✓ Done</p>
             } @else {
-              <p class="text-muted-foreground text-sm">Not available yet</p>
+              <p class="text-sm">
+                Turn it on for a repository from its page in
+                <a class="underline" routerLink="/supply/repositories">Repositories</a>, once you
+                have seen what it would refuse, or declare the enforce rule on it in the chart.
+              </p>
             }
           </li>
         </ol>

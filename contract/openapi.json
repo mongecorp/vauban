@@ -1996,7 +1996,7 @@
             }
           },
           "401": {
-            "description": "A bearer token that names nobody",
+            "description": "A bearer token that names nobody, or no session",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5906,11 +5906,17 @@
           "repository",
           "artefactDigest",
           "rule",
+          "denialReference",
           "links"
         ],
         "properties": {
           "artefactDigest": {
             "type": "string"
+          },
+          "denialReference": {
+            "type": "string",
+            "description": "The refusal's permanent reference, as its denial page is reached by.",
+            "example": "dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6"
           },
           "links": {
             "$ref": "#/components/schemas/BecameNonCompliantLinks"
@@ -6693,6 +6699,17 @@
               {
                 "$ref": "#/components/schemas/Affordance",
                 "description": "Which advisory feeds the install syncs, and how fresh each is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "advisorySet": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "What one advisory set changed, by its version: where a verdict's \"as of\" leads."
               },
               {
                 "type": "null"
@@ -7717,6 +7734,28 @@
           }
         }
       },
+      "PromoteAffordance": {
+        "type": "object",
+        "description": "The promotion request to send, filled with all it needs but the tag.",
+        "required": [
+          "method",
+          "href",
+          "prefill"
+        ],
+        "properties": {
+          "href": {
+            "type": "string",
+            "example": "/api/promotions"
+          },
+          "method": {
+            "type": "string",
+            "example": "POST"
+          },
+          "prefill": {
+            "$ref": "#/components/schemas/PromotionPrefill"
+          }
+        }
+      },
       "PromotedLinks": {
         "type": "object",
         "required": [
@@ -7761,6 +7800,28 @@
           "tag": {
             "type": "string",
             "example": "1.4.2"
+          },
+          "target": {
+            "type": "string",
+            "example": "releases/app"
+          }
+        }
+      },
+      "PromotionPrefill": {
+        "type": "object",
+        "required": [
+          "source",
+          "target",
+          "digest"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "example": "sha256:0d5f…"
+          },
+          "source": {
+            "type": "string",
+            "example": "team/app"
           },
           "target": {
             "type": "string",
@@ -7894,6 +7955,17 @@
           "preview": {
             "$ref": "#/components/schemas/Affordance",
             "description": "What policy would decide of promoting it there."
+          },
+          "promote": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PromoteAffordance",
+                "description": "The promotion itself, its body prefilled but for the tag; absent into a repository no\nlonger declared."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

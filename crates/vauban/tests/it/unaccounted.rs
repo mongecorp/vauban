@@ -2,7 +2,7 @@
 
 use vauban_identity_contract::Caller;
 use vauban_registry::application::port::AuditTrail;
-use vauban_registry::domain::Repository;
+use vauban_registry::domain::{Repository, RepositoryName, Upstream};
 use vauban_storage::contract::Digest;
 
 pub struct Unaccounted;
@@ -25,4 +25,8 @@ impl AuditTrail for Unaccounted {
     async fn enforcement_declared(&self, _: &Repository, _: bool) {}
 
     async fn retirement_declared(&self, _: &Repository, _: bool) {}
+
+    async fn upstream_declared(&self, _: &Repository, _: &Upstream) {}
+
+    async fn members_declared(&self, _: &Repository, _: &[RepositoryName]) {}
 }

@@ -65,6 +65,9 @@ pub struct BecameNonCompliantView {
     artefact_digest: String,
     #[schema(example = "no-critical")]
     rule: String,
+    /// The refusal's permanent reference, as its denial page is reached by.
+    #[schema(example = "dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6")]
+    denial_reference: String,
     links: BecameNonCompliantLinks,
 }
 
@@ -109,6 +112,7 @@ impl From<BecameNonCompliantArtefact> for BecameNonCompliantView {
             repository: became.repository,
             artefact_digest: became.artefact_digest,
             rule: became.denial.rule,
+            denial_reference: became.denial.reference.as_str().to_owned(),
             links: BecameNonCompliantLinks {
                 denial: Affordance {
                     method: "GET",

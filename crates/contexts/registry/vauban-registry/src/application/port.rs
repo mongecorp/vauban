@@ -8,8 +8,16 @@ use vauban_storage::contract::Digest;
 use crate::contract::{Placement, PlacementsError};
 use crate::domain::{
     HeldManifest, KeptManifest, PushedManifest, Referrer, Repository, RepositoryId, RepositoryName,
-    RepositoryRules, TagMove, TagName, UpstreamOutcome, UpstreamStanding,
+    RepositoryRules, TagMove, TagName, Upstream, UpstreamOutcome, UpstreamStanding,
 };
+
+/// Turns at applying the repository declaration: a start applies it whole, alone.
+pub trait DeclarationTurns: Send + Sync {
+    /// Held until dropped; another start waits for it.
+    type Turn: Send;
+
+    fn exclusive(&self) -> impl Future<Output = Result<Self::Turn, RepositoriesError>> + Send;
+}
 
 /// Where repositories are kept, found by name.
 pub trait Repositories: Send + Sync {
@@ -72,6 +80,20 @@ pub trait Repositories: Send + Sync {
     fn unretire(
         &self,
         name: &RepositoryName,
+    ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
+
+    /// Points a remote repository already kept at another upstream.
+    fn set_upstream(
+        &self,
+        name: &RepositoryName,
+        upstream: &Upstream,
+    ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
+
+    /// Makes a virtual repository already kept resolve through other members, in this order.
+    fn set_members(
+        &self,
+        name: &RepositoryName,
+        members: &[RepositoryName],
     ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
 }
 
@@ -249,6 +271,20 @@ pub trait AuditTrail: Send + Sync {
         &self,
         repository: &Repository,
         is_retired: bool,
+    ) -> impl Future<Output = ()> + Send;
+
+    /// `repository`'s declaration pointed it at another upstream.
+    fn upstream_declared(
+        &self,
+        repository: &Repository,
+        upstream: &Upstream,
+    ) -> impl Future<Output = ()> + Send;
+
+    /// `repository`'s declaration gave it other members to resolve through.
+    fn members_declared(
+        &self,
+        repository: &Repository,
+        members: &[RepositoryName],
     ) -> impl Future<Output = ()> + Send;
 }
 

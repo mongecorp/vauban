@@ -19,6 +19,7 @@ use vauban_registry::application::port::{
     Promoting, ReadingError, Repositories, RepositoriesError,
 };
 use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
+use vauban_registry::domain::Upstream;
 use vauban_registry::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, UpstreamOutcome,
     UpstreamStanding,
@@ -147,6 +148,22 @@ impl Repositories for Declared {
     async fn unretire(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
         unreachable!("nothing is retired here")
     }
+
+    async fn set_upstream(
+        &self,
+        _: &RepositoryName,
+        _: &Upstream,
+    ) -> Result<(), RepositoriesError> {
+        unreachable!("no upstream is declared here")
+    }
+
+    async fn set_members(
+        &self,
+        _: &RepositoryName,
+        _: &[RepositoryName],
+    ) -> Result<(), RepositoriesError> {
+        unreachable!("no members are declared here")
+    }
 }
 
 /// The caller may promote into the authorities given.
@@ -213,9 +230,19 @@ fn refusal() -> Refusal {
 }
 
 async fn get(readable: Vec<Placement>, foreseen: &Foreseen, uri: &str) -> (StatusCode, Value) {
+    get_in(install(), readable, foreseen, uri).await
+}
+
+/// As [`get`], over the repositories `installed`.
+async fn get_in(
+    installed: Vec<Repository>,
+    readable: Vec<Placement>,
+    foreseen: &Foreseen,
+    uri: &str,
+) -> (StatusCode, Value) {
     let router = artefact_promotion_router(ArtefactPromotionApi::new(
         Readable(readable),
-        Declared(install()),
+        Declared(installed),
         MayPromote(vec![authority(2), authority(4)]),
         foreseen.clone(),
         Session,
@@ -263,10 +290,40 @@ async fn lists_the_released_repositories_the_caller_may_promote_into_each_with_i
                             "method": "GET",
                             "href": preview_of(DIGEST, "team/app", "releases/app"),
                         },
+                        "promote": {
+                            "method": "POST",
+                            "href": "/api/promotions",
+                            "prefill": {
+                                "source": "team/app",
+                                "target": "releases/app",
+                                "digest": DIGEST,
+                            },
+                        },
                     },
                 }],
             })
         )
+    );
+}
+
+#[tokio::test]
+async fn a_retired_target_is_previewed_but_offers_no_promotion() {
+    let foreseen = Foreseen::deciding(PromotionDecision::Promote);
+    let mut installed = install();
+    installed[1] = declared(2, "releases/app", true).with_retirement(true);
+
+    let (_, answer) = get_in(
+        installed,
+        vec![placement("team/app")],
+        &foreseen,
+        &targets_of(DIGEST, "team/app"),
+    )
+    .await;
+
+    let links = &answer["targets"][0]["links"];
+    assert_eq!(
+        (links.get("preview").is_some(), links.get("promote")),
+        (true, None)
     );
 }
 

@@ -84,7 +84,7 @@ use vauban_policy::infrastructure::{
 };
 use vauban_policy_contract::VERDICT_INPUTS_CHANGED;
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
-use vauban_registry::application::port::{Repositories, RepositoriesError};
+use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
     PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
     keep_flushing, retire_undeclared_repositories,
@@ -97,8 +97,8 @@ use vauban_registry::infrastructure::http::{
     self as oci, Oci, Promotions, RepositoriesApi, repositories_openapi, repositories_router,
 };
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresManifests, PostgresPlacements, PostgresPullLog,
-    PostgresRepositories,
+    PostgresArtefactHoldings, PostgresDeclarationTurns, PostgresManifests, PostgresPlacements,
+    PostgresPullLog, PostgresRepositories,
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
@@ -585,13 +585,16 @@ async fn serve(
         let public_url = identity.public_url.clone();
         let pool = registry.durable.pool().await?;
         let audit_url = registry.audit_database_url.as_deref();
-        app = app.merge(lineage(pool.clone(), identity.lifetime.lifetime()));
+        let lifetime = identity.lifetime.lifetime();
+        app = app.merge(lineage(pool.clone(), lifetime));
         let (session_routes, served) = web_session(pool.clone(), identity, audit_url).await?;
         app = app.merge(session_routes);
         home.affordances = served;
         if registry.oci_enabled {
             pull_log = Some(PostgresPullLog::new(pool));
-            app = app.merge(oci_registry(registry, proxies, public_url, pulled.clone()).await?);
+            app = app.merge(
+                oci_registry(registry, proxies, public_url, pulled.clone(), lifetime).await?,
+            );
         }
     }
     app = app.merge(vauban_api::home_router(home));
@@ -777,6 +780,7 @@ async fn oci_registry(
     proxies: TrustedProxies,
     public_url: Option<String>,
     pulled: Arc<PulledManifests>,
+    lifetime: SessionLifetime,
 ) -> Result<Router, Box<dyn std::error::Error>> {
     let pool = settings.durable.pool().await?;
     let repositories = PostgresRepositories::new(pool.clone());
@@ -794,12 +798,16 @@ async fn oci_registry(
             audit.clone(),
         )
     };
+    let turn = PostgresDeclarationTurns::new(pool.clone())
+        .exclusive()
+        .await?;
     declare_repositories(&repositories, &trail(), &names).await?;
     retire_undeclared_repositories(&repositories, &trail(), &names).await?;
     let principals = PostgresPrincipals::new(pool.clone());
     for declared in &names {
         declare_grants(&repositories, &principals, &grants, declared).await?;
     }
+    drop(turn);
     let keys: SigningKeys =
         required(settings.token_signing_keys, "VAUBAN_TOKEN_SIGNING_KEYS")?.parse()?;
     let tokens = PostgresTokens::new(pool.clone());
@@ -842,13 +850,16 @@ async fn oci_registry(
         ),
         PostgresVerdictCache::new(pool.clone()),
     ));
-    let promotions = oci::promotions_router(Promotions {
-        repositories: PostgresRepositories::new(pool.clone()),
-        manifests: PostgresManifests::new(pool.clone()),
-        trail: trail(),
-        access: promotion_access,
-        gate: artefact_judging(pool.clone()),
-    });
+    let promotions = oci::promotions_router(
+        Promotions {
+            repositories: PostgresRepositories::new(pool.clone()),
+            manifests: PostgresManifests::new(pool.clone()),
+            trail: trail(),
+            access: promotion_access,
+            gate: artefact_judging(pool.clone()),
+        },
+        SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+    );
     let trail = trail();
     let manifests = PostgresManifests::new(pool);
     let (observed, counted) = (cache.clone(), enforcement.clone());

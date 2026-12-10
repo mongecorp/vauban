@@ -247,6 +247,54 @@ async fn refuses_a_waiver_without_a_justification() {
 }
 
 #[tokio::test]
+async fn refuses_a_waiver_without_an_expiry() {
+    let install = install().await;
+    let mut unexpiring = install.artefact_waiver("Not reachable from the service");
+    unexpiring
+        .as_object_mut()
+        .expect("a waiver is an object")
+        .remove("expiresAt");
+
+    let (status, _) = install
+        .send(
+            Method::POST,
+            "/api/waivers",
+            Some(install.author),
+            Some(unexpiring),
+        )
+        .await;
+
+    assert_eq!(
+        (status, install.listed(Some(install.author)).await),
+        (StatusCode::UNPROCESSABLE_ENTITY, vec![])
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_waiver_that_outlasts_the_longest_a_waiver_may_last() {
+    let install = install().await;
+    let mut lasting = install.artefact_waiver("Not reachable from the service");
+    lasting["expiresAt"] = json!(in_days(91));
+
+    let (status, body) = install
+        .send(
+            Method::POST,
+            "/api/waivers",
+            Some(install.author),
+            Some(lasting),
+        )
+        .await;
+
+    assert_eq!(
+        (status, body["type"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("urn:vauban:problem:waiver-beyond-cap")
+        )
+    );
+}
+
+#[tokio::test]
 async fn refuses_a_waiver_where_the_caller_may_not_waive() {
     let install = install().await;
 

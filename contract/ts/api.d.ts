@@ -1438,6 +1438,11 @@ export interface components {
         /** @description A released artefact refused under this set, where its latest earlier verdict did not refuse it. */
         BecameNonCompliantView: {
             artefactDigest: string;
+            /**
+             * @description The refusal's permanent reference, as its denial page is reached by.
+             * @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6
+             */
+            denialReference: string;
             links: components["schemas"]["BecameNonCompliantLinks"];
             /** @example releases/app */
             repository: string;
@@ -1736,6 +1741,7 @@ export interface components {
         /** @description One entry per resource this install serves; absent where it serves none. */
         HomeAffordances: {
             advisoryFeeds?: components["schemas"]["Affordance"] | null;
+            advisorySet?: components["schemas"]["AffordanceTemplate"] | null;
             artefact?: components["schemas"]["AffordanceTemplate"] | null;
             artefacts?: components["schemas"]["Affordance"] | null;
             audit?: components["schemas"]["Affordance"] | null;
@@ -2051,6 +2057,14 @@ export interface components {
             /** @example urn:vauban:problem:session-required */
             type: string;
         };
+        /** @description The promotion request to send, filled with all it needs but the tag. */
+        PromoteAffordance: {
+            /** @example /api/promotions */
+            href: string;
+            /** @example POST */
+            method: string;
+            prefill: components["schemas"]["PromotionPrefill"];
+        };
         PromotedLinks: {
             /** @description The artefact as its target serves it. */
             manifest: components["schemas"]["Affordance"];
@@ -2066,6 +2080,14 @@ export interface components {
             source: string;
             /** @example 1.4.2 */
             tag: string;
+            /** @example releases/app */
+            target: string;
+        };
+        PromotionPrefill: {
+            /** @example sha256:0d5f… */
+            digest: string;
+            /** @example team/app */
+            source: string;
             /** @example releases/app */
             target: string;
         };
@@ -2115,6 +2137,7 @@ export interface components {
         PromotionTargetLinks: {
             /** @description What policy would decide of promoting it there. */
             preview: components["schemas"]["Affordance"];
+            promote?: components["schemas"]["PromoteAffordance"] | null;
         };
         /** @description A released repository the caller may promote the artefact into. */
         PromotionTargetView: {
@@ -4125,7 +4148,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A bearer token that names nobody */
+            /** @description A bearer token that names nobody, or no session */
             401: {
                 headers: {
                     [name: string]: unknown;

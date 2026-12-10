@@ -6,7 +6,7 @@ use vauban_identity_contract::{
 use vauban_storage::contract::Digest;
 
 use crate::application::port::AuditTrail;
-use crate::domain::Repository;
+use crate::domain::{Repository, RepositoryName, Upstream};
 
 /// Accounts for each event against the decision that let its actor write: the principal a request
 /// acted as, or the system for what `vauban maintain` did.
@@ -167,6 +167,30 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
             Action::SetPolicy,
             repository,
             code,
+            None,
+        )
+        .await;
+    }
+
+    async fn upstream_declared(&self, repository: &Repository, _: &Upstream) {
+        self.account(
+            PrincipalId::SYSTEM,
+            None,
+            Action::SetPolicy,
+            repository,
+            AuditCode::UpstreamChanged,
+            None,
+        )
+        .await;
+    }
+
+    async fn members_declared(&self, repository: &Repository, _: &[RepositoryName]) {
+        self.account(
+            PrincipalId::SYSTEM,
+            None,
+            Action::SetPolicy,
+            repository,
+            AuditCode::MembersChanged,
             None,
         )
         .await;

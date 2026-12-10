@@ -133,6 +133,39 @@ impl Repositories for PostgresRepositories {
         self.set_retirement(name, false).await
     }
 
+    async fn set_upstream(
+        &self,
+        name: &RepositoryName,
+        upstream: &Upstream,
+    ) -> Result<(), RepositoriesError> {
+        sqlx::query!(
+            "UPDATE repository SET upstream = $2 WHERE name = $1",
+            name.to_string(),
+            upstream.to_string(),
+        )
+        .execute(&self.pool)
+        .await
+        .map(|_| ())
+        .map_err(unavailable)
+    }
+
+    async fn set_members(
+        &self,
+        name: &RepositoryName,
+        members: &[RepositoryName],
+    ) -> Result<(), RepositoriesError> {
+        let members: Vec<String> = members.iter().map(ToString::to_string).collect();
+        sqlx::query!(
+            "UPDATE repository SET members = $2 WHERE name = $1",
+            name.to_string(),
+            &members,
+        )
+        .execute(&self.pool)
+        .await
+        .map(|_| ())
+        .map_err(unavailable)
+    }
+
     async fn record_upstream(
         &self,
         authority: RepositoryId,

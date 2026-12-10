@@ -43,6 +43,12 @@ export const routes: Routes = [
         data: { trail: 'Artefacts' },
       },
       {
+        path: 'artefacts/:digest',
+        title: 'Artefact',
+        loadComponent: () => import('./artefacts/artefact').then((m) => m.Artefact),
+        data: { trail: 'Artefact' },
+      },
+      {
         path: 'affected',
         title: 'Find affected',
         loadComponent: unbuilt,
@@ -59,6 +65,12 @@ export const routes: Routes = [
         title: 'Policies',
         loadComponent: () => import('./policies/policies').then((m) => m.Policies),
         data: { trail: 'Policies' },
+      },
+      {
+        path: 'advisories/:version',
+        title: 'Advisory set',
+        loadComponent: () => import('./advisory-set/advisory-set').then((m) => m.AdvisorySet),
+        data: { trail: 'Advisory set' },
       },
       {
         path: 'denials/:reference',
