@@ -8,6 +8,7 @@ export const ROUTES = [
   '/supply/artefacts',
   `/supply/artefacts/sha256:${'0'.repeat(64)}`,
   '/supply/affected',
+  '/supply/affected/CVE-2026-0000',
   '/supply/findings',
   '/supply/policies',
   '/supply/denials/dn_unknown',
