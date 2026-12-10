@@ -12,6 +12,7 @@ mod held_rejudging;
 mod hybrid_key_exchange;
 mod install_administration;
 mod lineage_reading;
+mod migration_timings;
 mod preflight;
 mod repository_reading;
 mod same_origin;
