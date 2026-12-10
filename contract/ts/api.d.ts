@@ -1438,6 +1438,11 @@ export interface components {
         /** @description A released artefact refused under this set, where its latest earlier verdict did not refuse it. */
         BecameNonCompliantView: {
             artefactDigest: string;
+            /**
+             * @description The refusal's permanent reference, as its denial page is reached by.
+             * @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6
+             */
+            denialReference: string;
             links: components["schemas"]["BecameNonCompliantLinks"];
             /** @example releases/app */
             repository: string;

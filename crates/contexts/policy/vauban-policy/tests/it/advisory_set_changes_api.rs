@@ -203,6 +203,17 @@ async fn lists_a_released_artefact_that_became_non_compliant_with_its_rule_and_d
 }
 
 #[tokio::test]
+async fn names_the_reference_of_the_denial_each_became_non_compliant_under() {
+    let denial = refusal();
+    let readers: &'static Readers = Box::leak(Box::default());
+    let (_, body) = get_with(Became(denial.clone()), denial.clone(), readers, "12").await;
+    assert_eq!(
+        body["becameNonCompliant"][0]["denialReference"],
+        serde_json::json!(denial.reference.as_str())
+    );
+}
+
+#[tokio::test]
 async fn leaves_out_what_the_caller_may_not_read() {
     let (_, body, _) = get("12").await;
     let repositories: Vec<&str> = body["becameNonCompliant"]
