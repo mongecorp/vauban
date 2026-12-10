@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM advisory_summary AS summary\n         USING unnest($1::text[], $2::text[]) AS lost (feed, id)\n         WHERE summary.feed = lost.feed AND summary.advisory_id = lost.id\n           AND summary.affected = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5f130e731b66168dc3b124dc70c2e2e81f8803d077d96fe4264974f92f63a32e"
+}

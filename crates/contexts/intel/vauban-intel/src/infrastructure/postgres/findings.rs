@@ -19,11 +19,22 @@ impl PostgresFindings {
 impl Findings for PostgresFindings {
     async fn replace(&self, digest: &str, findings: &[Finding]) -> Result<(), MatchingError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query!(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))",
+            digest
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        let before = advisories_of(&mut transaction, digest).await?;
         sqlx::query!("DELETE FROM finding WHERE artefact_digest = $1", digest)
             .execute(&mut *transaction)
             .await
             .map_err(unavailable)?;
         insert(&mut transaction, findings).await?;
+        let after = advisories_of(&mut transaction, digest).await?;
+        count_in(&mut transaction, &missing_from(&after, &before)).await?;
+        count_out(&mut transaction, &missing_from(&before, &after)).await?;
         transaction.commit().await.map_err(unavailable)
     }
 }
@@ -49,6 +60,7 @@ impl FindingsByAdvisory for PostgresFindings {
         .await
         .map_err(unavailable)?;
         insert(&mut transaction, findings).await?;
+        recount(&mut transaction, &feeds, &ids).await?;
         transaction.commit().await.map_err(unavailable)?;
         touched.extend(
             findings
@@ -86,6 +98,133 @@ async fn insert(
     Ok(())
 }
 
+/// The advisories found in the artefact, in key order.
+async fn advisories_of(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    digest: &str,
+) -> Result<Vec<(String, String)>, MatchingError> {
+    let rows = sqlx::query!(
+        r#"SELECT DISTINCT feed, advisory_id FROM finding WHERE artefact_digest = $1
+           ORDER BY feed, advisory_id"#,
+        digest,
+    )
+    .fetch_all(&mut **transaction)
+    .await
+    .map_err(unavailable)?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.feed, row.advisory_id))
+        .collect())
+}
+
+/// The advisories of `these` not in `those`, in key order.
+fn missing_from(these: &[(String, String)], those: &[(String, String)]) -> Vec<(String, String)> {
+    these
+        .iter()
+        .filter(|advisory| !those.contains(advisory))
+        .cloned()
+        .collect()
+}
+
+/// One more artefact for each of `advisories`, taken in key order.
+async fn count_in(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    advisories: &[(String, String)],
+) -> Result<(), MatchingError> {
+    let (feeds, ids): (Vec<String>, Vec<String>) = advisories.iter().cloned().unzip();
+    sqlx::query!(
+        "INSERT INTO advisory_summary (feed, advisory_id, affected)
+         SELECT feed, id, 1 FROM unnest($1::text[], $2::text[]) AS gained (feed, id)
+         ORDER BY feed, id
+         ON CONFLICT (feed, advisory_id)
+         DO UPDATE SET affected = advisory_summary.affected + 1",
+        &feeds,
+        &ids,
+    )
+    .execute(&mut **transaction)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
+/// One artefact fewer for each of `advisories`, none left once it reaches no artefact; their rows
+/// are locked in key order first.
+async fn count_out(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    advisories: &[(String, String)],
+) -> Result<(), MatchingError> {
+    if advisories.is_empty() {
+        return Ok(());
+    }
+    let (feeds, ids): (Vec<String>, Vec<String>) = advisories.iter().cloned().unzip();
+    sqlx::query!(
+        "SELECT 1 AS locked FROM advisory_summary AS summary
+         JOIN unnest($1::text[], $2::text[]) AS lost (feed, id)
+           ON summary.feed = lost.feed AND summary.advisory_id = lost.id
+         ORDER BY summary.feed, summary.advisory_id
+         FOR UPDATE OF summary",
+        &feeds,
+        &ids,
+    )
+    .fetch_all(&mut **transaction)
+    .await
+    .map_err(unavailable)?;
+    sqlx::query!(
+        "DELETE FROM advisory_summary AS summary
+         USING unnest($1::text[], $2::text[]) AS lost (feed, id)
+         WHERE summary.feed = lost.feed AND summary.advisory_id = lost.id
+           AND summary.affected = 1",
+        &feeds,
+        &ids,
+    )
+    .execute(&mut **transaction)
+    .await
+    .map_err(unavailable)?;
+    sqlx::query!(
+        "UPDATE advisory_summary AS summary SET affected = summary.affected - 1
+         FROM unnest($1::text[], $2::text[]) AS lost (feed, id)
+         WHERE summary.feed = lost.feed AND summary.advisory_id = lost.id",
+        &feeds,
+        &ids,
+    )
+    .execute(&mut **transaction)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
+/// Counts afresh the artefacts each of the advisories is found in.
+async fn recount(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    feeds: &[&str],
+    ids: &[&str],
+) -> Result<(), MatchingError> {
+    sqlx::query!(
+        "DELETE FROM advisory_summary AS summary
+         USING unnest($1::text[], $2::text[]) AS changed (feed, id)
+         WHERE summary.feed = changed.feed AND summary.advisory_id = changed.id",
+        feeds as &[&str],
+        ids as &[&str],
+    )
+    .execute(&mut **transaction)
+    .await
+    .map_err(unavailable)?;
+    sqlx::query!(
+        "INSERT INTO advisory_summary (feed, advisory_id, affected)
+         SELECT finding.feed, finding.advisory_id, count(DISTINCT finding.artefact_digest)
+         FROM finding
+         JOIN unnest($1::text[], $2::text[]) AS changed (feed, id)
+           ON finding.feed = changed.feed AND finding.advisory_id = changed.id
+         GROUP BY finding.feed, finding.advisory_id",
+        feeds as &[&str],
+        ids as &[&str],
+    )
+    .execute(&mut **transaction)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
 fn unavailable(error: sqlx::Error) -> MatchingError {
     MatchingError::Unavailable(Box::new(error))
 }
@@ -108,12 +247,10 @@ impl ArtefactFindings for PostgresFindings {
 
 impl FindingsCount for PostgresFindings {
     async fn advisories_found(&self) -> Result<u64, FindingsUnavailable> {
-        let found = sqlx::query_scalar!(
-            r#"SELECT count(*) AS "found!" FROM (SELECT DISTINCT feed, advisory_id FROM finding) AS found"#
-        )
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|error| FindingsUnavailable(Box::new(error)))?;
+        let found = sqlx::query_scalar!(r#"SELECT count(*) AS "found!" FROM advisory_summary"#)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|error| FindingsUnavailable(Box::new(error)))?;
         Ok(u64::try_from(found).unwrap_or(0))
     }
 }
