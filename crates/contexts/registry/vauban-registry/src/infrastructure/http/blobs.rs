@@ -13,7 +13,7 @@ use vauban_storage::contract::{
 use vauban_policy_contract::Enforcement;
 
 use super::error::OciError;
-use super::{Oci, Use, Who, content};
+use super::{Oci, Use, Who, content, manifests};
 use crate::application::port::{Manifests, ManifestsError, Repositories, RepositoryAccess};
 use crate::domain::{Repository, RepositoryKind};
 
@@ -214,7 +214,8 @@ pub(super) async fn fetch<
 ) -> Answer {
     let repository = oci.readable(name, who).await?;
     let digest = parse_digest(digest)?;
-    held(oci, who, &repository, &digest).await?;
+    let holder = held(oci, who, &repository, &digest).await?;
+    judged_as_a_manifest(oci, &repository, &holder, &digest).await?;
     let blob = oci.store.get(&digest).await.map_err(unavailable)?;
     let blob = blob.ok_or(OciError::BlobUnknown)?;
     Ok((
@@ -252,7 +253,7 @@ async fn held<R, M, S, T, G, E>(
     who: &Who,
     repository: &Repository,
     digest: &Digest,
-) -> Result<(), OciError>
+) -> Result<Repository, OciError>
 where
     R: Repositories,
     M: Manifests,
@@ -260,15 +261,46 @@ where
     E: Enforcement,
 {
     if repository.kind() != RepositoryKind::Virtual {
-        return holds(oci, repository, digest).await;
+        holds(oci, repository, digest).await?;
+        return Ok(repository.clone());
     }
     for member in oci.resolution_order(repository).await?.repositories() {
         if oci.may(member, Use::Read, who).await.is_ok() && holds(oci, member, digest).await.is_ok()
         {
-            return Ok(());
+            return Ok(member.clone());
         }
     }
     Err(OciError::BlobUnknown)
+}
+
+/// Asks policy about a manifest read through the blob route, as a manifest pull would be asked,
+/// for the repository requested and the one holding it.
+async fn judged_as_a_manifest<R, M, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
+    requested: &Repository,
+    holder: &Repository,
+    digest: &Digest,
+) -> Result<(), OciError>
+where
+    M: Manifests,
+    E: Enforcement,
+{
+    let is_a_manifest = oci
+        .manifests
+        .kept(holder.name(), digest)
+        .await
+        .map_err(manifests_unavailable)?
+        .is_some();
+    if !is_a_manifest {
+        return Ok(());
+    }
+    if requested.is_enforcement_enabled() {
+        manifests::judged(oci, requested, digest).await?;
+    }
+    if holder.name() != requested.name() && holder.is_enforcement_enabled() {
+        manifests::judged(oci, holder, digest).await?;
+    }
+    Ok(())
 }
 
 async fn holds<R, M: Manifests, S, T, G, E>(

@@ -216,7 +216,7 @@ where
 /// Asks policy whether a manifest read from a repository that enforces it may be served; it fails
 /// open. A HEAD is never asked: its answer carries no body, so a refusal there would reach
 /// the client without its reason.
-async fn judged<R, M, S, T, G, E: Enforcement>(
+pub(super) async fn judged<R, M, S, T, G, E: Enforcement>(
     oci: &Oci<R, M, S, T, G, E>,
     repository: &Repository,
     digest: &Digest,
