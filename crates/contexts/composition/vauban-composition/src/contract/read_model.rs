@@ -23,6 +23,15 @@ pub trait ArtefactCompositions: Send + Sync {
     ) -> impl Future<Output = Result<i64, ReadModelError>> + Send;
 }
 
+/// The `artefact_facts_version` of many artefacts at once, as verdicts are keyed on it.
+pub trait FactsVersions: Send + Sync {
+    /// One version per digest, in the order asked; 0 for an artefact nothing was recorded of.
+    fn facts_versions(
+        &self,
+        digests: &[String],
+    ) -> impl Future<Output = Result<Vec<i64>, ReadModelError>> + Send;
+}
+
 /// Composition's part in how far an install has come: whether any artefact's composition is
 /// recorded, as Get started ticks "review its composition".
 pub trait CompositionProgress: Send + Sync {

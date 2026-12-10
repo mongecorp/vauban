@@ -10,8 +10,8 @@ use crate::contract::{
     ArtefactCompositions, ArtefactOccurrence, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED,
     COMPOSITION_UNDETERMINED, Component, ComponentsExtracted, CompositionActivity,
     CompositionProgress, CompositionQuality, CompositionRecorded, CompositionSource,
-    CompositionUndetermined, Licence, Occurrence, PackageName, PackageOccurrences, ReadModelError,
-    SuppliedSbom, SuppliedSboms,
+    CompositionUndetermined, FactsVersions, Licence, Occurrence, PackageName, PackageOccurrences,
+    ReadModelError, SuppliedSbom, SuppliedSboms,
 };
 use crate::domain::{self, Composition, SuppliedClaims};
 
@@ -409,6 +409,25 @@ impl ArtefactCompositions for PostgresCompositionRecords {
         .await
         .map_err(unreadable)?;
         Ok(facts_version.unwrap_or(0))
+    }
+}
+
+impl FactsVersions for PostgresCompositionRecords {
+    async fn facts_versions(&self, digests: &[String]) -> Result<Vec<i64>, ReadModelError> {
+        let recorded: std::collections::HashMap<String, i64> = sqlx::query!(
+            "SELECT digest, facts_version FROM artefact_facts WHERE digest = ANY($1)",
+            digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?
+        .into_iter()
+        .map(|row| (row.digest, row.facts_version))
+        .collect();
+        Ok(digests
+            .iter()
+            .map(|digest| recorded.get(digest).copied().unwrap_or(0))
+            .collect())
     }
 }
 
