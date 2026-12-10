@@ -90,7 +90,7 @@ use vauban_registry::application::{
     keep_flushing, retire_undeclared_repositories,
 };
 use vauban_registry::contract::{ARTEFACT_INGESTED, ArtefactHoldings};
-use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
+use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
 use vauban_registry::infrastructure::http::{
@@ -784,11 +784,7 @@ async fn oci_registry(
 ) -> Result<Router, Box<dyn std::error::Error>> {
     let pool = settings.durable.pool().await?;
     let repositories = PostgresRepositories::new(pool.clone());
-    let names = settings
-        .repositories
-        .iter()
-        .map(|name| name.parse())
-        .collect::<Result<Vec<RepositoryDeclaration>, _>>()?;
+    let names = declarations(&settings.repositories)?;
     let audit_url = required(settings.audit_database_url, "VAUBAN_AUDIT_DATABASE_URL")?;
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
     let grants = PostgresGrants::new(pool.clone());
