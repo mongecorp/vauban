@@ -120,7 +120,7 @@ pub struct PromotionUnevaluableProblem {
         (status = 401, description = "A bearer token that names nobody", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Policy refused the artefact for its target", body = PromotionRefusedProblem, content_type = "application/problem+json"),
         (status = 404, description = "No artefact the caller may promote is known there", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The tag is held on another artefact in an immutable target, or the target is full", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The tag is held on another artefact in an immutable target, the target is full, or it is no longer declared", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Policy or access could not be asked, so nothing is promoted", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -250,6 +250,11 @@ fn failed(error: PromotionError) -> Response {
             StatusCode::CONFLICT,
             "quota-exceeded",
             "The promotion would take the target past its quota.",
+        ),
+        PromotionError::TargetRetired => problem(
+            StatusCode::CONFLICT,
+            "repository-retired",
+            "The target is no longer declared and is kept read-only.",
         ),
         error => {
             tracing::error!(%error, "an artefact could not be promoted");

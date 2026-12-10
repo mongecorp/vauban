@@ -37,6 +37,7 @@ pub struct Repository {
     members: Vec<RepositoryName>,
     rules: RepositoryRules,
     declared_by: Option<RepositoryId>,
+    is_retired: bool,
 }
 
 impl Repository {
@@ -51,6 +52,7 @@ impl Repository {
             members: Vec::new(),
             rules: RepositoryRules::default(),
             declared_by: None,
+            is_retired: false,
         }
     }
 
@@ -94,15 +96,17 @@ impl Repository {
             members,
             rules: RepositoryRules::default(),
             declared_by: None,
+            is_retired: false,
         }
     }
 
-    /// The same repository, reached below `declared`, answering to its authority and enforcing
-    /// as it does.
+    /// The same repository, reached below `declared`, answering to its authority, enforcing
+    /// and retired as it is.
     pub fn below(self, declared: &Repository) -> Self {
         Self {
             declared_by: Some(declared.authority()),
             is_enforcement_enabled: declared.is_enforcement_enabled,
+            is_retired: declared.is_retired,
             ..self
         }
     }
@@ -129,6 +133,11 @@ impl Repository {
     /// The same repository under `rules`.
     pub fn with_rules(self, rules: RepositoryRules) -> Self {
         Self { rules, ..self }
+    }
+
+    /// The same repository, retired or returned to service.
+    pub fn with_retirement(self, is_retired: bool) -> Self {
+        Self { is_retired, ..self }
     }
 
     pub fn id(&self) -> RepositoryId {
@@ -163,6 +172,11 @@ impl Repository {
 
     pub fn rules(&self) -> RepositoryRules {
         self.rules
+    }
+
+    /// No longer declared: kept as it was, read-only.
+    pub fn is_retired(&self) -> bool {
+        self.is_retired
     }
 }
 

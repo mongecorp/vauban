@@ -2186,6 +2186,8 @@ export interface components {
             /** @example oci */
             ecosystem: string;
             isEnforcementEnabled: boolean;
+            /** @description No longer declared: kept as it was, read-only, until declared again. */
+            isRetired: boolean;
             /** @example local */
             kind: string;
             links: components["schemas"]["RepositoryLinks"];
@@ -2223,6 +2225,8 @@ export interface components {
             isEnforcementDeclared: boolean;
             isEnforcementEnabled: boolean;
             isImmutable: boolean;
+            /** @description No longer declared: kept as it was, read-only, until declared again. */
+            isRetired: boolean;
             /** @example local */
             kind: string;
             links: components["schemas"]["RepositoryLinks"];
@@ -4148,7 +4152,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The tag is held on another artefact in an immutable target, or the target is full */
+            /** @description The tag is held on another artefact in an immutable target, the target is full, or it is no longer declared */
             409: {
                 headers: {
                     [name: string]: unknown;

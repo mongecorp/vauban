@@ -2026,7 +2026,7 @@
             }
           },
           "409": {
-            "description": "The tag is held on another artefact in an immutable target, or the target is full",
+            "description": "The tag is held on another artefact in an immutable target, the target is full, or it is no longer declared",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8183,6 +8183,7 @@
           "kind",
           "ecosystem",
           "isEnforcementEnabled",
+          "isRetired",
           "links"
         ],
         "properties": {
@@ -8192,6 +8193,10 @@
           },
           "isEnforcementEnabled": {
             "type": "boolean"
+          },
+          "isRetired": {
+            "type": "boolean",
+            "description": "No longer declared: kept as it was, read-only, until declared again."
           },
           "kind": {
             "type": "string",
@@ -8256,6 +8261,7 @@
           "ecosystem",
           "isEnforcementEnabled",
           "isEnforcementDeclared",
+          "isRetired",
           "isImmutable",
           "retention",
           "resolutionOrder",
@@ -8275,6 +8281,10 @@
           },
           "isImmutable": {
             "type": "boolean"
+          },
+          "isRetired": {
+            "type": "boolean",
+            "description": "No longer declared: kept as it was, read-only, until declared again."
           },
           "kind": {
             "type": "string",

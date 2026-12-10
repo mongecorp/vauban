@@ -79,6 +79,11 @@ import { DeclaredRepositories } from './declared-repositories';
                     >
                       {{ repository.name }}
                     </a>
+                    @if (repository.isRetired) {
+                      <span class="text-muted-foreground ml-2 rounded border px-1.5 text-xs">
+                        No longer declared
+                      </span>
+                    }
                   </td>
                   <td class="p-2">{{ repository.kind }}</td>
                   <td class="p-2">{{ repository.ecosystem }}</td>

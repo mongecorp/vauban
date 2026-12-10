@@ -87,7 +87,7 @@ use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
 use vauban_registry::application::{
     PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
-    keep_flushing,
+    keep_flushing, retire_undeclared_repositories,
 };
 use vauban_registry::contract::{ARTEFACT_INGESTED, ArtefactHoldings};
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
@@ -795,6 +795,7 @@ async fn oci_registry(
         )
     };
     declare_repositories(&repositories, &trail(), &names).await?;
+    retire_undeclared_repositories(&repositories, &trail(), &names).await?;
     let principals = PostgresPrincipals::new(pool.clone());
     for declared in &names {
         declare_grants(&repositories, &principals, &grants, declared).await?;

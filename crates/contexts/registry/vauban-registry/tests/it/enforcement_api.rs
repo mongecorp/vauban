@@ -125,6 +125,14 @@ impl Repositories for Kept {
             .push(name.to_string());
         Ok(())
     }
+
+    async fn retire(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("nothing is retired here")
+    }
+
+    async fn unretire(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("nothing is retired here")
+    }
 }
 
 /// The caller may read the repositories given.
@@ -211,6 +219,10 @@ impl AuditTrail for Trail {
 
     async fn enforcement_declared(&self, _: &Repository, _: bool) {
         unreachable!("the screen declares nothing")
+    }
+
+    async fn retirement_declared(&self, _: &Repository, _: bool) {
+        unreachable!("switching enforcement retires nothing")
     }
 }
 

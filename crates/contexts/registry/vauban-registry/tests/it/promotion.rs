@@ -216,6 +216,22 @@ async fn refuses_a_tag_an_immutable_target_holds_on_another_artefact() {
 }
 
 #[tokio::test]
+async fn refuses_to_promote_into_a_retired_repository_saying_so() {
+    let (registry, target) = source_and_target("").await;
+    let registry = registry.promoting(AskedGate::deciding(PromotionDecision::Promote));
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+    registry.retire_repository(&target).await;
+
+    let response = registry.promote(&target, &digest, "1.0", None).await;
+
+    assert_eq!(response.status, StatusCode::CONFLICT);
+    assert_eq!(
+        response.json()["type"],
+        "urn:vauban:problem:repository-retired"
+    );
+}
+
+#[tokio::test]
 async fn an_artefact_the_source_does_not_hold_is_not_found() {
     let (registry, target) = source_and_target("").await;
     let registry = registry.promoting(AskedGate::deciding(PromotionDecision::Promote));

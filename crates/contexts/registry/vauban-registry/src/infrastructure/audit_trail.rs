@@ -155,4 +155,20 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
         )
         .await;
     }
+
+    async fn retirement_declared(&self, repository: &Repository, is_retired: bool) {
+        let code = match is_retired {
+            true => AuditCode::RepositoryRetired,
+            false => AuditCode::RepositoryUnretired,
+        };
+        self.account(
+            PrincipalId::SYSTEM,
+            None,
+            Action::SetPolicy,
+            repository,
+            code,
+            None,
+        )
+        .await;
+    }
 }

@@ -184,6 +184,14 @@ impl Repositories for Declared {
     async fn disable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
         unreachable!("reading an artefact enforces nothing")
     }
+
+    async fn retire(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("nothing is retired here")
+    }
+
+    async fn unretire(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("nothing is retired here")
+    }
 }
 
 fn declared(n: u128, name: &str, kind: RepositoryKind, members: &[&str]) -> Repository {

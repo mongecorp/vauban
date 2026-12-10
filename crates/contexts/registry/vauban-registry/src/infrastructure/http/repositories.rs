@@ -88,6 +88,8 @@ pub struct RepositorySummaryView {
     #[schema(example = "oci")]
     ecosystem: &'static str,
     is_enforcement_enabled: bool,
+    /// No longer declared: kept as it was, read-only, until declared again.
+    is_retired: bool,
     links: RepositoryLinks,
 }
 
@@ -126,6 +128,8 @@ pub struct RepositoryView {
     /// Whether the repository's configuration says if it enforces policy, which the screen then
     /// cannot switch.
     is_enforcement_declared: bool,
+    /// No longer declared: kept as it was, read-only, until declared again.
+    is_retired: bool,
     is_immutable: bool,
     retention: RepositoryRetentionView,
     /// Absent without a quota.
@@ -298,6 +302,7 @@ impl From<Repository> for RepositorySummaryView {
             kind: kind_text(repository.kind()),
             ecosystem: ecosystem_text(repository.ecosystem()),
             is_enforcement_enabled: repository.is_enforcement_enabled(),
+            is_retired: repository.is_retired(),
         }
     }
 }
@@ -314,6 +319,7 @@ impl From<RepositorySettings> for RepositoryView {
             ecosystem: ecosystem_text(repository.ecosystem()),
             is_enforcement_enabled: repository.is_enforcement_enabled(),
             is_enforcement_declared: rules.enforcement.is_some(),
+            is_retired: repository.is_retired(),
             is_immutable: rules.is_immutable,
             retention: RepositoryRetentionView {
                 keep_days: rules.keep_days,

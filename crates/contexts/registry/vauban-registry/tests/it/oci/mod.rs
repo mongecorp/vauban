@@ -181,6 +181,10 @@ pub enum Accounted {
         repository: String,
         is_enforced: bool,
     },
+    RetirementDeclared {
+        repository: String,
+        is_retired: bool,
+    },
 }
 
 impl RecordingTrail {
@@ -272,6 +276,13 @@ impl AuditTrail for RecordingTrail {
         self.keep(Accounted::EnforcementDeclared {
             repository: repository.name().to_string(),
             is_enforced,
+        });
+    }
+
+    async fn retirement_declared(&self, repository: &Repository, is_retired: bool) {
+        self.keep(Accounted::RetirementDeclared {
+            repository: repository.name().to_string(),
+            is_retired,
         });
     }
 }
@@ -1091,6 +1102,19 @@ impl Registry {
     pub async fn manifest_below(&self, path: &str, reference: &str) -> Response {
         let uri = format!("/v2/{}/{path}/manifests/{reference}", self.name);
         self.send(Method::GET, &uri, &[], Vec::new()).await
+    }
+
+    /// Retires this registry's repository, as a start whose declaration no longer names it.
+    pub async fn retire(&self) {
+        self.retire_repository(&self.name).await;
+    }
+
+    /// Retires the repository named, as a start whose declaration no longer names it.
+    pub async fn retire_repository(&self, name: &str) {
+        PostgresRepositories::new(self.pool.clone())
+            .retire(&name.parse().expect("a repository name"))
+            .await
+            .expect("the repository is retired");
     }
 
     /// Applies every repository's retention rules, accounting to this registry's trail.

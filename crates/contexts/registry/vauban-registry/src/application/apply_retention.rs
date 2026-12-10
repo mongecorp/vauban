@@ -11,19 +11,20 @@ pub enum RetentionError {
     Manifests(#[from] ManifestsError),
 }
 
-/// Deletes from every repository the manifests its retention rules no longer keep, accounting for
-/// each one; answers what it deleted.
+/// Deletes from every repository in service the manifests its retention rules no longer keep,
+/// accounting for each one; answers what it deleted. A retired repository is kept as it is.
 pub async fn apply_retention(
     repositories: &impl Repositories,
     manifests: &impl Manifests,
     trail: &impl AuditTrail,
 ) -> Result<Vec<(RepositoryName, Digest)>, RetentionError> {
     let mut deleted = Vec::new();
-    for repository in repositories.retained().await? {
+    let retained = repositories.retained().await?;
+    for repository in retained.iter().filter(|kept| !kept.is_retired()) {
         let held = manifests.held(repository.name()).await?;
         for digest in expired(repository.rules(), held) {
             if manifests.delete(repository.name(), &digest).await? {
-                trail.manifest_expired(&repository, &digest).await;
+                trail.manifest_expired(repository, &digest).await;
                 deleted.push((repository.name().clone(), digest));
             }
         }

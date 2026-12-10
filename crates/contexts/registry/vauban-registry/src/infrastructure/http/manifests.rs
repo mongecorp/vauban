@@ -10,7 +10,7 @@ use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, BlobUploads, Dig
 use vauban_policy_contract::{Enforcement, PullDecision};
 
 use super::error::OciError;
-use super::{Oci, Use, Who, remote};
+use super::{Oci, Use, Who, in_service, remote};
 use crate::application::port::{
     AuditTrail, Manifests, ManifestsError, Repositories, RepositoryAccess,
 };
@@ -152,6 +152,7 @@ where
 {
     let repository = oci.declared(name).await?;
     oci.may(&repository, Use::Write, who).await?;
+    in_service(&repository)?;
     let digest: Digest = reference.parse().map_err(|_| OciError::Unsupported)?;
     let deleted = oci
         .manifests

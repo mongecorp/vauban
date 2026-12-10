@@ -142,3 +142,52 @@ async fn a_repository_enforces_policy_once_enforcement_is_enabled() {
     let found = repositories.find(repository.name()).await.unwrap();
     assert!(found.expect("kept").is_enforcement_enabled());
 }
+
+#[tokio::test]
+async fn a_retired_repository_is_kept_as_it_was_and_found_retired() {
+    let repositories = PostgresRepositories::new(pool().await);
+    let repository = Repository::local(unique_name(), Ecosystem::Oci);
+    repositories.create(&repository).await.unwrap();
+
+    repositories.retire(repository.name()).await.unwrap();
+
+    let found = repositories.find(repository.name()).await.unwrap();
+    assert_eq!(found, Some(repository.with_retirement(true)));
+}
+
+#[tokio::test]
+async fn a_repository_reached_below_a_retired_one_is_retired_with_it() {
+    let repositories = PostgresRepositories::new(pool().await);
+    let declaring = Repository::local(unique_name(), Ecosystem::Oci);
+    let below = Repository::local(
+        format!("{}/library/alpine", declaring.name())
+            .parse()
+            .unwrap(),
+        Ecosystem::Oci,
+    )
+    .below(&declaring);
+    repositories.create(&declaring).await.unwrap();
+    repositories.create(&below).await.unwrap();
+
+    repositories.retire(declaring.name()).await.unwrap();
+
+    let found = repositories
+        .find(below.name())
+        .await
+        .unwrap()
+        .expect("kept");
+    assert!(found.is_retired());
+}
+
+#[tokio::test]
+async fn a_retired_repository_declared_again_is_back_in_service() {
+    let repositories = PostgresRepositories::new(pool().await);
+    let repository = Repository::local(unique_name(), Ecosystem::Oci);
+    repositories.create(&repository).await.unwrap();
+    repositories.retire(repository.name()).await.unwrap();
+
+    repositories.unretire(repository.name()).await.unwrap();
+
+    let found = repositories.find(repository.name()).await.unwrap();
+    assert_eq!(found, Some(repository));
+}

@@ -311,3 +311,24 @@ async fn enforcement_declared_in_configuration_is_audited_against_the_system() {
         )]
     );
 }
+
+#[tokio::test]
+async fn retiring_a_repository_no_longer_declared_is_audited_against_the_system() {
+    let pool = audit_writer().await;
+    let repository = released();
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(grants().await),
+        PostgresAudit::new(pool.clone()),
+    );
+    trail.retirement_declared(&repository, true).await;
+    assert_eq!(
+        recorded_for(&pool, &repository).await,
+        [(
+            uuid::Uuid::max(),
+            "set_policy".to_owned(),
+            "repository_retired".to_owned(),
+            None,
+            "permitted".to_owned(),
+        )]
+    );
+}
