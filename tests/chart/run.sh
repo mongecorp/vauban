@@ -238,11 +238,22 @@ else
   echo "FAIL the first-install example did not render: $example_rendered"; failures=$((failures + 1))
 fi
 
-# With the registry on and nothing declared yet, serve starts: an empty list is no list at all.
-expect "serve is given no repository list when none is declared" \
-  "$(env "$serve" VAUBAN_REPOSITORIES) | .name" "" --set-json 'registry.repositories=[]'
-expect "serve is given the declared repositories, comma-separated" \
-  "$(env "$serve" VAUBAN_REPOSITORIES) | .value" "releases;immutable;read=ci;write=ci,dockerhub=registry-1.docker.io;anonymous-read"
+# The declaration is applied once per release, by a Job after the rollout, never by serve's pods.
+declare_job='select(.kind == "Job" and .metadata.name == "vauban-declare")'
+declare="$declare_job | .spec.template.spec"
+expect "serve never carries the repository list" "$(env "$serve" VAUBAN_REPOSITORIES) | .name" ""
+expect "a Job applies the declaration after every install and upgrade" \
+  "$declare_job | .metadata.annotations[\"helm.sh/hook\"]" post-install,post-upgrade
+expect "a failed declaration Job is kept, so its log can be read" \
+  "$declare_job | .metadata.annotations[\"helm.sh/hook-delete-policy\"]" before-hook-creation,hook-succeeded
+expect "the Job applies the declaration and nothing else" "$declare | .containers[0].args[1]" --apply-declaration
+expect "the Job is given the declared repositories, comma-separated" \
+  "$(env "$declare" VAUBAN_REPOSITORIES) | .value" "releases;immutable;read=ci;write=ci,dockerhub=registry-1.docker.io;anonymous-read"
+expect "the Job declares as the application role" "$(env "$declare" DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-app
+expect "the Job audits as the audit writer" \
+  "$(env "$declare" VAUBAN_AUDIT_DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-audit
+expect "no Job runs while nothing is declared" "$declare_job | .metadata.name" "" --set-json 'registry.repositories=[]'
+expect "no Job runs while the registry is off" "$declare_job | .metadata.name" "" --set registry.enabled=false
 
 # Settings the binary reads, which the chart passes only when the operator sets them.
 expect "serve signs in to upstreams with the Docker config.json from a Secret" \

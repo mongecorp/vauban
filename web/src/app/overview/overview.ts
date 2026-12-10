@@ -28,6 +28,11 @@ import { PlatformToday } from './platform-today';
             <li [class.font-semibold]="signal.isBreaching">
               <span aria-hidden="true">{{ signal.isBreaching ? '⚠' : '✓' }}</span>
               {{ signal.sentence }}
+              @if (signal.resolution; as resolution) {
+                <a class="font-normal underline" [routerLink]="resolution.route">{{
+                  resolution.label
+                }}</a>
+              }
             </li>
           }
         </ul>
@@ -53,6 +58,18 @@ import { PlatformToday } from './platform-today';
                 >{{ changes.compositionUndetermined }} ingested with composition undetermined</span
               >
               <a class="underline" routerLink="/supply/artefacts">Why?</a>
+            </li>
+            <li class="flex flex-wrap items-baseline justify-between gap-2 p-3">
+              <span>{{ changes.becameNonCompliant }} released artefacts became non-compliant</span>
+              @if (today.becameNonCompliantAt(); as at) {
+                <a class="underline" [routerLink]="at">See which</a>
+              }
+            </li>
+            <li class="flex flex-wrap items-baseline justify-between gap-2 p-3">
+              <span>{{ changes.promotionsRefused }} promotions refused</span>
+              <a class="underline" routerLink="/supply/audit" [queryParams]="{ action: 'promote' }"
+                >See promotions</a
+              >
             </li>
             <li class="flex flex-wrap items-baseline justify-between gap-2 p-3">
               <span>{{ changes.waiversExpiring }} waivers expiring soon</span>

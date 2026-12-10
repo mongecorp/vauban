@@ -48,6 +48,11 @@ pub struct PlatformChanges {
     pub ingested: u64,
     pub composition_undetermined: u64,
     pub waivers_expiring: u64,
+    /// Released artefacts an advisory set made non-compliant.
+    pub became_non_compliant: u64,
+    /// The newest advisory set that made one non-compliant.
+    pub became_non_compliant_under: Option<i64>,
+    pub promotions_refused: u64,
 }
 
 /// What the overview reads from the contexts.
@@ -103,6 +108,14 @@ pub struct OverviewChanges {
     pub ingested: u64,
     pub composition_undetermined: u64,
     pub waivers_expiring: u64,
+    /// Released artefacts an advisory set made non-compliant.
+    pub became_non_compliant: u64,
+    /// The newest advisory set that made one non-compliant, whose changes list them; absent when
+    /// none did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 42)]
+    pub became_non_compliant_under: Option<i64>,
+    pub promotions_refused: u64,
 }
 
 /// How the platform is working today: the health strip, and what changed to an install
@@ -198,6 +211,9 @@ impl From<PlatformChanges> for OverviewChanges {
             ingested: changes.ingested,
             composition_undetermined: changes.composition_undetermined,
             waivers_expiring: changes.waivers_expiring,
+            became_non_compliant: changes.became_non_compliant,
+            became_non_compliant_under: changes.became_non_compliant_under,
+            promotions_refused: changes.promotions_refused,
         }
     }
 }
@@ -273,6 +289,9 @@ mod tests {
                 ingested: 847,
                 composition_undetermined: 31,
                 waivers_expiring: 2,
+                became_non_compliant: 4,
+                became_non_compliant_under: Some(42),
+                promotions_refused: 3,
             })
         }
     }
@@ -322,6 +341,9 @@ mod tests {
                     "ingested": 847,
                     "compositionUndetermined": 31,
                     "waiversExpiring": 2,
+                    "becameNonCompliant": 4,
+                    "becameNonCompliantUnder": 42,
+                    "promotionsRefused": 3,
                 },
             })
         );

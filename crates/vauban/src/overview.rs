@@ -9,21 +9,34 @@ use vauban_api::{
 };
 use vauban_composition::contract::CompositionActivity;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
+use vauban_identity::infrastructure::audit::PostgresAuditRecords;
+use vauban_identity_contract::{AuditCode, AuditTally};
 use vauban_intel::contract::CurrentAdvisorySet;
 use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
-use vauban_policy::contract::{ExpiringWaivers, UnevaluatedPullActivity};
-use vauban_policy::infrastructure::postgres::{PostgresUnevaluatedPulls, PostgresWaivers};
+use vauban_policy::contract::{ExpiringWaivers, NonComplianceActivity, UnevaluatedPullActivity};
+use vauban_policy::infrastructure::postgres::{
+    PostgresReevaluations, PostgresUnevaluatedPulls, PostgresWaivers,
+};
 use vauban_registry::contract::IngestActivity;
 use vauban_registry::infrastructure::postgres::PostgresArtefactHoldings;
 
 pub struct InstallOverview {
     pool: PgPool,
+    audit: PostgresAuditRecords,
     subscribers: Vec<(&'static str, Vec<String>)>,
 }
 
 impl InstallOverview {
-    pub fn new(pool: PgPool, subscribers: Vec<(&'static str, Vec<String>)>) -> Self {
-        Self { pool, subscribers }
+    pub fn new(
+        pool: PgPool,
+        audit: PostgresAuditRecords,
+        subscribers: Vec<(&'static str, Vec<String>)>,
+    ) -> Self {
+        Self {
+            pool,
+            audit,
+            subscribers,
+        }
     }
 
     async fn outbox_age(&self) -> Result<Duration, OverviewStateUnavailable> {
@@ -61,6 +74,10 @@ impl OverviewState for InstallOverview {
     ) -> Result<PlatformChanges, OverviewStateUnavailable> {
         let now = OffsetDateTime::now_utc();
         let since = now - window;
+        let became = PostgresReevaluations::new(self.pool.clone())
+            .became_non_compliant_since(since)
+            .await
+            .map_err(unavailable)?;
         Ok(PlatformChanges {
             ingested: PostgresArtefactHoldings::new(self.pool.clone())
                 .artefacts_ingested_since(since)
@@ -72,6 +89,13 @@ impl OverviewState for InstallOverview {
                 .map_err(unavailable)?,
             waivers_expiring: PostgresWaivers::new(self.pool.clone())
                 .waivers_expiring(now)
+                .await
+                .map_err(unavailable)?,
+            became_non_compliant: became.artefacts,
+            became_non_compliant_under: became.latest_advisory_set,
+            promotions_refused: self
+                .audit
+                .count(AuditCode::PromotionRefused, since)
                 .await
                 .map_err(unavailable)?,
         })

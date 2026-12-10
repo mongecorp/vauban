@@ -9,10 +9,17 @@ type OverviewView = components['schemas']['OverviewView'];
 type OverviewSignal = components['schemas']['OverviewSignal'];
 type OverviewCount = components['schemas']['OverviewCount'];
 
-/** A health signal as a sentence, and whether it is past its threshold. */
+/** A screen that resolves what a row says, and the words that lead to it. */
+export interface Resolution {
+  readonly route: string;
+  readonly label: string;
+}
+
+/** A health signal as a sentence, whether it is past its threshold, and where it is resolved. */
 export interface HealthSignal {
   readonly sentence: string;
   readonly isBreaching: boolean;
+  readonly resolution?: Resolution;
 }
 
 const MINUTE = 60;
@@ -33,14 +40,21 @@ export function spoken(seconds: number): string {
   return `${Math.floor(seconds / (24 * HOUR))} d`;
 }
 
-function sentence(signal: OverviewSignal, name: string, measured: (age: string) => string) {
+function sentence(
+  signal: OverviewSignal,
+  name: string,
+  measured: (age: string) => string,
+  check?: string,
+) {
   if (signal.ageSeconds === null || signal.ageSeconds === undefined) {
     return `No advisory ${name.toLowerCase()} has synced yet`;
   }
   const said = `${name} ${measured(spoken(signal.ageSeconds))}`;
-  return signal.isBreaching
-    ? `${said}, past its ${spoken(signal.thresholdSeconds)} threshold`
-    : said;
+  if (!signal.isBreaching) {
+    return said;
+  }
+  const breaching = `${said}, past its ${spoken(signal.thresholdSeconds)} threshold`;
+  return check ? `${breaching}: ${check}` : breaching;
 }
 
 function unevaluated(pulls: OverviewCount): string {
@@ -63,6 +77,12 @@ export class PlatformToday {
 
   readonly changes = computed(() => this.read()?.sinceYesterday);
 
+  /** The advisory set whose changes list the released artefacts it made non-compliant. */
+  readonly becameNonCompliantAt = computed(() => {
+    const under = this.changes()?.becameNonCompliantUnder;
+    return under === null || under === undefined ? undefined : `/supply/advisories/${under}`;
+  });
+
   readonly isFreshInstall = computed(() => !!this.frame.view()?.gettingStarted);
 
   readonly signals = computed<readonly HealthSignal[]>(() => {
@@ -74,9 +94,15 @@ export class PlatformToday {
       {
         sentence: sentence(health.feed, 'Feed', (age) => `${age} old`),
         isBreaching: health.feed.isBreaching,
+        resolution: { route: '/supply/settings/feeds', label: 'Check the feeds' },
       },
       {
-        sentence: sentence(health.outbox, 'Outbox', (age) => `${age} behind`),
+        sentence: sentence(
+          health.outbox,
+          'Outbox',
+          (age) => `${age} behind`,
+          'check that work is running and keeping up',
+        ),
         isBreaching: health.outbox.isBreaching,
       },
       {
