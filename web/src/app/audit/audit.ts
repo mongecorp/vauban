@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { Refusal } from '@shared/refusal';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
@@ -58,10 +59,11 @@ import { AuditTable } from './components/audit-table';
 })
 export class Audit implements OnInit {
   protected readonly record = inject(AuditRecords);
+  private readonly route = inject(ActivatedRoute);
 
   protected readonly placeholders = [1, 2, 3, 4, 5];
 
   ngOnInit(): Promise<void> {
-    return this.record.load();
+    return this.record.load(this.route.snapshot.queryParamMap);
   }
 }
