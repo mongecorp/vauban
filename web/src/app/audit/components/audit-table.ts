@@ -14,16 +14,16 @@ type AuditRecordView = components['schemas']['AuditRecordView'];
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <table class="w-full table-fixed text-left text-sm">
-      <caption class="sr-only">
+      <caption class="sr-only" i18n>
         The audit record, newest first
       </caption>
       <thead class="text-muted-foreground border-b text-xs uppercase">
         <tr>
-          <th scope="col" class="w-44 p-2 font-semibold">When</th>
-          <th scope="col" class="p-2 font-semibold">Who</th>
-          <th scope="col" class="p-2 font-semibold">What</th>
-          <th scope="col" class="p-2 font-semibold">On</th>
-          <th scope="col" class="w-32 p-2 font-semibold">Outcome</th>
+          <th scope="col" class="w-44 p-2 font-semibold" i18n>When</th>
+          <th scope="col" class="p-2 font-semibold" i18n>Who</th>
+          <th scope="col" class="p-2 font-semibold" i18n>What</th>
+          <th scope="col" class="p-2 font-semibold" i18n>On</th>
+          <th scope="col" class="w-32 p-2 font-semibold" i18n>Outcome</th>
         </tr>
       </thead>
       <tbody class="divide-y">
@@ -33,15 +33,15 @@ type AuditRecordView = components['schemas']['AuditRecordView'];
             <td class="p-2 break-words">
               <div>{{ named(record.actor) }}</div>
               @if (record.token; as token) {
-                <div class="text-muted-foreground">through token {{ named(token) }}</div>
+                <div class="text-muted-foreground" i18n>through token {{ named(token) }}</div>
               }
               @if (record.authority.id !== record.actor.id) {
-                <div class="text-muted-foreground">
+                <div class="text-muted-foreground" i18n>
                   on the authority of {{ named(record.authority) }}
                 </div>
               }
               @if (record.delegation.length > 0) {
-                <div class="text-muted-foreground">
+                <div class="text-muted-foreground" i18n>
                   delegated through {{ delegation(record.delegation) }}
                 </div>
               }
@@ -58,10 +58,10 @@ type AuditRecordView = components['schemas']['AuditRecordView'];
                 <div class="font-mono text-xs break-all">{{ artefact }}</div>
               }
               @if (record.principal; as principal) {
-                <div>principal {{ named(principal) }}</div>
+                <div i18n>principal {{ named(principal) }}</div>
               }
               @if (record.waiver; as waiver) {
-                <div class="font-mono text-xs break-all">waiver {{ waiver }}</div>
+                <div class="font-mono text-xs break-all" i18n>waiver {{ waiver }}</div>
               }
             </td>
             <td class="p-2">
@@ -86,7 +86,8 @@ export class AuditTable {
   public readonly records = input.required<AuditRecordView[]>();
 
   protected moment(recordedAt: string): string {
-    return `${recordedAt.slice(0, 19).replace('T', ' ')} UTC`;
+    const moment = recordedAt.slice(0, 19).replace('T', ' ');
+    return $localize`${moment}:moment: UTC`;
   }
 
   protected named(reference: AuditRecordReference): string {

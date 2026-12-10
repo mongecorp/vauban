@@ -20,38 +20,38 @@ type Problem = components['schemas']['Problem'];
   template: `
     <section class="flex max-w-3xl flex-col gap-8 p-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold">Principals</h1>
-        <p class="text-muted-foreground">Who joins the install, and how everyone signs in.</p>
+        <h1 class="text-2xl font-semibold" i18n>Principals</h1>
+        <p class="text-muted-foreground" i18n>Who joins the install, and how everyone signs in.</p>
       </header>
       @if (!install.isOffered()) {
-        <p class="text-muted-foreground">This install offers no principals to administer.</p>
+        <p class="text-muted-foreground" i18n>This install offers no principals to administer.</p>
       }
       @if (install.refusal(); as refusal) {
         <vb-refusal [problem]="refusal" />
       }
       @if (install.invitations(); as invitations) {
         <section aria-labelledby="invitations" class="flex flex-col gap-3">
-          <h2 id="invitations" class="text-muted-foreground text-xs font-semibold uppercase">
+          <h2 id="invitations" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             Invitations
           </h2>
           <form class="flex flex-wrap items-end gap-3" (submit)="invite($event)">
             <div class="flex flex-col gap-1">
-              <label hlmLabel for="invitee">Name of the person to invite</label>
+              <label hlmLabel for="invitee" i18n>Name of the person to invite</label>
               <input hlmInput id="invitee" type="text" autocomplete="off" #invitee />
             </div>
-            <button hlmBtn type="submit">Invite</button>
+            <button hlmBtn type="submit" i18n>Invite</button>
           </form>
           @if (inviteRefusal(); as refusal) {
             <vb-refusal [problem]="refusal" />
           }
           @if (install.issued(); as issued) {
             <div class="flex flex-col gap-2 rounded-md border p-4">
-              <p class="font-medium">The link for {{ issued.name }} — shown once, here, now</p>
+              <p class="font-medium" i18n>The link for {{ issued.name }} — shown once, here, now</p>
               <vb-snippet
                 [text]="issued.link ?? issued.secret"
                 [names]="'the invitation link for ' + issued.name"
               />
-              <p class="text-muted-foreground text-sm">Leaving this page loses it.</p>
+              <p class="text-muted-foreground text-sm" i18n>Leaving this page loses it.</p>
             </div>
           }
           <ul class="divide-y rounded-md border">
@@ -65,19 +65,20 @@ type Problem = components['schemas']['Problem'];
                   type="button"
                   [attr.aria-label]="'Withdraw the invitation for ' + invitation.name"
                   (click)="settle(inviteRefusal, install.withdraw(invitation))"
+                  i18n
                 >
                   Withdraw
                 </button>
               </li>
             } @empty {
-              <li class="text-muted-foreground p-3 text-sm">No invitation is pending.</li>
+              <li class="text-muted-foreground p-3 text-sm" i18n>No invitation is pending.</li>
             }
           </ul>
         </section>
       }
       @if (install.signUp(); as signUp) {
         <section aria-labelledby="sign-up" class="flex flex-col gap-3">
-          <h2 id="sign-up" class="text-muted-foreground text-xs font-semibold uppercase">
+          <h2 id="sign-up" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             Sign-up
           </h2>
           <div class="flex flex-wrap items-center gap-3">
@@ -106,6 +107,7 @@ type Problem = components['schemas']['Problem'];
                     type="button"
                     [attr.aria-label]="'Approve ' + request.name"
                     (click)="settle(signUpRefusal, install.approve(request))"
+                    i18n
                   >
                     Approve
                   </button>
@@ -116,13 +118,14 @@ type Problem = components['schemas']['Problem'];
                     type="button"
                     [attr.aria-label]="'Decline ' + request.name"
                     (click)="settle(signUpRefusal, install.decline(request))"
+                    i18n
                   >
                     Decline
                   </button>
                 </span>
               </li>
             } @empty {
-              <li class="text-muted-foreground p-3 text-sm">No request is waiting.</li>
+              <li class="text-muted-foreground p-3 text-sm" i18n>No request is waiting.</li>
             }
           </ul>
         </section>
@@ -132,6 +135,7 @@ type Problem = components['schemas']['Problem'];
           <h2
             id="second-factor-policy"
             class="text-muted-foreground text-xs font-semibold uppercase"
+            i18n
           >
             Second factors
           </h2>
@@ -154,11 +158,11 @@ type Problem = components['schemas']['Problem'];
       }
       @if (install.principals(); as principals) {
         <section aria-labelledby="everyone" class="flex flex-col gap-3">
-          <h2 id="everyone" class="text-muted-foreground text-xs font-semibold uppercase">
+          <h2 id="everyone" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             Everyone
           </h2>
           @if (install.reset(); as reset) {
-            <p role="status" class="text-sm">The second factors of {{ reset }} are reset.</p>
+            <p role="status" class="text-sm" i18n>The second factors of {{ reset }} are reset.</p>
           }
           @if (principalRefusal(); as refusal) {
             <vb-refusal [problem]="refusal" />
@@ -180,6 +184,7 @@ type Problem = components['schemas']['Problem'];
                     type="button"
                     [attr.aria-label]="'Reset second factors of ' + principal.name"
                     (click)="settle(principalRefusal, install.resetFactors(principal))"
+                    i18n
                   >
                     Reset second factors
                   </button>
@@ -188,7 +193,7 @@ type Problem = components['schemas']['Problem'];
             }
           </ul>
           @if (install.nextPrincipals()) {
-            <button hlmBtn variant="ghost" type="button" (click)="install.morePrincipals()">
+            <button hlmBtn variant="ghost" type="button" (click)="install.morePrincipals()" i18n>
               More principals
             </button>
           }

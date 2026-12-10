@@ -19,7 +19,7 @@ type SignUpRequestsView = components['schemas']['SignUpRequestsView'];
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
-  detail: 'This is unavailable for now. Try again in a moment.',
+  detail: $localize`This is unavailable for now. Try again in a moment.`,
   status: 503,
 };
 
@@ -87,7 +87,7 @@ export class InstallPrincipals {
     const isOpen = !signUp.isOpen;
     return this.changeThenRead(
       signUp.switch,
-      isOpen ? 'To open sign-up.' : 'To close sign-up.',
+      isOpen ? $localize`To open sign-up.` : $localize`To close sign-up.`,
       () => this.read(this.home.affordances().signUpRequests, this.signUp),
       { isOpen },
     );
@@ -108,7 +108,9 @@ export class InstallPrincipals {
   changePolicy(policy: SecondFactorPolicyView, isRequired: boolean): Promise<Problem | undefined> {
     return this.changeThenRead(
       policy.change,
-      isRequired ? 'To require a second factor of everyone.' : 'To leave second factors to each.',
+      isRequired
+        ? $localize`To require a second factor of everyone.`
+        : $localize`To leave second factors to each.`,
       () => this.read(this.home.affordances().secondFactorPolicy, this.policy),
       { isRequired },
     );

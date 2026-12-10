@@ -15,8 +15,8 @@ import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
   template: `
     <div class="flex flex-col gap-6">
       <div class="flex flex-col items-center gap-1 text-center">
-        <h1 class="text-2xl font-bold">Join Vauban</h1>
-        <p class="text-muted-foreground text-sm text-balance">
+        <h1 class="text-2xl font-bold" i18n>Join Vauban</h1>
+        <p class="text-muted-foreground text-sm text-balance" i18n>
           Choose the password you will sign in with.
         </p>
       </div>
@@ -24,7 +24,7 @@ import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
         <form [formRoot]="joinForm">
           <hlm-field-group>
             <hlm-field>
-              <label hlmFieldLabel for="join-password">Choose a password (required)</label>
+              <label hlmFieldLabel for="join-password" i18n>Choose a password (required)</label>
               <input
                 hlmInput
                 type="password"
@@ -32,7 +32,7 @@ import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
                 autocomplete="new-password"
                 [formField]="joinForm.password"
               />
-              <hlm-field-description>
+              <hlm-field-description i18n>
                 At least 15 characters; a few words you will remember work well.
               </hlm-field-description>
             </hlm-field>
@@ -44,11 +44,11 @@ import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
                 }
               </div>
             }
-            <button hlmBtn type="submit" [disabled]="joinForm().submitting()">Join</button>
+            <button hlmBtn type="submit" [disabled]="joinForm().submitting()" i18n>Join</button>
           </hlm-field-group>
         </form>
       } @else {
-        <p role="alert" class="text-sm">This link holds no invitation.</p>
+        <p role="alert" class="text-sm" i18n>This link holds no invitation.</p>
       }
     </div>
   `,
@@ -64,7 +64,7 @@ export class JoinForm {
   public readonly joinForm = form(
     signal({ password: '' }),
     (schemaPath) => {
-      required(schemaPath.password, { message: 'A password is required.' });
+      required(schemaPath.password, { message: $localize`A password is required.` });
     },
     {
       submission: {

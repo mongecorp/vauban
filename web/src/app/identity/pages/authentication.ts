@@ -19,7 +19,7 @@ import { LoginForm } from '../components/login-form';
             >
               <ng-icon name="lucideShield" class="text-base" />
             </div>
-            Vauban
+            <span i18n="the product's name, not translated">Vauban</span>
           </a>
         </div>
         <div class="flex flex-1 items-center justify-center">
@@ -32,6 +32,7 @@ import { LoginForm } from '../components/login-form';
         <img
           [src]="backdrop"
           alt="Image"
+          i18n-alt
           class="absolute inset-0 h-full w-full object-cover brightness-80 dark:brightness-[0.3] dark:grayscale"
         />
       </div>

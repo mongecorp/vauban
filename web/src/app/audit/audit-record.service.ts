@@ -28,7 +28,7 @@ export const NO_FILTERS: AuditFilters = {
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
-  detail: 'The audit record is unavailable for now. Try again in a moment.',
+  detail: $localize`The audit record is unavailable for now. Try again in a moment.`,
   status: 503,
 };
 
@@ -58,7 +58,7 @@ export class AuditRecords {
       filters.to && `before ${filters.to}`,
     ].filter(Boolean);
     return said.length === 0
-      ? 'Showing every record, newest first.'
+      ? $localize`Showing every record, newest first.`
       : `Showing records ${said.join(', ')}, newest first.`;
   });
 
