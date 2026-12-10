@@ -1250,6 +1250,7 @@ async fn web_session(
                 RegistryReading::new(authorisation()),
             ),
             vauban_composition::contract::composition_of,
+            vauban_intel::contract::findings_of,
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
         .merge(oci::repository_enforcement_router(
