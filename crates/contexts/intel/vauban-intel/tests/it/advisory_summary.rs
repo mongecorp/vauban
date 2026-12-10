@@ -1,6 +1,8 @@
 //! The advisory summary: how many artefacts each advisory is found in, kept in step with the
 //! finding projection by every write to it.
 
+use crate::THE_ADVISORY_SET;
+
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_intel::application::port::{AdvisoryReference, Findings, FindingsByAdvisory};
@@ -78,6 +80,7 @@ async fn recounted(pool: &PgPool, advisories: &[&str]) -> Vec<Option<i64>> {
 
 #[tokio::test]
 async fn counts_each_artefact_an_advisory_is_found_in_once_matched() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let findings = PostgresFindings::new(pool.clone());
     let (advisory, app, base) = (unique("GHSA"), unique("sha256:app"), unique("sha256:base"));
@@ -102,6 +105,7 @@ async fn counts_each_artefact_an_advisory_is_found_in_once_matched() {
 
 #[tokio::test]
 async fn matching_an_artefact_again_changes_no_count() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let findings = PostgresFindings::new(pool.clone());
     let (advisory, app) = (unique("GHSA"), unique("sha256:app"));
@@ -115,6 +119,7 @@ async fn matching_an_artefact_again_changes_no_count() {
 
 #[tokio::test]
 async fn an_artefact_matched_again_without_an_advisory_leaves_its_count() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let findings = PostgresFindings::new(pool.clone());
     let (kept, gone, app) = (unique("GHSA"), unique("GHSA"), unique("sha256:app"));
@@ -142,6 +147,7 @@ async fn an_artefact_matched_again_without_an_advisory_leaves_its_count() {
 
 #[tokio::test]
 async fn a_sync_delta_leaves_the_summary_as_the_findings_count_it() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let findings = PostgresFindings::new(pool.clone());
     let (changed, app, base) = (unique("GHSA"), unique("sha256:app"), unique("sha256:base"));
@@ -169,6 +175,7 @@ async fn a_sync_delta_leaves_the_summary_as_the_findings_count_it() {
 
 #[tokio::test]
 async fn a_sync_delta_that_takes_every_finding_away_leaves_no_count() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let findings = PostgresFindings::new(pool.clone());
     let (withdrawn, app) = (unique("GHSA"), unique("sha256:app"));
@@ -187,6 +194,7 @@ async fn a_sync_delta_that_takes_every_finding_away_leaves_no_count() {
 
 #[tokio::test]
 async fn the_same_artefact_matched_twice_at_once_is_counted_once() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let advisories: Vec<String> = (0..20).map(|_| unique("GHSA")).collect();
     let mut matches = Vec::new();
@@ -220,6 +228,7 @@ async fn the_same_artefact_matched_twice_at_once_is_counted_once() {
 
 #[tokio::test]
 async fn artefacts_losing_the_same_advisories_at_once_are_all_counted_out() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let advisories: Vec<String> = (0..8).map(|_| unique("GHSA")).collect();
     let findings = PostgresFindings::new(pool.clone());
