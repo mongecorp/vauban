@@ -180,6 +180,10 @@ impl Repositories for Declared {
     async fn enable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
         unreachable!("reading an artefact enforces nothing")
     }
+
+    async fn disable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("reading an artefact enforces nothing")
+    }
 }
 
 fn declared(n: u128, name: &str, kind: RepositoryKind, members: &[&str]) -> Repository {

@@ -91,4 +91,34 @@ export class RepositorySettings {
     this.impact.set(undefined);
     this.enforcementRefusal.set(undefined);
   }
+
+  /** Whether the person is being asked to confirm that the repository stops enforcing policy. */
+  readonly isStopping = signal(false);
+  readonly stopRefusal = signal<Problem | undefined>(undefined);
+
+  askToStopEnforcing(): void {
+    if (this.repository()?.links.disableEnforcement) {
+      this.isStopping.set(true);
+    }
+  }
+
+  async stopEnforcing(): Promise<void> {
+    const repository = this.repository();
+    const offered = repository?.links.disableEnforcement;
+    if (!repository || !offered) {
+      return;
+    }
+    try {
+      await firstValueFrom(this.server.disableEnforcement(offered));
+      this.dismissStopping();
+      this.repository.set(await firstValueFrom(this.server.read(repository.links.self)));
+    } catch (refusal) {
+      this.stopRefusal.set(problemOf(refusal));
+    }
+  }
+
+  dismissStopping(): void {
+    this.isStopping.set(false);
+    this.stopRefusal.set(undefined);
+  }
 }

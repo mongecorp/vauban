@@ -60,13 +60,16 @@ impl<G: Grants> Reach for LocalAuthorisation<G> {
 }
 
 /// What Vauban does on its own — retention writing to a repository, a repository's expired
-/// waivers lapsing, the install's settings setting its policy — permitted by rule, since the
-/// system principal never signs in and holds no grant.
+/// waivers lapsing, the install's settings setting its policy, a repository's configuration
+/// setting whether it enforces policy — permitted by rule, since the system principal never signs
+/// in and holds no grant.
 fn is_housekeeping(actor: PrincipalId, action: Action, resource: Resource) -> bool {
     let is_retention = action == Action::Write && resource.repository_id().is_some();
     let is_waiver_lapse = action == Action::Waive && resource.repository_id().is_some();
     let is_install_setting = action == Action::SetPolicy && resource == Resource::install();
-    actor == PrincipalId::SYSTEM && (is_retention || is_waiver_lapse || is_install_setting)
+    let is_repository_setting = action == Action::SetPolicy && resource.repository_id().is_some();
+    actor == PrincipalId::SYSTEM
+        && (is_retention || is_waiver_lapse || is_install_setting || is_repository_setting)
 }
 
 /// A principal enrolling or removing its own second factors, permitted by rule: no grant is
@@ -171,6 +174,20 @@ mod tests {
             Action::SetPolicy,
             Resource::install()
         ));
+    }
+
+    #[test]
+    fn the_system_sets_a_repository_s_enforcement_from_its_configuration_by_rule() {
+        let system = PrincipalId::SYSTEM;
+        let repository = Resource::repository(uuid::Uuid::nil());
+        assert!(is_housekeeping(system, Action::SetPolicy, repository));
+    }
+
+    #[test]
+    fn nobody_but_the_system_sets_a_repository_s_policy_by_rule() {
+        let anonymous = PrincipalId::ANONYMOUS;
+        let repository = Resource::repository(uuid::Uuid::nil());
+        assert!(!is_housekeeping(anonymous, Action::SetPolicy, repository));
     }
 
     #[test]

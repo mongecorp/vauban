@@ -561,7 +561,7 @@ export interface paths {
         get: operations["preview_repository_enforcement"];
         put: operations["enable_repository_enforcement"];
         post?: never;
-        delete?: never;
+        delete: operations["disable_repository_enforcement"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2157,6 +2157,7 @@ export interface components {
             repositories: components["schemas"]["RepositorySummaryView"][];
         };
         RepositoryLinks: {
+            disableEnforcement?: components["schemas"]["Affordance"] | null;
             enableEnforcement?: components["schemas"]["Affordance"] | null;
             enforcementImpact?: components["schemas"]["Affordance"] | null;
             inheritedRules?: components["schemas"]["Affordance"] | null;
@@ -2215,6 +2216,11 @@ export interface components {
         RepositoryView: {
             /** @example oci */
             ecosystem: string;
+            /**
+             * @description Whether the repository's configuration says if it enforces policy, which the screen then
+             *     cannot switch.
+             */
+            isEnforcementDeclared: boolean;
             isEnforcementEnabled: boolean;
             isImmutable: boolean;
             /** @example local */
@@ -4316,6 +4322,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description The repository's configuration says whether it enforces policy */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description The impact cannot be read for now */
             503: {
                 headers: {
@@ -4366,6 +4381,81 @@ export interface operations {
             };
             /** @description No repository the caller may read is declared under this name */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The repository's configuration says whether it enforces policy */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Repositories cannot be changed for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    disable_repository_enforcement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The repository's name, slashes and all */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The repository no longer enforces policy */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller may not set the repository's policy */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No repository the caller may read is declared under this name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The repository's configuration says whether it enforces policy */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

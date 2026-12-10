@@ -1,4 +1,6 @@
 use sqlx::PgPool;
+
+use crate::oci::{Accounted, RecordingTrail};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_registry::application::declare_repositories;
 use vauban_registry::application::port::Repositories;
@@ -39,7 +41,7 @@ async fn a_declared_upstream_makes_a_remote_repository() {
     let repositories = repositories().await;
     let name = unique_name();
     let declared: RepositoryDeclaration = format!("{name}=registry-1.docker.io").parse().unwrap();
-    declare_repositories(&repositories, &[declared])
+    declare_repositories(&repositories, &RecordingTrail::default(), &[declared])
         .await
         .unwrap();
     let kept = repositories.find(&name).await.unwrap().expect("declared");
@@ -55,7 +57,7 @@ async fn a_declared_group_makes_a_virtual_repository_over_its_members_in_order()
     let repositories = repositories().await;
     let name = unique_name();
     let declared: RepositoryDeclaration = format!("{name}=[dockerhub+team/app]").parse().unwrap();
-    declare_repositories(&repositories, &[declared])
+    declare_repositories(&repositories, &RecordingTrail::default(), &[declared])
         .await
         .unwrap();
     let kept = repositories.find(&name).await.unwrap().expect("declared");
@@ -69,7 +71,7 @@ async fn a_declared_rule_is_kept_with_the_repository() {
     let repositories = repositories().await;
     let name = unique_name();
     let declared: RepositoryDeclaration = format!("{name};immutable").parse().unwrap();
-    declare_repositories(&repositories, &[declared])
+    declare_repositories(&repositories, &RecordingTrail::default(), &[declared])
         .await
         .unwrap();
     let kept = repositories.find(&name).await.unwrap().expect("declared");
@@ -83,9 +85,13 @@ async fn declared_retention_and_quota_are_kept_with_the_repository() {
     let declared: RepositoryDeclaration = format!("{name};keep-days=30;keep-last=5;quota=2GiB")
         .parse()
         .unwrap();
-    declare_repositories(&repositories, std::slice::from_ref(&declared))
-        .await
-        .unwrap();
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        std::slice::from_ref(&declared),
+    )
+    .await
+    .unwrap();
     let kept = repositories.find(&name).await.unwrap().expect("declared");
     assert_eq!(kept.rules(), declared.rules);
 }
@@ -94,11 +100,11 @@ async fn declared_retention_and_quota_are_kept_with_the_repository() {
 async fn declaring_again_applies_changed_rules_to_a_kept_repository() {
     let repositories = repositories().await;
     let name = unique_name();
-    declare_repositories(&repositories, &[local(&name)])
+    declare_repositories(&repositories, &RecordingTrail::default(), &[local(&name)])
         .await
         .unwrap();
     let declared: RepositoryDeclaration = format!("{name};immutable").parse().unwrap();
-    declare_repositories(&repositories, &[declared])
+    declare_repositories(&repositories, &RecordingTrail::default(), &[declared])
         .await
         .unwrap();
     let kept = repositories.find(&name).await.unwrap().expect("declared");
@@ -109,7 +115,7 @@ async fn declaring_again_applies_changed_rules_to_a_kept_repository() {
 async fn a_declared_name_becomes_a_local_oci_repository() {
     let repositories = repositories().await;
     let name = unique_name();
-    declare_repositories(&repositories, &[local(&name)])
+    declare_repositories(&repositories, &RecordingTrail::default(), &[local(&name)])
         .await
         .unwrap();
     let declared = repositories.find(&name).await.unwrap().expect("declared");
@@ -121,12 +127,155 @@ async fn a_declared_name_becomes_a_local_oci_repository() {
 async fn declaring_a_repository_already_kept_changes_nothing() {
     let repositories = repositories().await;
     let name = unique_name();
-    declare_repositories(&repositories, &[local(&name)])
+    declare_repositories(&repositories, &RecordingTrail::default(), &[local(&name)])
         .await
         .unwrap();
     let first = repositories.find(&name).await.unwrap();
-    declare_repositories(&repositories, &[local(&name)])
+    declare_repositories(&repositories, &RecordingTrail::default(), &[local(&name)])
         .await
         .unwrap();
     assert_eq!(repositories.find(&name).await.unwrap(), first);
+}
+
+fn declared(text: &str) -> RepositoryDeclaration {
+    text.parse().expect("a declaration")
+}
+
+async fn is_enforcing(repositories: &PostgresRepositories, name: &RepositoryName) -> bool {
+    repositories
+        .find(name)
+        .await
+        .expect("the repositories answer")
+        .expect("declared")
+        .is_enforcement_enabled()
+}
+
+#[tokio::test]
+async fn a_repository_declared_enforcing_enforces_policy_from_its_first_start() {
+    let repositories = repositories().await;
+    let name = unique_name();
+
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        &[declared(&format!("{name};enforce"))],
+    )
+    .await
+    .unwrap();
+
+    assert!(is_enforcing(&repositories, &name).await);
+}
+
+#[tokio::test]
+async fn declaring_enforce_makes_a_kept_repository_enforce_policy_on_the_declaration_s_account() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    declare_repositories(&repositories, &RecordingTrail::default(), &[local(&name)])
+        .await
+        .unwrap();
+    let trail = RecordingTrail::default();
+
+    declare_repositories(
+        &repositories,
+        &trail,
+        &[declared(&format!("{name};enforce"))],
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        (is_enforcing(&repositories, &name).await, trail.accounted()),
+        (
+            true,
+            vec![Accounted::EnforcementDeclared {
+                repository: name.to_string(),
+                is_enforced: true,
+            }]
+        )
+    );
+}
+
+#[tokio::test]
+async fn declaring_enforce_off_makes_a_kept_repository_stop_enforcing_policy() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        &[declared(&format!("{name};enforce"))],
+    )
+    .await
+    .unwrap();
+    let trail = RecordingTrail::default();
+
+    declare_repositories(
+        &repositories,
+        &trail,
+        &[declared(&format!("{name};enforce=off"))],
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        (is_enforcing(&repositories, &name).await, trail.accounted()),
+        (
+            false,
+            vec![Accounted::EnforcementDeclared {
+                repository: name.to_string(),
+                is_enforced: false,
+            }]
+        )
+    );
+}
+
+#[tokio::test]
+async fn dropping_the_enforce_rule_leaves_enforcement_as_it_is_and_to_the_screen() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        &[declared(&format!("{name};enforce"))],
+    )
+    .await
+    .unwrap();
+    let trail = RecordingTrail::default();
+
+    declare_repositories(&repositories, &trail, &[local(&name)])
+        .await
+        .unwrap();
+
+    let kept = repositories.find(&name).await.unwrap().expect("declared");
+    assert_eq!(
+        (
+            kept.is_enforcement_enabled(),
+            kept.rules().enforcement,
+            trail.accounted()
+        ),
+        (true, None, Vec::new())
+    );
+}
+
+#[tokio::test]
+async fn declaring_the_same_enforcement_again_accounts_nothing() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        &[declared(&format!("{name};enforce"))],
+    )
+    .await
+    .unwrap();
+    let trail = RecordingTrail::default();
+
+    declare_repositories(
+        &repositories,
+        &trail,
+        &[declared(&format!("{name};enforce"))],
+    )
+    .await
+    .unwrap();
+
+    assert!(trail.accounted().is_empty());
 }

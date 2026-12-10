@@ -30,8 +30,11 @@ pub struct RepositorySettings {
     pub used_bytes: Option<u64>,
     /// A virtual repository's members, in the order a pull resolves through them.
     pub resolution_order: Vec<RepositoryName>,
-    /// Whether the caller may make it enforce policy: they may set its policy, and it does not yet.
+    /// Whether the caller may make it enforce policy: they may set its policy, its configuration
+    /// leaves enforcement to the screen, and it does not yet.
     pub can_enable_enforcement: bool,
+    /// Whether the caller may make it stop: as for enabling, while it enforces.
+    pub can_disable_enforcement: bool,
     /// A remote's upstream standing; none for another kind.
     pub upstream_standing: Option<UpstreamStanding>,
 }
@@ -75,9 +78,11 @@ pub async fn readable_repository(
         None => None,
     };
     let resolution_order = resolution_order(repositories, &repository).await?;
-    let can_enable_enforcement = !repository.is_enforcement_enabled()
-        && repository.declared_by().is_none()
+    let is_switchable = repository.declared_by().is_none()
+        && repository.rules().enforcement.is_none()
         && setting.may_set_policy(caller, repository.id()).await?;
+    let can_enable_enforcement = is_switchable && !repository.is_enforcement_enabled();
+    let can_disable_enforcement = is_switchable && repository.is_enforcement_enabled();
     let upstream_standing = match repository.kind() {
         RepositoryKind::Remote => Some(repositories.upstream_standing(repository.id()).await?),
         _ => None,
@@ -87,6 +92,7 @@ pub async fn readable_repository(
         used_bytes,
         resolution_order,
         can_enable_enforcement,
+        can_disable_enforcement,
         upstream_standing,
     }))
 }

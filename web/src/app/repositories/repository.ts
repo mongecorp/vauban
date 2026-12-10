@@ -13,6 +13,7 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { Refusal } from '@shared/refusal';
 import { EnforcementDialog } from './enforcement-dialog';
 import { RepositorySettings } from './repository-settings';
+import { StopEnforcementDialog } from './stop-enforcement-dialog';
 
 type QuotaView = components['schemas']['RepositoryQuotaView'];
 type RetentionView = components['schemas']['RepositoryRetentionView'];
@@ -25,7 +26,7 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
 /** Repository: one repository's settings, read-only. */
 @Component({
   selector: 'vb-repository',
-  imports: [EnforcementDialog, HlmButtonImports, Refusal],
+  imports: [EnforcementDialog, HlmButtonImports, Refusal, StopEnforcementDialog],
   providers: [RepositorySettings],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -47,7 +48,7 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
           <dd>{{ repository.ecosystem }}</dd>
           <dt class="text-muted-foreground">Enforcement</dt>
           <dd class="flex flex-wrap items-center gap-3">
-            {{ repository.isEnforcementEnabled ? 'Enforced' : 'Not enforced' }}
+            {{ enforcement() }}
             @if (repository.links.enableEnforcement) {
               <button
                 hlmBtn
@@ -57,6 +58,17 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
                 (click)="settings.previewEnforcement()"
               >
                 Enforce policy…
+              </button>
+            }
+            @if (repository.links.disableEnforcement) {
+              <button
+                hlmBtn
+                variant="outline"
+                size="sm"
+                type="button"
+                (click)="settings.askToStopEnforcing()"
+              >
+                Stop enforcing…
               </button>
             }
           </dd>
@@ -111,6 +123,13 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
           (confirmed)="settings.enforce()"
           (cancelled)="settings.dismissEnforcement()"
         />
+        <vb-stop-enforcement-dialog
+          [repository]="repository.name"
+          [isAsking]="settings.isStopping()"
+          [refusal]="settings.stopRefusal()"
+          (confirmed)="settings.stopEnforcing()"
+          (cancelled)="settings.dismissStopping()"
+        />
       }
     </section>
   `,
@@ -121,6 +140,11 @@ export class Repository {
   /** The repository's name, slashes and all, from the route. */
   readonly name = input.required<string>();
 
+  protected readonly enforcement = computed(() => {
+    const repository = this.settings.repository();
+    const state = repository?.isEnforcementEnabled ? 'Enforced' : 'Not enforced';
+    return repository?.isEnforcementDeclared ? `${state}, set by configuration` : state;
+  });
   protected readonly retention = computed(() => retentionOf(this.settings.repository()?.retention));
   protected readonly quota = computed(() => quotaOf(this.settings.repository()?.quota));
   protected readonly upstreamStatus = computed(() =>

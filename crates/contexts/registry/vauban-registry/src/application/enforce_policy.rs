@@ -25,6 +25,8 @@ pub enum Enforcing<T> {
     Unknown,
     /// Readable, but the caller may not set its policy.
     NotPermitted,
+    /// Its declaration names its enforcement, which only the declaration changes.
+    Declared,
     Answered(T),
 }
 
@@ -45,6 +47,9 @@ async fn settable(
     if !setting.may_set_policy(caller, repository.id()).await? {
         return Ok(Enforcing::NotPermitted);
     }
+    if repository.rules().enforcement.is_some() {
+        return Ok(Enforcing::Declared);
+    }
     Ok(Enforcing::Answered(repository))
 }
 
@@ -64,6 +69,7 @@ pub async fn enforcement_impact(
             }
             Enforcing::Unknown => Enforcing::Unknown,
             Enforcing::NotPermitted => Enforcing::NotPermitted,
+            Enforcing::Declared => Enforcing::Declared,
         },
     )
 }
@@ -88,6 +94,33 @@ pub async fn enable_enforcement(
             }
             Enforcing::Unknown => Enforcing::Unknown,
             Enforcing::NotPermitted => Enforcing::NotPermitted,
+            Enforcing::Declared => Enforcing::Declared,
+        },
+    )
+}
+
+/// Makes the repository stop enforcing policy, accounting for it once: disabling it again changes
+/// nothing.
+pub async fn disable_enforcement(
+    repositories: &impl Repositories,
+    reading: &impl RepositoryReading,
+    setting: &impl PolicySetting,
+    trail: &impl AuditTrail,
+    caller: &Caller,
+    name: &RepositoryName,
+) -> Result<Enforcing<()>, EnforcePolicyError> {
+    Ok(
+        match settable(repositories, reading, setting, caller, name).await? {
+            Enforcing::Answered(repository) => {
+                if repository.is_enforcement_enabled() {
+                    repositories.disable_enforcement(name).await?;
+                    trail.enforcement_disabled(caller, &repository).await;
+                }
+                Enforcing::Answered(())
+            }
+            Enforcing::Unknown => Enforcing::Unknown,
+            Enforcing::NotPermitted => Enforcing::NotPermitted,
+            Enforcing::Declared => Enforcing::Declared,
         },
     )
 }

@@ -1,5 +1,5 @@
-//! `/api/repository-enforcement/{name}`: what enforcing policy on a repository would refuse, and
-//! enforcing it.
+//! `/api/repository-enforcement/{name}`: what enforcing policy on a repository would refuse,
+//! enforcing it, and no longer enforcing it.
 
 use std::sync::Arc;
 
@@ -15,7 +15,7 @@ use vauban_policy_contract::{Impact, ImpactPreview};
 
 use super::repositories::{Problem, caller, problem, unavailable, unknown};
 use crate::application::port::{AuditTrail, PolicySetting, Repositories, RepositoryReading};
-use crate::application::{Enforcing, enable_enforcement, enforcement_impact};
+use crate::application::{Enforcing, disable_enforcement, enable_enforcement, enforcement_impact};
 use crate::domain::RepositoryName;
 
 pub(super) const REPOSITORY_ENFORCEMENT_ROOT: &str = "/api/repository-enforcement";
@@ -94,6 +94,15 @@ impl From<Impact> for EnforcementImpactView {
     }
 }
 
+/// One answer for a repository whose declaration names its enforcement, whichever way.
+fn declared() -> Response {
+    problem(
+        StatusCode::CONFLICT,
+        "urn:vauban:problem:enforcement-declared",
+        "This repository's configuration says whether it enforces policy; change it there.",
+    )
+}
+
 fn not_permitted() -> Response {
     problem(
         StatusCode::FORBIDDEN,
@@ -112,6 +121,7 @@ fn not_permitted() -> Response {
         (status = 200, description = "What enforcing policy would refuse among what the repository holds now", body = EnforcementImpactView),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "The caller may not set the repository's policy", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The repository's configuration says whether it enforces policy", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "No repository the caller may read is declared under this name", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "The impact cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
@@ -150,6 +160,7 @@ where
             Json(EnforcementImpactView::from(impact)).into_response()
         }
         Ok(Enforcing::NotPermitted) => not_permitted(),
+        Ok(Enforcing::Declared) => declared(),
         Ok(Enforcing::Unknown) => unknown(),
         Err(error) => {
             tracing::error!(%error, "the impact of enforcing policy could not be read");
@@ -168,6 +179,7 @@ where
         (status = 204, description = "The repository enforces policy on every pull"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "The caller may not set the repository's policy", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The repository's configuration says whether it enforces policy", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "No repository the caller may read is declared under this name", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Repositories cannot be changed for now", body = Problem, content_type = "application/problem+json")
     )
@@ -204,9 +216,66 @@ where
     match enabled {
         Ok(Enforcing::Answered(())) => StatusCode::NO_CONTENT.into_response(),
         Ok(Enforcing::NotPermitted) => not_permitted(),
+        Ok(Enforcing::Declared) => declared(),
         Ok(Enforcing::Unknown) => unknown(),
         Err(error) => {
             tracing::error!(%error, "enforcement could not be enabled");
+            unavailable()
+        }
+    }
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/repository-enforcement/{name}",
+    operation_id = "disable_repository_enforcement",
+    tag = "repositories",
+    params(("name" = String, Path, description = "The repository's name, slashes and all")),
+    responses(
+        (status = 204, description = "The repository no longer enforces policy"),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "The caller may not set the repository's policy", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "No repository the caller may read is declared under this name", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The repository's configuration says whether it enforces policy", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "Repositories cannot be changed for now", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn disable<R, A, P, V, T, S>(
+    State(api): Shared<R, A, P, V, T, S>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> Response
+where
+    R: Repositories,
+    A: RepositoryReading,
+    P: PolicySetting,
+    V: ImpactPreview,
+    T: AuditTrail,
+    S: Sessions,
+{
+    let caller = match caller(&api.sessions, &headers).await {
+        Ok(caller) => caller,
+        Err(refusal) => return refusal.into_response(),
+    };
+    let Ok(name) = name.parse::<RepositoryName>() else {
+        return unknown();
+    };
+    let disabled = disable_enforcement(
+        &api.repositories,
+        &api.reading,
+        &api.setting,
+        &api.trail,
+        &caller,
+        &name,
+    )
+    .await;
+    match disabled {
+        Ok(Enforcing::Answered(())) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Enforcing::NotPermitted) => not_permitted(),
+        Ok(Enforcing::Declared) => declared(),
+        Ok(Enforcing::Unknown) => unknown(),
+        Err(error) => {
+            tracing::error!(%error, "enforcement could not be disabled");
             unavailable()
         }
     }
@@ -226,13 +295,15 @@ where
     Router::new()
         .route(
             REPOSITORY_ENFORCEMENT,
-            get(preview::<R, A, P, V, T, S>).put(enable::<R, A, P, V, T, S>),
+            get(preview::<R, A, P, V, T, S>)
+                .put(enable::<R, A, P, V, T, S>)
+                .delete(disable::<R, A, P, V, T, S>),
         )
         .with_state(Arc::new(api))
 }
 
 #[derive(OpenApi)]
-#[openapi(paths(preview, enable))]
+#[openapi(paths(preview, enable, disable))]
 struct EnforcementDocument;
 
 /// The enforcement routes as the API document describes them.

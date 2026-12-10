@@ -10,6 +10,8 @@ const SELF = { method: 'GET', href: '/api/repositories/released/app' };
 const IMPACT = { method: 'GET', href: '/api/repository-enforcement/released/app' };
 const ENABLE = { method: 'PUT', href: '/api/repository-enforcement/released/app' };
 const ENFORCEABLE = { self: SELF, enforcementImpact: IMPACT, enableEnforcement: ENABLE };
+const DISABLE = { method: 'DELETE', href: '/api/repository-enforcement/released/app' };
+const STOPPABLE = { self: SELF, disableEnforcement: DISABLE };
 const INHERITED = { method: 'GET', href: '/api/policy/repositories/released/app' };
 
 function impact(overrides: object = {}) {
@@ -349,5 +351,64 @@ describe('Repository', () => {
     await settled(fixture);
 
     expect(dialog()).toContain('You may not set this repository’s policy.');
+  });
+
+  async function askedToStop() {
+    const { fixture } = await opened('released/app', settings({ links: STOPPABLE }));
+    button('Stop enforcing…')?.click();
+    await settled(fixture);
+    return fixture;
+  }
+
+  it('offers to stop enforcing policy only where the server links it', async () => {
+    await opened('released/app', settings());
+
+    expect(button('Stop enforcing…')).toBeUndefined();
+  });
+
+  it('asks before it stops enforcing policy, saying pulls would no longer be refused', async () => {
+    await askedToStop();
+
+    expect(dialog()).toContain('Stop enforcing policy on released/app?');
+    expect(dialog()).toContain('Pulls from released/app would no longer be refused by policy.');
+  });
+
+  it('stops enforcing policy once confirmed, then shows the repository not enforcing', async () => {
+    const fixture = await askedToStop();
+
+    button('Stop enforcing')?.click();
+    server
+      .expectOne({ method: 'DELETE', url: DISABLE.href })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await settled(fixture);
+    server
+      .expectOne({ method: 'GET', url: SELF.href })
+      .flush(settings({ isEnforcementEnabled: false }), OK);
+    await settled(fixture);
+
+    expect(setting(fixture, 'Enforcement')).toBe('Not enforced');
+  });
+
+  it('shows the server refusing to stop enforcing policy, in the dialog', async () => {
+    const fixture = await askedToStop();
+
+    button('Stop enforcing')?.click();
+    server.expectOne({ method: 'DELETE', url: DISABLE.href }).flush(
+      {
+        type: 'urn:vauban:problem:enforcement-declared',
+        detail: 'This repository’s configuration says whether it enforces policy; change it there.',
+        status: 409,
+      },
+      { status: 409, statusText: 'Conflict' },
+    );
+    await settled(fixture);
+
+    expect(dialog()).toContain('change it there');
+  });
+
+  it('says a repository’s configuration sets its enforcement, with no switch to offer', async () => {
+    const { fixture } = await opened('released/app', settings({ isEnforcementDeclared: true }));
+
+    expect(setting(fixture, 'Enforcement')).toBe('Enforced, set by configuration');
   });
 });
