@@ -202,6 +202,7 @@ async fn get_declaring(
     let held = Held(HashMap::from([(DIGEST.to_owned(), held)]));
     let router = artefacts_router(ArtefactsApi::new(
         ReadablePlacements::new(held, Declared(repositories), readable),
+        composition_of,
         Session,
     ));
     let request = Request::get(uri)
@@ -222,6 +223,11 @@ async fn get_declaring(
         location,
         serde_json::from_slice(&body).unwrap_or(Value::Null),
     )
+}
+
+/// Where the composition root says an artefact's composition is answered.
+fn composition_of(digest: &str) -> String {
+    format!("/composition/of/{digest}")
 }
 
 fn artefact_address() -> String {
@@ -253,6 +259,7 @@ async fn reads_an_artefact_where_it_is_held_with_its_tags() {
                 "links": {
                     "self": { "method": "GET", "href": artefact_address() },
                     "verdicts": { "method": "GET", "href": format!("{}/verdicts", artefact_address()) },
+                    "composition": { "method": "GET", "href": composition_of(DIGEST) },
                 },
             })
         )
@@ -391,6 +398,7 @@ async fn resolves_a_tag_under_a_virtual_repository_through_its_members_locals_fi
     ]));
     let router = artefacts_router(ArtefactsApi::new(
         ReadablePlacements::new(held, Declared(grouped()), Readable::of(vec![authority(9)])),
+        composition_of,
         Session,
     ));
     let request = Request::get("/api/artefacts?repository=all&tag=1.4.2")

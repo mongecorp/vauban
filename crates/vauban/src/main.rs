@@ -1238,6 +1238,7 @@ async fn web_session(
                 PostgresRepositories::new(pool.clone()),
                 RegistryReading::new(authorisation()),
             ),
+            vauban_composition::contract::composition_of,
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
         .merge(oci::repository_enforcement_router(
