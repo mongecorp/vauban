@@ -91,7 +91,7 @@ the store's settings and bucket, and, given `migrate.databaseStorageBytes`, room
 | --- | --- | --- |
 | `vauban_migration` | owns the schema: the only role with DDL | `migrate.databaseSecret` |
 | `vauban_app` | reads and writes what each migration grants it, nothing more | `serve.databaseSecret` |
-| `vauban_audit_writer` | inserts and reads the audit record, and cannot change it | `VAUBAN_AUDIT_DATABASE_URL`, for invitations and the registry |
+| `vauban_audit_writer` | inserts and reads the audit record, and cannot change it | `registry.auditDatabaseSecret`, for invitations and the registry |
 
 ```sql
 CREATE ROLE vauban_migration    LOGIN PASSWORD '…';
@@ -256,8 +256,8 @@ store named, records every `connect()` each one makes, and fails on any destinat
 ### Verifying what you install
 
 Every image and chart that `main` or a version tag publishes is signed keyless by this
-repository's `ci` workflow, its CycloneDX SBOM and SLSA provenance attached as OCI referrers
-. Each verifies with egress blocked, as `just release-verify` checks after every publish:
+repository's `ci` workflow, its CycloneDX SBOM and SLSA provenance attached as OCI referrers.
+Each verifies with egress blocked, as `just release-verify` checks after every publish:
 
 ```sh
 cosign verify --offline --trusted-root tests/release/trusted_root.json \
