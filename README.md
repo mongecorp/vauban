@@ -53,7 +53,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `api-spec` · `api-check` | regenerate `contract/`, then fail on drift or a breaking diff |
 | `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; then what it renders read back, and every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose, and nothing passed that the binary does not read |
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
-| `licence-check` · `crate-rules` | the EUPL boundary, and the dependency table below |
+| `licence-check` · `web-licence-check` · `crate-rules` | the EUPL boundary for the crates and for `web/`, and the dependency table below |
 | `conformance` · `enforcement` · `airgap-test` | the OCI suite; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, or one near its `ephemeral-storage` limit. Outside `ci` |
@@ -70,6 +70,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `shell-check` | every shell script and git hook through shellcheck, warnings included. Run by `ci` |
 | `workflow-check` | every workflow through actionlint (what breaks it) and zizmor (what makes it unsafe). Run by `ci` |
 | `advisory-summary <report> <main-lock>` · `advisory-summary-test` | each advisory or yanked release a cargo deny report flags, and whether `main`'s lock already holds that version: the advisory database's news, not the diff's. `licence-check` writes it to the job summary when it fails. Run by `ci` |
+| `web-licences <report> <exceptions>` · `web-licences-test` | each package of a `pnpm licenses list --json` report under a licence `deny.toml` does not allow, unless `exceptions` names it under exactly that licence; `web-licence-check` runs it on `web/` with `web/licence-exceptions.json`. Run by `ci` |
 | `hooks-test` | the pre-commit hook refuses a commit when gitleaks is missing, passes a clean one, and `VAUBAN_SKIP_HOOKS` still bypasses it. Run by `ci` |
 | `empty-outbox-test` | `empty-outbox` refuses any database but the `just up` one before psql runs, and empties that one's outbox. Run by `ci` |
 | `pg-floor` | the oldest PostgreSQL major supported; CI runs the gates against it |
@@ -463,7 +464,7 @@ otherwise decay into a convention:
 
 | Gate | Fails when |
 | --- | --- |
-| `licence-check` | A dependency's licence is not compatible with the EUPL, or a dependency carries a known advisory |
+| `licence-check` · `web-licence-check` | A dependency's licence, a crate's or a `web/` package's, is not compatible with the EUPL, or a crate carries a known advisory |
 | `crate-rules` | Any cross-ring edge appears in the table above |
 | `e2e` | An accessibility violation on any route, a broken journey, a verdict rendered without its advisory set, or state signalled by colour alone |
 | `api-check` | `contract/` is stale against the handlers, or the diff against the last released spec is breaking |
