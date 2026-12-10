@@ -1,9 +1,19 @@
 // Every pair of colour tokens that must stay legible, checked in both modes against its WCAG
-// minimum: node contrast.mjs <styles.css> <foreground:background:minimum,...>
+// minimum, or against the ratio its accepted deviation records:
+// node contrast.mjs <styles.css> <pairs> <deviations>
 import { readFileSync } from 'node:fs';
 
-const [stylesheet, pairsArgument] = process.argv.slice(2);
+const [stylesheet, pairsFile, deviationsFile] = process.argv.slice(2);
 const css = readFileSync(stylesheet, 'utf8');
+
+/** A file's lines split into fields, without blank lines or `#` comments. */
+function rowsOf(file) {
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .map((line) => line.split(/\s+/));
+}
 
 /** The `--name: oklch(L C H)` tokens a block declares. */
 function tokensOf(selector) {
@@ -42,10 +52,17 @@ function contrast(first, second) {
 
 const light = tokensOf(':root');
 const modes = { light, dark: { ...light, ...tokensOf(':root.dark') } };
-const pairs = pairsArgument.split(',').map((pair) => {
-  const [foreground, background, minimum] = pair.split(':');
-  return { foreground, background, minimum: Number(minimum) };
-});
+const pairs = rowsOf(pairsFile).map(([foreground, background, minimum]) => ({
+  foreground,
+  background,
+  minimum: Number(minimum),
+}));
+const deviations = new Map(
+  rowsOf(deviationsFile).map(([mode, foreground, background, ratio]) => [
+    `${mode} ${foreground} ${background}`,
+    Number(ratio),
+  ]),
+);
 
 let failures = 0;
 for (const [mode, tokens] of Object.entries(modes)) {
@@ -55,13 +72,17 @@ for (const [mode, tokens] of Object.entries(modes)) {
       failures += 1;
       continue;
     }
-    const ratio = contrast(tokens[foreground], tokens[background]);
+    const ratio = Math.floor(contrast(tokens[foreground], tokens[background]) * 100) / 100;
     const said = `${mode}: ${foreground} on ${background} ${ratio.toFixed(2)}:1`;
-    if (ratio < minimum) {
-      console.log(`FAIL ${said}, below ${minimum}:1`);
-      failures += 1;
-    } else {
+    const deviation = deviations.get(`${mode} ${foreground} ${background}`);
+    if (ratio >= minimum) {
       console.log(`ok   ${said}`);
+    } else if (deviation !== undefined && ratio >= deviation) {
+      console.log(`ok   ${said}, an accepted deviation recorded at ${deviation.toFixed(2)}:1`);
+    } else {
+      const floor = deviation === undefined ? minimum : deviation;
+      console.log(`FAIL ${said}, below ${floor}:1`);
+      failures += 1;
     }
   }
 }

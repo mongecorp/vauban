@@ -1,22 +1,39 @@
 #!/usr/bin/env bash
-# The contrast check, against fixtures: legible tokens pass, a faint pair fails and is named.
+# The contrast check, against fixtures: legible tokens pass; a faint pair fails and is named,
+# unless it is a recorded deviation; a pair fainter than its recorded deviation fails.
 set -uo pipefail
 here=$(dirname "$0")
+fixtures="$here/fixtures"
 failures=0
-pairs="foreground:background:4.5"
 
-if output=$(node "$here/contrast.mjs" "$here/fixtures/legible.css" "$pairs"); then
+check() {
+  node "$here/contrast.mjs" "$fixtures/$1.css" "$fixtures/pairs" "$2"
+}
+
+if output=$(check legible /dev/null); then
   echo "ok   passes tokens legible in both modes"
 else
   echo "FAIL legible tokens are refused:"; echo "$output"; failures=$((failures + 1))
 fi
 
-if output=$(node "$here/contrast.mjs" "$here/fixtures/faint-dark-text.css" "$pairs"); then
+if output=$(check faint-dark-text /dev/null); then
   echo "FAIL a faint pair passes"; failures=$((failures + 1))
 elif ! grep -q "dark.*foreground.*background" <<<"$output"; then
   echo "FAIL the faint pair is not named:"; echo "$output"; failures=$((failures + 1))
 else
   echo "ok   refuses a faint pair, naming its mode and tokens"
+fi
+
+if output=$(check faint-dark-text "$fixtures/faint-dark-text.deviations"); then
+  echo "ok   passes a faint pair recorded as a deviation at its ratio"
+else
+  echo "FAIL a recorded deviation is refused:"; echo "$output"; failures=$((failures + 1))
+fi
+
+if output=$(check faint-dark-text "$fixtures/fainter-dark-text.deviations"); then
+  echo "FAIL a pair fainter than its recorded deviation passes"; failures=$((failures + 1))
+else
+  echo "ok   refuses a pair fainter than its recorded deviation"
 fi
 
 exit $((failures > 0))
