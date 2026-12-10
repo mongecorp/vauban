@@ -82,8 +82,8 @@ fn is_own_credentials(actor: PrincipalId, action: Action, resource: Resource) ->
         && actor != PrincipalId::SYSTEM
 }
 
-/// Makes the principal named the install's administrator: it administers the install, and by
-/// that alone reads no repository.
+/// Makes the principal named the install's administrator: it administers the install and sets
+/// its policy, each by a grant of its own, and by that alone reads no repository.
 pub async fn appoint_install_administrator(
     principals: &impl Principals,
     grants: &impl Grants,
@@ -100,7 +100,10 @@ pub async fn appoint_install_administrator(
         Resource::install(),
     )
     .expect("a principal can be granted administering the install");
-    grants.give(&administrator).await
+    grants.give(&administrator).await?;
+    let policy_setter = Grant::new(credential.principal, Action::SetPolicy, Resource::install())
+        .expect("a principal can be granted setting the install's policy");
+    grants.give(&policy_setter).await
 }
 
 /// Who a declaration names: anyone, without a credential, or a principal by name.
