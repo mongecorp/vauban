@@ -213,9 +213,10 @@ struct RegistrySettings {
     audit_database_url: Option<String>,
     /// The OCI repositories to declare, comma-separated: `name` for a local one,
     /// `name=registry[/path]` for a remote one, `name=[member+member]` for a virtual one; each
-    /// may end in `;rule`s: `anonymous-read`, `immutable`, `keep-days=N`, `keep-last=N`,
-    /// `quota=SIZE` (bytes, or KiB, MiB, GiB, TiB), and in grants: `read=`, `write=`,
-    /// `promote=`, `waive=`, `set-policy=` or `administer=`, each naming principals joined by `+`.
+    /// may end in `;rule`s: `anonymous-read`, `immutable`, `enforce`, `enforce=off`,
+    /// `keep-days=N`, `keep-last=N`, `quota=SIZE` (bytes, or KiB, MiB, GiB, TiB), and in grants:
+    /// `read=`, `write=`, `promote=`, `waive=`, `set-policy=` or `administer=`, each naming
+    /// principals joined by `+`.
     #[arg(long, env = "VAUBAN_REPOSITORIES", value_delimiter = ',')]
     repositories: Vec<String>,
     /// The keys bearer tokens are signed with, as `id=base64`, comma-separated: the first signs,
@@ -784,8 +785,16 @@ async fn oci_registry(
         .iter()
         .map(|name| name.parse())
         .collect::<Result<Vec<RepositoryDeclaration>, _>>()?;
-    declare_repositories(&repositories, &names).await?;
+    let audit_url = required(settings.audit_database_url, "VAUBAN_AUDIT_DATABASE_URL")?;
+    let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
     let grants = PostgresGrants::new(pool.clone());
+    let trail = || {
+        AuditedTrail::new(
+            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+            audit.clone(),
+        )
+    };
+    declare_repositories(&repositories, &trail(), &names).await?;
     let principals = PostgresPrincipals::new(pool.clone());
     for declared in &names {
         declare_grants(&repositories, &principals, &grants, declared).await?;
@@ -832,14 +841,6 @@ async fn oci_registry(
         ),
         PostgresVerdictCache::new(pool.clone()),
     ));
-    let audit_url = required(settings.audit_database_url, "VAUBAN_AUDIT_DATABASE_URL")?;
-    let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
-    let trail = || {
-        AuditedTrail::new(
-            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
-            audit.clone(),
-        )
-    };
     let promotions = oci::promotions_router(Promotions {
         repositories: PostgresRepositories::new(pool.clone()),
         manifests: PostgresManifests::new(pool.clone()),

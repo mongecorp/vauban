@@ -2255,6 +2255,16 @@
               }
             }
           },
+          "409": {
+            "description": "The repository's configuration says whether it enforces policy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "The impact cannot be read for now",
             "content": {
@@ -2309,6 +2319,88 @@
           },
           "404": {
             "description": "No repository the caller may read is declared under this name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The repository's configuration says whether it enforces policy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Repositories cannot be changed for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "repositories"
+        ],
+        "operationId": "disable_repository_enforcement",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The repository's name, slashes and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The repository no longer enforces policy"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not set the repository's policy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No repository the caller may read is declared under this name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The repository's configuration says whether it enforces policy",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7976,6 +8068,17 @@
           "self"
         ],
         "properties": {
+          "disableEnforcement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Making the repository stop enforcing policy: offered to who may set its policy, while it\ndoes."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "enableEnforcement": {
             "oneOf": [
               {
@@ -8152,6 +8255,7 @@
           "kind",
           "ecosystem",
           "isEnforcementEnabled",
+          "isEnforcementDeclared",
           "isImmutable",
           "retention",
           "resolutionOrder",
@@ -8161,6 +8265,10 @@
           "ecosystem": {
             "type": "string",
             "example": "oci"
+          },
+          "isEnforcementDeclared": {
+            "type": "boolean",
+            "description": "Whether the repository's configuration says if it enforces policy, which the screen then\ncannot switch."
           },
           "isEnforcementEnabled": {
             "type": "boolean"

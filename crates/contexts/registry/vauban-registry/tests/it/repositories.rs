@@ -96,6 +96,7 @@ async fn a_declared_repository_is_listed_whole_with_its_rules() {
         keep_days: Some(30),
         keep_last: Some(5),
         quota: Some(1 << 30),
+        enforcement: Some(true),
     });
     repositories.create(&repository).await.unwrap();
 

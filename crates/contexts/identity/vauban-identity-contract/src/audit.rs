@@ -8,6 +8,7 @@ use crate::{Decision, PrincipalId};
 /// What happened, from an enumerated set: never free text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AuditCode {
+    EnforcementDisabled,
     EnforcementEnabled,
     FreshProofRequired,
     InvitationAccepted,
@@ -48,6 +49,7 @@ pub enum AuditCode {
 impl AuditCode {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::EnforcementDisabled => "enforcement_disabled",
             Self::EnforcementEnabled => "enforcement_enabled",
             Self::FreshProofRequired => "fresh_proof_required",
             Self::InvitationAccepted => "invitation_accepted",

@@ -12,7 +12,9 @@ mod readable_placements;
 pub use apply_retention::{RetentionError, apply_retention};
 pub use attach_referrer::ReferrerAttachment;
 pub use declare_repositories::declare_repositories;
-pub use enforce_policy::{EnforcePolicyError, Enforcing, enable_enforcement, enforcement_impact};
+pub use enforce_policy::{
+    EnforcePolicyError, Enforcing, disable_enforcement, enable_enforcement, enforcement_impact,
+};
 pub use preview_promotion::{PromotionPreviewError, PromotionPreviews};
 pub use promote_artefact::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
 pub use pull_activity::{PulledManifests, flush_pulls, keep_flushing};
