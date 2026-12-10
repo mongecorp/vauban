@@ -4,7 +4,11 @@ import { accessibilityViolations } from '../a11y/axe';
 test('an administrator sees how the platform is working and what changed since yesterday', async ({
   page,
 }) => {
-  await page.goto('/supply');
+  await page.goto('/supply/start');
+  await page
+    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('link', { name: 'Overview' })
+    .click();
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview');
   const health = page.getByRole('list', { name: 'Health' });
