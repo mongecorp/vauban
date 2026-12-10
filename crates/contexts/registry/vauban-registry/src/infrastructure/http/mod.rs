@@ -314,8 +314,7 @@ impl<R: Repositories, M, S, T, G, E> Oci<R, M, S, T, G, E> {
     }
 
     /// Whether whoever asks may put `repository` to `intended` use. Without a credential, a
-    /// refusal asks for one; with one, it is a denial. A read is served when nobody can answer; a
-    /// write is not.
+    /// refusal asks for one; with one, it is a denial. Nothing is served when nobody can answer.
     async fn may(&self, repository: &Repository, intended: Use, who: &Who) -> Result<(), OciError>
     where
         G: RepositoryAccess,
@@ -325,8 +324,7 @@ impl<R: Repositories, M, S, T, G, E> Oci<R, M, S, T, G, E> {
         let caller = match &who.asking {
             Asking::As(caller) => caller,
             Asking::Nobody => return Err(who.challenge(repository, is_read)),
-            Asking::Undecidable if is_read => return Ok(()),
-            Asking::Undecidable => return Err(OciError::Unavailable),
+            Asking::Undecidable => return Err(undecidable(repository)),
         };
         match self
             .access
@@ -334,14 +332,7 @@ impl<R: Repositories, M, S, T, G, E> Oci<R, M, S, T, G, E> {
             .await
         {
             Access::Granted => Ok(()),
-            Access::Undecidable if is_read => {
-                tracing::error!(
-                    repository = %repository.name(),
-                    "authorisation could not answer; the pull is served"
-                );
-                Ok(())
-            }
-            Access::Undecidable => Err(OciError::Unavailable),
+            Access::Undecidable => Err(undecidable(repository)),
             Access::Refused if caller.principal() == PrincipalId::ANONYMOUS => {
                 Err(who.challenge(repository, is_read))
             }
@@ -376,6 +367,14 @@ where
 
 /// The distribution base: answered once the client holds a bearer token, anonymous or not, so a
 /// client that holds none is sent for one.
+fn undecidable(repository: &Repository) -> OciError {
+    tracing::error!(
+        repository = %repository.name(),
+        "authorisation could not answer; the request is refused"
+    );
+    OciError::AccessUndecidable
+}
+
 async fn version_check<R, M, S, T, G: RepositoryAccess, E: Enforcement>(
     State(oci): State<Shared<R, M, S, T, G, E>>,
     headers: HeaderMap,

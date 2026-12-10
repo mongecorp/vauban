@@ -296,6 +296,7 @@ pub enum Readable {
     Everything,
     /// Anyone may read the repositories whose grants are these, by the declared repository's id.
     Only(HashSet<RepositoryId>),
+    /// Neither who asks, when they bear a token, nor what they may do can be told.
     Undecidable,
 }
 
@@ -314,6 +315,9 @@ impl RepositoryAccess for DecidedAccess {
         let Some(bearer) = bearer else {
             return Asking::As(Caller::anonymous());
         };
+        if matches!(self.readable, Readable::Undecidable) {
+            return Asking::Undecidable;
+        }
         let holders = self.holders.lock().expect("an unpoisoned set of holders");
         holders
             .get(bearer)
