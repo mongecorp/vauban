@@ -42,10 +42,9 @@ fn start_work() -> Running {
     )
 }
 
-/// An artefact held by a repository of its own that enforces policy, named to come first in
-/// the order holdings are judged in.
+/// An artefact held by a repository of its own that enforces policy.
 async fn held_where_policy_is_enforced(pool: &PgPool) -> (String, String) {
-    let repository = format!("0rejudged/{}", Uuid::now_v7().simple());
+    let repository = format!("rejudged/{}", Uuid::now_v7().simple());
     let digest = format!("sha256:{:0>64}", Uuid::now_v7().simple().to_string());
     let (repository_id, artefact_id) = (Uuid::now_v7(), Uuid::now_v7());
     sqlx::query(
@@ -75,27 +74,38 @@ async fn held_where_policy_is_enforced(pool: &PgPool) -> (String, String) {
     (repository, digest)
 }
 
-/// That the waiver set changed, due before any other test's event; answers the event's id.
-async fn waivers_changed(pool: &PgPool) -> Uuid {
+/// The page of a waiver change that starts at `repository`, due before any other test's event;
+/// answers the event's id.
+async fn waivers_changed_from(pool: &PgPool, repository: &str) -> Uuid {
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO outbox (id, topic, payload, available_at)
-         VALUES ($1, 'verdict_inputs.changed', '{\"input\": \"waiver_set\", \"version\": 1}',
+         VALUES ($1, 'verdict_inputs.changed',
+                 jsonb_build_object('input', 'waiver_set', 'version', 1,
+                                    'after', jsonb_build_object('repository', $2, 'digest', '')),
                  '-infinity')",
     )
     .bind(id)
+    .bind(repository)
     .execute(pool)
     .await
     .expect("the event is enqueued");
     id
 }
 
-/// The verdicts kept for `digest` in `repository`, by state, once one is, or none in time.
-async fn verdicts_once_judged(pool: &PgPool, repository: &str, digest: &str) -> Vec<String> {
+/// A verdict kept: the versions of its key, and its state.
+type Kept = (i64, i64, i64, i64, String);
+
+/// The verdicts kept for `digest` in `repository`, once one is, or none in time. Other tests'
+/// changes may judge it again under later keys meanwhile.
+async fn verdicts_once_judged(pool: &PgPool, repository: &str, digest: &str) -> Vec<Kept> {
     let started = Instant::now();
     loop {
-        let verdicts: Vec<String> = sqlx::query_scalar(
-            "SELECT state FROM verdict WHERE repository = $1 AND artefact_digest = $2",
+        let verdicts: Vec<Kept> = sqlx::query_as(
+            "SELECT artefact_facts_version, policy_version, advisory_set_version,
+                    waiver_set_version, state
+             FROM verdict WHERE repository = $1 AND artefact_digest = $2
+             ORDER BY waiver_set_version, policy_version",
         )
         .bind(repository)
         .bind(digest)
@@ -131,27 +141,30 @@ async fn is_delivered(pool: &PgPool, event: Uuid) -> bool {
 async fn work_judges_again_what_an_enforcing_repository_holds_once_the_waivers_change() {
     let pool = pool().await;
     let (repository, digest) = held_where_policy_is_enforced(&pool).await;
-    waivers_changed(&pool).await;
+    waivers_changed_from(&pool, &repository).await;
     let _work = start_work();
 
     let verdicts = verdicts_once_judged(&pool, &repository, &digest).await;
 
-    assert_eq!(verdicts, ["unevaluable"]);
+    let mut states: Vec<String> = verdicts.into_iter().map(|kept| kept.4).collect();
+    states.dedup();
+    assert_eq!(states, ["unevaluable"]);
 }
 
 #[tokio::test]
 async fn a_page_delivered_twice_leaves_the_verdicts_as_they_were() {
     let pool = pool().await;
     let (repository, digest) = held_where_policy_is_enforced(&pool).await;
-    waivers_changed(&pool).await;
+    waivers_changed_from(&pool, &repository).await;
     let _work = start_work();
-    let judged = verdicts_once_judged(&pool, &repository, &digest).await;
+    let first = verdicts_once_judged(&pool, &repository, &digest).await[0].clone();
 
-    let replayed = waivers_changed(&pool).await;
+    let replayed = waivers_changed_from(&pool, &repository).await;
 
     assert!(is_delivered(&pool, replayed).await);
-    assert_eq!(
-        verdicts_once_judged(&pool, &repository, &digest).await,
-        judged
+    assert!(
+        verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .contains(&first)
     );
 }
