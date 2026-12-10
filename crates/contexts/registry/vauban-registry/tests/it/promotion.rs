@@ -367,3 +367,62 @@ fn the_api_document_describes_the_promotion_route() {
     let document = vauban_registry::infrastructure::http::openapi();
     assert!(document.paths.paths.contains_key("/api/promotions"));
 }
+
+#[tokio::test]
+async fn one_signed_in_who_may_read_the_source_and_promote_into_the_target_promotes() {
+    let (registry, target) = source_and_target("").await;
+    let gate = AskedGate::deciding(PromotionDecision::Promote);
+    let registry = registry.promoting(gate.clone());
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+    let registry = registry
+        .deciding(oci::Readable::Only(Default::default()))
+        .promoting(gate.clone());
+    let source = registry.name.clone();
+    let lead = registry.holder(&[Action::Read], &[&source]).await;
+    registry.grant(&lead, Action::Promote, &target).await;
+
+    let response = registry
+        .promote_in_session(&target, &digest, "1.0", &format!("vauban_session={lead}"))
+        .await;
+
+    assert_eq!(response.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn a_promotion_in_a_session_is_accounted_to_the_person_signed_in() {
+    let (registry, target) = source_and_target("").await;
+    let registry = registry.promoting(AskedGate::deciding(PromotionDecision::Promote));
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+    let lead = registry.holder(&[Action::Read, Action::Promote], &[]).await;
+
+    registry
+        .promote_in_session(&target, &digest, "1.0", &format!("vauban_session={lead}"))
+        .await;
+
+    assert_eq!(
+        registry.accounted(),
+        [Accounted::Promoted {
+            repository: target.clone(),
+            digest
+        }]
+    );
+    let actors = registry.accounted_actors();
+    assert_eq!(actors.len(), 1);
+    assert_ne!(
+        actors[0].principal(),
+        vauban_identity_contract::PrincipalId::ANONYMOUS
+    );
+}
+
+#[tokio::test]
+async fn a_session_that_names_nobody_is_asked_to_sign_in() {
+    let (registry, target) = source_and_target("").await;
+    let registry = registry.promoting(AskedGate::deciding(PromotionDecision::Promote));
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+
+    let response = registry
+        .promote_in_session(&target, &digest, "1.0", "vauban_session=gone")
+        .await;
+
+    assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+}

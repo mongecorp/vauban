@@ -1996,7 +1996,7 @@
             }
           },
           "401": {
-            "description": "A bearer token that names nobody",
+            "description": "A bearer token that names nobody, or no session",
             "content": {
               "application/problem+json": {
                 "schema": {
