@@ -1,6 +1,7 @@
 mod advisory_feeds;
 mod artefact_findings;
 mod feed_age;
+mod findings_register;
 mod match_artefact;
 pub mod port;
 mod rebuild_findings;
@@ -10,6 +11,9 @@ mod sync_advisories;
 pub use advisory_feeds::{AdvisoryFeeds, AdvisoryFeedsError, read_advisory_feeds};
 pub use artefact_findings::{ArtefactFindingsError, artefact_findings};
 pub use feed_age::feed_age;
+pub use findings_register::{
+    FindingsRegisterError, RegisterPage, RegisteredAdvisory, findings_register,
+};
 pub use match_artefact::{ArtefactMatching, match_artefact};
 pub use rebuild_findings::{Rebuilt, rebuild_findings};
 pub use rematch_advisories::{Rematched, rematch_advisories};

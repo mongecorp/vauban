@@ -3,6 +3,7 @@ use std::future::Future;
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 
+use crate::contract::FindingsUnavailable;
 use crate::domain::{Advisory, AdvisoryRange, Finding};
 
 /// Where advisories are kept, one advisory set after another: each sync commits one.
@@ -229,4 +230,59 @@ pub trait FeedsAccess: Send + Sync {
 pub enum FeedsAccessError {
     #[error("who may read the feeds cannot be decided: {0}")]
     Undecidable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// The findings register: each advisory found in at least one artefact, the most widespread first.
+pub trait FindingsRegister: Send + Sync {
+    /// Up to `limit` advisories after `after`, by artefacts affected, most first, then by feed and
+    /// advisory.
+    fn page(
+        &self,
+        after: Option<&RegisterCursor>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<FoundAdvisory>, FindingsUnavailable>> + Send;
+
+    /// Each component of each artefact the advisory affects.
+    fn affected(
+        &self,
+        feed: &str,
+        advisory: &str,
+    ) -> impl Future<Output = Result<Vec<AffectedComponent>, FindingsUnavailable>> + Send;
+}
+
+/// An advisory found in at least one artefact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundAdvisory {
+    pub feed: String,
+    pub advisory: String,
+    /// As the feed states it; none when it states none.
+    pub severity: Option<String>,
+    pub is_fix_available: bool,
+    /// The artefacts it affects.
+    pub affected: u64,
+}
+
+/// Where a reading of the register left off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisterCursor {
+    pub affected: u64,
+    pub feed: String,
+    pub advisory: String,
+}
+
+impl From<&FoundAdvisory> for RegisterCursor {
+    fn from(found: &FoundAdvisory) -> Self {
+        Self {
+            affected: found.affected,
+            feed: found.feed.clone(),
+            advisory: found.advisory.clone(),
+        }
+    }
+}
+
+/// A component an advisory affects in one artefact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AffectedComponent {
+    pub digest: String,
+    pub component: String,
 }

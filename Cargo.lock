@@ -5227,6 +5227,7 @@ dependencies = [
  "vauban-ecosystem",
  "vauban-identity-contract",
  "vauban-outbox",
+ "vauban-policy-contract",
  "vauban-registry",
  "vauban-storage",
  "vauban-telemetry",

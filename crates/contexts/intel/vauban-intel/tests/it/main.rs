@@ -6,6 +6,7 @@ mod artefact_matching;
 mod components_extracted;
 mod feed_age;
 mod findings_rebuild;
+mod findings_register;
 mod findings_store;
 mod matching;
 mod mirror_import;
