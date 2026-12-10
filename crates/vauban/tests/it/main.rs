@@ -14,6 +14,7 @@ mod install_administration;
 mod lineage_reading;
 mod migration_timings;
 mod preflight;
+mod read_cache_signals;
 mod repository_reading;
 mod same_origin;
 mod telemetry;

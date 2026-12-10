@@ -1,6 +1,10 @@
 use std::future::Future;
 use std::time::SystemTime;
 
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use super::CacheSignals;
 use crate::contract::Digest;
 
 /// The record of durable blobs and their reference counts.
@@ -25,3 +29,23 @@ pub trait BlobLedger: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("the blob ledger is unavailable: {0}")]
 pub struct BlobLedgerError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// Where each replica writes what its read cache did, by the hour.
+pub trait CacheSignalLog: Send + Sync {
+    /// Each hour's signals as this replica holds them now: writing an hour again replaces them.
+    fn keep(
+        &self,
+        replica: Uuid,
+        hours: &[(OffsetDateTime, CacheSignals)],
+    ) -> impl Future<Output = Result<(), CacheSignalLogError>> + Send;
+
+    /// Drops every hour that began before `moment`, whichever replica wrote it.
+    fn forget_before(
+        &self,
+        moment: OffsetDateTime,
+    ) -> impl Future<Output = Result<(), CacheSignalLogError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the read cache's signals cannot be written: {0}")]
+pub struct CacheSignalLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
