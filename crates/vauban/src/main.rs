@@ -1188,7 +1188,7 @@ async fn web_session(
             PostgresSessions::new(pool.clone()),
             lifetime,
             authorisation(),
-            PostgresAuditRecords::new(audit_pool),
+            PostgresAuditRecords::new(audit_pool.clone()),
             PostgresAuditNames::new(pool.clone()),
             DeclaredRepositories(PostgresRepositories::new(pool.clone())),
         )))
@@ -1216,7 +1216,11 @@ async fn web_session(
             AuthorisedAdministration::new(authorisation()),
         ))
         .merge(vauban_api::overview_router(
-            overview::InstallOverview::new(pool.clone(), outbox_subscribers()),
+            overview::InstallOverview::new(
+                pool.clone(),
+                PostgresAuditRecords::new(audit_pool),
+                outbox_subscribers(),
+            ),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             AuthorisedAdministration::new(authorisation()),
         ))
