@@ -13,8 +13,8 @@ import { AffectedAnswer, causeSaid } from './affected-answer';
   template: `
     <section class="flex max-w-4xl flex-col gap-6 p-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold">What {{ id() }} affects</h1>
-        <p class="text-muted-foreground">
+        <h1 class="text-2xl font-semibold" i18n>What {{ id() }} affects</h1>
+        <p class="text-muted-foreground" i18n>
           Every held artefact, released first. An artefact whose composition is not known complete
           is undetermined, never unaffected.
         </p>
@@ -24,24 +24,24 @@ import { AffectedAnswer, causeSaid } from './affected-answer';
       }
       @if (page.answer(); as answer) {
         @if (answer.advisories.length === 0) {
-          <p>No feed knows {{ id() }}.</p>
+          <p i18n>No feed knows {{ id() }}.</p>
         } @else {
           <section aria-labelledby="records" class="flex flex-col gap-2">
-            <h2 id="records" class="text-lg font-semibold">Records</h2>
+            <h2 id="records" class="text-lg font-semibold" i18n>Records</h2>
             <ul class="flex flex-col divide-y rounded-md border">
               @for (advisory of answer.advisories; track advisory.feed + advisory.id) {
                 <li class="flex flex-wrap gap-2 p-3 text-sm">
                   <span class="font-medium">{{ advisory.id }}</span>
                   <span class="text-muted-foreground">{{ advisory.feed }}</span>
                   @if (advisory.isWithdrawn) {
-                    <span>withdrawn by its feed</span>
+                    <span i18n>withdrawn by its feed</span>
                   }
                 </li>
               }
             </ul>
           </section>
           <section aria-labelledby="affected" class="flex flex-col gap-2">
-            <h2 id="affected" class="text-lg font-semibold">
+            <h2 id="affected" class="text-lg font-semibold" i18n>
               Affected: {{ answer.affected.count }}
             </h2>
             @if (page.affected().length > 0) {
@@ -50,7 +50,7 @@ import { AffectedAnswer, causeSaid } from './affected-answer';
                   <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
                     <span class="font-medium">{{ artefact.repositories.join(', ') }}</span>
                     @if (artefact.isReleased) {
-                      <span>Released</span>
+                      <span i18n>Released</span>
                     }
                     <a
                       class="font-mono text-xs underline underline-offset-4"
@@ -69,14 +69,20 @@ import { AffectedAnswer, causeSaid } from './affected-answer';
             }
             @if (page.moreAffected()) {
               <div>
-                <button hlmBtn variant="outline" type="button" (click)="page.showMoreAffected()">
+                <button
+                  hlmBtn
+                  variant="outline"
+                  type="button"
+                  (click)="page.showMoreAffected()"
+                  i18n
+                >
                   Show more affected
                 </button>
               </div>
             }
           </section>
           <section aria-labelledby="undetermined" class="flex flex-col gap-2">
-            <h2 id="undetermined" class="text-lg font-semibold">
+            <h2 id="undetermined" class="text-lg font-semibold" i18n>
               Undetermined: {{ answer.undetermined.count }}
             </h2>
             @if (answer.undetermined.causes.length > 0) {
@@ -92,7 +98,7 @@ import { AffectedAnswer, causeSaid } from './affected-answer';
                   <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
                     <span class="font-medium">{{ artefact.repositories.join(', ') }}</span>
                     @if (artefact.isReleased) {
-                      <span>Released</span>
+                      <span i18n>Released</span>
                     }
                     <a
                       class="font-mono text-xs underline underline-offset-4"
@@ -112,6 +118,7 @@ import { AffectedAnswer, causeSaid } from './affected-answer';
                   variant="outline"
                   type="button"
                   (click)="page.showMoreUndetermined()"
+                  i18n
                 >
                   Show more undetermined
                 </button>
@@ -119,10 +126,10 @@ import { AffectedAnswer, causeSaid } from './affected-answer';
             }
           </section>
           <section aria-labelledby="unaffected" class="flex flex-col gap-2">
-            <h2 id="unaffected" class="text-lg font-semibold">
+            <h2 id="unaffected" class="text-lg font-semibold" i18n>
               Unaffected: {{ answer.unaffected.count }}
             </h2>
-            <p class="text-muted-foreground text-sm">
+            <p class="text-muted-foreground text-sm" i18n>
               Held, of complete composition, and not found affected.
             </p>
           </section>
