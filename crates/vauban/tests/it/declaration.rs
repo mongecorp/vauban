@@ -124,3 +124,31 @@ async fn maintain_handed_no_declaration_applies_none_and_retires_no_repository()
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[tokio::test]
+async fn maintain_fails_visibly_when_the_declaration_turns_a_kept_repository_into_another_kind() {
+    let pool = pool().await;
+    let kept = a_kept_repository(&pool).await;
+
+    let output = Command::new(env!("CARGO_BIN_EXE_vauban"))
+        .args(["maintain", "--apply-declaration"])
+        .env("DATABASE_URL", database_url())
+        .env(
+            "VAUBAN_REPOSITORIES",
+            format!("{kept}=https://registry.example"),
+        )
+        .output()
+        .expect("vauban maintain runs");
+
+    let kind: String = sqlx::query_scalar("SELECT kind FROM repository WHERE name = $1")
+        .bind(&kept)
+        .fetch_one(&pool)
+        .await
+        .expect("the repository is readable");
+    assert_eq!(
+        (output.status.success(), kind),
+        (false, "local".to_owned()),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
