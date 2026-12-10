@@ -184,3 +184,75 @@ async fn a_sync_delta_that_takes_every_finding_away_leaves_no_count() {
 
     assert_eq!(summarised(&pool, &[&withdrawn]).await, vec![None]);
 }
+
+#[tokio::test]
+async fn the_same_artefact_matched_twice_at_once_is_counted_once() {
+    let pool = pool().await;
+    let advisories: Vec<String> = (0..20).map(|_| unique("GHSA")).collect();
+    let mut matches = Vec::new();
+    for advisory in &advisories {
+        let app = unique("sha256:app");
+        let found = vec![finding(&app, advisory, "left-pad")];
+        for _ in 0..2 {
+            let (findings, app, found) = (
+                PostgresFindings::new(pool.clone()),
+                app.clone(),
+                found.clone(),
+            );
+            matches.push(tokio::spawn(
+                async move { findings.replace(&app, &found).await },
+            ));
+        }
+    }
+    for matching in matches {
+        matching
+            .await
+            .expect("the match ran")
+            .expect("the match is kept");
+    }
+    let advisories: Vec<&str> = advisories.iter().map(String::as_str).collect();
+
+    assert_eq!(
+        summarised(&pool, &advisories).await,
+        vec![Some(1); advisories.len()]
+    );
+}
+
+#[tokio::test]
+async fn artefacts_losing_the_same_advisories_at_once_are_all_counted_out() {
+    let pool = pool().await;
+    let advisories: Vec<String> = (0..8).map(|_| unique("GHSA")).collect();
+    let findings = PostgresFindings::new(pool.clone());
+    let mut artefacts = Vec::new();
+    for _ in 0..24 {
+        let app = unique("sha256:app");
+        let mut found: Vec<Finding> = advisories
+            .iter()
+            .map(|advisory| finding(&app, advisory, "left-pad"))
+            .collect();
+        if artefacts.len() % 2 == 1 {
+            found.reverse();
+        }
+        findings.replace(&app, &found).await.unwrap();
+        artefacts.push(app);
+    }
+    let mut matches = Vec::new();
+    for app in artefacts {
+        let findings = PostgresFindings::new(pool.clone());
+        matches.push(tokio::spawn(
+            async move { findings.replace(&app, &[]).await },
+        ));
+    }
+    for matching in matches {
+        matching
+            .await
+            .expect("the match ran")
+            .expect("the match is kept");
+    }
+    let advisories: Vec<&str> = advisories.iter().map(String::as_str).collect();
+
+    assert_eq!(
+        summarised(&pool, &advisories).await,
+        vec![None; advisories.len()]
+    );
+}

@@ -19,6 +19,13 @@ impl PostgresFindings {
 impl Findings for PostgresFindings {
     async fn replace(&self, digest: &str, findings: &[Finding]) -> Result<(), MatchingError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query!(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))",
+            digest
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
         let before = advisories_of(&mut transaction, digest).await?;
         sqlx::query!("DELETE FROM finding WHERE artefact_digest = $1", digest)
             .execute(&mut *transaction)
@@ -140,7 +147,8 @@ async fn count_in(
     Ok(())
 }
 
-/// One artefact fewer for each of `advisories`, none left once it reaches no artefact.
+/// One artefact fewer for each of `advisories`, none left once it reaches no artefact; their rows
+/// are locked in key order first.
 async fn count_out(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     advisories: &[(String, String)],
@@ -149,6 +157,18 @@ async fn count_out(
         return Ok(());
     }
     let (feeds, ids): (Vec<String>, Vec<String>) = advisories.iter().cloned().unzip();
+    sqlx::query!(
+        "SELECT 1 AS locked FROM advisory_summary AS summary
+         JOIN unnest($1::text[], $2::text[]) AS lost (feed, id)
+           ON summary.feed = lost.feed AND summary.advisory_id = lost.id
+         ORDER BY summary.feed, summary.advisory_id
+         FOR UPDATE OF summary",
+        &feeds,
+        &ids,
+    )
+    .fetch_all(&mut **transaction)
+    .await
+    .map_err(unavailable)?;
     sqlx::query!(
         "DELETE FROM advisory_summary AS summary
          USING unnest($1::text[], $2::text[]) AS lost (feed, id)
