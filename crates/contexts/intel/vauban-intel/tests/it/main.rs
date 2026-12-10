@@ -1,4 +1,5 @@
 mod advisory_feeds_api;
+mod advisory_resolution;
 mod advisory_sets;
 mod advisory_summary;
 mod affected_by;

@@ -1,0 +1,118 @@
+//! The advisories an id names: its own record in each feed that keeps it, and every record that
+//! aliases it, whatever case its prefix is typed in.
+
+use crate::THE_ADVISORY_SET;
+
+use sqlx::PgPool;
+use uuid::Uuid;
+use vauban_intel::application::port::{AdvisoryReference, AdvisoryResolution, AdvisorySets};
+use vauban_intel::domain::Advisory;
+use vauban_intel::infrastructure::postgres::{PostgresAdvisoryResolution, PostgresAdvisorySets};
+
+const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+
+async fn pool() -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+fn unique(prefix: &str) -> String {
+    format!("{prefix}-{}", Uuid::now_v7().simple())
+}
+
+fn record(id: &str, aliases: &[&str]) -> Advisory {
+    let json = serde_json::json!({
+        "id": id,
+        "modified": "2026-12-01T00:00:00Z",
+        "aliases": aliases,
+        "affected": [],
+    });
+    Advisory::from_osv(json.to_string().as_bytes()).expect("an OSV record")
+}
+
+/// Keeps each feed's records in one committed advisory set.
+async fn kept(pool: &PgPool, feeds: &[(&str, Vec<Advisory>)]) {
+    let sets = PostgresAdvisorySets::new(pool.clone());
+    let set = sets.open().await.expect("a set opens");
+    for (feed, advisories) in feeds {
+        sets.record(set, feed, advisories)
+            .await
+            .expect("the records are kept");
+    }
+    sets.commit(set).await.expect("the set commits");
+}
+
+fn reference(feed: &str, id: &str) -> AdvisoryReference {
+    AdvisoryReference {
+        feed: feed.to_owned(),
+        id: id.to_owned(),
+    }
+}
+
+async fn resolved(pool: &PgPool, id: &str) -> Vec<AdvisoryReference> {
+    let mut resolved = PostgresAdvisoryResolution::new(pool.clone())
+        .resolve(id)
+        .await
+        .expect("the advisories are readable");
+    resolved.sort_by(|a, b| (&a.feed, &a.id).cmp(&(&b.feed, &b.id)));
+    resolved
+}
+
+#[tokio::test]
+async fn resolves_an_id_to_its_own_record() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, ghsa) = (unique("feed"), format!("GHSA-{}", Uuid::now_v7().simple()));
+    kept(&pool, &[(&feed, vec![record(&ghsa, &[])])]).await;
+
+    assert_eq!(resolved(&pool, &ghsa).await, vec![reference(&feed, &ghsa)]);
+}
+
+#[tokio::test]
+async fn resolves_a_cve_to_every_record_that_aliases_it_across_feeds() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (github, debian) = (unique("feed-a"), unique("feed-b"));
+    let cve = format!("CVE-2026-{}", Uuid::now_v7().as_u128() % 10_000_000);
+    let (ghsa, dsa) = (unique("GHSA"), unique("DSA"));
+    kept(
+        &pool,
+        &[
+            (&github, vec![record(&ghsa, &[&cve])]),
+            (&debian, vec![record(&dsa, &[&cve])]),
+        ],
+    )
+    .await;
+
+    assert_eq!(
+        resolved(&pool, &cve).await,
+        vec![reference(&github, &ghsa), reference(&debian, &dsa)]
+    );
+}
+
+#[tokio::test]
+async fn finds_a_record_whatever_case_its_prefix_is_typed_in() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let feed = unique("feed");
+    let cve = format!("CVE-2026-{}", Uuid::now_v7().as_u128() % 10_000_000);
+    let ghsa = format!("GHSA-{}", Uuid::now_v7().simple());
+    kept(&pool, &[(&feed, vec![record(&ghsa, &[&cve])])]).await;
+
+    assert_eq!(
+        (
+            resolved(&pool, &cve.to_lowercase()).await,
+            resolved(&pool, &format!("ghsa-{}", &ghsa[5..])).await
+        ),
+        (vec![reference(&feed, &ghsa)], vec![reference(&feed, &ghsa)])
+    );
+}
+
+#[tokio::test]
+async fn resolves_nothing_for_an_id_no_feed_knows() {
+    let pool = pool().await;
+
+    assert_eq!(resolved(&pool, &unique("CVE")).await, vec![]);
+}
