@@ -11,6 +11,14 @@ use crate::domain::{
     RepositoryRules, TagMove, TagName, UpstreamOutcome, UpstreamStanding,
 };
 
+/// Turns at applying the repository declaration: a start applies it whole, alone.
+pub trait DeclarationTurns: Send + Sync {
+    /// Held until dropped; another start waits for it.
+    type Turn: Send;
+
+    fn exclusive(&self) -> impl Future<Output = Result<Self::Turn, RepositoriesError>> + Send;
+}
+
 /// Where repositories are kept, found by name.
 pub trait Repositories: Send + Sync {
     /// Refuses a repository whose name another already holds.
