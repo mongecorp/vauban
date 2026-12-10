@@ -10,6 +10,7 @@ import { ArtefactPromotion } from './components/artefact-promotion';
 import { PromotionDialog } from './components/promotion-dialog';
 import { ArtefactWaivers } from './components/artefact-waivers';
 import { unevaluableBecause, verdictSaid } from './verdicts';
+import { RouterLink } from '@angular/router';
 
 type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
 
@@ -24,6 +25,7 @@ type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
     NgIcon,
     PromotionDialog,
     Refusal,
+    RouterLink,
   ],
   providers: [
     ArtefactPage,
@@ -79,8 +81,13 @@ type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
                     </p>
                   }
                   <p class="text-muted-foreground text-xs">
-                    As of advisory set {{ verdict.asOf.advisorySet }}, policy version
-                    {{ verdict.asOf.policyVersion }}, waiver set {{ verdict.asOf.waiverSet }}.
+                    As of
+                    <a
+                      class="underline"
+                      [routerLink]="['/supply/advisories', verdict.asOf.advisorySet]"
+                      >advisory set {{ verdict.asOf.advisorySet }}</a
+                    >, policy version {{ verdict.asOf.policyVersion }}, waiver set
+                    {{ verdict.asOf.waiverSet }}.
                   </p>
                 </li>
               }

@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Denial } from './denial';
 
@@ -45,7 +46,7 @@ describe('Denial', () => {
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
     server = TestBed.inject(HttpTestingController);
     const loading = TestBed.inject(ApiHome).load();
@@ -124,6 +125,20 @@ describe('Denial', () => {
     expect(page(fixture)).toContain(
       'Superseded: against advisory set 57 the artefact is now compliant.',
     );
+  });
+
+  it('leads from the verdict that superseded it to the advisory set behind it', async () => {
+    const fixture = await opened(
+      denial({
+        standing: { state: 'superseded', current: { verdict: 'compliant', advisorySet: 57 } },
+      }),
+    );
+
+    const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
+      'a[href^="/supply/advisories/"]',
+    );
+    expect(link?.textContent?.trim()).toBe('advisory set 57');
+    expect(link?.getAttribute('href')).toBe('/supply/advisories/57');
   });
 
   it('says when no verdict is held for the artefact now', async () => {
