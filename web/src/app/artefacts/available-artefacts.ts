@@ -18,9 +18,20 @@ export const NO_FILTERS: ArtefactFilters = { q: '', repository: '', ecosystem: '
 
 const REGISTRY_PLACEHOLDER = '<registry>';
 
+/** A verdict as the list's statement of its filters says it. */
+function verdictFiltered(verdict: string): string {
+  const said: Readonly<Record<string, string>> = {
+    compliant: $localize`compliant`,
+    'non-compliant': $localize`non-compliant`,
+    unevaluable: $localize`not evaluated`,
+    pending: $localize`pending`,
+  };
+  return said[verdict] ?? verdict;
+}
+
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
-  detail: 'Artefacts cannot be read for now. Try again in a moment.',
+  detail: $localize`Artefacts cannot be read for now. Try again in a moment.`,
   status: 503,
 };
 
@@ -44,14 +55,15 @@ export class AvailableArtefacts {
   readonly statement = computed(() => {
     const filters = this.filters();
     const said = [
-      filters.q && `matching “${filters.q}”`,
-      filters.repository && `in ${filters.repository}`,
+      filters.q && $localize`matching “${filters.q}:query:”`,
+      filters.repository && $localize`in ${filters.repository}:repository:`,
       filters.ecosystem && filters.ecosystem.toUpperCase(),
-      filters.verdict,
+      filters.verdict && verdictFiltered(filters.verdict),
     ].filter(Boolean);
+    const narrowing = said.join(', ');
     return said.length === 0
-      ? 'Showing every artefact you may read, newest push first.'
-      : `Showing artefacts ${said.join(', ')}, newest push first.`;
+      ? $localize`Showing every artefact you may read, newest push first.`
+      : $localize`Showing artefacts ${narrowing}:filters:, newest push first.`;
   });
 
   readonly login = computed(() => `docker login ${this.registry()}`);

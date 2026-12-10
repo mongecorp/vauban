@@ -16,8 +16,8 @@ import { ArtefactRows } from './components/artefact-rows';
   template: `
     <section class="flex flex-col gap-6 p-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold">Artefacts</h1>
-        <p class="text-muted-foreground">What is available in Vauban, newest push first.</p>
+        <h1 class="text-2xl font-semibold" i18n>Artefacts</h1>
+        <p class="text-muted-foreground" i18n>What is available in Vauban, newest push first.</p>
       </header>
       @if (available.isServed()) {
         <vb-artefact-filters />
@@ -28,23 +28,23 @@ import { ArtefactRows } from './components/artefact-rows';
           @if (artefacts.length > 0) {
             <vb-artefact-rows [artefacts]="artefacts" />
           } @else if (available.more()) {
-            <p class="text-muted-foreground text-sm">
+            <p class="text-muted-foreground text-sm" i18n>
               None found in what was read so far; more may follow.
             </p>
           } @else if (available.isNarrowed()) {
-            <p class="text-muted-foreground text-sm">
+            <p class="text-muted-foreground text-sm" i18n>
               No artefact matches these filters. Clear them to see every artefact you may read.
             </p>
           } @else {
             <div class="flex max-w-2xl flex-col gap-3">
-              <p>Nothing you may read has been pushed yet. Log in, then push an image:</p>
-              <vb-snippet [text]="available.login()" names="the login command" />
-              <vb-snippet [text]="available.push()" names="the push command" />
+              <p i18n>Nothing you may read has been pushed yet. Log in, then push an image:</p>
+              <vb-snippet [text]="available.login()" names="the login command" i18n-names />
+              <vb-snippet [text]="available.push()" names="the push command" i18n-names />
             </div>
           }
           @if (available.more()) {
             <div>
-              <button hlmBtn variant="outline" type="button" (click)="available.showMore()">
+              <button hlmBtn variant="outline" type="button" (click)="available.showMore()" i18n>
                 Show more
               </button>
             </div>
@@ -57,7 +57,7 @@ import { ArtefactRows } from './components/artefact-rows';
           </div>
         }
       } @else {
-        <p class="text-muted-foreground text-sm">This install serves no artefacts.</p>
+        <p class="text-muted-foreground text-sm" i18n>This install serves no artefacts.</p>
       }
     </section>
   `,

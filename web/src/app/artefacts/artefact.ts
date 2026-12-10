@@ -13,6 +13,7 @@ import { unevaluableBecause, verdictSaid } from './verdicts';
 import { RouterLink } from '@angular/router';
 
 type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
+type VerdictRefusalView = components['schemas']['VerdictRefusalView'];
 
 /** Artefact: one digest, where it is held, and how it stands. */
 @Component({
@@ -35,7 +36,7 @@ type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
   template: `
     <section class="flex flex-col gap-6 p-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold">Artefact</h1>
+        <h1 class="text-2xl font-semibold" i18n>Artefact</h1>
         <p class="text-muted-foreground font-mono text-sm break-all">{{ digest() }}</p>
       </header>
       @if (page.refusal(); as refusal) {
@@ -44,8 +45,8 @@ type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
       @if (page.artefact(); as artefact) {
         <p class="text-muted-foreground text-sm">{{ artefact.mediaType }}</p>
         <section aria-labelledby="held-in" class="flex flex-col gap-2">
-          <h2 id="held-in" class="text-lg font-semibold">Held in</h2>
-          <ul aria-label="Held in" class="flex flex-col divide-y rounded-md border">
+          <h2 id="held-in" class="text-lg font-semibold" i18n>Held in</h2>
+          <ul aria-label="Held in" i18n-aria-label class="flex flex-col divide-y rounded-md border">
             @for (placement of artefact.placements; track placement.repository) {
               <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
                 <span class="font-medium">{{ placement.repository }}</span>
@@ -53,7 +54,7 @@ type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
                   <span class="rounded border px-1.5 font-mono text-xs">{{ tag }}</span>
                 }
                 @if (placement.isReleased) {
-                  <span class="rounded border px-1.5 text-xs">Released</span>
+                  <span class="rounded border px-1.5 text-xs" i18n>Released</span>
                 }
                 <span class="text-muted-foreground ml-auto font-mono text-xs">
                   {{ moment(placement.pushedAt) }}
@@ -64,8 +65,12 @@ type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
         </section>
         @if (page.verdicts(); as verdicts) {
           <section aria-labelledby="verdicts" class="flex flex-col gap-2">
-            <h2 id="verdicts" class="text-lg font-semibold">Verdicts</h2>
-            <ul aria-label="Verdicts" class="flex flex-col divide-y rounded-md border">
+            <h2 id="verdicts" class="text-lg font-semibold" i18n>Verdicts</h2>
+            <ul
+              aria-label="Verdicts"
+              i18n-aria-label
+              class="flex flex-col divide-y rounded-md border"
+            >
               @for (verdict of verdicts; track verdict.repository) {
                 <li class="flex flex-col gap-1 p-3 text-sm">
                   <div class="flex flex-wrap items-center gap-2">
@@ -74,13 +79,9 @@ type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
                     <span>{{ explained(verdict) }}</span>
                   </div>
                   @if (verdict.refusal; as refusal) {
-                    <p>
-                      Refused by rule {{ refusal.rule
-                      }}{{ refusal.advisory ? ', for ' + refusal.advisory : ''
-                      }}{{ refusal.component ? ' in ' + refusal.component : '' }}.
-                    </p>
+                    <p>{{ refusedBy(refusal) }}</p>
                   }
-                  <p class="text-muted-foreground text-xs">
+                  <p class="text-muted-foreground text-xs" i18n>
                     As of
                     <a
                       class="underline"
@@ -96,24 +97,24 @@ type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
         }
         @if (page.composition(); as composition) {
           <section aria-labelledby="composition" class="flex flex-col gap-2">
-            <h2 id="composition" class="text-lg font-semibold">Composition</h2>
+            <h2 id="composition" class="text-lg font-semibold" i18n>Composition</h2>
             <vb-artefact-composition [composition]="composition" />
           </section>
         }
         @if (page.findings(); as findings) {
           <section aria-labelledby="findings" class="flex flex-col gap-2">
-            <h2 id="findings" class="text-lg font-semibold">Findings</h2>
+            <h2 id="findings" class="text-lg font-semibold" i18n>Findings</h2>
             <vb-artefact-findings [findings]="findings" />
           </section>
         }
         @if (page.waivers(); as waivers) {
           <section aria-labelledby="waivers" class="flex flex-col gap-2">
-            <h2 id="waivers" class="text-lg font-semibold">Waivers</h2>
+            <h2 id="waivers" class="text-lg font-semibold" i18n>Waivers</h2>
             <vb-artefact-waivers [repositories]="waivers" />
           </section>
         }
         <section aria-labelledby="promotion" class="flex flex-col gap-2">
-          <h2 id="promotion" class="text-lg font-semibold">Promotion</h2>
+          <h2 id="promotion" class="text-lg font-semibold" i18n>Promotion</h2>
           @for (placement of artefact.placements; track placement.repository) {
             @if (page.targets()[placement.repository]; as targets) {
               <vb-artefact-promotion
@@ -157,10 +158,29 @@ export class Artefact {
   /** The verdict in words, with why when it could not be judged. */
   protected explained(verdict: RepositoryVerdictView): string {
     const said = this.said(verdict).said;
-    return verdict.unevaluable ? `${said}: ${unevaluableBecause(verdict.unevaluable)}.` : said;
+    return verdict.unevaluable
+      ? $localize`${said}:verdict:: ${unevaluableBecause(verdict.unevaluable)}:reason:.`
+      : said;
+  }
+
+  /** The rule that refused, and the finding behind it, as one sentence. */
+  protected refusedBy(refusal: VerdictRefusalView): string {
+    const rule = refusal.rule;
+    const advisory = refusal.advisory;
+    const component = refusal.component;
+    if (advisory && component) {
+      return $localize`Refused by rule ${rule}:rule:, for ${advisory}:advisory: in ${component}:component:.`;
+    }
+    if (advisory) {
+      return $localize`Refused by rule ${rule}:rule:, for ${advisory}:advisory:.`;
+    }
+    if (component) {
+      return $localize`Refused by rule ${rule}:rule: in ${component}:component:.`;
+    }
+    return $localize`Refused by rule ${rule}:rule:.`;
   }
 
   protected moment(pushedAt: string): string {
-    return `${pushedAt.slice(0, 16).replace('T', ' ')} UTC`;
+    return $localize`${pushedAt.slice(0, 16).replace('T', ' ')}:moment: UTC`;
   }
 }

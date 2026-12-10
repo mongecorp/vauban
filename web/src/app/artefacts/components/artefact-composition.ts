@@ -11,16 +11,16 @@ type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
     @let view = composition();
     @switch (view.quality) {
       @case ('pending') {
-        <p class="text-sm">Its composition is not recorded yet.</p>
+        <p class="text-sm" i18n>Its composition is not recorded yet.</p>
       }
       @case ('unknown') {
-        <p class="rounded-md border p-3 text-sm">
+        <p class="rounded-md border p-3 text-sm" i18n>
           Its composition is unknown: {{ view.unknown?.explanation }}
         </p>
       }
       @case ('partial') {
         <div class="flex flex-col gap-1 rounded-md border p-3 text-sm">
-          <p>Its composition was only partly read. These records could not be read:</p>
+          <p i18n>Its composition was only partly read. These records could not be read:</p>
           <ul class="list-disc pl-5">
             @for (unread of view.partial ?? []; track unread.path) {
               <li>
@@ -33,14 +33,14 @@ type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
     }
     @if (view.components.length > 0) {
       <table class="w-full table-fixed text-left text-sm">
-        <caption class="sr-only">
+        <caption class="sr-only" i18n>
           The components it is made of
         </caption>
         <thead class="text-muted-foreground border-b text-xs uppercase">
           <tr>
-            <th scope="col" class="p-2 font-semibold">Component</th>
-            <th scope="col" class="p-2 font-semibold">Package URL</th>
-            <th scope="col" class="w-32 p-2 font-semibold">Licence</th>
+            <th scope="col" class="p-2 font-semibold" i18n>Component</th>
+            <th scope="col" class="p-2 font-semibold" i18n>Package URL</th>
+            <th scope="col" class="w-32 p-2 font-semibold" i18n>Licence</th>
           </tr>
         </thead>
         <tbody class="divide-y">
@@ -54,7 +54,7 @@ type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
         </tbody>
       </table>
     } @else if (view.quality === 'complete') {
-      <p class="text-sm">It contains no packages.</p>
+      <p class="text-sm" i18n>It contains no packages.</p>
     }
   `,
 })

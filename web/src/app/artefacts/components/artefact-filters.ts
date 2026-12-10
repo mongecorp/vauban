@@ -26,48 +26,51 @@ const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending'] as con
       [formRoot]="filterForm"
       role="search"
       aria-label="Filter artefacts"
+      i18n-aria-label
       class="grid grid-cols-2 items-end gap-3 lg:grid-cols-5"
     >
       <hlm-field class="col-span-2">
-        <label hlmFieldLabel for="artefacts-search">Search</label>
+        <label hlmFieldLabel for="artefacts-search" i18n>Search</label>
         <input
           #search
           hlmInput
           type="search"
           id="artefacts-search"
           placeholder="Name, tag or digest — press /"
+          i18n-placeholder
           [formField]="filterForm.q"
         />
       </hlm-field>
       <hlm-field>
-        <label hlmFieldLabel for="artefacts-repository">Repository</label>
+        <label hlmFieldLabel for="artefacts-repository" i18n>Repository</label>
         <input
           hlmInput
           type="text"
           id="artefacts-repository"
           placeholder="released/app"
+          i18n-placeholder
           [formField]="filterForm.repository"
         />
       </hlm-field>
       <hlm-field>
-        <label hlmFieldLabel for="artefacts-ecosystem">Ecosystem</label>
+        <label hlmFieldLabel for="artefacts-ecosystem" i18n>Ecosystem</label>
         <select hlmInput id="artefacts-ecosystem" [formField]="filterForm.ecosystem">
-          <option value="">Any</option>
-          <option value="oci">OCI</option>
+          <option value="" i18n>Any</option>
+          <option value="oci" i18n>OCI</option>
         </select>
       </hlm-field>
       <hlm-field>
-        <label hlmFieldLabel for="artefacts-verdict">Verdict</label>
+        <label hlmFieldLabel for="artefacts-verdict" i18n>Verdict</label>
         <select hlmInput id="artefacts-verdict" [formField]="filterForm.verdict">
-          <option value="">Any</option>
+          <option value="" i18n>Any</option>
           @for (verdict of verdicts; track verdict) {
             <option [value]="verdict">{{ verdict }}</option>
           }
         </select>
       </hlm-field>
       <div class="col-span-2 flex gap-2 lg:col-span-5">
-        <button hlmBtn type="submit">Filter</button>
-        <button hlmBtn variant="outline" type="button" (click)="clear()">Clear</button>
+        <button hlmBtn type="submit" i18n>Filter</button>
+        <button hlmBtn variant="outline" type="button" (click)="clear()" i18n>Clear</button>
       </div>
     </form>
   `,

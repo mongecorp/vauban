@@ -22,18 +22,16 @@ type FindingView = components['schemas']['FindingView'];
               }
             </div>
             <p class="font-mono text-xs break-all">{{ finding.component }}</p>
-            <p>
-              {{
-                finding.fixedVersion
-                  ? 'Fixed in ' + finding.fixedVersion
-                  : 'No fixed version is known yet'
-              }}
-            </p>
+            @if (finding.fixedVersion) {
+              <p i18n>Fixed in {{ finding.fixedVersion }}</p>
+            } @else {
+              <p i18n>No fixed version is known yet</p>
+            }
           </li>
         }
       </ul>
     } @else {
-      <p class="text-sm">No known advisory affects it.</p>
+      <p class="text-sm" i18n>No known advisory affects it.</p>
     }
   `,
 })

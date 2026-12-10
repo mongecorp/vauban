@@ -1,5 +1,12 @@
-import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { formatDate } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  inject,
+  input,
+  LOCALE_ID,
+  output,
+} from '@angular/core';
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { unevaluableBecause } from '../verdicts';
@@ -10,11 +17,11 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
 /** Where the artefact could be promoted from one repository, and what policy would say now. */
 @Component({
   selector: 'vb-artefact-promotion',
-  imports: [DatePipe, HlmButtonImports],
+  imports: [HlmButtonImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-2 rounded-md border p-3 text-sm">
-      <p class="font-medium">From {{ from() }}</p>
+      <p class="font-medium" i18n>From {{ from() }}</p>
       @for (target of targets(); track target.repository) {
         <div class="flex flex-col gap-1">
           <div class="flex flex-wrap items-center gap-2">
@@ -24,8 +31,9 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
               variant="outline"
               size="sm"
               type="button"
-              [attr.aria-label]="'Preview promotion into ' + target.repository"
+              [attr.aria-label]="previewInto(target.repository)"
               (click)="preview.emit(target)"
+              i18n
             >
               Preview
             </button>
@@ -34,35 +42,23 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
                 hlmBtn
                 size="sm"
                 type="button"
-                [attr.aria-label]="'Promote into ' + target.repository"
+                [attr.aria-label]="promoteInto(target.repository)"
                 (click)="promote.emit(target)"
+                i18n
               >
                 Promote…
               </button>
             }
           </div>
           @if (promoted()[target.repository]; as tag) {
-            <p role="status">Promoted into {{ target.repository }} as {{ tag }}.</p>
+            <p role="status" i18n>Promoted into {{ target.repository }} as {{ tag }}.</p>
           }
           @if (previews()[target.repository]; as foreseen) {
-            <p role="status">
-              @if (foreseen.decision === 'promotable') {
-                Promotion into {{ foreseen.to }} would be allowed by policy now.
-              } @else if (foreseen.refusal; as refusal) {
-                Promotion into {{ foreseen.to }} would be refused by rule {{ refusal.rule }}, set by
-                {{ refusal.ruleAuthor }} on {{ refusal.ruleModifiedAt | date: 'yyyy-MM-dd' : 'UTC'
-                }}{{ refusal.advisory ? ': ' + refusal.advisory : ''
-                }}{{ refusal.component ? ' in ' + refusal.component : '' }}.
-              } @else {
-                Promotion into {{ foreseen.to }} would be refused{{
-                  foreseen.unevaluable ? ': ' + because(foreseen.unevaluable) : ''
-                }}.
-              }
-            </p>
+            <p role="status">{{ foreseenSaid(foreseen) }}</p>
           }
         </div>
       } @empty {
-        <p class="text-muted-foreground">Nowhere you may promote into.</p>
+        <p class="text-muted-foreground" i18n>Nowhere you may promote into.</p>
       }
     </div>
   `,
@@ -77,7 +73,44 @@ export class ArtefactPromotion {
   public readonly preview = output<PromotionTargetView>();
   public readonly promote = output<PromotionTargetView>();
 
-  protected because(reason: string): string {
-    return unevaluableBecause(reason);
+  private readonly locale = inject(LOCALE_ID);
+
+  protected previewInto(repository: string): string {
+    return $localize`Preview promotion into ${repository}:repository:`;
+  }
+
+  protected promoteInto(repository: string): string {
+    return $localize`Promote into ${repository}:repository:`;
+  }
+
+  /** What policy would say of a promotion, as one sentence. */
+  protected foreseenSaid(foreseen: PromotionPreviewView): string {
+    const to = foreseen.to;
+    if (foreseen.decision === 'promotable') {
+      return $localize`Promotion into ${to}:to: would be allowed by policy now.`;
+    }
+    const refusal = foreseen.refusal;
+    if (refusal) {
+      const rule = refusal.rule;
+      const author = refusal.ruleAuthor;
+      const on = formatDate(refusal.ruleModifiedAt, 'yyyy-MM-dd', this.locale, 'UTC');
+      const advisory = refusal.advisory;
+      const component = refusal.component;
+      if (advisory && component) {
+        return $localize`Promotion into ${to}:to: would be refused by rule ${rule}:rule:, set by ${author}:author: on ${on}:on:: ${advisory}:advisory: in ${component}:component:.`;
+      }
+      if (advisory) {
+        return $localize`Promotion into ${to}:to: would be refused by rule ${rule}:rule:, set by ${author}:author: on ${on}:on:: ${advisory}:advisory:.`;
+      }
+      if (component) {
+        return $localize`Promotion into ${to}:to: would be refused by rule ${rule}:rule:, set by ${author}:author: on ${on}:on: in ${component}:component:.`;
+      }
+      return $localize`Promotion into ${to}:to: would be refused by rule ${rule}:rule:, set by ${author}:author: on ${on}:on:.`;
+    }
+    if (foreseen.unevaluable) {
+      const because = unevaluableBecause(foreseen.unevaluable);
+      return $localize`Promotion into ${to}:to: would be refused: ${because}:because:.`;
+    }
+    return $localize`Promotion into ${to}:to: would be refused.`;
   }
 }
