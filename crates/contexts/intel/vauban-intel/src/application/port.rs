@@ -247,6 +247,14 @@ pub struct ResolvedAdvisory {
     pub is_withdrawn: bool,
 }
 
+/// Who may ask what an advisory affects across the install: whoever administers it.
+pub trait AffectedAccess: Send + Sync {
+    fn may_ask(
+        &self,
+        caller: &Caller,
+    ) -> impl Future<Output = Result<bool, FeedsAccessError>> + Send;
+}
+
 /// The artefacts any of a set of advisories is found in.
 pub trait AffectedArtefacts: Send + Sync {
     /// Each one once, by digest.

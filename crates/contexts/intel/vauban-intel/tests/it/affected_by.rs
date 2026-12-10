@@ -1,17 +1,20 @@
 //! What an advisory affects across every held artefact: an artefact whose composition is not
 //! determined is undetermined, never unaffected.
 
+use uuid::Uuid;
 use vauban_composition::contract::{CompleteCompositions, ReadModelError};
+use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_intel::application::port::{
-    AdvisoryReference, AdvisoryResolution, AffectedArtefacts, ResolvedAdvisory,
+    AdvisoryReference, AdvisoryResolution, AffectedAccess, AffectedArtefacts, FeedsAccessError,
+    ResolvedAdvisory,
 };
-use vauban_intel::application::{AffectedAnswer, AffectedBy};
+use vauban_intel::application::{AffectedAnswer, AffectedBy, AffectedByError};
 use vauban_intel::contract::FindingsUnavailable;
 use vauban_registry::contract::{HeldArtefacts, HeldArtefactsUnavailable};
 
 const CVE: &str = "CVE-2026-1234";
 
-fn ghsa() -> ResolvedAdvisory {
+pub fn ghsa() -> ResolvedAdvisory {
     ResolvedAdvisory {
         advisory: AdvisoryReference {
             feed: "GHSA".to_owned(),
@@ -21,8 +24,21 @@ fn ghsa() -> ResolvedAdvisory {
     }
 }
 
+fn administrator() -> Caller {
+    Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7)))
+}
+
+/// Lets ask whoever it is told to.
+pub struct Administering(pub bool);
+
+impl AffectedAccess for Administering {
+    async fn may_ask(&self, _: &Caller) -> Result<bool, FeedsAccessError> {
+        Ok(self.0)
+    }
+}
+
 /// The id names the GHSA record that aliases it, or nothing.
-struct Known(bool);
+pub struct Known(pub bool);
 
 impl AdvisoryResolution for Known {
     async fn resolve(&self, _: &str) -> Result<Vec<ResolvedAdvisory>, FindingsUnavailable> {
@@ -31,7 +47,7 @@ impl AdvisoryResolution for Known {
 }
 
 /// The artefacts the advisory is found in.
-struct Affected(Vec<&'static str>);
+pub struct Affected(pub Vec<&'static str>);
 
 impl AffectedArtefacts for Affected {
     async fn affected(&self, _: &[AdvisoryReference]) -> Result<Vec<String>, FindingsUnavailable> {
@@ -40,7 +56,7 @@ impl AffectedArtefacts for Affected {
 }
 
 /// The artefacts of complete composition.
-struct Complete(Vec<&'static str>);
+pub struct Complete(pub Vec<&'static str>);
 
 impl CompleteCompositions for Complete {
     async fn complete(&self) -> Result<u64, ReadModelError> {
@@ -56,7 +72,7 @@ impl CompleteCompositions for Complete {
 }
 
 /// `0` artefacts held; those of `1` received once and held no more.
-struct Held(u64, Vec<&'static str>);
+pub struct Held(pub u64, pub Vec<&'static str>);
 
 impl HeldArtefacts for Held {
     async fn held_artefacts(&self) -> Result<u64, HeldArtefactsUnavailable> {
@@ -76,12 +92,13 @@ async fn answer(
     affected: Vec<&'static str>,
 ) -> AffectedAnswer {
     AffectedBy::new(
+        Administering(true),
         Known(true),
         Affected(affected),
         Complete(complete),
         Held(held, vec![]),
     )
-    .answer(CVE)
+    .answer(&administrator(), CVE)
     .await
     .expect("every count is readable")
     .expect("the advisory is known")
@@ -115,12 +132,13 @@ async fn counts_an_artefact_of_partial_composition_found_affected_as_affected() 
 #[tokio::test]
 async fn counts_an_artefact_no_repository_holds_in_no_group() {
     let answer = AffectedBy::new(
+        Administering(true),
         Known(true),
         Affected(vec!["held", "gone"]),
         Complete(vec!["held", "gone"]),
         Held(1, vec!["gone"]),
     )
-    .answer(CVE)
+    .answer(&administrator(), CVE)
     .await
     .expect("every count is readable")
     .expect("the advisory is known");
@@ -138,14 +156,30 @@ async fn names_the_records_the_id_resolves_to() {
 #[tokio::test]
 async fn answers_nothing_for_an_id_no_feed_knows() {
     let answer = AffectedBy::new(
+        Administering(true),
         Known(false),
         Affected(vec![]),
         Complete(vec![]),
         Held(0, vec![]),
     )
-    .answer(CVE)
+    .answer(&administrator(), CVE)
     .await
     .expect("every count is readable");
 
     assert_eq!(answer, None);
+}
+
+#[tokio::test]
+async fn refuses_a_caller_who_does_not_administer_the_install() {
+    let refused = AffectedBy::new(
+        Administering(false),
+        Known(true),
+        Affected(vec![]),
+        Complete(vec![]),
+        Held(0, vec![]),
+    )
+    .answer(&administrator(), CVE)
+    .await;
+
+    assert!(matches!(refused, Err(AffectedByError::NotAdministrator)));
 }

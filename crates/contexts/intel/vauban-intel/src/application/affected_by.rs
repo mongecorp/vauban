@@ -5,13 +5,21 @@
 use std::collections::HashSet;
 
 use vauban_composition::contract::{CompleteCompositions, ReadModelError};
+use vauban_identity_contract::Caller;
 use vauban_registry::contract::{HeldArtefacts, HeldArtefactsUnavailable};
 
-use super::port::{AdvisoryReference, AdvisoryResolution, AffectedArtefacts, ResolvedAdvisory};
+use super::port::{
+    AdvisoryReference, AdvisoryResolution, AffectedAccess, AffectedArtefacts, FeedsAccessError,
+    ResolvedAdvisory,
+};
 use crate::contract::FindingsUnavailable;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AffectedByError {
+    #[error("only an install administrator may ask what an advisory affects")]
+    NotAdministrator,
+    #[error(transparent)]
+    Access(#[from] FeedsAccessError),
     #[error(transparent)]
     Findings(#[from] FindingsUnavailable),
     #[error(transparent)]
@@ -31,22 +39,25 @@ pub struct AffectedAnswer {
     pub unaffected: u64,
 }
 
-pub struct AffectedBy<V, F, C, H> {
+pub struct AffectedBy<A, V, F, C, H> {
+    access: A,
     resolution: V,
     findings: F,
     compositions: C,
     held: H,
 }
 
-impl<V, F, C, H> AffectedBy<V, F, C, H>
+impl<A, V, F, C, H> AffectedBy<A, V, F, C, H>
 where
+    A: AffectedAccess,
     V: AdvisoryResolution,
     F: AffectedArtefacts,
     C: CompleteCompositions,
     H: HeldArtefacts,
 {
-    pub fn new(resolution: V, findings: F, compositions: C, held: H) -> Self {
+    pub fn new(access: A, resolution: V, findings: F, compositions: C, held: H) -> Self {
         Self {
+            access,
             resolution,
             findings,
             compositions,
@@ -55,7 +66,14 @@ where
     }
 
     /// None for an id no feed knows.
-    pub async fn answer(&self, id: &str) -> Result<Option<AffectedAnswer>, AffectedByError> {
+    pub async fn answer(
+        &self,
+        caller: &Caller,
+        id: &str,
+    ) -> Result<Option<AffectedAnswer>, AffectedByError> {
+        if !self.access.may_ask(caller).await? {
+            return Err(AffectedByError::NotAdministrator);
+        }
         let advisories = self.resolution.resolve(id).await?;
         if advisories.is_empty() {
             return Ok(None);
