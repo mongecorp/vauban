@@ -17,6 +17,7 @@ mod oci_referrers;
 mod oci_remote;
 mod oci_virtual;
 mod promotion;
+mod promotion_preview_api;
 mod pull_activity;
 mod reference_counts;
 mod repositories;

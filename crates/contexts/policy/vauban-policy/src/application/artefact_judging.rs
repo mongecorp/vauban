@@ -13,7 +13,7 @@ use crate::domain::{
     ArtefactFacts, Decision, Finding, Judged, Policy, Severity, UnevaluableReason, Verdict,
     VerdictKey,
 };
-use vauban_policy_contract::{PromotionDecision, PromotionGate, Unevaluable};
+use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
 
 /// An artefact judged against a repository's policy, as every input stands now.
 pub struct ArtefactJudging<K, C, O, F, A, P, W, E> {
@@ -251,17 +251,48 @@ where
         pushed_at: OffsetDateTime,
     ) -> PromotionDecision {
         let now = OffsetDateTime::now_utc();
-        match self
-            .judge(repository, authority, digest, pushed_at, now)
-            .await
-        {
-            Ok(Verdict::Compliant { .. }) => PromotionDecision::Promote,
-            Ok(Verdict::NonCompliant { denial, .. }) => PromotionDecision::Refuse(refusal(*denial)),
-            Ok(Verdict::Unevaluable { reason, .. }) => {
-                PromotionDecision::RefuseUnevaluable(unevaluable(reason))
-            }
-            Err(_) => PromotionDecision::RefuseUnavailable,
+        promotion_decision(
+            self.judge(repository, authority, digest, pushed_at, now)
+                .await,
+        )
+    }
+}
+
+impl<K, C, O, F, A, P, W, E> PromotionPreview for ArtefactJudging<K, C, O, F, A, P, W, E>
+where
+    K: VerdictKeys,
+    C: VerdictCache,
+    O: ArtefactCompositions,
+    F: ArtefactFindings,
+    A: CurrentAdvisorySet,
+    P: Policies,
+    W: Waivers,
+    E: ProvenanceEvidence,
+{
+    async fn foresee_promotion(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+    ) -> PromotionDecision {
+        let now = OffsetDateTime::now_utc();
+        promotion_decision(
+            self.foresee(repository, authority, digest, pushed_at, now)
+                .await,
+        )
+    }
+}
+
+/// A promotion fails closed: anything but a compliant verdict refuses it.
+fn promotion_decision(judged: Result<Verdict, JudgingError>) -> PromotionDecision {
+    match judged {
+        Ok(Verdict::Compliant { .. }) => PromotionDecision::Promote,
+        Ok(Verdict::NonCompliant { denial, .. }) => PromotionDecision::Refuse(refusal(*denial)),
+        Ok(Verdict::Unevaluable { reason, .. }) => {
+            PromotionDecision::RefuseUnevaluable(unevaluable(reason))
         }
+        Err(_) => PromotionDecision::RefuseUnavailable,
     }
 }
 

@@ -362,6 +362,155 @@
         }
       }
     },
+    "/api/artefacts/{digest}/promotion-preview": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "preview_promotion",
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "description": "The artefact's digest, `sha256:` and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "A repository holding the artefact that the caller may read.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "A released repository the caller may promote into.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What policy would decide of the promotion now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotionPreviewView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No artefact the caller may promote from `from` into `to` is known",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Policy or access could not be asked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/artefacts/{digest}/promotion-targets": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "list_promotion_targets",
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "description": "The artefact's digest, `sha256:` and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "A repository holding the artefact that the caller may read.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The released repositories the caller may promote the artefact into",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotionTargetsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No artefact the caller may read is known in `from`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Access could not be asked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/artefacts/{digest}/verdicts": {
       "get": {
         "tags": [
@@ -5221,6 +5370,18 @@
           }
         }
       },
+      "ArtefactPlacementLinks": {
+        "type": "object",
+        "required": [
+          "promotionTargets"
+        ],
+        "properties": {
+          "promotionTargets": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "The released repositories the caller may promote it into from here."
+          }
+        }
+      },
       "ArtefactPlacementView": {
         "type": "object",
         "description": "Where the artefact is held.",
@@ -5228,12 +5389,16 @@
           "repository",
           "tags",
           "isReleased",
-          "pushedAt"
+          "pushedAt",
+          "links"
         ],
         "properties": {
           "isReleased": {
             "type": "boolean",
             "description": "Held by a repository declared immutable."
+          },
+          "links": {
+            "$ref": "#/components/schemas/ArtefactPlacementLinks"
           },
           "pushedAt": {
             "type": "string",
@@ -5949,6 +6114,45 @@
             ],
             "description": "As the feed states it; absent when it states none.",
             "example": "HIGH"
+          }
+        }
+      },
+      "ForeseenRefusalView": {
+        "type": "object",
+        "required": [
+          "rule",
+          "ruleAuthor",
+          "ruleModifiedAt"
+        ],
+        "properties": {
+          "advisory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "component": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rule": {
+            "type": "string",
+            "example": "no-critical"
+          },
+          "ruleAuthor": {
+            "type": "string"
+          },
+          "ruleModifiedAt": {
+            "type": "string",
+            "description": "RFC 3339."
           }
         }
       },
@@ -7148,6 +7352,48 @@
           }
         }
       },
+      "PromotionPreviewView": {
+        "type": "object",
+        "description": "What policy would decide of the promotion now. A preview is never a refusal recorded.",
+        "required": [
+          "from",
+          "to",
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "type": "string",
+            "description": "`promotable` or `refused`.",
+            "example": "refused"
+          },
+          "from": {
+            "type": "string",
+            "example": "team/app"
+          },
+          "refusal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ForeseenRefusalView",
+                "description": "The rule and finding a promotion would be refused for."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "type": "string",
+            "example": "releases/app"
+          },
+          "unevaluable": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it would be refused when it cannot be judged yet: `composition-unknown`,\n`composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`."
+          }
+        }
+      },
       "PromotionRefusalLinks": {
         "type": "object",
         "required": [
@@ -7220,6 +7466,49 @@
           "type": {
             "type": "string",
             "example": "urn:vauban:problem:promotion-refused"
+          }
+        }
+      },
+      "PromotionTargetLinks": {
+        "type": "object",
+        "required": [
+          "preview"
+        ],
+        "properties": {
+          "preview": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "What policy would decide of promoting it there."
+          }
+        }
+      },
+      "PromotionTargetView": {
+        "type": "object",
+        "description": "A released repository the caller may promote the artefact into.",
+        "required": [
+          "repository",
+          "links"
+        ],
+        "properties": {
+          "links": {
+            "$ref": "#/components/schemas/PromotionTargetLinks"
+          },
+          "repository": {
+            "type": "string",
+            "example": "releases/app"
+          }
+        }
+      },
+      "PromotionTargetsView": {
+        "type": "object",
+        "required": [
+          "targets"
+        ],
+        "properties": {
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromotionTargetView"
+            }
           }
         }
       },

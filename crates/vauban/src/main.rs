@@ -1243,6 +1243,19 @@ async fn web_session(
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             ),
         ))
+        .merge(oci::artefact_promotion_router(
+            oci::ArtefactPromotionApi::new(
+                ReadablePlacements::new(
+                    PostgresPlacements::new(pool.clone()),
+                    PostgresRepositories::new(pool.clone()),
+                    RegistryReading::new(authorisation()),
+                ),
+                PostgresRepositories::new(pool.clone()),
+                RegistryReading::new(authorisation()),
+                artefact_judging(pool.clone()),
+                SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            ),
+        ))
         .merge(oci::artefacts_router(oci::ArtefactsApi::new(
             ReadablePlacements::new(
                 PostgresPlacements::new(pool.clone()),
@@ -1699,6 +1712,7 @@ fn contexts_openapi() -> utoipa::openapi::OpenApi {
         repositories_openapi(),
         oci::repository_enforcement_openapi(),
         oci::artefacts_openapi(),
+        oci::promotion_preview_openapi(),
     ])
     .expect("no two contexts define a schema differently or declare the same operation id")
 }

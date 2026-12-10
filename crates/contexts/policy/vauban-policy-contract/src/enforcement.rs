@@ -27,6 +27,17 @@ pub trait PromotionGate: Send + Sync {
     ) -> impl Future<Output = PromotionDecision> + Send;
 }
 
+/// What policy would decide of a promotion now, recording nothing: what a preview asks.
+pub trait PromotionPreview: Send + Sync {
+    fn foresee_promotion(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+    ) -> impl Future<Output = PromotionDecision> + Send;
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PromotionDecision {
     Promote,
