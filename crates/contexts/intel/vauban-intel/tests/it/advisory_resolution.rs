@@ -151,3 +151,19 @@ async fn marks_a_record_its_feed_withdrew() {
         }]
     );
 }
+
+#[tokio::test]
+async fn never_marks_a_record_whose_withdrawal_is_null_as_withdrawn() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, ghsa) = (unique("feed"), format!("GHSA-{}", Uuid::now_v7().simple()));
+    let record = osv(serde_json::json!({
+        "id": ghsa,
+        "modified": "2026-12-01T00:00:00Z",
+        "withdrawn": null,
+        "affected": [],
+    }));
+    kept(&pool, &[(&feed, vec![record])]).await;
+
+    assert_eq!(resolved(&pool, &ghsa).await, vec![reference(&feed, &ghsa)]);
+}

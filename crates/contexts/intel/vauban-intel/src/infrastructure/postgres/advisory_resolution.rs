@@ -20,10 +20,10 @@ impl AdvisoryResolution for PostgresAdvisoryResolution {
     async fn resolve(&self, id: &str) -> Result<Vec<ResolvedAdvisory>, FindingsUnavailable> {
         let id = spelled_as_feeds_do(id);
         let rows = sqlx::query!(
-            r#"SELECT feed AS "feed!", id AS "id!", document ? 'withdrawn' AS "is_withdrawn!"
+            r#"SELECT feed AS "feed!", id AS "id!", document->>'withdrawn' IS NOT NULL AS "is_withdrawn!"
                  FROM advisory WHERE id = $1
                UNION
-               SELECT feed, id, document ? 'withdrawn' FROM advisory WHERE aliases @> ARRAY[$1]
+               SELECT feed, id, document->>'withdrawn' IS NOT NULL FROM advisory WHERE aliases @> ARRAY[$1]
                ORDER BY 1, 2"#,
             id,
         )
