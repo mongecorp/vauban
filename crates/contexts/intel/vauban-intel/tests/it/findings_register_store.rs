@@ -1,6 +1,8 @@
 //! The findings register as PostgreSQL keeps it: advisories most widespread first, read a page at
 //! a time, and the components each affects.
 
+use crate::THE_ADVISORY_SET;
+
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_intel::application::port::{
@@ -46,6 +48,7 @@ fn before(feed: &str, affected: u64) -> RegisterCursor {
 
 #[tokio::test]
 async fn reads_an_advisory_with_the_artefacts_it_affects_its_severity_and_whether_a_fix_exists() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let findings = PostgresFindings::new(pool.clone());
     let (feed, advisory, app) = (unique("feed"), unique("GHSA"), unique("sha256:app"));
@@ -72,6 +75,7 @@ async fn reads_an_advisory_with_the_artefacts_it_affects_its_severity_and_whethe
 
 #[tokio::test]
 async fn reads_on_after_the_advisory_a_page_ended_on() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let findings = PostgresFindings::new(pool.clone());
     let feed = unique("feed");
@@ -104,6 +108,7 @@ async fn reads_on_after_the_advisory_a_page_ended_on() {
 
 #[tokio::test]
 async fn reads_each_component_of_each_artefact_an_advisory_affects() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let findings = PostgresFindings::new(pool.clone());
     let (feed, advisory) = (unique("feed"), unique("GHSA"));
