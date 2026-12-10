@@ -137,7 +137,7 @@
         }
       }
     },
-    "/api/artefacts": {
+    "/api/artefacts/resolve": {
       "get": {
         "tags": [
           "artefacts"

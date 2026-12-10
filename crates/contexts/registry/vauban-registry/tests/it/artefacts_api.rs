@@ -322,7 +322,7 @@ async fn resolves_a_tag_to_the_artefact_it_points_at() {
     let (status, location, _) = get(
         vec![placement(1, "released/app", &["1.4.2"])],
         &[1],
-        "/api/artefacts?repository=released/app&tag=1.4.2",
+        "/api/artefacts/resolve?repository=released/app&tag=1.4.2",
     )
     .await;
 
@@ -337,13 +337,13 @@ async fn answers_a_tag_in_a_repository_the_caller_may_not_read_as_an_unknown_tag
     let (unreadable, _, unreadable_problem) = get(
         vec![placement(1, "released/app", &["1.4.2"])],
         &[],
-        "/api/artefacts?repository=released/app&tag=1.4.2",
+        "/api/artefacts/resolve?repository=released/app&tag=1.4.2",
     )
     .await;
     let (unknown, _, unknown_problem) = get(
         vec![placement(1, "released/app", &["1.4.2"])],
         &[1],
-        "/api/artefacts?repository=released/app&tag=9.9.9",
+        "/api/artefacts/resolve?repository=released/app&tag=9.9.9",
     )
     .await;
 
@@ -382,7 +382,7 @@ async fn asks_what_the_caller_may_read_even_of_a_tag_no_repository_holds() {
     get_asking(
         vec![placement(1, "released/app", &["1.4.2"])],
         readable.clone(),
-        "/api/artefacts?repository=released/app&tag=9.9.9",
+        "/api/artefacts/resolve?repository=released/app&tag=9.9.9",
     )
     .await;
 
@@ -415,7 +415,7 @@ async fn resolves_a_tag_under_a_virtual_repository_through_its_members_locals_fi
         findings_of,
         Session,
     ));
-    let request = Request::get("/api/artefacts?repository=all&tag=1.4.2")
+    let request = Request::get("/api/artefacts/resolve?repository=all&tag=1.4.2")
         .header(header::COOKIE, SESSION)
         .body(Body::empty())
         .expect("a request");
@@ -440,7 +440,7 @@ async fn answers_a_tag_under_a_virtual_repository_the_caller_may_not_read_as_an_
         vec![placement(1, "released/app", &["1.4.2"])],
         grouped(),
         Readable::of(vec![authority(1)]),
-        "/api/artefacts?repository=all&tag=1.4.2",
+        "/api/artefacts/resolve?repository=all&tag=1.4.2",
     )
     .await;
 

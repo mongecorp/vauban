@@ -1,5 +1,5 @@
-//! `/api/artefacts`: one artefact by its digest, where the caller may read it, and a tag resolved
-//! to the digest it points at.
+//! `/api/artefacts/{digest}`: one artefact, where the caller may read it; and
+//! `/api/artefacts/resolve`, a tag resolved to the digest it points at.
 
 use std::sync::Arc;
 
@@ -21,6 +21,7 @@ use crate::application::port::{Placements, Repositories, RepositoryReading};
 use crate::contract::{ArtefactPlacements, Placement};
 
 pub const ARTEFACTS: &str = "/api/artefacts";
+pub const RESOLVE: &str = "/api/artefacts/resolve";
 pub const ARTEFACT: &str = "/api/artefacts/{digest}";
 
 /// What the artefact routes answer from.
@@ -229,7 +230,7 @@ where
 
 #[utoipa::path(
     get,
-    path = ARTEFACTS,
+    path = RESOLVE,
     operation_id = "resolve_tag",
     tag = "artefacts",
     params(TagQuery),
@@ -281,7 +282,7 @@ where
     S: Sessions + 'static,
 {
     Router::new()
-        .route(ARTEFACTS, get(resolve::<P, R, A, S>))
+        .route(RESOLVE, get(resolve::<P, R, A, S>))
         .route(ARTEFACT, get(read::<P, R, A, S>))
         .with_state(Arc::new(api))
 }

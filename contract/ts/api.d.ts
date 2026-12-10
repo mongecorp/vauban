@@ -57,7 +57,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/artefacts": {
+    "/api/artefacts/resolve": {
         parameters: {
             query?: never;
             header?: never;
