@@ -17,7 +17,9 @@ pub use kept_manifest::KeptManifest;
 pub use pushed_manifest::PushedManifest;
 pub use referrer::Referrer;
 pub use repository::{Repository, RepositoryId, RepositoryKind};
-pub use repository_declaration::{DeclaredKind, InvalidDeclaration, RepositoryDeclaration};
+pub use repository_declaration::{
+    DeclaredKind, InvalidDeclaration, RepositoryDeclaration, declarations,
+};
 pub use repository_filter::RepositoryFilter;
 pub use repository_name::{InvalidRepositoryName, RepositoryName};
 pub use repository_rules::{RepositoryRules, UnknownRule};

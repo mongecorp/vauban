@@ -8,6 +8,11 @@ PNPM=11.24.0          # web/package.json
 SQLX_CLI=0.9.0        # .github/workflows/ci.yml
 OASDIFF=1.29.1        # .github/workflows/ci.yml
 GITLEAKS=8.30.1
+ACTIONLINT=1.7.12     # .github/workflows/ci.yml
+ACTIONLINT_SHA256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+ZIZMOR=1.33.1         # .github/workflows/ci.yml
+ZIZMOR_WHEEL=https://files.pythonhosted.org/packages/49/bf/89961bcb9034e7c25af39f6e9d65d37eff9314b49034c2e2bb70ae42d818/zizmor-1.33.1-py3-none-manylinux_2_28_x86_64.whl
+ZIZMOR_SHA256=49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151
 HELM=3.22.1           # the GitHub runners'
 
 BIN=/usr/local/bin
@@ -29,6 +34,16 @@ curl -sSfL "$GITHUB/oasdiff/oasdiff/releases/download/v$OASDIFF/oasdiff_${OASDIF
   | tar -xz -C "$BIN" oasdiff
 curl -sSfL "$GITHUB/gitleaks/gitleaks/releases/download/v$GITLEAKS/gitleaks_${GITLEAKS}_linux_x64.tar.gz" \
   | tar -xz -C "$BIN" gitleaks
+
+curl -sSfL -o /tmp/actionlint.tar.gz \
+  "$GITHUB/rhysd/actionlint/releases/download/v$ACTIONLINT/actionlint_${ACTIONLINT}_linux_amd64.tar.gz"
+echo "$ACTIONLINT_SHA256  /tmp/actionlint.tar.gz" | sha256sum --check --strict
+tar -xzf /tmp/actionlint.tar.gz -C "$BIN" actionlint
+
+curl -sSfL -o /tmp/zizmor.whl "$ZIZMOR_WHEEL"
+echo "$ZIZMOR_SHA256  /tmp/zizmor.whl" | sha256sum --check --strict
+unzip -p /tmp/zizmor.whl "zizmor-$ZIZMOR.data/scripts/zizmor" > "$BIN/zizmor"
+chmod 755 "$BIN/zizmor"
 
 curl -sSfL "https://get.helm.sh/helm-v$HELM-linux-amd64.tar.gz" | tar -xz -C "$BIN" --strip-components=1 linux-amd64/helm ||
   echo "helm's download failed: allow get.helm.sh"

@@ -87,10 +87,6 @@ spec:
             {{- if .enabled }}
             - name: VAUBAN_OCI_ENABLED
               value: "true"
-            {{- with .repositories }}
-            - name: VAUBAN_REPOSITORIES
-              value: {{ join "," . | quote }}
-            {{- end }}
             {{- if .upstreamCredentialsSecret.name }}
             - name: VAUBAN_UPSTREAM_CREDENTIALS
               value: /var/run/vauban/upstream/config.json

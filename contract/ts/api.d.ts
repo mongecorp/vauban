@@ -1918,7 +1918,7 @@ export interface components {
         };
         /** @description What a request without a live session is told: to sign in, or to finish signing in. */
         NoSessionView: components["schemas"]["SignedOutView"] | components["schemas"]["SecondFactorDueView"] | components["schemas"]["SecondFactorEnrolmentDueView"];
-        /** @description Every setting naming a destination Vauban connects to, as serve was given them. */
+        /** @description Every setting naming a destination Vauban connects to, and where each leads now. */
         OutboundDestinationsView: {
             settings: components["schemas"]["OutboundSetting"][];
         };
@@ -1938,10 +1938,24 @@ export interface components {
         };
         /** @description What changed since yesterday, and the waivers lapsing within their notice. */
         OverviewChanges: {
+            /**
+             * Format: int64
+             * @description Released artefacts an advisory set made non-compliant.
+             */
+            becameNonCompliant: number;
+            /**
+             * Format: int64
+             * @description The newest advisory set that made one non-compliant, whose changes list them; absent when
+             *     none did.
+             * @example 42
+             */
+            becameNonCompliantUnder?: number | null;
             /** Format: int64 */
             compositionUndetermined: number;
             /** Format: int64 */
             ingested: number;
+            /** Format: int64 */
+            promotionsRefused: number;
             /** Format: int64 */
             waiversExpiring: number;
         };
@@ -3901,7 +3915,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Who administers the install cannot be decided for now */
+            /** @description Who administers the install, or where Vauban connects, cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;

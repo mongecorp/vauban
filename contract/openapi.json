@@ -1625,7 +1625,7 @@
             }
           },
           "503": {
-            "description": "Who administers the install cannot be decided for now",
+            "description": "Who administers the install, or where Vauban connects, cannot be read for now",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7414,7 +7414,7 @@
       },
       "OutboundDestinationsView": {
         "type": "object",
-        "description": "Every setting naming a destination Vauban connects to, as serve was given them.",
+        "description": "Every setting naming a destination Vauban connects to, and where each leads now.",
         "required": [
           "settings"
         ],
@@ -7456,15 +7456,37 @@
         "required": [
           "ingested",
           "compositionUndetermined",
-          "waiversExpiring"
+          "waiversExpiring",
+          "becameNonCompliant",
+          "promotionsRefused"
         ],
         "properties": {
+          "becameNonCompliant": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Released artefacts an advisory set made non-compliant.",
+            "minimum": 0
+          },
+          "becameNonCompliantUnder": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The newest advisory set that made one non-compliant, whose changes list them; absent when\nnone did.",
+            "example": 42
+          },
           "compositionUndetermined": {
             "type": "integer",
             "format": "int64",
             "minimum": 0
           },
           "ingested": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "promotionsRefused": {
             "type": "integer",
             "format": "int64",
             "minimum": 0

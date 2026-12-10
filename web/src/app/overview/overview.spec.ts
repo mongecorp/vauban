@@ -19,7 +19,14 @@ const HEALTHY = {
 
 const ADMINISTERING = {
   health: HEALTHY,
-  sinceYesterday: { ingested: 847, compositionUndetermined: 31, waiversExpiring: 2 },
+  sinceYesterday: {
+    ingested: 847,
+    compositionUndetermined: 31,
+    waiversExpiring: 2,
+    becameNonCompliant: 4,
+    becameNonCompliantUnder: 42,
+    promotionsRefused: 3,
+  },
 };
 
 const UNAVAILABLE = { status: 503, statusText: 'Service Unavailable' };
@@ -84,7 +91,7 @@ describe('Overview', () => {
 
     const fixture = await opened({ health: HEALTHY });
 
-    expect(signals(fixture)).toEqual(['✓ Feed 14 min old', '✓ Outbox 3 s behind']);
+    expect(signals(fixture)).toEqual(['✓ Feed 14 min old Check the feeds', '✓ Outbox 3 s behind']);
   });
 
   it('puts a breaching signal first, naming the threshold it is past', async () => {
@@ -98,8 +105,8 @@ describe('Overview', () => {
     });
 
     expect(signals(fixture)).toEqual([
-      '⚠ Outbox 25 min behind, past its 15 min threshold',
-      '✓ Feed 14 min old',
+      '⚠ Outbox 25 min behind, past its 15 min threshold: check that work is running and keeping up',
+      '✓ Feed 14 min old Check the feeds',
     ]);
   });
 
@@ -113,7 +120,7 @@ describe('Overview', () => {
       },
     });
 
-    expect(signals(fixture)[0]).toBe('⚠ No advisory feed has synced yet');
+    expect(signals(fixture)[0]).toBe('⚠ No advisory feed has synced yet Check the feeds');
   });
 
   it('lists what changed since yesterday, each with where it is resolved', async () => {
@@ -124,10 +131,38 @@ describe('Overview', () => {
     expect(changes(fixture)).toEqual([
       '847 artefacts ingested See them',
       '31 ingested with composition undetermined Why?',
+      '4 released artefacts became non-compliant See which',
+      '3 promotions refused See promotions',
       '2 waivers expiring soon Review',
     ]);
     expect(link(fixture, 'Review')).toBe('/supply/waivers');
     expect(link(fixture, 'See them')).toBe('/supply/artefacts');
+    expect(link(fixture, 'See which')).toBe('/supply/advisories/42');
+    expect(link(fixture, 'See promotions')).toBe('/supply/audit?action=promote');
+  });
+
+  it('leads the feed signal to the feeds that resolve it', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({ health: HEALTHY });
+
+    expect(link(fixture, 'Check the feeds')).toBe('/supply/settings/feeds');
+  });
+
+  it('says no released artefact became non-compliant without leading anywhere', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      ...ADMINISTERING,
+      sinceYesterday: {
+        ...ADMINISTERING.sinceYesterday,
+        becameNonCompliant: 0,
+        becameNonCompliantUnder: undefined,
+      },
+    });
+
+    expect(changes(fixture)).toContain('0 released artefacts became non-compliant');
+    expect(link(fixture, 'See which')).toBeUndefined();
   });
 
   it('shows no change feed to someone who is not shown one', async () => {

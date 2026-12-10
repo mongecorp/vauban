@@ -63,7 +63,7 @@ export class AuditFilters {
   private readonly record = inject(AuditRecords);
 
   protected readonly actions = ACTIONS;
-  private readonly chosen = signal({ ...NO_FILTERS });
+  private readonly chosen = signal({ ...this.record.filters() });
 
   public readonly filterForm = form(this.chosen, () => undefined, {
     submission: { action: async (field) => this.record.filter(field().value()) },
