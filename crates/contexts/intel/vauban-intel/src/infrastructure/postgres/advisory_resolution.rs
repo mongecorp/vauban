@@ -2,7 +2,7 @@
 
 use sqlx::PgPool;
 
-use crate::application::port::{AdvisoryReference, AdvisoryResolution};
+use crate::application::port::{AdvisoryReference, AdvisoryResolution, ResolvedAdvisory};
 use crate::contract::FindingsUnavailable;
 use crate::domain::spelled_as_feeds_do;
 
@@ -17,18 +17,28 @@ impl PostgresAdvisoryResolution {
 }
 
 impl AdvisoryResolution for PostgresAdvisoryResolution {
-    async fn resolve(&self, id: &str) -> Result<Vec<AdvisoryReference>, FindingsUnavailable> {
+    async fn resolve(&self, id: &str) -> Result<Vec<ResolvedAdvisory>, FindingsUnavailable> {
         let id = spelled_as_feeds_do(id);
-        sqlx::query_as!(
-            AdvisoryReference,
-            r#"SELECT feed AS "feed!", id AS "id!" FROM advisory WHERE id = $1
+        let rows = sqlx::query!(
+            r#"SELECT feed AS "feed!", id AS "id!", document ? 'withdrawn' AS "is_withdrawn!"
+                 FROM advisory WHERE id = $1
                UNION
-               SELECT feed, id FROM advisory WHERE aliases @> ARRAY[$1]
+               SELECT feed, id, document ? 'withdrawn' FROM advisory WHERE aliases @> ARRAY[$1]
                ORDER BY 1, 2"#,
             id,
         )
         .fetch_all(&self.pool)
         .await
-        .map_err(|error| FindingsUnavailable(Box::new(error)))
+        .map_err(|error| FindingsUnavailable(Box::new(error)))?;
+        Ok(rows
+            .into_iter()
+            .map(|row| ResolvedAdvisory {
+                advisory: AdvisoryReference {
+                    feed: row.feed,
+                    id: row.id,
+                },
+                is_withdrawn: row.is_withdrawn,
+            })
+            .collect())
     }
 }

@@ -237,7 +237,14 @@ pub trait AdvisoryResolution: Send + Sync {
     fn resolve(
         &self,
         id: &str,
-    ) -> impl Future<Output = Result<Vec<AdvisoryReference>, FindingsUnavailable>> + Send;
+    ) -> impl Future<Output = Result<Vec<ResolvedAdvisory>, FindingsUnavailable>> + Send;
+}
+
+/// A record an id names, and whether its feed withdrew it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedAdvisory {
+    pub advisory: AdvisoryReference,
+    pub is_withdrawn: bool,
 }
 
 /// The artefacts any of a set of advisories is found in.

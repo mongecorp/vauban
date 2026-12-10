@@ -2,17 +2,22 @@
 //! determined is undetermined, never unaffected.
 
 use vauban_composition::contract::{CompleteCompositions, ReadModelError};
-use vauban_intel::application::port::{AdvisoryReference, AdvisoryResolution, AffectedArtefacts};
+use vauban_intel::application::port::{
+    AdvisoryReference, AdvisoryResolution, AffectedArtefacts, ResolvedAdvisory,
+};
 use vauban_intel::application::{AffectedAnswer, AffectedBy};
 use vauban_intel::contract::FindingsUnavailable;
 use vauban_registry::contract::{HeldArtefacts, HeldArtefactsUnavailable};
 
 const CVE: &str = "CVE-2026-1234";
 
-fn ghsa() -> AdvisoryReference {
-    AdvisoryReference {
-        feed: "GHSA".to_owned(),
-        id: "GHSA-7fh5-64p2-3v2j".to_owned(),
+fn ghsa() -> ResolvedAdvisory {
+    ResolvedAdvisory {
+        advisory: AdvisoryReference {
+            feed: "GHSA".to_owned(),
+            id: "GHSA-7fh5-64p2-3v2j".to_owned(),
+        },
+        is_withdrawn: false,
     }
 }
 
@@ -20,7 +25,7 @@ fn ghsa() -> AdvisoryReference {
 struct Known(bool);
 
 impl AdvisoryResolution for Known {
-    async fn resolve(&self, _: &str) -> Result<Vec<AdvisoryReference>, FindingsUnavailable> {
+    async fn resolve(&self, _: &str) -> Result<Vec<ResolvedAdvisory>, FindingsUnavailable> {
         Ok(if self.0 { vec![ghsa()] } else { Vec::new() })
     }
 }

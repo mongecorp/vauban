@@ -5,7 +5,9 @@ use crate::THE_ADVISORY_SET;
 
 use sqlx::PgPool;
 use uuid::Uuid;
-use vauban_intel::application::port::{AdvisoryReference, AdvisoryResolution, AdvisorySets};
+use vauban_intel::application::port::{
+    AdvisoryReference, AdvisoryResolution, AdvisorySets, ResolvedAdvisory,
+};
 use vauban_intel::domain::Advisory;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisoryResolution, PostgresAdvisorySets};
 
@@ -23,12 +25,24 @@ fn unique(prefix: &str) -> String {
 }
 
 fn record(id: &str, aliases: &[&str]) -> Advisory {
-    let json = serde_json::json!({
+    osv(serde_json::json!({
         "id": id,
         "modified": "2026-12-01T00:00:00Z",
         "aliases": aliases,
         "affected": [],
-    });
+    }))
+}
+
+fn withdrawn(id: &str) -> Advisory {
+    osv(serde_json::json!({
+        "id": id,
+        "modified": "2026-12-01T00:00:00Z",
+        "withdrawn": "2026-12-02T00:00:00Z",
+        "affected": [],
+    }))
+}
+
+fn osv(json: serde_json::Value) -> Advisory {
     Advisory::from_osv(json.to_string().as_bytes()).expect("an OSV record")
 }
 
@@ -44,19 +58,24 @@ async fn kept(pool: &PgPool, feeds: &[(&str, Vec<Advisory>)]) {
     sets.commit(set).await.expect("the set commits");
 }
 
-fn reference(feed: &str, id: &str) -> AdvisoryReference {
-    AdvisoryReference {
-        feed: feed.to_owned(),
-        id: id.to_owned(),
+fn reference(feed: &str, id: &str) -> ResolvedAdvisory {
+    ResolvedAdvisory {
+        advisory: AdvisoryReference {
+            feed: feed.to_owned(),
+            id: id.to_owned(),
+        },
+        is_withdrawn: false,
     }
 }
 
-async fn resolved(pool: &PgPool, id: &str) -> Vec<AdvisoryReference> {
+async fn resolved(pool: &PgPool, id: &str) -> Vec<ResolvedAdvisory> {
     let mut resolved = PostgresAdvisoryResolution::new(pool.clone())
         .resolve(id)
         .await
         .expect("the advisories are readable");
-    resolved.sort_by(|a, b| (&a.feed, &a.id).cmp(&(&b.feed, &b.id)));
+    resolved.sort_by(|a, b| {
+        (&a.advisory.feed, &a.advisory.id).cmp(&(&b.advisory.feed, &b.advisory.id))
+    });
     resolved
 }
 
@@ -115,4 +134,20 @@ async fn resolves_nothing_for_an_id_no_feed_knows() {
     let pool = pool().await;
 
     assert_eq!(resolved(&pool, &unique("CVE")).await, vec![]);
+}
+
+#[tokio::test]
+async fn marks_a_record_its_feed_withdrew() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, ghsa) = (unique("feed"), format!("GHSA-{}", Uuid::now_v7().simple()));
+    kept(&pool, &[(&feed, vec![withdrawn(&ghsa)])]).await;
+
+    assert_eq!(
+        resolved(&pool, &ghsa).await,
+        vec![ResolvedAdvisory {
+            is_withdrawn: true,
+            ..reference(&feed, &ghsa)
+        }]
+    );
 }

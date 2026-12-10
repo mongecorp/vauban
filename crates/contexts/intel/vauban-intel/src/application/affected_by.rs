@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use vauban_composition::contract::{CompleteCompositions, ReadModelError};
 use vauban_registry::contract::{HeldArtefacts, HeldArtefactsUnavailable};
 
-use super::port::{AdvisoryReference, AdvisoryResolution, AffectedArtefacts};
+use super::port::{AdvisoryReference, AdvisoryResolution, AffectedArtefacts, ResolvedAdvisory};
 use crate::contract::FindingsUnavailable;
 
 #[derive(Debug, thiserror::Error)]
@@ -24,7 +24,7 @@ pub enum AffectedByError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AffectedAnswer {
     /// The records the id names, in each feed that knows it.
-    pub advisories: Vec<AdvisoryReference>,
+    pub advisories: Vec<ResolvedAdvisory>,
     pub affected: u64,
     /// Held, not found affected, and not of a complete composition: not known to be unaffected.
     pub undetermined: u64,
@@ -62,9 +62,13 @@ where
         }
         let unheld = self.held.unheld().await?;
         let is_unheld: HashSet<&str> = unheld.iter().map(String::as_str).collect();
+        let references: Vec<AdvisoryReference> = advisories
+            .iter()
+            .map(|resolved| resolved.advisory.clone())
+            .collect();
         let affected: Vec<String> = self
             .findings
-            .affected(&advisories)
+            .affected(&references)
             .await?
             .into_iter()
             .filter(|digest| !is_unheld.contains(digest.as_str()))
