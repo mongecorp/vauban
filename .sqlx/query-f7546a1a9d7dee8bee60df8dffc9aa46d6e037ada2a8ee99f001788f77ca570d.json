@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(DISTINCT (b.repository, b.artefact_digest)) AS \"artefacts!\",\n                      max(b.advisory_set_version) AS latest_advisory_set\n                 FROM became_non_compliant b\n                 JOIN denial d ON d.ref = b.denial_ref\n                WHERE d.created_at >= $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "artefacts!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "latest_advisory_set",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "f7546a1a9d7dee8bee60df8dffc9aa46d6e037ada2a8ee99f001788f77ca570d"
+}

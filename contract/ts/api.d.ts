@@ -1938,10 +1938,24 @@ export interface components {
         };
         /** @description What changed since yesterday, and the waivers lapsing within their notice. */
         OverviewChanges: {
+            /**
+             * Format: int64
+             * @description Released artefacts an advisory set made non-compliant.
+             */
+            becameNonCompliant: number;
+            /**
+             * Format: int64
+             * @description The newest advisory set that made one non-compliant, whose changes list them; absent when
+             *     none did.
+             * @example 42
+             */
+            becameNonCompliantUnder?: number | null;
             /** Format: int64 */
             compositionUndetermined: number;
             /** Format: int64 */
             ingested: number;
+            /** Format: int64 */
+            promotionsRefused: number;
             /** Format: int64 */
             waiversExpiring: number;
         };

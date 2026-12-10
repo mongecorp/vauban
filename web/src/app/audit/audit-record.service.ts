@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
+import { ParamMap } from '@angular/router';
 import { components, operations } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { firstValueFrom } from 'rxjs';
@@ -13,6 +14,8 @@ type AuditQuery = NonNullable<operations['read_audit_records']['parameters']['qu
 
 /** What narrows the record, as the person chose it; an empty value narrows nothing. */
 export type AuditFilters = Readonly<Record<Exclude<keyof AuditQuery, 'after'>, string>>;
+
+type Narrowing = Record<keyof AuditFilters, string>;
 
 export const NO_FILTERS: AuditFilters = {
   actor: '',
@@ -59,9 +62,15 @@ export class AuditRecords {
       : `Showing records ${said.join(', ')}, newest first.`;
   });
 
-  async load(): Promise<void> {
+  /** Reads the record narrowed to the filters a link carries, each one this record knows. */
+  async load(asked: ParamMap): Promise<void> {
+    const filters: Narrowing = { ...NO_FILTERS };
+    for (const name of Object.keys(NO_FILTERS) as (keyof AuditFilters)[]) {
+      filters[name] = asked.get(name) ?? '';
+    }
+    this.filters.set(filters);
     await this.home.load();
-    await this.filter(NO_FILTERS);
+    await this.filter(filters);
   }
 
   async filter(filters: AuditFilters): Promise<void> {

@@ -3,7 +3,10 @@
 
 use sqlx::PgPool;
 
+use time::OffsetDateTime;
+
 use crate::application::port::{BecameNonCompliant, Reevaluations, ReevaluationsError};
+use crate::contract::{BecameNonCompliantSince, NonComplianceActivity, PolicyStateUnavailable};
 use crate::domain::DenialRef;
 
 pub struct PostgresReevaluations {
@@ -88,4 +91,27 @@ impl Reevaluations for PostgresReevaluations {
 
 fn unavailable(error: sqlx::Error) -> ReevaluationsError {
     ReevaluationsError(Box::new(error))
+}
+
+impl NonComplianceActivity for PostgresReevaluations {
+    async fn became_non_compliant_since(
+        &self,
+        since: OffsetDateTime,
+    ) -> Result<BecameNonCompliantSince, PolicyStateUnavailable> {
+        let row = sqlx::query!(
+            r#"SELECT count(DISTINCT (b.repository, b.artefact_digest)) AS "artefacts!",
+                      max(b.advisory_set_version) AS latest_advisory_set
+                 FROM became_non_compliant b
+                 JOIN denial d ON d.ref = b.denial_ref
+                WHERE d.created_at >= $1"#,
+            since,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| PolicyStateUnavailable(Box::new(error)))?;
+        Ok(BecameNonCompliantSince {
+            artefacts: u64::try_from(row.artefacts).expect("a count is never negative"),
+            latest_advisory_set: row.latest_advisory_set,
+        })
+    }
 }

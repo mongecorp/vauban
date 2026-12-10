@@ -5,6 +5,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_policy::application::port::{BecameNonCompliant, Reevaluations, VerdictCache};
+use vauban_policy::contract::{BecameNonCompliantSince, NonComplianceActivity};
 use vauban_policy::domain::{Denial, Verdict, VerdictKey};
 use vauban_policy::infrastructure::postgres::{PostgresReevaluations, PostgresVerdictCache};
 
@@ -146,5 +147,76 @@ async fn an_artefact_that_became_non_compliant_is_listed_under_its_set_once() {
             .filter(|listed| listed.artefact_digest == digest)
             .collect::<Vec<_>>(),
         vec![became]
+    );
+}
+
+/// An advisory set newer than any recorded before: versions only grow, as the clock does.
+fn a_newer_advisory_set() -> i64 {
+    i64::try_from(OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000)
+        .expect("microseconds since the epoch fit in a bigint")
+}
+
+async fn became_under(pool: &PgPool, advisory_set: i64) {
+    let digest = a_new_artefact(pool).await;
+    let verdict = refused(key(&digest, advisory_set));
+    let Verdict::NonCompliant { denial, .. } = &verdict else {
+        unreachable!("a refusal")
+    };
+    let became = BecameNonCompliant {
+        advisory_set,
+        repository: "releases/app".to_owned(),
+        artefact_digest: digest,
+        authority: Uuid::now_v7(),
+        denial: denial.reference.clone(),
+    };
+    kept(pool, verdict.clone()).await;
+    PostgresReevaluations::new(pool.clone())
+        .became_non_compliant(&became)
+        .await
+        .expect("it is kept");
+}
+
+async fn since(pool: &PgPool, moment: OffsetDateTime) -> BecameNonCompliantSince {
+    PostgresReevaluations::new(pool.clone())
+        .became_non_compliant_since(moment)
+        .await
+        .expect("the record is readable")
+}
+
+#[tokio::test]
+async fn counts_a_released_artefact_that_became_non_compliant_since_a_moment() {
+    let pool = pool().await;
+    let moment = OffsetDateTime::now_utc() - time::Duration::minutes(1);
+    let before = since(&pool, moment).await.artefacts;
+
+    became_under(&pool, a_newer_advisory_set()).await;
+
+    let after = since(&pool, moment).await.artefacts;
+    assert!(after > before, "{after} after, {before} before");
+}
+
+#[tokio::test]
+async fn names_the_newest_advisory_set_that_made_one_non_compliant() {
+    let pool = pool().await;
+    let newest = a_newer_advisory_set();
+
+    became_under(&pool, newest).await;
+
+    let moment = OffsetDateTime::now_utc() - time::Duration::minutes(1);
+    assert_eq!(since(&pool, moment).await.latest_advisory_set, Some(newest));
+}
+
+#[tokio::test]
+async fn counts_nothing_from_a_moment_still_to_come() {
+    let pool = pool().await;
+    became_under(&pool, a_newer_advisory_set()).await;
+
+    let later = OffsetDateTime::now_utc() + time::Duration::days(1);
+    assert_eq!(
+        since(&pool, later).await,
+        BecameNonCompliantSince {
+            artefacts: 0,
+            latest_advisory_set: None
+        }
     );
 }
