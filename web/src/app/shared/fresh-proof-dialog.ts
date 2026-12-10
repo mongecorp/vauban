@@ -24,14 +24,14 @@ import { ProofAsked } from '@core/fresh-proof/fresh-proof';
         @if (asked(); as asked) {
           <hlm-dialog-content [showCloseButton]="false">
             <hlm-dialog-header>
-              <h2 hlmDialogTitle>Prove it is you</h2>
+              <h2 hlmDialogTitle i18n>Prove it is you</h2>
               <p hlmDialogDescription>{{ asked.change }}</p>
               <p hlmDialogDescription>{{ asked.refusal.detail }}</p>
             </hlm-dialog-header>
             @if (asked.refusal.affordances.proveWithTotp) {
               <form [formRoot]="codeForm" class="flex flex-col gap-3">
                 <hlm-field>
-                  <label hlmFieldLabel for="proof-code">
+                  <label hlmFieldLabel for="proof-code" i18n>
                     Code from your authenticator app (required)
                   </label>
                   <input
@@ -50,13 +50,15 @@ import { ProofAsked } from '@core/fresh-proof/fresh-proof';
                     }
                   }
                 </hlm-field>
-                <button hlmBtn type="submit" [disabled]="codeForm().submitting()">Confirm</button>
+                <button hlmBtn type="submit" [disabled]="codeForm().submitting()" i18n>
+                  Confirm
+                </button>
               </form>
             }
             @if (asked.refusal.affordances.proveWithPassword) {
               <form [formRoot]="passwordForm" class="flex flex-col gap-3">
                 <hlm-field>
-                  <label hlmFieldLabel for="proof-password">Your password (required)</label>
+                  <label hlmFieldLabel for="proof-password" i18n>Your password (required)</label>
                   <input
                     hlmInput
                     type="password"
@@ -72,13 +74,13 @@ import { ProofAsked } from '@core/fresh-proof/fresh-proof';
                     }
                   }
                 </hlm-field>
-                <button hlmBtn type="submit" [disabled]="passwordForm().submitting()">
+                <button hlmBtn type="submit" [disabled]="passwordForm().submitting()" i18n>
                   Confirm
                 </button>
               </form>
             }
             @if (asked.refusal.affordances.proveWithPasskey) {
-              <button hlmBtn variant="outline" type="button" (click)="passkey.emit()">
+              <button hlmBtn variant="outline" type="button" (click)="passkey.emit()" i18n>
                 Use a passkey
               </button>
             }
@@ -86,7 +88,7 @@ import { ProofAsked } from '@core/fresh-proof/fresh-proof';
               <p role="alert" class="text-destructive text-sm">{{ refusal }}</p>
             }
             <hlm-dialog-footer>
-              <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()">
+              <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>
             </hlm-dialog-footer>
@@ -111,8 +113,8 @@ export class FreshProofDialog {
   public readonly codeForm = form(
     signal({ code: '' }),
     (schemaPath) => {
-      required(schemaPath.code, { message: 'A code is required.' });
-      pattern(schemaPath.code, /^\d{6}$/, { message: 'The code is six digits.' });
+      required(schemaPath.code, { message: $localize`A code is required.` });
+      pattern(schemaPath.code, /^\d{6}$/, { message: $localize`The code is six digits.` });
     },
     {
       submission: {
@@ -126,7 +128,7 @@ export class FreshProofDialog {
   public readonly passwordForm = form(
     signal({ password: '' }),
     (schemaPath) => {
-      required(schemaPath.password, { message: 'Your password is required.' });
+      required(schemaPath.password, { message: $localize`Your password is required.` });
     },
     {
       submission: {

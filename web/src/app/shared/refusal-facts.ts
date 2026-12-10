@@ -20,21 +20,21 @@ export interface RefusalFields {
   template: `
     @let given = refusal();
     <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
-      <dt class="text-muted-foreground">Rule</dt>
-      <dd>
+      <dt class="text-muted-foreground" i18n>Rule</dt>
+      <dd i18n>
         {{ given.rule }}, set by {{ given.ruleAuthor }} on
         {{ given.ruleModifiedAt | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC
       </dd>
       @if (given.advisory) {
-        <dt class="text-muted-foreground">Advisory</dt>
+        <dt class="text-muted-foreground" i18n>Advisory</dt>
         <dd>{{ given.advisory }}{{ given.severity ? ' (' + given.severity + ')' : '' }}</dd>
       }
       @if (given.component) {
-        <dt class="text-muted-foreground">Component</dt>
+        <dt class="text-muted-foreground" i18n>Component</dt>
         <dd class="break-all">{{ given.component }}</dd>
       }
       @if (given.path) {
-        <dt class="text-muted-foreground">Found at</dt>
+        <dt class="text-muted-foreground" i18n>Found at</dt>
         <dd class="break-all">{{ given.path }}</dd>
       }
     </dl>
