@@ -14,6 +14,7 @@ fn digest(text: &str) -> Digest {
 }
 
 async fn pushed_again(registry: &Registry, repository: &str, manifest: Vec<u8>) {
+    registry.holding_blobs_of(repository, &manifest).await;
     let uri = format!("/v2/{repository}/manifests/1.0");
     let response = registry
         .send(
