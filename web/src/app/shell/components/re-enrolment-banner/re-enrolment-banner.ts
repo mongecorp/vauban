@@ -20,17 +20,29 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
       >
         <ng-icon name="lucideKeyRound" class="mt-0.5" aria-hidden="true" />
         <div class="flex min-w-60 flex-1 flex-col gap-1">
-          <p id="re-enrolment-title" class="font-medium">You signed in with a recovery code</p>
-          <p>
-            That code is used up. {{ left(invitation.recoveryCodesLeft) }} If you no longer have
-            your authenticator app or passkey, add a new one now and remove the one you lost.
+          <p id="re-enrolment-title" class="font-medium" i18n>You signed in with a recovery code</p>
+          <p i18n>
+            That code is used up.
+            {invitation.recoveryCodesLeft, plural,
+              =1 {1 is left.}
+              other {{{ invitation.recoveryCodesLeft }} are left.}
+            }
+            If you no longer have your authenticator app or passkey, add a new one now and remove
+            the one you lost.
           </p>
         </div>
         <div class="flex gap-2">
-          <a hlmBtn variant="outline" size="sm" routerLink="/supply/settings/second-factors"
+          <a hlmBtn variant="outline" size="sm" routerLink="/supply/settings/second-factors" i18n
             >Your second factors</a
           >
-          <button hlmBtn variant="ghost" size="sm" type="button" (click)="isDismissed.set(true)">
+          <button
+            hlmBtn
+            variant="ghost"
+            size="sm"
+            type="button"
+            (click)="isDismissed.set(true)"
+            i18n
+          >
             Not now
           </button>
         </div>
@@ -50,8 +62,4 @@ export class ReEnrolmentBanner {
     }
     return state.view.reEnrolment ?? undefined;
   });
-
-  protected left(codes: number): string {
-    return codes === 1 ? '1 is left.' : `${codes} are left.`;
-  }
 }

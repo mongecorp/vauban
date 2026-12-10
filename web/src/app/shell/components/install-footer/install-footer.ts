@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { FrameState } from '../../frame-state';
 
-const MODES = { standalone: 'Standalone' } as const;
+const modes = () => ({ standalone: $localize`Standalone` }) as const;
 
 /** Whether the install answers alone or federated, and the advisory set verdicts stand on. */
 @Component({
@@ -9,7 +9,7 @@ const MODES = { standalone: 'Standalone' } as const;
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (frame.view(); as view) {
-      <p class="text-muted-foreground px-2 text-xs group-data-[collapsible=icon]:hidden">
+      <p class="text-muted-foreground px-2 text-xs group-data-[collapsible=icon]:hidden" i18n>
         {{ modes[view.mode] }} · advisory set {{ view.advisorySet }}
       </p>
     }
@@ -17,5 +17,5 @@ const MODES = { standalone: 'Standalone' } as const;
 })
 export class InstallFooter {
   protected readonly frame = inject(FrameState);
-  protected readonly modes = MODES;
+  protected readonly modes = modes();
 }

@@ -29,7 +29,9 @@ import { FrameState } from './frame-state';
         <hlm-sidebar
           collapsible="icon"
           srOnlySheetTitle="Navigation"
+          i18n-srOnlySheetTitle
           srOnlySheetDescription="The screens of Supply."
+          i18n-srOnlySheetDescription
           sidebarContainerClass="top-(--header-height) h-[calc(100svh-var(--header-height))]"
         >
           <div hlmSidebarContent>

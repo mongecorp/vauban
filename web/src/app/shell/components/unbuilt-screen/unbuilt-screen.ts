@@ -10,7 +10,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
       @if (question()) {
         <p class="text-muted-foreground">{{ question() }}</p>
       }
-      <p class="text-muted-foreground text-sm">This screen is not built yet.</p>
+      <p class="text-muted-foreground text-sm" i18n>This screen is not built yet.</p>
     </section>
   `,
 })
