@@ -26,7 +26,13 @@ impl<A: AttachSbom> Handler for CompositionRecordedHandler<A> {
             self.sbom
                 .attach(&recorded.repository, &recorded.digest)
                 .await
-                .map_err(|failure| Failure::new(failure.to_string()))
+                .map_err(|failure| {
+                    if failure.is_permanent() {
+                        Failure::permanent(failure.to_string())
+                    } else {
+                        Failure::new(failure.to_string())
+                    }
+                })
         })
     }
 }

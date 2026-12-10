@@ -50,7 +50,7 @@ pub trait AttachSbom: Send + Sync {
     ) -> impl Future<Output = Result<(), SbomFailure>> + Send;
 }
 
-/// The SBOM could not be attached now; the delivery is retried.
+/// The SBOM could not be attached: retried, unless no attempt ever could.
 #[derive(Debug, thiserror::Error)]
 pub enum SbomFailure {
     #[error("the recorded digest is not one: {0}")]
@@ -61,6 +61,13 @@ pub enum SbomFailure {
     ReadModel(#[from] ReadModelError),
     #[error(transparent)]
     Attach(#[from] AttachError),
+}
+
+impl SbomFailure {
+    /// Whether no later attempt could attach it: its repository no longer holds the artefact.
+    pub fn is_permanent(&self) -> bool {
+        matches!(self, Self::Attach(AttachError::SubjectNotHeld(_)))
+    }
 }
 
 /// A supplied SBOM's document, and the artefact it was pushed as a referrer of.
