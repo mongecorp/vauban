@@ -407,20 +407,33 @@ async fn a_virtual_repository_resolves_only_through_members_the_reader_may_read(
     );
 }
 
-/// Two guarded repositories; a writer pushed an image over a fresh layer into the first.
-/// Returns the registry, both names, the layer and the manifest's digest.
-async fn held_by_one_of_two() -> (Registry, String, String, String, String) {
-    let (holding, other) = (named("guarded"), named("guarded"));
-    let registry = Registry::guarded(&[holding.clone(), other.clone()], &[]).await;
-    let (config, _) = registry.stored_blob(64).await;
-    let (layer, _) = registry.stored_blob(512).await;
+/// A fresh blob uploaded into `repository` in one request, as `bearer`; returns its digest.
+async fn uploaded_as(registry: &Registry, bearer: &str, repository: &str, size: usize) -> String {
+    let (digest, content) = oci::blob(size);
+    let answer = registry
+        .send(
+            Method::POST,
+            &format!("/v2/{repository}/blobs/uploads/?digest={digest}"),
+            &[("authorization", &bearing(bearer))],
+            content,
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::CREATED);
+    digest
+}
+
+/// Pushes an image over a fresh layer into `repository` as a writer of it; returns the layer
+/// and the manifest's digest.
+async fn image_pushed_into(registry: &Registry, repository: &str) -> (String, String) {
+    let writer = registry.holder(&[Action::Write], &[repository]).await;
+    let config = uploaded_as(registry, &writer, repository, 64).await;
+    let layer = uploaded_as(registry, &writer, repository, 512).await;
     let manifest = oci::image_manifest(&config, &[&layer]);
     let digest = oci::blob_digest(&manifest);
-    let writer = registry.holder(&[Action::Write], &[holding.as_str()]).await;
     let pushed = registry
         .send(
             Method::PUT,
-            &format!("/v2/{holding}/manifests/1.0"),
+            &format!("/v2/{repository}/manifests/1.0"),
             &[
                 ("content-type", oci::OCI_MANIFEST),
                 ("authorization", &bearing(&writer)),
@@ -429,6 +442,15 @@ async fn held_by_one_of_two() -> (Registry, String, String, String, String) {
         )
         .await;
     assert_eq!(pushed.status, StatusCode::CREATED);
+    (layer, digest)
+}
+
+/// Two guarded repositories, an image pushed into the first. Returns the registry, both names,
+/// the image's layer and its manifest's digest.
+async fn held_by_one_of_two() -> (Registry, String, String, String, String) {
+    let (holding, other) = (named("guarded"), named("guarded"));
+    let registry = Registry::guarded(&[holding.clone(), other.clone()], &[]).await;
+    let (layer, digest) = image_pushed_into(&registry, &holding).await;
     (registry, holding, other, layer, digest)
 }
 
@@ -475,4 +497,57 @@ async fn a_repository_refuses_as_a_blob_a_manifest_only_another_repository_holds
 
     assert_eq!(answer.status, StatusCode::NOT_FOUND);
     assert_eq!(answer.error_code().as_deref(), Some("BLOB_UNKNOWN"));
+}
+
+#[tokio::test]
+async fn a_manifest_over_a_layer_only_another_repository_holds_is_refused() {
+    let (registry, _, other, layer, _) = held_by_one_of_two().await;
+    let (config, _) = registry.stored_blob(64).await;
+    let writer = registry.holder(&[Action::Write], &[other.as_str()]).await;
+
+    let answer = registry
+        .send(
+            Method::PUT,
+            &format!("/v2/{other}/manifests/1.0"),
+            &[
+                ("content-type", oci::OCI_MANIFEST),
+                ("authorization", &bearing(&writer)),
+            ],
+            oci::image_manifest(&config, &[&layer]),
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        answer.error_code().as_deref(),
+        Some("MANIFEST_BLOB_UNKNOWN")
+    );
+}
+
+#[tokio::test]
+async fn a_blob_is_mounted_only_from_a_repository_that_holds_it() {
+    let (holding, other, mine) = (named("guarded"), named("guarded"), named("guarded"));
+    let registry = Registry::guarded(&[holding.clone(), other.clone(), mine.clone()], &[]).await;
+    let (layer, _) = image_pushed_into(&registry, &holding).await;
+    let reader_writer = registry
+        .holder(
+            &[Action::Write, Action::Read],
+            &[mine.as_str(), other.as_str()],
+        )
+        .await;
+
+    let answer = registry
+        .send(
+            Method::POST,
+            &format!("/v2/{mine}/blobs/uploads/?mount={layer}&from={other}"),
+            &[("authorization", &bearing(&reader_writer))],
+            Vec::new(),
+        )
+        .await;
+
+    assert_eq!(
+        answer.status,
+        StatusCode::ACCEPTED,
+        "an upload starts instead"
+    );
 }
