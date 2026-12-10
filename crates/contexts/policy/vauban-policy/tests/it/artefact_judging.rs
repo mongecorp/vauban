@@ -21,7 +21,7 @@ use vauban_policy::domain::{
     AuthoredRule, Decision, Policy, Rule, Severity, UnevaluableReason, Verdict, VerdictKey, Waiver,
     WaiverRequest, WaiverScope,
 };
-use vauban_policy_contract::{PromotionDecision, PromotionGate, Unevaluable};
+use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
 use vauban_storage::contract::Digest;
 
 const NOW: OffsetDateTime = datetime!(2026-12-06 12:00 UTC);
@@ -569,5 +569,40 @@ async fn deciding_under_a_draft_neither_reads_nor_keeps_a_verdict() {
             *cache.kept.lock().expect("unpoisoned")
         ),
         ("the-rule", 0, 0)
+    );
+}
+
+#[tokio::test]
+async fn foreseeing_a_promotion_refuses_a_non_compliant_artefact_as_promoting_would() {
+    let cache = Cache::default();
+    let judging = judging(&cache, above_high(), vec![critical_finding()]);
+
+    let PromotionDecision::Refuse(refusal) = judging
+        .foresee_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .await
+    else {
+        panic!("a critical finding is above high");
+    };
+
+    assert_eq!(
+        (refusal.rule.as_str(), refusal.advisory.as_deref()),
+        ("the-rule", Some("CVE-2026-1234"))
+    );
+}
+
+#[tokio::test]
+async fn foreseeing_a_promotion_keeps_no_verdict() {
+    let cache = Cache::default();
+
+    judging(&cache, above_high(), vec![critical_finding()])
+        .foresee_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .await;
+
+    assert!(
+        cache
+            .kept
+            .lock()
+            .expect("the cache is not poisoned")
+            .is_empty()
     );
 }

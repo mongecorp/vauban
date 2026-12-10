@@ -1,9 +1,9 @@
-//! Which repositories a caller may read, and whose policy they may set, as the authorisation
-//! port decides it.
+//! Which repositories a caller may read, whose policy they may set and where they may promote,
+//! as the authorisation port decides it.
 
 use vauban_identity_contract::{Action, Authorisation, Caller, Outcome, Reach, Resource};
 
-use crate::application::port::{PolicySetting, ReadingError, RepositoryReading};
+use crate::application::port::{PolicySetting, Promoting, ReadingError, RepositoryReading};
 use crate::domain::RepositoryId;
 
 pub struct AuthorisedReading<Z> {
@@ -68,5 +68,15 @@ impl<Z: Authorisation + Reach> PolicySetting for AuthorisedReading<Z> {
         authority: RepositoryId,
     ) -> Result<bool, ReadingError> {
         self.may(caller, Action::SetPolicy, authority).await
+    }
+}
+
+impl<Z: Authorisation + Reach> Promoting for AuthorisedReading<Z> {
+    async fn may_promote(
+        &self,
+        caller: &Caller,
+        authority: RepositoryId,
+    ) -> Result<bool, ReadingError> {
+        self.may(caller, Action::Promote, authority).await
     }
 }

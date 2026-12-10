@@ -261,6 +261,12 @@ async fn reads_an_artefact_where_it_is_held_with_its_tags() {
                     "tags": ["1.4.2", "latest"],
                     "isReleased": false,
                     "pushedAt": "2026-12-01T09:00:00Z",
+                    "links": {
+                        "promotionTargets": {
+                            "method": "GET",
+                            "href": format!("{}/promotion-targets?from=released/app", artefact_address()),
+                        },
+                    },
                 }],
                 "links": {
                     "self": { "method": "GET", "href": artefact_address() },
