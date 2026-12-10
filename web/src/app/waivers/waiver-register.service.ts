@@ -18,7 +18,7 @@ export type Sent<T> = { readonly answer: T } | { readonly problem: Problem };
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
-  detail: 'The waiver register is unavailable for now. Try again in a moment.',
+  detail: $localize`The waiver register is unavailable for now. Try again in a moment.`,
   status: 503,
 };
 
