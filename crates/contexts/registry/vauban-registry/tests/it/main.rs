@@ -16,6 +16,7 @@ mod oci_push;
 mod oci_quota;
 mod oci_referrers;
 mod oci_remote;
+mod oci_retirement;
 mod oci_virtual;
 mod promotion;
 mod promotion_preview_api;

@@ -302,7 +302,8 @@ impl<R: Repositories, M, S, T, G, E> Oci<R, M, S, T, G, E> {
         Ok(repository)
     }
 
-    /// The repository a request pushes to: declared, local, and writable by whoever asks.
+    /// The repository a request pushes to: declared, local, in service, and writable by
+    /// whoever asks.
     async fn writable(&self, name: &str, who: &Who) -> Result<Repository, OciError>
     where
         G: RepositoryAccess,
@@ -310,6 +311,7 @@ impl<R: Repositories, M, S, T, G, E> Oci<R, M, S, T, G, E> {
     {
         let repository = self.declared_local(name).await?;
         self.may(&repository, Use::Write, who).await?;
+        in_service(&repository)?;
         Ok(repository)
     }
 
@@ -469,4 +471,12 @@ where
 /// A request body as the byte stream the blob store reads.
 fn content(body: Body) -> impl AsyncRead + Unpin + Send {
     StreamReader::new(body.into_data_stream().map_err(std::io::Error::other))
+}
+
+/// Refuses a write into a repository no longer declared: it is kept read-only.
+fn in_service(repository: &Repository) -> Result<(), OciError> {
+    match repository.is_retired() {
+        true => Err(OciError::Retired),
+        false => Ok(()),
+    }
 }

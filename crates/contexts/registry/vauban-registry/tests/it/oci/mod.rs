@@ -1104,6 +1104,19 @@ impl Registry {
         self.send(Method::GET, &uri, &[], Vec::new()).await
     }
 
+    /// Retires this registry's repository, as a start whose declaration no longer names it.
+    pub async fn retire(&self) {
+        self.retire_repository(&self.name).await;
+    }
+
+    /// Retires the repository named, as a start whose declaration no longer names it.
+    pub async fn retire_repository(&self, name: &str) {
+        PostgresRepositories::new(self.pool.clone())
+            .retire(&name.parse().expect("a repository name"))
+            .await
+            .expect("the repository is retired");
+    }
+
     /// Applies every repository's retention rules, accounting to this registry's trail.
     pub async fn apply_retention(&self) {
         apply_retention(
