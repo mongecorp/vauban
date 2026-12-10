@@ -1959,9 +1959,19 @@ export interface components {
             /** Format: int64 */
             waiversExpiring: number;
         };
+        /** @description A count against the threshold it is alerted at. */
+        OverviewCount: {
+            /** Format: int64 */
+            count: number;
+            isBreaching: boolean;
+            /** Format: int64 */
+            threshold: number;
+        };
         OverviewHealth: {
             feed: components["schemas"]["OverviewSignal"];
             outbox: components["schemas"]["OverviewSignal"];
+            /** @description Pulls served without a verdict since yesterday, which bypassed enforcement. */
+            unevaluatedPulls: components["schemas"]["OverviewCount"];
         };
         /** @description A correctness signal against the threshold it is alerted at. */
         OverviewSignal: {
