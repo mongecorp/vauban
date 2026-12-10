@@ -74,3 +74,27 @@ pub trait CompositionActivity: Send + Sync {
         since: OffsetDateTime,
     ) -> impl Future<Output = Result<u64, ReadModelError>> + Send;
 }
+
+/// Which artefacts have a complete composition: every package database read. One of partial or
+/// unknown composition, or not yet analysed, is not among them.
+pub trait CompleteCompositions: Send + Sync {
+    /// How many artefacts have one.
+    fn complete(&self) -> impl Future<Output = Result<u64, ReadModelError>> + Send;
+
+    /// How many of `digests` have one.
+    fn complete_among(
+        &self,
+        digests: &[String],
+    ) -> impl Future<Output = Result<u64, ReadModelError>> + Send;
+
+    /// Each artefact whose composition is recorded partial or unknown, with why.
+    fn incomplete(
+        &self,
+    ) -> impl Future<Output = Result<Vec<IncompleteComposition>, ReadModelError>> + Send;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncompleteComposition {
+    pub artefact_digest: String,
+    pub quality: CompositionQuality,
+}

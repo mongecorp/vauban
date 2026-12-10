@@ -159,6 +159,9 @@ pub struct HomeAffordances {
     /// One artefact, by its digest.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artefact: Option<AffordanceTemplate>,
+    /// What an advisory affects across the install, by a CVE, a GHSA or a feed's own id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub affected: Option<AffordanceTemplate>,
     /// One denial, by the reference a refusal names: the address a CLI error prints.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub denial: Option<AffordanceTemplate>,

@@ -1,3 +1,4 @@
+mod affected;
 mod artefacts_list;
 mod audit_record;
 mod matching;

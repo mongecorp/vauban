@@ -34,6 +34,95 @@
         }
       }
     },
+    "/api/advisories/{id}/affected": {
+      "get": {
+        "tags": [
+          "advisories"
+        ],
+        "operationId": "read_affected",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A CVE, a GHSA or a feed's own advisory id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "affectedAfter",
+            "in": "query",
+            "description": "Where the previous page of affected artefacts ended, as its `next` link names it",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "undeterminedAfter",
+            "in": "query",
+            "description": "Where the previous page of undetermined artefacts ended, as its `next` link names it",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the advisory affects, in three groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffectedView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The page asked after is not one a `next` link names",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "What the advisory affects cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/advisory-feeds": {
       "get": {
         "tags": [
@@ -5453,6 +5542,109 @@
           }
         }
       },
+      "AdvisoryView": {
+        "type": "object",
+        "required": [
+          "feed",
+          "id"
+        ],
+        "properties": {
+          "feed": {
+            "type": "string",
+            "example": "GHSA"
+          },
+          "id": {
+            "type": "string",
+            "example": "GHSA-7fh5-64p2-3v2j"
+          }
+        }
+      },
+      "AffectedArtefactView": {
+        "type": "object",
+        "required": [
+          "digest",
+          "repositories",
+          "isReleased",
+          "advisories"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdvisoryView"
+            },
+            "description": "The records found in it."
+          },
+          "digest": {
+            "type": "string",
+            "example": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+          },
+          "isReleased": {
+            "type": "boolean",
+            "description": "Held by a repository declared immutable."
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Each repository that holds it."
+          }
+        }
+      },
+      "AffectedGroupView": {
+        "type": "object",
+        "description": "The held artefacts the advisory is found in: how many, and a page of them, released first.",
+        "required": [
+          "count",
+          "artefacts",
+          "links"
+        ],
+        "properties": {
+          "artefacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AffectedArtefactView"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "links": {
+            "$ref": "#/components/schemas/PageLinks"
+          }
+        }
+      },
+      "AffectedView": {
+        "type": "object",
+        "description": "The groups are counted by reads moments apart, so they may for a moment not add up to every\nheld artefact.",
+        "required": [
+          "advisories",
+          "affected",
+          "undetermined",
+          "unaffected"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResolvedAdvisoryView"
+            },
+            "description": "The records the id names, in each feed that keeps one; none for an id no feed knows."
+          },
+          "affected": {
+            "$ref": "#/components/schemas/AffectedGroupView"
+          },
+          "unaffected": {
+            "$ref": "#/components/schemas/UnaffectedView"
+          },
+          "undetermined": {
+            "$ref": "#/components/schemas/UndeterminedGroupView"
+          }
+        }
+      },
       "Affordance": {
         "type": "object",
         "description": "A transition the server offers: the request that takes it.",
@@ -5928,6 +6120,24 @@
           "rule": {
             "type": "string",
             "example": "no-critical"
+          }
+        }
+      },
+      "CauseCountView": {
+        "type": "object",
+        "required": [
+          "cause",
+          "count"
+        ],
+        "properties": {
+          "cause": {
+            "type": "string",
+            "example": "not-analysed"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -6716,6 +6926,17 @@
               }
             ]
           },
+          "affected": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "What an advisory affects across the install, by a CVE, a GHSA or a feed's own id."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "artefact": {
             "oneOf": [
               {
@@ -7313,6 +7534,22 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/OverviewChanges"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PageLinks": {
+        "type": "object",
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The next page, when more artefacts follow."
               },
               {
                 "type": "null"
@@ -8448,6 +8685,27 @@
           }
         }
       },
+      "ResolvedAdvisoryView": {
+        "type": "object",
+        "required": [
+          "feed",
+          "id",
+          "isWithdrawn"
+        ],
+        "properties": {
+          "feed": {
+            "type": "string",
+            "example": "GHSA"
+          },
+          "id": {
+            "type": "string",
+            "example": "GHSA-7fh5-64p2-3v2j"
+          },
+          "isWithdrawn": {
+            "type": "boolean"
+          }
+        }
+      },
       "RuleCountView": {
         "type": "object",
         "required": [
@@ -9250,6 +9508,80 @@
           }
         }
       },
+      "UnaffectedView": {
+        "type": "object",
+        "description": "How many held artefacts are of complete composition and not found affected.",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "UndeterminedArtefactView": {
+        "type": "object",
+        "required": [
+          "digest",
+          "repositories",
+          "isReleased",
+          "cause"
+        ],
+        "properties": {
+          "cause": {
+            "type": "string",
+            "example": "partial-composition"
+          },
+          "digest": {
+            "type": "string",
+            "example": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+          },
+          "isReleased": {
+            "type": "boolean"
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "UndeterminedGroupView": {
+        "type": "object",
+        "description": "The held artefacts neither found affected nor of a complete composition: how many, how many\nfor each cause, and a page of those of partial or unknown composition, released first. Those\nnot yet analysed are counted, never listed.",
+        "required": [
+          "count",
+          "causes",
+          "artefacts",
+          "links"
+        ],
+        "properties": {
+          "artefacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UndeterminedArtefactView"
+            }
+          },
+          "causes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CauseCountView"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "links": {
+            "$ref": "#/components/schemas/PageLinks"
+          }
+        }
+      },
       "UnknownCompositionView": {
         "type": "object",
         "required": [
@@ -9606,6 +9938,10 @@
     {
       "name": "advisory-feeds",
       "description": "The advisory feeds the install syncs."
+    },
+    {
+      "name": "advisories",
+      "description": "What an advisory affects across the install."
     },
     {
       "name": "promotions",

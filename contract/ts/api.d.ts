@@ -21,6 +21,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/advisories/{id}/affected": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_affected"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/advisory-feeds": {
         parameters: {
             query?: never;
@@ -1303,6 +1319,40 @@ export interface components {
              */
             version: number;
         };
+        AdvisoryView: {
+            /** @example GHSA */
+            feed: string;
+            /** @example GHSA-7fh5-64p2-3v2j */
+            id: string;
+        };
+        AffectedArtefactView: {
+            /** @description The records found in it. */
+            advisories: components["schemas"]["AdvisoryView"][];
+            /** @example sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 */
+            digest: string;
+            /** @description Held by a repository declared immutable. */
+            isReleased: boolean;
+            /** @description Each repository that holds it. */
+            repositories: string[];
+        };
+        /** @description The held artefacts the advisory is found in: how many, and a page of them, released first. */
+        AffectedGroupView: {
+            artefacts: components["schemas"]["AffectedArtefactView"][];
+            /** Format: int64 */
+            count: number;
+            links: components["schemas"]["PageLinks"];
+        };
+        /**
+         * @description The groups are counted by reads moments apart, so they may for a moment not add up to every
+         *     held artefact.
+         */
+        AffectedView: {
+            /** @description The records the id names, in each feed that keeps one; none for an id no feed knows. */
+            advisories: components["schemas"]["ResolvedAdvisoryView"][];
+            affected: components["schemas"]["AffectedGroupView"];
+            unaffected: components["schemas"]["UnaffectedView"];
+            undetermined: components["schemas"]["UndeterminedGroupView"];
+        };
         /** @description A transition the server offers: the request that takes it. */
         Affordance: {
             /** @example /api/session */
@@ -1448,6 +1498,12 @@ export interface components {
             repository: string;
             /** @example no-critical */
             rule: string;
+        };
+        CauseCountView: {
+            /** @example not-analysed */
+            cause: string;
+            /** Format: int64 */
+            count: number;
         };
         /** @description Why a change to the caller's second factors was refused. */
         ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
@@ -1742,6 +1798,7 @@ export interface components {
         HomeAffordances: {
             advisoryFeeds?: components["schemas"]["Affordance"] | null;
             advisorySet?: components["schemas"]["AffordanceTemplate"] | null;
+            affected?: components["schemas"]["AffordanceTemplate"] | null;
             artefact?: components["schemas"]["AffordanceTemplate"] | null;
             artefacts?: components["schemas"]["Affordance"] | null;
             audit?: components["schemas"]["Affordance"] | null;
@@ -1914,6 +1971,9 @@ export interface components {
         OverviewView: {
             health: components["schemas"]["OverviewHealth"];
             sinceYesterday?: components["schemas"]["OverviewChanges"] | null;
+        };
+        PageLinks: {
+            next?: components["schemas"]["Affordance"] | null;
         };
         /** @description What `navigator.credentials.get` answered, as WebAuthn encodes it. */
         PasskeyAssertion: Record<string, never>;
@@ -2278,6 +2338,13 @@ export interface components {
             /** Format: password */
             password: string;
         };
+        ResolvedAdvisoryView: {
+            /** @example GHSA */
+            feed: string;
+            /** @example GHSA-7fh5-64p2-3v2j */
+            id: string;
+            isWithdrawn: boolean;
+        };
         RuleCountView: {
             /** Format: int64 */
             artefacts: number;
@@ -2519,6 +2586,31 @@ export interface components {
             /** @example abcd-efgh-ijkm-npqr */
             code: string;
         };
+        /** @description How many held artefacts are of complete composition and not found affected. */
+        UnaffectedView: {
+            /** Format: int64 */
+            count: number;
+        };
+        UndeterminedArtefactView: {
+            /** @example partial-composition */
+            cause: string;
+            /** @example sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 */
+            digest: string;
+            isReleased: boolean;
+            repositories: string[];
+        };
+        /**
+         * @description The held artefacts neither found affected nor of a complete composition: how many, how many
+         *     for each cause, and a page of those of partial or unknown composition, released first. Those
+         *     not yet analysed are counted, never listed.
+         */
+        UndeterminedGroupView: {
+            artefacts: components["schemas"]["UndeterminedArtefactView"][];
+            causes: components["schemas"]["CauseCountView"][];
+            /** Format: int64 */
+            count: number;
+            links: components["schemas"]["PageLinks"];
+        };
         UnknownCompositionView: {
             /** @example Reading layer sha256:9b0a… crossed the entry count limit. */
             explanation: string;
@@ -2639,6 +2731,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiHome"];
+                };
+            };
+        };
+    };
+    read_affected: {
+        parameters: {
+            query?: {
+                /** @description Where the previous page of affected artefacts ended, as its `next` link names it */
+                affectedAfter?: string;
+                /** @description Where the previous page of undetermined artefacts ended, as its `next` link names it */
+                undeterminedAfter?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A CVE, a GHSA or a feed's own advisory id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the advisory affects, in three groups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AffectedView"];
+                };
+            };
+            /** @description The page asked after is not one a `next` link names */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description What the advisory affects cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

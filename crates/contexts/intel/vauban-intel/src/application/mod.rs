@@ -1,4 +1,5 @@
 mod advisory_feeds;
+mod affected_by;
 mod artefact_findings;
 mod feed_age;
 mod match_artefact;
@@ -8,6 +9,10 @@ mod rematch_advisories;
 mod sync_advisories;
 
 pub use advisory_feeds::{AdvisoryFeeds, AdvisoryFeedsError, read_advisory_feeds};
+pub use affected_by::{
+    AffectedAnswer, AffectedArtefact, AffectedBy, AffectedByError, AffectedGroup, CauseCount,
+    FindAffected, PageCursor, Pages, UndeterminedArtefact, UndeterminedCause, UndeterminedGroup,
+};
 pub use artefact_findings::{ArtefactFindingsError, artefact_findings};
 pub use feed_age::feed_age;
 pub use match_artefact::{ArtefactMatching, match_artefact};
