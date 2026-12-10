@@ -19,20 +19,22 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
   template: `
     @if (awaiting(); as awaiting) {
       <div class="flex flex-col gap-3 rounded-md border p-4 text-sm">
-        <p>
+        <p i18n>
           Add this setup key to your authenticator app, then name it and type the code it shows.
         </p>
-        <p>
+        <p i18n>
           Setup key:
           <code class="font-mono break-all">{{ awaiting.secret }}</code>
         </p>
-        <p>
+        <p i18n>
           Or the address the app reads:
           <code class="font-mono break-all">{{ awaiting.uri }}</code>
         </p>
         <form [formRoot]="totpForm" class="flex flex-col gap-3">
           <hlm-field>
-            <label hlmFieldLabel for="totp-name">Name of the authenticator app (required)</label>
+            <label hlmFieldLabel for="totp-name" i18n
+              >Name of the authenticator app (required)</label
+            >
             <input hlmInput type="text" id="totp-name" [formField]="totpForm.name" />
             @if (totpForm.name().touched()) {
               @for (error of totpForm.name().errors(); track error) {
@@ -41,7 +43,9 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
             }
           </hlm-field>
           <hlm-field>
-            <label hlmFieldLabel for="totp-code">Code from your authenticator app (required)</label>
+            <label hlmFieldLabel for="totp-code" i18n
+              >Code from your authenticator app (required)</label
+            >
             <input
               hlmInput
               type="text"
@@ -60,7 +64,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
             <button hlmBtn size="sm" type="submit" [disabled]="totpForm().submitting()">
               {{ totpForm().submitting() ? 'Confirming…' : 'Confirm' }}
             </button>
-            <button hlmBtn variant="ghost" size="sm" type="button" (click)="cancel()">
+            <button hlmBtn variant="ghost" size="sm" type="button" (click)="cancel()" i18n>
               Cancel
             </button>
           </div>
@@ -74,6 +78,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
         type="button"
         [disabled]="isWaiting()"
         (click)="begin()"
+        i18n
       >
         Add an authenticator app
       </button>
@@ -95,9 +100,9 @@ export class TotpEnrolment {
   public readonly totpForm = form(
     signal({ name: '', code: '' }),
     (schemaPath) => {
-      required(schemaPath.name, { message: 'A name is required.' });
-      required(schemaPath.code, { message: 'A code is required.' });
-      pattern(schemaPath.code, /^\d{6}$/, { message: 'The code is six digits.' });
+      required(schemaPath.name, { message: $localize`A name is required.` });
+      required(schemaPath.code, { message: $localize`A code is required.` });
+      pattern(schemaPath.code, /^\d{6}$/, { message: $localize`The code is six digits.` });
     },
     {
       submission: {

@@ -16,15 +16,19 @@ import { AuditTable } from './components/audit-table';
   template: `
     <section class="flex flex-col gap-6 p-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold">Audit</h1>
-        <p class="text-muted-foreground">Who did what, on whose authority, and how it ended.</p>
+        <h1 class="text-2xl font-semibold" i18n>Audit</h1>
+        <p class="text-muted-foreground" i18n>
+          Who did what, on whose authority, and how it ended.
+        </p>
       </header>
       @if (record.isServed()) {
         <vb-audit-filters />
         <div class="flex flex-wrap items-center justify-between gap-3">
           <p class="text-sm" aria-live="polite">{{ record.statement() }}</p>
           @if (record.export(); as offered) {
-            <a hlmBtn variant="outline" size="sm" [href]="offered.href" download>Export as CSV</a>
+            <a hlmBtn variant="outline" size="sm" [href]="offered.href" download i18n
+              >Export as CSV</a
+            >
           }
         </div>
         @if (record.refusal(); as refusal) {
@@ -34,13 +38,13 @@ import { AuditTable } from './components/audit-table';
             <vb-audit-table [records]="records" />
             @if (record.older()) {
               <div>
-                <button hlmBtn variant="outline" type="button" (click)="record.showOlder()">
+                <button hlmBtn variant="outline" type="button" (click)="record.showOlder()" i18n>
                   Show older records
                 </button>
               </div>
             }
           } @else {
-            <p class="text-muted-foreground text-sm">
+            <p class="text-muted-foreground text-sm" i18n>
               No record matches these filters. Clear them to see every record.
             </p>
           }
@@ -52,7 +56,7 @@ import { AuditTable } from './components/audit-table';
           </div>
         }
       } @else {
-        <p class="text-muted-foreground text-sm">This install serves no audit record.</p>
+        <p class="text-muted-foreground text-sm" i18n>This install serves no audit record.</p>
       }
     </section>
   `,

@@ -16,7 +16,7 @@ export interface JoinRefusal {
 }
 
 const UNAVAILABLE: JoinRefusal = {
-  detail: 'Joining is unavailable for now. Try again in a moment.',
+  detail: $localize`Joining is unavailable for now. Try again in a moment.`,
   suggestions: [],
 };
 
