@@ -100,7 +100,8 @@ impl Placements for PostgresPlacements {
                                    AND strpos(lower(t.name), lower($2)) > 0))
                 AND ($3::text IS NULL OR r.name = $3)
                 AND ($4::text IS NULL OR r.ecosystem = $4)
-                AND ($5::timestamptz IS NULL OR (m.pushed_at, r.name, a.digest) < ($5, $6, $7))
+                AND ($5::timestamptz IS NULL
+                     OR (m.pushed_at <= $5 AND (m.pushed_at, r.name, a.digest) < ($5, $6, $7)))
               ORDER BY m.pushed_at DESC, r.name DESC, a.digest DESC
               LIMIT $8"#,
             authorities,
