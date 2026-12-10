@@ -28,7 +28,8 @@ pub use overview::{
 
 pub use outbound_destinations::{
     AdministrationUndecidable, AuthorisedAdministration, InstallAdministration,
-    OUTBOUND_DESTINATIONS, OutboundDestinationsView, OutboundSetting, outbound_destinations_router,
+    OUTBOUND_DESTINATIONS, OutboundDestinationsView, OutboundSetting, OutboundSettings,
+    OutboundUnavailable, outbound_destinations_router,
 };
 
 #[derive(OpenApi)]

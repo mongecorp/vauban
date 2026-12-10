@@ -26,11 +26,22 @@ pub struct OutboundSetting {
     pub destinations: Vec<String>,
 }
 
-/// Every setting naming a destination Vauban connects to, as serve was given them.
+/// Every setting naming a destination Vauban connects to, and where each leads now.
 #[derive(Serialize, ToSchema)]
 pub struct OutboundDestinationsView {
     pub settings: Vec<OutboundSetting>,
 }
+
+/// Every setting naming a destination, and where each leads now.
+pub trait OutboundSettings: Send + Sync {
+    fn settings(
+        &self,
+    ) -> impl Future<Output = Result<Vec<OutboundSetting>, OutboundUnavailable>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("where Vauban connects cannot be read: {0}")]
+pub struct OutboundUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 /// Who may read where Vauban connects: whoever administers the install.
 pub trait InstallAdministration: Send + Sync {
@@ -70,8 +81,8 @@ impl<A: Authorisation> InstallAdministration for AuthorisedAdministration<A> {
     }
 }
 
-pub(crate) struct OutboundDestinationsApi<S, A> {
-    settings: Vec<OutboundSetting>,
+pub(crate) struct OutboundDestinationsApi<O, S, A> {
+    settings: O,
     sessions: S,
     administration: A,
 }
@@ -98,12 +109,12 @@ pub struct Problem {
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "The caller does not administer the install", body = Problem,
          content_type = "application/problem+json"),
-        (status = 503, description = "Who administers the install cannot be decided for now", body = Problem,
+        (status = 503, description = "Who administers the install, or where Vauban connects, cannot be read for now", body = Problem,
          content_type = "application/problem+json")
     )
 )]
-pub(crate) async fn read<S: Sessions, A: InstallAdministration>(
-    State(api): State<Arc<OutboundDestinationsApi<S, A>>>,
+pub(crate) async fn read<O: OutboundSettings, S: Sessions, A: InstallAdministration>(
+    State(api): State<Arc<OutboundDestinationsApi<O, S, A>>>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match caller(&api.sessions, &headers).await {
@@ -118,16 +129,23 @@ pub(crate) async fn read<S: Sessions, A: InstallAdministration>(
         Err(()) => return unavailable(),
     };
     match api.administration.is_administering(&caller).await {
-        Ok(true) => Json(OutboundDestinationsView {
-            settings: api.settings.clone(),
-        })
-        .into_response(),
-        Ok(false) => problem(
-            StatusCode::FORBIDDEN,
-            "urn:vauban:problem:not-install-administrator",
-            "Only an install administrator may do this.",
+        Ok(true) => {}
+        Ok(false) => {
+            return problem(
+                StatusCode::FORBIDDEN,
+                "urn:vauban:problem:not-install-administrator",
+                "Only an install administrator may do this.",
+            );
+        }
+        Err(_) => return unavailable(),
+    }
+    match api.settings.settings().await {
+        Ok(settings) => Json(OutboundDestinationsView { settings }).into_response(),
+        Err(_) => problem(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "urn:vauban:problem:outbound-unavailable",
+            "Where Vauban connects cannot be read for now.",
         ),
-        Err(_) => unavailable(),
     }
 }
 
@@ -168,17 +186,14 @@ pub(crate) fn problem(status: StatusCode, kind: &'static str, detail: &'static s
 }
 
 /// The route the outbound destinations are read by, answering what the composition root was given.
-pub fn outbound_destinations_router<S, A>(
-    settings: Vec<OutboundSetting>,
-    sessions: S,
-    administration: A,
-) -> Router
+pub fn outbound_destinations_router<O, S, A>(settings: O, sessions: S, administration: A) -> Router
 where
+    O: OutboundSettings + 'static,
     S: Sessions + 'static,
     A: InstallAdministration + 'static,
 {
     Router::new()
-        .route(OUTBOUND_DESTINATIONS, get(read::<S, A>))
+        .route(OUTBOUND_DESTINATIONS, get(read::<O, S, A>))
         .with_state(Arc::new(OutboundDestinationsApi {
             settings,
             sessions,
@@ -215,8 +230,19 @@ mod tests {
         }
     }
 
-    fn configured() -> Vec<OutboundSetting> {
-        vec![
+    /// The settings as given, or none when where they lead cannot be read.
+    struct Configured(Option<Vec<OutboundSetting>>);
+
+    impl OutboundSettings for Configured {
+        async fn settings(&self) -> Result<Vec<OutboundSetting>, OutboundUnavailable> {
+            self.0
+                .clone()
+                .ok_or_else(|| OutboundUnavailable("the database is away".into()))
+        }
+    }
+
+    fn configured() -> Configured {
+        Configured(Some(vec![
             OutboundSetting {
                 setting: "DATABASE_URL",
                 destinations: vec!["db.internal:5432".to_owned()],
@@ -225,12 +251,19 @@ mod tests {
                 setting: "VAUBAN_S3_ENDPOINT",
                 destinations: Vec::new(),
             },
-        ]
+        ]))
     }
 
     async fn get(is_administering: bool, cookie: Option<&str>) -> (StatusCode, Value) {
-        let app =
-            outbound_destinations_router(configured(), Session, Administering(is_administering));
+        get_from(configured(), is_administering, cookie).await
+    }
+
+    async fn get_from(
+        settings: Configured,
+        is_administering: bool,
+        cookie: Option<&str>,
+    ) -> (StatusCode, Value) {
+        let app = outbound_destinations_router(settings, Session, Administering(is_administering));
         let mut request = Request::get(OUTBOUND_DESTINATIONS);
         if let Some(cookie) = cookie {
             request = request.header("cookie", cookie);
@@ -267,6 +300,14 @@ mod tests {
 
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(body["type"], "urn:vauban:problem:not-install-administrator");
+    }
+
+    #[tokio::test]
+    async fn says_where_vauban_connects_cannot_be_read_for_now_when_it_cannot() {
+        let (status, body) = get_from(Configured(None), true, Some(SESSION)).await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body["type"], "urn:vauban:problem:outbound-unavailable");
     }
 
     #[tokio::test]

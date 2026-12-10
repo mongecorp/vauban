@@ -2,6 +2,7 @@ mod advisory_feeds;
 mod api_home;
 mod audited_registry;
 mod composition;
+mod declaration;
 mod denial_access;
 mod feeds_access;
 mod findings_rebuild;

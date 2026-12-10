@@ -90,7 +90,7 @@ use vauban_registry::application::{
     keep_flushing, retire_undeclared_repositories,
 };
 use vauban_registry::contract::{ARTEFACT_INGESTED, ArtefactHoldings};
-use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
+use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
 use vauban_registry::infrastructure::http::{
@@ -179,6 +179,13 @@ enum Cmd {
         totp: TotpSettings,
         #[command(flatten)]
         advisories: AdvisorySettings,
+        /// Apply the repository declaration and exit, without the housekeeping: what a deployment
+        /// runs once, so serve need not.
+        #[arg(long)]
+        apply_declaration: bool,
+        /// The OCI repositories to declare, as serve's `VAUBAN_REPOSITORIES` reads them.
+        #[arg(long, env = "VAUBAN_REPOSITORIES", value_delimiter = ',')]
+        repositories: Vec<String>,
     },
     /// Helm hook Job: a preflight naming every unmet prerequisite, then forward-only migrations.
     Migrate {
@@ -533,11 +540,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         } => work(listen, durable, extraction).await,
         Cmd::Maintain {
             durable,
+            audit,
+            apply_declaration: true,
+            repositories,
+            ..
+        } => {
+            let declared = declarations(&repositories)?;
+            let pool = durable.pool().await?;
+            let audit = PostgresAudit::new(
+                PgPoolOptions::new()
+                    .connect(&audit.audit_database_url)
+                    .await?,
+            );
+            apply_repository_declaration(&pool, &audit, &declared).await
+        }
+        Cmd::Maintain {
+            durable,
             gc_grace_seconds,
             audit,
             lifetime,
             totp,
             advisories,
+            ..
         } => {
             keep_audit_partitions(&audit).await?;
             tidy_sign_in(&durable, &lifetime).await?;
@@ -784,11 +808,7 @@ async fn oci_registry(
 ) -> Result<Router, Box<dyn std::error::Error>> {
     let pool = settings.durable.pool().await?;
     let repositories = PostgresRepositories::new(pool.clone());
-    let names = settings
-        .repositories
-        .iter()
-        .map(|name| name.parse())
-        .collect::<Result<Vec<RepositoryDeclaration>, _>>()?;
+    let names = declarations(&settings.repositories)?;
     let audit_url = required(settings.audit_database_url, "VAUBAN_AUDIT_DATABASE_URL")?;
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
     let grants = PostgresGrants::new(pool.clone());
@@ -798,16 +818,7 @@ async fn oci_registry(
             audit.clone(),
         )
     };
-    let turn = PostgresDeclarationTurns::new(pool.clone())
-        .exclusive()
-        .await?;
-    declare_repositories(&repositories, &trail(), &names).await?;
-    retire_undeclared_repositories(&repositories, &trail(), &names).await?;
-    let principals = PostgresPrincipals::new(pool.clone());
-    for declared in &names {
-        declare_grants(&repositories, &principals, &grants, declared).await?;
-    }
-    drop(turn);
+    apply_repository_declaration(&pool, &audit, &names).await?;
     let keys: SigningKeys =
         required(settings.token_signing_keys, "VAUBAN_TOKEN_SIGNING_KEYS")?.parse()?;
     let tokens = PostgresTokens::new(pool.clone());
@@ -916,6 +927,36 @@ fn artefact_judging(pool: PgPool) -> Judging {
 }
 
 /// Makes a declared repository's grants what its declaration says, naming whom it skipped.
+/// Applies the repository declaration in one turn: declares each repository, retires those it no
+/// longer names, and declares their grants. A declaration naming no repository applies nothing.
+async fn apply_repository_declaration(
+    pool: &PgPool,
+    audit: &PostgresAudit,
+    declared: &[RepositoryDeclaration],
+) -> Result<(), Box<dyn std::error::Error>> {
+    if declared.is_empty() {
+        eprintln!("vauban: the repository declaration names no repository; nothing applied");
+        return Ok(());
+    }
+    let repositories = PostgresRepositories::new(pool.clone());
+    let grants = PostgresGrants::new(pool.clone());
+    let trail = AuditedTrail::new(
+        CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+        audit.clone(),
+    );
+    let turn = PostgresDeclarationTurns::new(pool.clone())
+        .exclusive()
+        .await?;
+    declare_repositories(&repositories, &trail, declared).await?;
+    retire_undeclared_repositories(&repositories, &trail, declared).await?;
+    let principals = PostgresPrincipals::new(pool.clone());
+    for repository in declared {
+        declare_grants(&repositories, &principals, &grants, repository).await?;
+    }
+    drop(turn);
+    Ok(())
+}
+
 async fn declare_grants(
     repositories: &PostgresRepositories,
     principals: &PostgresPrincipals,
@@ -942,7 +983,7 @@ async fn declare_grants(
     let skipped = declare_repository_grants(principals, grants, resource, &holders).await?;
     for name in skipped {
         eprintln!(
-            "vauban serve: `{}` grants to `{name}`, whom no principal is named; skipped",
+            "vauban: `{}` grants to `{name}`, whom no principal is named; skipped",
             declared.name
         );
     }
@@ -1221,7 +1262,7 @@ async fn web_session(
             AuthorisedAdministration::new(authorisation()),
         ))
         .merge(vauban_api::outbound_destinations_router(
-            outbound::destinations(|setting| std::env::var(setting).ok()),
+            outbound::InstallDestinations::new(PostgresRepositories::new(pool.clone())),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             AuthorisedAdministration::new(authorisation()),
         ))
