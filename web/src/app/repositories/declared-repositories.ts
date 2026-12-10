@@ -10,7 +10,7 @@ type RepositorySummaryView = components['schemas']['RepositorySummaryView'];
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
-  detail: 'The repositories are unavailable for now. Try again in a moment.',
+  detail: $localize`The repositories are unavailable for now. Try again in a moment.`,
   status: 503,
 };
 

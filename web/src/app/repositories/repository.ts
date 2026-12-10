@@ -38,21 +38,23 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
         <vb-refusal [problem]="refusal" />
       }
       @if (settings.isUndeclared()) {
-        <p class="text-muted-foreground">No repository you may read is declared as {{ name() }}.</p>
+        <p class="text-muted-foreground" i18n>
+          No repository you may read is declared as {{ name() }}.
+        </p>
       }
       @if (settings.repository(); as repository) {
         @if (repository.isRetired) {
-          <p class="rounded-md border p-3 text-sm">
+          <p class="rounded-md border p-3 text-sm" i18n>
             No longer declared: kept as it was, read-only, until its configuration declares it
             again.
           </p>
         }
         <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
-          <dt class="text-muted-foreground">Kind</dt>
+          <dt class="text-muted-foreground" i18n>Kind</dt>
           <dd>{{ repository.kind }}</dd>
-          <dt class="text-muted-foreground">Ecosystem</dt>
+          <dt class="text-muted-foreground" i18n>Ecosystem</dt>
           <dd>{{ repository.ecosystem }}</dd>
-          <dt class="text-muted-foreground">Enforcement</dt>
+          <dt class="text-muted-foreground" i18n>Enforcement</dt>
           <dd class="flex flex-wrap items-center gap-3">
             {{ enforcement() }}
             @if (repository.links.enableEnforcement) {
@@ -62,6 +64,7 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
                 size="sm"
                 type="button"
                 (click)="settings.previewEnforcement()"
+                i18n
               >
                 Enforce policy…
               </button>
@@ -73,43 +76,58 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
                 size="sm"
                 type="button"
                 (click)="settings.askToStopEnforcing()"
+                i18n
               >
                 Stop enforcing…
               </button>
             }
           </dd>
-          <dt class="text-muted-foreground">Tags</dt>
-          <dd>{{ repository.isImmutable ? 'Immutable' : 'Movable' }}</dd>
-          <dt class="text-muted-foreground">Retention</dt>
+          <dt class="text-muted-foreground" i18n>Tags</dt>
+          <dd>
+            @if (repository.isImmutable) {
+              <ng-container i18n>Immutable</ng-container>
+            } @else {
+              <ng-container i18n>Movable</ng-container>
+            }
+          </dd>
+          <dt class="text-muted-foreground" i18n>Retention</dt>
           <dd>{{ retention() }}</dd>
-          <dt class="text-muted-foreground">Quota</dt>
+          <dt class="text-muted-foreground" i18n>Quota</dt>
           <dd>{{ quota() }}</dd>
           @if (repository.upstream) {
-            <dt class="text-muted-foreground">Upstream</dt>
+            <dt class="text-muted-foreground" i18n>Upstream</dt>
             <dd class="break-all">{{ repository.upstream }}</dd>
           }
           @if (upstreamStatus(); as status) {
-            <dt class="text-muted-foreground">Upstream status</dt>
+            <dt class="text-muted-foreground" i18n>Upstream status</dt>
             <dd>{{ status }}</dd>
           }
         </dl>
         @if (settings.inheritedRules(); as rules) {
           <section aria-labelledby="inherited-rules" class="flex flex-col gap-2">
-            <h2 id="inherited-rules" class="text-muted-foreground text-xs font-semibold uppercase">
+            <h2
+              id="inherited-rules"
+              class="text-muted-foreground text-xs font-semibold uppercase"
+              i18n
+            >
               Policy rules inherited
             </h2>
             <ul class="text-sm">
               @for (rule of rules; track rule.id) {
                 <li>{{ described(rule) }}</li>
               } @empty {
-                <li>No policy rule applies: every artefact is served.</li>
+                <li i18n>No policy rule applies: every artefact is served.</li>
               }
             </ul>
           </section>
         }
         @if (repository.kind === 'virtual') {
           <section aria-labelledby="resolution-order" class="flex flex-col gap-2">
-            <h2 id="resolution-order" class="text-muted-foreground text-xs font-semibold uppercase">
+            <h2
+              id="resolution-order"
+              class="text-muted-foreground text-xs font-semibold uppercase"
+              i18n
+            >
               Resolution order
             </h2>
             <ol class="list-decimal pl-6 text-sm">
@@ -117,7 +135,7 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
                 <li>{{ member }}</li>
               }
             </ol>
-            <p class="text-muted-foreground text-sm">
+            <p class="text-muted-foreground text-sm" i18n>
               Local repositories always resolve before remote ones.
             </p>
           </section>
@@ -148,8 +166,12 @@ export class Repository {
 
   protected readonly enforcement = computed(() => {
     const repository = this.settings.repository();
-    const state = repository?.isEnforcementEnabled ? 'Enforced' : 'Not enforced';
-    return repository?.isEnforcementDeclared ? `${state}, set by configuration` : state;
+    if (repository?.isEnforcementDeclared) {
+      return repository.isEnforcementEnabled
+        ? $localize`Enforced, set by configuration`
+        : $localize`Not enforced, set by configuration`;
+    }
+    return repository?.isEnforcementEnabled ? $localize`Enforced` : $localize`Not enforced`;
   });
   protected readonly retention = computed(() => retentionOf(this.settings.repository()?.retention));
   protected readonly quota = computed(() => quotaOf(this.settings.repository()?.quota));
@@ -168,26 +190,28 @@ function retentionOf(retention: RetentionView | undefined): string {
   const days = retention?.keepDays;
   const last = retention?.keepLast;
   if (days != null && last != null) {
-    return `Kept ${days} days, the last ${last} always`;
+    return $localize`Kept ${days}:days: days, the last ${last}:last: always`;
   }
   if (days != null) {
-    return `Kept ${days} days`;
+    return $localize`Kept ${days}:days: days`;
   }
   if (last != null) {
-    return `The last ${last} kept`;
+    return $localize`The last ${last}:last: kept`;
   }
-  return 'Kept until deleted';
+  return $localize`Kept until deleted`;
 }
 
 function quotaOf(quota: QuotaView | null | undefined): string {
   if (!quota) {
-    return 'None';
+    return $localize`None`;
   }
-  return `${gibibytes(quota.usedBytes)} of ${gibibytes(quota.limitBytes)} held`;
+  const used = gibibytes(quota.usedBytes);
+  const limit = gibibytes(quota.limitBytes);
+  return $localize`${used}:used: of ${limit}:limit: held`;
 }
 
 function gibibytes(bytes: number): string {
-  return `${(bytes / GIBIBYTE).toFixed(1)} GiB`;
+  return $localize`${(bytes / GIBIBYTE).toFixed(1)}:amount: GiB`;
 }
 
 function upstreamStatusOf(
@@ -198,15 +222,15 @@ function upstreamStatusOf(
     return undefined;
   }
   const since = standing.since
-    ? `${formatDate(standing.since, STATUS_SINCE, locale, 'UTC')} UTC`
+    ? $localize`${formatDate(standing.since, STATUS_SINCE, locale, 'UTC')}:moment: UTC`
     : '';
   switch (standing.kind) {
     case 'reachable':
-      return `Reachable since ${since}`;
+      return $localize`Reachable since ${since}:since:`;
     case 'servingFromCache':
-      return `Unreachable — serving from cache since ${since}`;
+      return $localize`Unreachable — serving from cache since ${since}:since:`;
     default:
-      return 'Not asked yet';
+      return $localize`Not asked yet`;
   }
 }
 

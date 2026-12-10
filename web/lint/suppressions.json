@@ -128,26 +128,6 @@
       "count": 18
     }
   },
-  "src/app/policies/components/rule-list.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 3
-    }
-  },
-  "src/app/policies/components/save-dialog.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 11
-    }
-  },
-  "src/app/policies/policies.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 5
-    }
-  },
-  "src/app/policies/policy-draft.ts": {
-    "vauban/text-outside-localize": {
-      "count": 1
-    }
-  },
   "src/app/principals/install-principals.ts": {
     "vauban/text-outside-localize": {
       "count": 5
@@ -156,34 +136,6 @@
   "src/app/principals/principals.ts": {
     "@angular-eslint/template/i18n": {
       "count": 19
-    }
-  },
-  "src/app/repositories/declared-repositories.ts": {
-    "vauban/text-outside-localize": {
-      "count": 1
-    }
-  },
-  "src/app/repositories/enforcement-dialog.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 10
-    }
-  },
-  "src/app/repositories/repositories.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 24
-    }
-  },
-  "src/app/repositories/repository.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 16
-    },
-    "vauban/text-outside-localize": {
-      "count": 10
-    }
-  },
-  "src/app/repositories/stop-enforcement-dialog.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 4
     }
   },
   "src/app/second-factors/components/factor-row.ts": {

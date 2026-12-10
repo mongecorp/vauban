@@ -11,7 +11,7 @@ type Problem = components['schemas']['Problem'];
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
-  detail: 'The policy is unavailable for now. Try again in a moment.',
+  detail: $localize`The policy is unavailable for now. Try again in a moment.`,
   status: 503,
 };
 

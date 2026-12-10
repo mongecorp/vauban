@@ -16,8 +16,8 @@ type Problem = components['schemas']['Problem'];
         @if (isAsking()) {
           <hlm-dialog-content [showCloseButton]="false">
             <hlm-dialog-header>
-              <h2 hlmDialogTitle>Stop enforcing policy on {{ repository() }}?</h2>
-              <p hlmDialogDescription>
+              <h2 hlmDialogTitle i18n>Stop enforcing policy on {{ repository() }}?</h2>
+              <p hlmDialogDescription i18n>
                 Pulls from {{ repository() }} would no longer be refused by policy.
               </p>
             </hlm-dialog-header>
@@ -25,10 +25,10 @@ type Problem = components['schemas']['Problem'];
               <p role="alert" class="text-destructive text-sm">{{ refusal.detail }}</p>
             }
             <hlm-dialog-footer>
-              <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()">
+              <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>
-              <button hlmBtn variant="destructive" type="button" (click)="confirmed.emit()">
+              <button hlmBtn variant="destructive" type="button" (click)="confirmed.emit()" i18n>
                 Stop enforcing
               </button>
             </hlm-dialog-footer>
