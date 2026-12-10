@@ -162,6 +162,9 @@ pub struct HomeAffordances {
     /// One denial, by the reference a refusal names: the address a CLI error prints.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub denial: Option<AffordanceTemplate>,
+    /// What one advisory set changed, by its version: where a verdict's "as of" leads.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub advisory_set: Option<AffordanceTemplate>,
 }
 
 const REFERENCE_PATH: &str = "/api/reference";

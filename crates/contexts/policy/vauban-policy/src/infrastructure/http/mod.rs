@@ -12,7 +12,7 @@ mod waivers;
 
 use utoipa::OpenApi;
 
-pub use advisory_sets::{AdvisorySetChangesApi, advisory_set_changes_router};
+pub use advisory_sets::{ADVISORY_SET_CHANGES, AdvisorySetChangesApi, advisory_set_changes_router};
 pub use artefact_verdicts::{ArtefactVerdictsApi, artefact_verdicts_router};
 pub use artefact_waivers::{ArtefactWaiversApi, artefact_waivers_router};
 pub use denials::{DENIAL, DenialsApi, denials_router};

@@ -6699,6 +6699,17 @@
               }
             ]
           },
+          "advisorySet": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "What one advisory set changed, by its version: where a verdict's \"as of\" leads."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "artefact": {
             "oneOf": [
               {

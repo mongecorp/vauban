@@ -1736,6 +1736,7 @@ export interface components {
         /** @description One entry per resource this install serves; absent where it serves none. */
         HomeAffordances: {
             advisoryFeeds?: components["schemas"]["Affordance"] | null;
+            advisorySet?: components["schemas"]["AffordanceTemplate"] | null;
             artefact?: components["schemas"]["AffordanceTemplate"] | null;
             artefacts?: components["schemas"]["Affordance"] | null;
             audit?: components["schemas"]["Affordance"] | null;
