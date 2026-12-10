@@ -1,0 +1,99 @@
+//! The artefacts list over the real store: four pages read in a row, what a list narrowed by
+//! verdict reads at most, within the list's budget at 100,000 placements.
+
+use std::time::{Duration, Instant};
+
+use sqlx::PgPool;
+use uuid::Uuid;
+use vauban_registry::application::port::{ArtefactQuery, ListCursor, Placements};
+use vauban_registry::infrastructure::postgres::PostgresPlacements;
+
+const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
+const LIST_BUDGET: Duration = Duration::from_millis(300);
+const PLACEMENTS: i64 = 100_000;
+const PAGE: u32 = 51;
+const PAGES_A_REQUEST_READS: usize = 4;
+const REPOSITORY: Uuid = Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_b1d6);
+
+async fn connected(setting: &str, default: &str) -> PgPool {
+    let url = std::env::var(setting).unwrap_or_else(|_| default.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+/// A repository holding [`PLACEMENTS`] artefacts, one pushed a second before the next; kept
+/// once, so every run after the first finds it.
+async fn a_crowded_repository() {
+    let migration = connected("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
+    let kept: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM repository WHERE id = $1)")
+        .bind(REPOSITORY)
+        .fetch_one(&migration)
+        .await
+        .expect("the repositories are readable");
+    if kept {
+        return;
+    }
+    let mut transaction = migration.begin().await.expect("a transaction");
+    for statement in [
+        "INSERT INTO repository (id, name, kind, ecosystem, is_immutable)
+         VALUES ($1, 'budget/listed', 'local', 'oci', false)",
+        "INSERT INTO artefact (id, digest)
+         SELECT gen_random_uuid(), format('sha256:b1d6%s', lpad(to_hex(n), 60, '0'))
+         FROM generate_series(1, $2) AS n",
+        "INSERT INTO manifest (repository_id, artefact_id, media_type, pushed_at)
+         SELECT $1, id, 'application/vnd.oci.image.manifest.v1+json',
+                now() - (row_number() OVER (ORDER BY digest)) * interval '1 second'
+         FROM artefact WHERE digest LIKE 'sha256:b1d6%'",
+    ] {
+        sqlx::query(statement)
+            .bind(REPOSITORY)
+            .bind(PLACEMENTS)
+            .execute(&mut *transaction)
+            .await
+            .expect("the crowded repository is kept");
+    }
+    transaction
+        .commit()
+        .await
+        .expect("the crowded repository is kept");
+    sqlx::query("ANALYZE manifest")
+        .execute(&migration)
+        .await
+        .expect("the planner learns the new rows");
+}
+
+/// Reads [`PAGES_A_REQUEST_READS`] pages in a row from `after`, as one narrowed request does.
+async fn one_request(placements: &PostgresPlacements, after: Option<ListCursor>) -> ListCursor {
+    let mut after = after;
+    for _ in 0..PAGES_A_REQUEST_READS {
+        let page = placements
+            .listed(
+                &[REPOSITORY],
+                &ArtefactQuery::default(),
+                after.as_ref(),
+                PAGE,
+            )
+            .await
+            .expect("the placements read");
+        after = page.last().map(ListCursor::after);
+    }
+    after.expect("a crowded repository has more than a request reads")
+}
+
+#[tokio::test]
+async fn a_list_request_reads_its_pages_within_the_list_budget_at_a_hundred_thousand_placements() {
+    a_crowded_repository().await;
+    let placements = PostgresPlacements::new(connected("DATABASE_URL", APP).await);
+    let mut took = Vec::new();
+    let mut after = None;
+    for _ in 0..40 {
+        let started = Instant::now();
+        after = Some(one_request(&placements, after).await);
+        took.push(started.elapsed());
+    }
+    took.sort();
+    let p95 = took[took.len() * 95 / 100];
+    assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
+}

@@ -2,8 +2,8 @@
 //! the digest it points at.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
@@ -13,9 +13,11 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
 use vauban_registry::application::ReadablePlacements;
 use vauban_registry::application::port::{
-    Placements, ReadingError, Repositories, RepositoriesError, RepositoryReading,
+    ArtefactQuery, ListCursor, ListedPlacement, Placements, ReadingError, Repositories,
+    RepositoriesError, RepositoryReading,
 };
 use vauban_registry::contract::{Placement, PlacementsError};
 use vauban_registry::domain::{
@@ -26,6 +28,7 @@ use vauban_registry::infrastructure::http::{ArtefactsApi, artefacts_router};
 use vauban_storage::contract::Digest;
 
 const SESSION: &str = "vauban_session=a-live-session";
+const ARTEFACTS_ADDRESS: &str = "/api/artefacts";
 const DIGEST: &str = "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e";
 
 fn authority(n: u128) -> Uuid {
@@ -40,6 +43,32 @@ fn placement(n: u128, repository: &str, tags: &[&str]) -> Placement {
         tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
         is_released: false,
         pushed_at: datetime!(2026-12-01 09:00 UTC),
+    }
+}
+
+/// Non-compliant for the digests given, pending for every other; records each batch asked.
+#[derive(Clone, Default)]
+struct Judging {
+    non_compliant: Vec<String>,
+    asked: Arc<Mutex<Vec<usize>>>,
+}
+
+impl VerdictStates for Judging {
+    async fn of(
+        &self,
+        held: &[HeldArtefact],
+    ) -> Result<Vec<VerdictState>, VerdictStatesUnavailable> {
+        self.asked
+            .lock()
+            .expect("the record is not poisoned")
+            .push(held.len());
+        Ok(held
+            .iter()
+            .map(|held| match self.non_compliant.contains(&held.digest) {
+                true => VerdictState::NonCompliant,
+                false => VerdictState::Pending,
+            })
+            .collect())
     }
 }
 
@@ -64,6 +93,44 @@ impl Placements for Held {
                 })
                 .map(|placement| (placement.authority, digest.parse().expect("a digest")))
         }))
+    }
+
+    /// Every placement under `authorities`, newest push first, the query aside: what narrows a
+    /// list is the database's to answer.
+    async fn listed(
+        &self,
+        authorities: &[Uuid],
+        _: &ArtefactQuery,
+        after: Option<&ListCursor>,
+        limit: u32,
+    ) -> Result<Vec<ListedPlacement>, PlacementsError> {
+        let mut listed: Vec<ListedPlacement> = self
+            .0
+            .iter()
+            .flat_map(|(digest, placements)| {
+                placements.iter().map(|placement| ListedPlacement {
+                    digest: digest.parse().expect("a digest"),
+                    ecosystem: Ecosystem::Oci,
+                    placement: placement.clone(),
+                })
+            })
+            .filter(|listed| authorities.contains(&listed.placement.authority))
+            .collect();
+        listed.sort_by(|a, b| {
+            (b.placement.pushed_at, &b.placement.repository)
+                .cmp(&(a.placement.pushed_at, &a.placement.repository))
+        });
+        let skipped = after.map_or(0, |cursor| {
+            listed
+                .iter()
+                .position(|listed| ListCursor::after(listed) == *cursor)
+                .map_or(0, |at| at + 1)
+        });
+        Ok(listed
+            .into_iter()
+            .skip(skipped)
+            .take(limit as usize)
+            .collect())
     }
 }
 
@@ -111,6 +178,10 @@ impl Repositories for Declared {
     }
 
     async fn enable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("reading an artefact enforces nothing")
+    }
+
+    async fn disable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
         unreachable!("reading an artefact enforces nothing")
     }
 }
@@ -199,9 +270,36 @@ async fn get_declaring(
     readable: Readable,
     uri: &str,
 ) -> (StatusCode, Option<String>, Value) {
-    let held = Held(HashMap::from([(DIGEST.to_owned(), held)]));
+    get_held(
+        HashMap::from([(DIGEST.to_owned(), held)]),
+        repositories,
+        readable,
+        uri,
+    )
+    .await
+}
+
+/// As [`get_declaring`], with each digest held where `held` says.
+async fn get_held(
+    held: HashMap<String, Vec<Placement>>,
+    repositories: Vec<Repository>,
+    readable: Readable,
+    uri: &str,
+) -> (StatusCode, Option<String>, Value) {
+    get_judged(held, repositories, readable, Judging::default(), uri).await
+}
+
+/// As [`get_held`], with each artefact's verdict as `judging` says.
+async fn get_judged(
+    held: HashMap<String, Vec<Placement>>,
+    repositories: Vec<Repository>,
+    readable: Readable,
+    judging: Judging,
+    uri: &str,
+) -> (StatusCode, Option<String>, Value) {
     let router = artefacts_router(ArtefactsApi::new(
-        ReadablePlacements::new(held, Declared(repositories), readable),
+        ReadablePlacements::new(Held(held), Declared(repositories), readable),
+        judging,
         composition_of,
         findings_of,
         Session,
@@ -323,7 +421,7 @@ async fn resolves_a_tag_to_the_artefact_it_points_at() {
     let (status, location, _) = get(
         vec![placement(1, "released/app", &["1.4.2"])],
         &[1],
-        "/api/artefacts?repository=released/app&tag=1.4.2",
+        "/api/artefacts/resolve?repository=released/app&tag=1.4.2",
     )
     .await;
 
@@ -338,13 +436,13 @@ async fn answers_a_tag_in_a_repository_the_caller_may_not_read_as_an_unknown_tag
     let (unreadable, _, unreadable_problem) = get(
         vec![placement(1, "released/app", &["1.4.2"])],
         &[],
-        "/api/artefacts?repository=released/app&tag=1.4.2",
+        "/api/artefacts/resolve?repository=released/app&tag=1.4.2",
     )
     .await;
     let (unknown, _, unknown_problem) = get(
         vec![placement(1, "released/app", &["1.4.2"])],
         &[1],
-        "/api/artefacts?repository=released/app&tag=9.9.9",
+        "/api/artefacts/resolve?repository=released/app&tag=9.9.9",
     )
     .await;
 
@@ -383,7 +481,7 @@ async fn asks_what_the_caller_may_read_even_of_a_tag_no_repository_holds() {
     get_asking(
         vec![placement(1, "released/app", &["1.4.2"])],
         readable.clone(),
-        "/api/artefacts?repository=released/app&tag=9.9.9",
+        "/api/artefacts/resolve?repository=released/app&tag=9.9.9",
     )
     .await;
 
@@ -412,11 +510,12 @@ async fn resolves_a_tag_under_a_virtual_repository_through_its_members_locals_fi
     ]));
     let router = artefacts_router(ArtefactsApi::new(
         ReadablePlacements::new(held, Declared(grouped()), Readable::of(vec![authority(9)])),
+        Judging::default(),
         composition_of,
         findings_of,
         Session,
     ));
-    let request = Request::get("/api/artefacts?repository=all&tag=1.4.2")
+    let request = Request::get("/api/artefacts/resolve?repository=all&tag=1.4.2")
         .header(header::COOKIE, SESSION)
         .body(Body::empty())
         .expect("a request");
@@ -441,9 +540,199 @@ async fn answers_a_tag_under_a_virtual_repository_the_caller_may_not_read_as_an_
         vec![placement(1, "released/app", &["1.4.2"])],
         grouped(),
         Readable::of(vec![authority(1)]),
-        "/api/artefacts?repository=all&tag=1.4.2",
+        "/api/artefacts/resolve?repository=all&tag=1.4.2",
     )
     .await;
 
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// `count` artefacts in `released/app`, under authority 1, each pushed a minute after the last.
+fn pushed_one_a_minute(count: u16) -> HashMap<String, Vec<Placement>> {
+    (0..count)
+        .map(|n| {
+            let placement = Placement {
+                pushed_at: datetime!(2026-12-01 09:00 UTC) + time::Duration::minutes(n.into()),
+                ..placement(1, "released/app", &[])
+            };
+            (format!("sha256:{n:064x}"), vec![placement])
+        })
+        .collect()
+}
+
+async fn list(held: HashMap<String, Vec<Placement>>, readable: &[u128], uri: &str) -> Value {
+    let readable = Readable::of(readable.iter().map(|n| authority(*n)).collect());
+    get_held(held, Vec::new(), readable, uri).await.2
+}
+
+#[tokio::test]
+async fn lists_each_artefact_in_each_repository_the_caller_may_read() {
+    let held = HashMap::from([(
+        DIGEST.to_owned(),
+        vec![
+            placement(1, "released/app", &["1.4.2"]),
+            placement(2, "team/app", &["main"]),
+        ],
+    )]);
+
+    let listed = list(held, &[1], ARTEFACTS_ADDRESS).await;
+
+    assert_eq!(
+        listed,
+        json!({
+            "artefacts": [{
+                "digest": DIGEST,
+                "repository": "released/app",
+                "ecosystem": "oci",
+                "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                "tags": ["1.4.2"],
+                "isReleased": false,
+                "pushedAt": "2026-12-01T09:00:00Z",
+                "verdict": "pending",
+                "links": { "self": { "method": "GET", "href": artefact_address() } },
+            }],
+        })
+    );
+}
+
+#[tokio::test]
+async fn offers_the_next_page_once_a_page_is_full() {
+    let first = list(pushed_one_a_minute(51), &[1], ARTEFACTS_ADDRESS).await;
+
+    let next = first["next"]["href"]
+        .as_str()
+        .expect("a next page")
+        .to_owned();
+    let second = list(pushed_one_a_minute(51), &[1], &next).await;
+
+    assert_eq!(
+        (
+            first["artefacts"].as_array().map(Vec::len),
+            second["artefacts"][0]["digest"].clone(),
+            second.get("next"),
+        ),
+        (Some(50), json!(format!("sha256:{:064x}", 0)), None)
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_page_it_did_not_offer() {
+    let readable = Readable::of(vec![authority(1)]);
+
+    let (status, _, _) = get_held(
+        pushed_one_a_minute(1),
+        Vec::new(),
+        readable,
+        "/api/artefacts?after=not-a-page",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn refuses_an_ecosystem_it_does_not_know() {
+    let readable = Readable::of(vec![authority(1)]);
+
+    let (status, _, _) = get_held(
+        pushed_one_a_minute(1),
+        Vec::new(),
+        readable,
+        "/api/artefacts?ecosystem=cobol",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+fn digest_pushed(n: u16) -> String {
+    format!("sha256:{n:064x}")
+}
+
+async fn list_judged(held: HashMap<String, Vec<Placement>>, judging: Judging, uri: &str) -> Value {
+    let readable = Readable::of(vec![authority(1)]);
+    get_judged(held, Vec::new(), readable, judging, uri).await.2
+}
+
+#[tokio::test]
+async fn lists_only_the_artefacts_whose_verdict_is_the_one_asked() {
+    let judging = Judging {
+        non_compliant: vec![digest_pushed(1)],
+        ..Judging::default()
+    };
+
+    let listed = list_judged(
+        pushed_one_a_minute(3),
+        judging,
+        "/api/artefacts?verdict=non-compliant",
+    )
+    .await;
+
+    assert_eq!(
+        (
+            listed["artefacts"].as_array().map(Vec::len),
+            &listed["artefacts"][0]["verdict"]
+        ),
+        (Some(1), &json!("non-compliant"))
+    );
+}
+
+#[tokio::test]
+async fn answers_a_page_short_of_fifty_with_the_next_when_the_scan_stops_before_the_end() {
+    let judging = Judging {
+        non_compliant: vec![digest_pushed(0)],
+        ..Judging::default()
+    };
+
+    let first = list_judged(
+        pushed_one_a_minute(250),
+        judging.clone(),
+        "/api/artefacts?verdict=non-compliant",
+    )
+    .await;
+    let next = first["next"]["href"]
+        .as_str()
+        .expect("a next page")
+        .to_owned();
+    let second = list_judged(pushed_one_a_minute(250), judging, &next).await;
+
+    assert_eq!(
+        (
+            first["artefacts"].as_array().map(Vec::len),
+            second["artefacts"][0]["digest"].clone(),
+        ),
+        (Some(0), json!(digest_pushed(0)))
+    );
+}
+
+#[tokio::test]
+async fn asks_the_verdicts_once_for_each_page_read() {
+    let judging = Judging::default();
+
+    list_judged(
+        pushed_one_a_minute(250),
+        judging.clone(),
+        "/api/artefacts?verdict=compliant",
+    )
+    .await;
+
+    assert_eq!(
+        *judging.asked.lock().expect("the record is not poisoned"),
+        vec![50; 4]
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_verdict_it_does_not_know() {
+    let readable = Readable::of(vec![authority(1)]);
+
+    let (status, _, _) = get_held(
+        pushed_one_a_minute(1),
+        Vec::new(),
+        readable,
+        "/api/artefacts?verdict=excellent",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }

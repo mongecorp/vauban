@@ -92,7 +92,7 @@ the store's settings and bucket, and, given `migrate.databaseStorageBytes`, room
 | --- | --- | --- |
 | `vauban_migration` | owns the schema: the only role with DDL | `migrate.databaseSecret` |
 | `vauban_app` | reads and writes what each migration grants it, nothing more | `serve.databaseSecret` |
-| `vauban_audit_writer` | inserts and reads the audit record, and cannot change it | `VAUBAN_AUDIT_DATABASE_URL`, for invitations and the registry |
+| `vauban_audit_writer` | inserts and reads the audit record, and cannot change it | `registry.auditDatabaseSecret`, for invitations and the registry |
 
 ```sql
 CREATE ROLE vauban_migration    LOGIN PASSWORD '…';
@@ -257,8 +257,8 @@ store named, records every `connect()` each one makes, and fails on any destinat
 ### Verifying what you install
 
 Every image and chart that `main` or a version tag publishes is signed keyless by this
-repository's `ci` workflow, its CycloneDX SBOM and SLSA provenance attached as OCI referrers
-. Each verifies with egress blocked, as `just release-verify` checks after every publish:
+repository's `ci` workflow, its CycloneDX SBOM and SLSA provenance attached as OCI referrers.
+Each verifies with egress blocked, as `just release-verify` checks after every publish:
 
 ```sh
 cosign verify --offline --trusted-root tests/release/trusted_root.json \
@@ -338,7 +338,9 @@ A repository is declared as its name, then what it is, then its rules:
 | `docker=[team+dockerhub]` | virtual: `docker/<path>` resolves through `team/<path>` then `dockerhub/<path>` — local members always before remote ones, whatever the declared order |
 
 Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without a credential;
-off unless declared), `immutable` (a tag never moves once set), `keep-days=N` and
+off unless declared), `immutable` (a tag never moves once set), `enforce` and `enforce=off`
+(whether pulls are refused by policy, applied at each start and audited; declared, the screen
+offers no switch for it, and left out, it stays as it is and the screen decides), `keep-days=N` and
 `keep-last=N` (`vauban maintain` deletes manifests neither rule keeps), and `quota=SIZE` (bytes,
 or `KiB`, `MiB`, `GiB`, `TiB`; a write past it is refused). For example,
 `releases;immutable,dev;keep-last=20;quota=50GiB`.

@@ -1,5 +1,6 @@
 //! Property: collecting garbage while pushes and deletes race never loses a reachable blob.
 
+use crate::unaccounted::Unaccounted;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -15,7 +16,7 @@ use tokio::sync::Mutex;
 use tower::ServiceExt;
 use vauban_identity_contract::{Action, Caller};
 use vauban_registry::application::declare_repositories;
-use vauban_registry::application::port::{Access, Asking, AuditTrail, RepositoryAccess};
+use vauban_registry::application::port::{Access, Asking, RepositoryAccess};
 use vauban_registry::domain::Repository;
 use vauban_registry::infrastructure::http::{Oci, router};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
@@ -26,23 +27,6 @@ use vauban_storage::domain::collect_garbage;
 use vauban_storage::infrastructure::blob_ledger::PostgresBlobLedger;
 use vauban_storage::infrastructure::custody::Custody;
 use vauban_storage::infrastructure::filesystem::FilesystemBlobStore;
-
-/// An audit trail that keeps nothing: this property is about blobs.
-struct Unaccounted;
-
-impl AuditTrail for Unaccounted {
-    async fn tag_move_refused(&self, _: &Caller, _: &Repository, _: &Digest) {}
-
-    async fn manifest_deleted(&self, _: &Caller, _: &Repository, _: &Digest) {}
-
-    async fn manifest_expired(&self, _: &Repository, _: &Digest) {}
-
-    async fn promoted(&self, _: &Caller, _: &Repository, _: &Digest) {}
-
-    async fn promotion_refused(&self, _: &Caller, _: &Repository, _: &Digest) {}
-
-    async fn enforcement_enabled(&self, _: &Caller, _: &Repository) {}
-}
 
 /// Access is not what this test is about: anyone may do anything.
 struct OpenAccess;
@@ -129,6 +113,7 @@ impl World {
         let repositories = PostgresRepositories::new(pool.clone());
         declare_repositories(
             &repositories,
+            &Unaccounted,
             &[name.parse().expect("a repository declaration")],
         )
         .await

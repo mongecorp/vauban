@@ -61,9 +61,9 @@ serve:
     # principal included at its first sign-in: set once, while no administrator has decided the
     # policy, which stands from then on. Requires the audit database.
     required: false
-  # An external OpenID provider people may also sign in through, by authorisation code with PKCE
-  #. Requires databaseSecret, the audit database, and ingress.host: the provider
-  # returns the browser to https://<host>/api/session/provider/callback. Empty, none is offered.
+  # An external OpenID provider people may also sign in through, by authorisation code with PKCE.
+  # Requires databaseSecret, the audit database, and ingress.host: the provider returns the
+  # browser to https://<host>/api/session/provider/callback. Empty, none is offered.
   oidc:
     issuer: ""
     # The client the provider knows Vauban as.
@@ -200,8 +200,8 @@ gateway:
   # The chart's own Gateway: its GatewayClass, and the certificate its HTTPS listener presents.
   className: ""
   tlsSecret: ""
-  # An existing Gateway to attach to instead, an operator's
-  # shared one. Named, the chart creates no Gateway, and that Gateway's listener owns TLS.
+  # An existing Gateway to attach to instead, such as one shared by several applications. Named,
+  # the chart creates no Gateway, and that Gateway's listener owns TLS.
   parentRef:
     name: ""
     namespace: ""

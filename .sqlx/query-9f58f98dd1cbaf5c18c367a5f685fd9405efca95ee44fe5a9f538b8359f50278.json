@@ -1,0 +1,109 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.digest, r.name AS repository, coalesce(r.declared_by, r.id) AS \"authority!\",\n                    r.ecosystem, m.media_type, r.is_immutable, m.pushed_at,\n                    array(SELECT t.name FROM tag t\n                           WHERE t.repository_id = m.repository_id AND t.artefact_id = a.id\n                           ORDER BY t.name) AS \"tags!\"\n               FROM manifest m\n               JOIN artefact a ON a.id = m.artefact_id\n               JOIN repository r ON r.id = m.repository_id\n              WHERE coalesce(r.declared_by, r.id) = ANY($1)\n                AND NOT EXISTS (SELECT 1 FROM referrer f\n                                 WHERE f.repository_id = m.repository_id AND f.artefact_id = a.id)\n                AND ($2::text IS NULL\n                     OR strpos(lower(r.name), lower($2)) > 0\n                     OR strpos(lower(a.digest), lower($2)) > 0\n                     OR EXISTS (SELECT 1 FROM tag t\n                                 WHERE t.repository_id = m.repository_id AND t.artefact_id = a.id\n                                   AND strpos(lower(t.name), lower($2)) > 0))\n                AND ($3::text IS NULL OR r.name = $3)\n                AND ($4::text IS NULL OR r.ecosystem = $4)\n                AND ($5::timestamptz IS NULL\n                     OR (m.pushed_at <= $5 AND (m.pushed_at, r.name, a.digest) < ($5, $6, $7)))\n              ORDER BY m.pushed_at DESC, r.name DESC, a.digest DESC\n              LIMIT $8",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "repository",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "authority!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "ecosystem",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "ecosystem"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "media_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "manifest",
+            "name": "media_type"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "is_immutable",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "is_immutable"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "pushed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "manifest",
+            "name": "pushed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "tags!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "9f58f98dd1cbaf5c18c367a5f685fd9405efca95ee44fe5a9f538b8359f50278"
+}

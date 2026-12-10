@@ -142,6 +142,103 @@
         "tags": [
           "artefacts"
         ],
+        "operationId": "list_artefacts",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Part of a repository's name, a tag or a digest, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository",
+            "in": "query",
+            "description": "A repository's whole name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ecosystem",
+            "in": "query",
+            "description": "`oci`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "verdict",
+            "in": "query",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, or `pending` for one not judged under the\ninputs as they are now. A list narrowed so reads a bounded number of placements per\nrequest: a page may hold fewer rows than a full one, or none, and still name a `next`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page to read, as a previous answer's `next` names it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the artefacts the caller may read, newest push first; narrowed by verdict, a page may hold fewer rows than a full one, or none, and still name a next",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtefactsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An ecosystem or verdict not known, or a page this did not offer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Artefacts cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/artefacts/resolve": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
         "operationId": "resolve_tag",
         "parameters": [
           {
@@ -2158,6 +2255,16 @@
               }
             }
           },
+          "409": {
+            "description": "The repository's configuration says whether it enforces policy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "The impact cannot be read for now",
             "content": {
@@ -2212,6 +2319,88 @@
           },
           "404": {
             "description": "No repository the caller may read is declared under this name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The repository's configuration says whether it enforces policy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Repositories cannot be changed for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "repositories"
+        ],
+        "operationId": "disable_repository_enforcement",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The repository's name, slashes and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The repository no longer enforces policy"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not set the repository's policy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No repository the caller may read is declared under this name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The repository's configuration says whether it enforces policy",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5525,6 +5714,31 @@
           }
         }
       },
+      "ArtefactsView": {
+        "type": "object",
+        "description": "A page of the artefacts the caller may read, newest push first, and how to read the next:\na page narrowed by verdict may hold fewer rows than a full one while `next` names more.",
+        "required": [
+          "artefacts"
+        ],
+        "properties": {
+          "artefacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListedArtefactView"
+            }
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "AuditRecordPageView": {
         "type": "object",
         "description": "A page of the audit record, newest first.",
@@ -6496,6 +6710,17 @@
               }
             ]
           },
+          "artefacts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The artefacts the caller may read, a page at a time."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "audit": {
             "oneOf": [
               {
@@ -6819,6 +7044,72 @@
             "items": {
               "$ref": "#/components/schemas/PlacementView"
             }
+          }
+        }
+      },
+      "ListedArtefactLinks": {
+        "type": "object",
+        "required": [
+          "self"
+        ],
+        "properties": {
+          "self": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "ListedArtefactView": {
+        "type": "object",
+        "description": "An artefact held in one repository the caller may read.",
+        "required": [
+          "digest",
+          "repository",
+          "ecosystem",
+          "mediaType",
+          "tags",
+          "isReleased",
+          "pushedAt",
+          "verdict",
+          "links"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "example": "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e"
+          },
+          "ecosystem": {
+            "type": "string",
+            "example": "oci"
+          },
+          "isReleased": {
+            "type": "boolean",
+            "description": "Held by a repository declared immutable."
+          },
+          "links": {
+            "$ref": "#/components/schemas/ListedArtefactLinks"
+          },
+          "mediaType": {
+            "type": "string",
+            "example": "application/vnd.oci.image.manifest.v1+json"
+          },
+          "pushedAt": {
+            "type": "string",
+            "example": "2026-12-01T09:00:00Z"
+          },
+          "repository": {
+            "type": "string",
+            "example": "released/app"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "verdict": {
+            "type": "string",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, or `pending`: not judged under the inputs\nas they are now, which is never compliant.",
+            "example": "pending"
           }
         }
       },
@@ -7777,6 +8068,17 @@
           "self"
         ],
         "properties": {
+          "disableEnforcement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Making the repository stop enforcing policy: offered to who may set its policy, while it\ndoes."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "enableEnforcement": {
             "oneOf": [
               {
@@ -7953,6 +8255,7 @@
           "kind",
           "ecosystem",
           "isEnforcementEnabled",
+          "isEnforcementDeclared",
           "isImmutable",
           "retention",
           "resolutionOrder",
@@ -7962,6 +8265,10 @@
           "ecosystem": {
             "type": "string",
             "example": "oci"
+          },
+          "isEnforcementDeclared": {
+            "type": "boolean",
+            "description": "Whether the repository's configuration says if it enforces policy, which the screen then\ncannot switch."
           },
           "isEnforcementEnabled": {
             "type": "boolean"

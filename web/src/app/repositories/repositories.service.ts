@@ -38,6 +38,10 @@ export class RepositoriesService {
     return this.http.request<void>(offered.method, offered.href);
   }
 
+  disableEnforcement(offered: Affordance): Observable<void> {
+    return this.http.request<void>(offered.method, offered.href);
+  }
+
   inheritedRules(offered: Affordance): Observable<InheritedRulesView> {
     return this.http.request<InheritedRulesView>(offered.method, offered.href);
   }

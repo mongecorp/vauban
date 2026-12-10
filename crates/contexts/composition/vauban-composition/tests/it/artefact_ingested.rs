@@ -16,7 +16,8 @@ use support::{
 use vauban_composition::application::port::{CompositionRecords, ExtractComposition};
 use vauban_composition::contract::{
     ArtefactCompositions, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED, COMPOSITION_UNDETERMINED,
-    CompositionActivity, CompositionProgress, CompositionQuality, Licence, UnknownReason,
+    CompositionActivity, CompositionProgress, CompositionQuality, FactsVersions, Licence,
+    UnknownReason,
 };
 use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
 use vauban_composition::infrastructure::{
@@ -166,6 +167,21 @@ async fn recording_a_composition_bumps_the_artefact_facts_version() {
             .expect("readable"),
         1
     );
+}
+
+#[tokio::test]
+async fn reads_many_artefacts_facts_versions_at_once_in_the_order_asked() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    deliver(&pushed, &pool).await;
+    let never_recorded = format!("sha256:{}", "0".repeat(64));
+
+    let versions = compositions(&pool)
+        .facts_versions(&[never_recorded, pushed.digest.clone()])
+        .await
+        .expect("readable");
+
+    assert_eq!(versions, [0, 1]);
 }
 
 #[tokio::test]

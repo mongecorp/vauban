@@ -51,12 +51,30 @@ impl PostgresRepositories {
     }
 }
 
+impl PostgresRepositories {
+    async fn set_enforcement(
+        &self,
+        name: &RepositoryName,
+        is_enforced: bool,
+    ) -> Result<(), RepositoriesError> {
+        sqlx::query!(
+            "UPDATE repository SET is_enforcement_enabled = $2 WHERE name = $1",
+            name.to_string(),
+            is_enforced,
+        )
+        .execute(&self.pool)
+        .await
+        .map(|_| ())
+        .map_err(unavailable)
+    }
+}
+
 impl Repositories for PostgresRepositories {
     async fn listed(&self) -> Result<Vec<Repository>, RepositoriesError> {
         let rows = sqlx::query_as!(
             RepositoryRow,
             "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,
-                    is_immutable, keep_days, keep_last, quota_bytes, declared_by
+                    is_immutable, keep_days, keep_last, quota_bytes, declared_enforcement, declared_by
              FROM repository WHERE declared_by IS NULL ORDER BY name",
         )
         .fetch_all(&self.pool)
@@ -83,14 +101,11 @@ impl Repositories for PostgresRepositories {
     }
 
     async fn enable_enforcement(&self, name: &RepositoryName) -> Result<(), RepositoriesError> {
-        sqlx::query!(
-            "UPDATE repository SET is_enforcement_enabled = true WHERE name = $1",
-            name.to_string(),
-        )
-        .execute(&self.pool)
-        .await
-        .map(|_| ())
-        .map_err(unavailable)
+        self.set_enforcement(name, true).await
+    }
+
+    async fn disable_enforcement(&self, name: &RepositoryName) -> Result<(), RepositoriesError> {
+        self.set_enforcement(name, false).await
     }
 
     async fn record_upstream(
@@ -123,8 +138,8 @@ impl Repositories for PostgresRepositories {
         let inserted = sqlx::query!(
             "INSERT INTO repository
                (id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,
-                is_immutable, keep_days, keep_last, quota_bytes, declared_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                is_immutable, keep_days, keep_last, quota_bytes, declared_enforcement, declared_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
             repository.id().as_uuid(),
             repository.name().to_string(),
             kind_text(repository.kind()),
@@ -136,6 +151,7 @@ impl Repositories for PostgresRepositories {
             repository.rules().keep_days.map(count_column),
             repository.rules().keep_last.map(count_column),
             repository.rules().quota.map(size_column),
+            repository.rules().enforcement,
             repository.declared_by().map(|declared| declared.as_uuid()),
         )
         .execute(&self.pool)
@@ -155,7 +171,7 @@ impl Repositories for PostgresRepositories {
         let row = sqlx::query_as!(
             RepositoryRow,
             "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,
-                    is_immutable, keep_days, keep_last, quota_bytes, declared_by
+                    is_immutable, keep_days, keep_last, quota_bytes, declared_enforcement, declared_by
              FROM repository WHERE name = $1",
             name.to_string(),
         )
@@ -199,13 +215,15 @@ impl Repositories for PostgresRepositories {
     ) -> Result<(), RepositoriesError> {
         sqlx::query!(
             "UPDATE repository
-             SET is_immutable = $2, keep_days = $3, keep_last = $4, quota_bytes = $5
+             SET is_immutable = $2, keep_days = $3, keep_last = $4, quota_bytes = $5,
+                 declared_enforcement = $6
              WHERE name = $1",
             name.to_string(),
             rules.is_immutable,
             rules.keep_days.map(count_column),
             rules.keep_last.map(count_column),
             rules.quota.map(size_column),
+            rules.enforcement,
         )
         .execute(&self.pool)
         .await
@@ -227,6 +245,7 @@ struct RepositoryRow {
     keep_days: Option<i32>,
     keep_last: Option<i32>,
     quota_bytes: Option<i64>,
+    declared_enforcement: Option<bool>,
     declared_by: Option<uuid::Uuid>,
 }
 
@@ -252,6 +271,7 @@ fn restored(row: RepositoryRow) -> Result<Repository, RepositoriesError> {
         keep_days: row.keep_days.and_then(|days| u32::try_from(days).ok()),
         keep_last: row.keep_last.and_then(|count| u32::try_from(count).ok()),
         quota: row.quota_bytes.and_then(|bytes| u64::try_from(bytes).ok()),
+        enforcement: row.declared_enforcement,
     }))
 }
 
@@ -291,13 +311,13 @@ fn kind_from(text: &str) -> Result<RepositoryKind, RepositoriesError> {
     }
 }
 
-fn ecosystem_text(ecosystem: Ecosystem) -> &'static str {
+pub(super) fn ecosystem_text(ecosystem: Ecosystem) -> &'static str {
     match ecosystem {
         Ecosystem::Oci => "oci",
     }
 }
 
-fn ecosystem_from(text: &str) -> Result<Ecosystem, RepositoriesError> {
+pub(super) fn ecosystem_from(text: &str) -> Result<Ecosystem, RepositoriesError> {
     match text {
         "oci" => Ok(Ecosystem::Oci),
         unknown => Err(unrecognised("ecosystem", unknown)),
