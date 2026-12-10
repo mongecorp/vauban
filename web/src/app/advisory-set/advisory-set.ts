@@ -12,9 +12,9 @@ import { AdvisorySetPage } from './advisory-set-page';
   template: `
     <section class="flex max-w-4xl flex-col gap-6 p-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold">Advisory set {{ version() }}</h1>
+        <h1 class="text-2xl font-semibold" i18n>Advisory set {{ version() }}</h1>
         @if (page.changes(); as changes) {
-          <p class="text-muted-foreground">
+          <p class="text-muted-foreground" i18n>
             @if (changes.previous > 0) {
               What changed since advisory set {{ changes.previous }}.
             } @else {
@@ -28,7 +28,7 @@ import { AdvisorySetPage } from './advisory-set-page';
       }
       @if (page.changes(); as changes) {
         <section aria-labelledby="became" class="flex flex-col gap-2">
-          <h2 id="became" class="text-lg font-semibold">
+          <h2 id="became" class="text-lg font-semibold" i18n>
             Released artefacts it made non-compliant
           </h2>
           @if (changes.becameNonCompliant.length > 0) {
@@ -42,21 +42,22 @@ import { AdvisorySetPage } from './advisory-set-page';
                   >
                     {{ became.artefactDigest.slice(0, 'sha256:'.length + 12) }}
                   </span>
-                  <span>refused by rule {{ became.rule }}</span>
+                  <span i18n>refused by rule {{ became.rule }}</span>
                   <a
                     class="ml-auto underline underline-offset-4"
                     [routerLink]="'/supply/denials/' + became.denialReference"
+                    i18n
                     >See the refusal</a
                   >
                 </li>
               }
             </ul>
           } @else {
-            <p class="text-sm">No released artefact became non-compliant under it.</p>
+            <p class="text-sm" i18n>No released artefact became non-compliant under it.</p>
           }
         </section>
         <section aria-labelledby="changed" class="flex flex-col gap-2">
-          <h2 id="changed" class="text-lg font-semibold">Advisories it changed</h2>
+          <h2 id="changed" class="text-lg font-semibold" i18n>Advisories it changed</h2>
           @if (changes.changedAdvisories.length > 0) {
             <ul class="flex flex-col divide-y rounded-md border">
               @for (advisory of changes.changedAdvisories; track advisory.feed + advisory.id) {
@@ -67,16 +68,16 @@ import { AdvisorySetPage } from './advisory-set-page';
               }
             </ul>
           } @else {
-            <p class="text-sm">It changed no advisory.</p>
+            <p class="text-sm" i18n>It changed no advisory.</p>
           }
         </section>
       }
       @if (page.feeds(); as feeds) {
         <section aria-labelledby="feeds" class="flex flex-col gap-2">
-          <h2 id="feeds" class="text-lg font-semibold">Feeds</h2>
+          <h2 id="feeds" class="text-lg font-semibold" i18n>Feeds</h2>
           <ul class="flex flex-col divide-y rounded-md border">
             @for (feed of feeds; track feed.name) {
-              <li class="p-3 text-sm">
+              <li class="p-3 text-sm" i18n>
                 {{ feed.name }}, last refreshed {{ moment(feed.lastRefreshedAt) }}
               </li>
             }
@@ -96,6 +97,6 @@ export class AdvisorySet {
   }
 
   protected moment(at: string): string {
-    return `${at.slice(0, 16).replace('T', ' ')} UTC`;
+    return $localize`${at.slice(0, 16).replace('T', ' ')}:moment: UTC`;
   }
 }
