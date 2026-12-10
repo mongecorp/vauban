@@ -15,14 +15,14 @@ type ListedArtefactView = components['schemas']['ListedArtefactView'];
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <table class="w-full table-fixed text-left text-sm">
-      <caption class="sr-only">
+      <caption class="sr-only" i18n>
         The artefacts you may read, newest push first
       </caption>
       <thead class="text-muted-foreground border-b text-xs uppercase">
         <tr>
-          <th scope="col" class="p-3 font-semibold">Artefact</th>
-          <th scope="col" class="w-44 p-3 font-semibold">Pushed</th>
-          <th scope="col" class="w-40 p-3 font-semibold">Verdict</th>
+          <th scope="col" class="p-3 font-semibold" i18n>Artefact</th>
+          <th scope="col" class="w-44 p-3 font-semibold" i18n>Pushed</th>
+          <th scope="col" class="w-40 p-3 font-semibold" i18n>Verdict</th>
         </tr>
       </thead>
       <tbody class="divide-y">
@@ -41,7 +41,7 @@ type ListedArtefactView = components['schemas']['ListedArtefactView'];
                   <span class="rounded border px-1.5 font-mono text-xs">{{ tag }}</span>
                 }
                 @if (artefact.isReleased) {
-                  <span class="rounded border px-1.5 text-xs">Released</span>
+                  <span class="rounded border px-1.5 text-xs" i18n>Released</span>
                 }
               </div>
               <div class="text-muted-foreground font-mono text-xs" [title]="artefact.digest">
@@ -79,7 +79,7 @@ export class ArtefactRows {
   }
 
   protected moment(pushedAt: string): string {
-    return `${pushedAt.slice(0, 16).replace('T', ' ')} UTC`;
+    return $localize`${pushedAt.slice(0, 16).replace('T', ' ')}:moment: UTC`;
   }
 
   protected verdict(artefact: ListedArtefactView) {

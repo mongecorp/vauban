@@ -27,67 +27,6 @@
       "count": 5
     }
   },
-  "src/app/artefacts/artefact-page.ts": {
-    "vauban/text-outside-localize": {
-      "count": 1
-    }
-  },
-  "src/app/artefacts/artefact.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 14
-    },
-    "vauban/text-outside-localize": {
-      "count": 1
-    }
-  },
-  "src/app/artefacts/artefacts.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 9
-    }
-  },
-  "src/app/artefacts/available-artefacts.ts": {
-    "vauban/text-outside-localize": {
-      "count": 2
-    }
-  },
-  "src/app/artefacts/components/artefact-composition.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 8
-    }
-  },
-  "src/app/artefacts/components/artefact-filters.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 12
-    }
-  },
-  "src/app/artefacts/components/artefact-findings.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 1
-    }
-  },
-  "src/app/artefacts/components/artefact-promotion.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 8
-    }
-  },
-  "src/app/artefacts/components/artefact-rows.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 5
-    },
-    "vauban/text-outside-localize": {
-      "count": 1
-    }
-  },
-  "src/app/artefacts/components/artefact-waivers.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 2
-    }
-  },
-  "src/app/artefacts/components/promotion-dialog.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 6
-    }
-  },
   "src/app/audit/audit-record.service.ts": {
     "vauban/text-outside-localize": {
       "count": 2
