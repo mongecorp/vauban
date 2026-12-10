@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(*) AS \"found!\" FROM (SELECT DISTINCT feed, advisory_id FROM finding) AS found",
+  "query": "SELECT count(*) AS \"found!\" FROM advisory_summary",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       null
     ]
   },
-  "hash": "e4f60bd7441c6cf7f056f97616637d4997fdeef0d84d660a8da1b6db945b3669"
+  "hash": "6f708bc74fc450cf89e88435040ee7b3cd675ded9288592b5006b18040bde7f2"
 }

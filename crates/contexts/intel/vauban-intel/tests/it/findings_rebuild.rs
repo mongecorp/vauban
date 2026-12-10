@@ -164,6 +164,41 @@ async fn a_rebuild_finds_what_every_kept_advisory_finds_and_nothing_else() {
 }
 
 #[tokio::test]
+async fn a_rebuild_leaves_the_summary_as_the_rebuilt_findings_count_it() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let (package, advisory) = (unique("pkg"), unique("GHSA"));
+    let (artefact, corpus) = holding(&package);
+    kept_affecting(&app, &advisory, &package).await;
+    stale_finding_of(&app, &artefact).await;
+    requested(&migration).await;
+
+    rebuilt(&app, &migration, &corpus).await;
+
+    assert_eq!(
+        summarised(&app, &[&advisory, "GHSA-GONE"]).await,
+        vec![Some(1), None]
+    );
+}
+
+/// The artefacts the summary counts for each advisory, whatever its feed; none without a row.
+async fn summarised(pool: &PgPool, advisories: &[&str]) -> Vec<Option<i64>> {
+    let mut counts = Vec::new();
+    for advisory in advisories {
+        counts.push(
+            sqlx::query_scalar(
+                "SELECT sum(affected)::bigint FROM advisory_summary WHERE advisory_id = $1",
+            )
+            .bind(advisory)
+            .fetch_one(pool)
+            .await
+            .expect("the summary is readable"),
+        );
+    }
+    counts
+}
+
+#[tokio::test]
 async fn nothing_is_rebuilt_without_a_request() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
@@ -213,7 +248,8 @@ async fn the_projection_keeps_its_indexes_after_a_rebuild() {
     let (_, corpus) = holding(&unique("pkg"));
     let indexes = || async {
         sqlx::query_scalar::<_, String>(
-            "SELECT indexdef FROM pg_indexes WHERE tablename = 'finding' ORDER BY indexname",
+            "SELECT indexdef FROM pg_indexes
+             WHERE tablename IN ('finding', 'advisory_summary') ORDER BY indexname",
         )
         .fetch_all(&app)
         .await
