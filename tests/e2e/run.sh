@@ -18,7 +18,7 @@ export VAUBAN_OCI_ENABLED=true
 export VAUBAN_TOKEN_SIGNING_KEYS="journeys=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 # The repositories journeys walk, applied as a deployment applies them, once serve has created the
 # principal they grant to: a journey that needs another adds it here.
-DECLARATION="journeys/waivers;read=operator;waive=operator,journeys/robin;read=operator;write=operator"
+DECLARATION="journeys/waivers;read=operator;waive=operator,journeys/robin;read=operator;write=operator,journeys/jordan;enforce;read=operator;write=operator;waive=operator"
 # The advisories journeys ask about, as a feed's mirror bundle holds them: a journey that needs
 # another adds its OSV record to tests/e2e/advisories.
 FEED="journeys"
@@ -48,5 +48,15 @@ VAUBAN_REPOSITORIES="${DECLARATION}" ./target/debug/vauban maintain --apply-decl
 mkdir "${mirror}/${FEED}"
 (cd tests/e2e/advisories && zip -qj "${mirror}/${FEED}/all.zip" ./*.json)
 VAUBAN_ADVISORY_FEEDS="${FEED}" VAUBAN_ADVISORY_MIRROR="${mirror}" ./target/debug/vauban maintain
+
+# The policy journeys are judged by, set as an operator sets it: through the API, signed in.
+session="${mirror}/session"
+curl -sf -c "${session}" -H 'content-type: application/json' -H 'sec-fetch-site: same-origin' \
+  -d "{\"name\":\"${VAUBAN_BOOTSTRAP_PRINCIPAL}\",\"password\":\"${VAUBAN_BOOTSTRAP_PASSWORD}\"}" \
+  "http://${LISTEN}/api/session" >/dev/null
+version=$(curl -sf -b "${session}" -o /dev/null -D - "http://${LISTEN}/api/policy" |
+  tr -d '\r' | sed -n 's/^etag: //Ip')
+curl -sf -b "${session}" -X PUT -H "if-match: ${version}" -H 'content-type: text/plain' \
+  -H 'sec-fetch-site: same-origin' --data-binary @tests/e2e/policy.toml "http://${LISTEN}/api/policy"
 
 (cd web && pnpm e2e "$@")
