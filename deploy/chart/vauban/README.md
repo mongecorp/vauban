@@ -82,7 +82,9 @@ The images verify the same way, and everything verifies offline too:
 your own, and declare your repositories in `registry.repositories`: a declaration with the
 `enforce` rule refuses pulls by policy from the first start, and one without it leaves that to the
 screen. `serve` applies the declarations when it starts, so a change to them rolls its pods and takes
-effect as each one restarts; nothing reloads them in a running pod. Then install:
+effect as each one restarts; nothing reloads them in a running pod. A repository left out of the
+list is retired at the next start, never deleted: it keeps what it holds and still serves pulls, but
+refuses pushes, deletions and promotions, and declaring it again returns it to service. Then install:
 
 ```sh
 helm pull oci://ghcr.io/mongecorp/charts/vauban --version <version> --untar
