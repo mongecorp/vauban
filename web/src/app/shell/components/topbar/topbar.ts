@@ -19,24 +19,31 @@ import { Trail } from '../trail/trail';
     <header
       class="bg-card sticky top-0 z-10 flex h-(--header-height) shrink-0 items-center gap-3 border-b px-4 lg:px-6"
     >
-      <button hlmSidebarTrigger srOnlyText="Open navigation" class="sm:hidden"></button>
+      <button
+        hlmSidebarTrigger
+        srOnlyText="Open navigation"
+        i18n-srOnlyText
+        class="sm:hidden"
+      ></button>
       <a routerLink="/supply" class="flex items-center gap-2 font-medium">
         <ng-icon class="text-primary" name="lucideShield" aria-hidden="true" />
-        <span>Vauban</span>
+        <span i18n="the product's name, not translated">Vauban</span>
       </a>
       <button
         hlmBtn
         variant="outline"
         size="sm"
         aria-label="Application: Supply"
+        i18n-aria-label
         [hlmDropdownMenuTrigger]="applications"
+        i18n
       >
         Supply
         <ng-icon name="lucideChevronDown" aria-hidden="true" />
       </button>
       <ng-template #applications>
         <hlm-dropdown-menu class="min-w-40">
-          <a hlmDropdownMenuItem routerLink="/supply" aria-current="page">Supply</a>
+          <a hlmDropdownMenuItem routerLink="/supply" aria-current="page" i18n>Supply</a>
         </hlm-dropdown-menu>
       </ng-template>
       <vb-trail class="hidden md:block" />
@@ -46,6 +53,7 @@ import { Trail } from '../trail/trail';
         size="sm"
         class="ml-auto"
         [hlmDropdownMenuTrigger]="jumpMenu"
+        i18n
       >
         Jump to
       </button>
@@ -61,7 +69,7 @@ import { Trail } from '../trail/trail';
           hlmBtn
           variant="ghost"
           size="sm"
-          [attr.aria-label]="'Signed in as ' + signedIn.principal.name"
+          [attr.aria-label]="signedInAs(signedIn.principal.name)"
           [hlmDropdownMenuTrigger]="principalMenu"
         >
           {{ signedIn.principal.name }}
@@ -70,15 +78,15 @@ import { Trail } from '../trail/trail';
         <ng-template #principalMenu>
           <hlm-dropdown-menu class="min-w-40">
             @if (signedIn.affordances.tokens) {
-              <a hlmDropdownMenuItem routerLink="/supply/settings/tokens">Get set up</a>
+              <a hlmDropdownMenuItem routerLink="/supply/settings/tokens" i18n>Get set up</a>
             }
             @if (signedIn.affordances.secondFactors) {
-              <a hlmDropdownMenuItem routerLink="/supply/settings/second-factors">
+              <a hlmDropdownMenuItem routerLink="/supply/settings/second-factors" i18n>
                 Your second factors
               </a>
             }
             <hlm-dropdown-menu-separator />
-            <button hlmDropdownMenuItem type="button" (click)="signOut()">Sign out</button>
+            <button hlmDropdownMenuItem type="button" (click)="signOut()" i18n>Sign out</button>
           </hlm-dropdown-menu>
         </ng-template>
       }
@@ -95,6 +103,10 @@ export class Topbar {
     const state = this.session.state();
     return state.status === 'authenticated' ? state.view : undefined;
   });
+
+  protected signedInAs(name: string): string {
+    return $localize`Signed in as ${name}:name:`;
+  }
 
   protected async signOut(): Promise<void> {
     await this.session.signOut();

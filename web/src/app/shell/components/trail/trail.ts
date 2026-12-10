@@ -14,7 +14,7 @@ interface Crumb {
   imports: [RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <nav aria-label="Breadcrumb">
+    <nav aria-label="Breadcrumb" i18n-aria-label>
       <ol class="text-muted-foreground flex items-center gap-1.5 text-sm">
         @for (crumb of crumbs(); track crumb.path; let last = $last) {
           <li class="flex items-center gap-1.5">
