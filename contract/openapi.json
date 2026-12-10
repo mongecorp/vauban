@@ -172,6 +172,15 @@
             }
           },
           {
+            "name": "verdict",
+            "in": "query",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, or `pending` for one not judged under the\ninputs as they are now. A list narrowed so reads a bounded number of placements per\nrequest: a page may hold fewer rows than a full one, or none, and still name a `next`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "after",
             "in": "query",
             "description": "The page to read, as a previous answer's `next` names it.",
@@ -183,7 +192,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A page of the artefacts the caller may read, newest push first",
+            "description": "A page of the artefacts the caller may read, newest push first; narrowed by verdict, a page may hold fewer rows than a full one, or none, and still name a next",
             "content": {
               "application/json": {
                 "schema": {
@@ -193,7 +202,7 @@
             }
           },
           "400": {
-            "description": "An ecosystem not known, or a page this did not offer",
+            "description": "An ecosystem or verdict not known, or a page this did not offer",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5615,7 +5624,7 @@
       },
       "ArtefactsView": {
         "type": "object",
-        "description": "A page of the artefacts the caller may read, newest push first, and how to read the next.",
+        "description": "A page of the artefacts the caller may read, newest push first, and how to read the next:\na page narrowed by verdict may hold fewer rows than a full one while `next` names more.",
         "required": [
           "artefacts"
         ],
@@ -6968,6 +6977,7 @@
           "tags",
           "isReleased",
           "pushedAt",
+          "verdict",
           "links"
         ],
         "properties": {
@@ -7003,6 +7013,11 @@
             "items": {
               "type": "string"
             }
+          },
+          "verdict": {
+            "type": "string",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, or `pending`: not judged under the inputs\nas they are now, which is never compliant.",
+            "example": "pending"
           }
         }
       },
