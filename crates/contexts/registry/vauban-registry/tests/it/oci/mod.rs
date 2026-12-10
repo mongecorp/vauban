@@ -16,7 +16,7 @@ use tower::ServiceExt;
 use vauban_identity_contract::{Action, Caller, PrincipalId};
 use vauban_policy_contract::{Enforcement, PromotionDecision, PromotionGate};
 use vauban_registry::application::port::{
-    Access, Asking, AuditTrail, Repositories, RepositoryAccess,
+    Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
 };
 use vauban_registry::application::{
     PulledManifests, ReferrerAttachment, apply_retention, declare_repositories, flush_pulls,
@@ -767,6 +767,29 @@ impl Registry {
         response.header("location").expect("a location").to_owned()
     }
 
+    /// Records that `repository` holds the config and layers `manifest` names, as uploading or
+    /// mounting them there would.
+    pub async fn holding_blobs_of(&self, repository: &str, manifest: &[u8]) {
+        let document: serde_json::Value =
+            serde_json::from_slice(manifest).expect("a manifest document");
+        let named = document["config"]["digest"].as_str().into_iter().chain(
+            document["layers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|layer| layer["digest"].as_str()),
+        );
+        let repository: RepositoryName = repository.parse().expect("a valid repository name");
+        for digest in named {
+            let digest: Digest = digest.parse().expect("a valid digest");
+            self.manifests()
+                .hold(&repository, &digest)
+                .await
+                .expect("the holding is recorded");
+        }
+    }
+
+    /// A blob uploaded into this registry's repository, written straight to the store.
     pub async fn stored_blob(&self, size: usize) -> (String, Vec<u8>) {
         let (digest, content) = blob(size);
         let parsed: Digest = digest.parse().expect("a valid digest");
@@ -774,6 +797,10 @@ impl Registry {
             .put(&parsed, content.as_slice())
             .await
             .expect("the blob is stored");
+        self.manifests()
+            .hold(&self.repository(), &parsed)
+            .await
+            .expect("the holding is recorded");
         (digest, content)
     }
 
@@ -825,6 +852,7 @@ impl Registry {
         tag: &str,
     ) -> (Response, String) {
         let (manifest, digest) = self.image_manifest().await;
+        self.holding_blobs_of(repository, &manifest).await;
         let authorization = format!("Bearer {bearer}");
         let response = self
             .send(
@@ -842,6 +870,7 @@ impl Registry {
 
     pub async fn pushed_manifest_into(&self, repository: &str, tag: &str) -> (Vec<u8>, String) {
         let (manifest, digest) = self.image_manifest().await;
+        self.holding_blobs_of(repository, &manifest).await;
         let uri = format!("/v2/{repository}/manifests/{tag}");
         let response = self
             .send(
@@ -869,6 +898,10 @@ impl Registry {
             .put(&parsed, b"{}".as_slice())
             .await
             .expect("the blob is stored");
+        self.manifests()
+            .hold(&self.repository(), &parsed)
+            .await
+            .expect("the holding is recorded");
         digest
     }
 

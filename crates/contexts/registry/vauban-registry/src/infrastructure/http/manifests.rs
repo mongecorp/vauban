@@ -414,7 +414,15 @@ where
     let blobs = digests_of(&document, &["layers"], true)?;
     let children = digests_of(&document, &["manifests"], false)?;
     for blob in &blobs {
-        if !oci.store.exists(blob).await.map_err(unavailable)? {
+        let is_held = oci
+            .manifests
+            .holds(repository, blob)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "the manifests failed a request");
+                OciError::Unavailable
+            })?;
+        if !is_held || !oci.store.exists(blob).await.map_err(unavailable)? {
             return Err(OciError::ManifestBlobUnknown);
         }
     }
