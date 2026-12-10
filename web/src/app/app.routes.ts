@@ -39,12 +39,8 @@ export const routes: Routes = [
       {
         path: 'artefacts',
         title: 'Artefacts',
-        loadComponent: unbuilt,
-        data: {
-          trail: 'Artefacts',
-          heading: 'Artefacts',
-          question: 'What is available in Vauban?',
-        },
+        loadComponent: () => import('./artefacts/artefacts').then((m) => m.Artefacts),
+        data: { trail: 'Artefacts' },
       },
       {
         path: 'affected',

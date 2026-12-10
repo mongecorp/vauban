@@ -1,0 +1,263 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Artefacts } from './artefacts';
+
+const ARTEFACTS = { method: 'GET', href: '/api/artefacts' };
+const GETTING_STARTED = { method: 'GET', href: '/api/getting-started' };
+const NEXT = { method: 'GET', href: '/api/artefacts?after=eyJh' };
+
+const OK = { status: 200, statusText: 'OK' };
+const FORBIDDEN = { status: 403, statusText: 'Forbidden' };
+
+const DIGEST = `sha256:${'4f2a9c0e'.repeat(8)}`;
+
+const RELEASED = {
+  digest: DIGEST,
+  ecosystem: 'oci',
+  isReleased: true,
+  links: { self: { method: 'GET', href: `/api/artefacts/${DIGEST}` } },
+  mediaType: 'application/vnd.oci.image.manifest.v1+json',
+  pushedAt: '2026-12-01T09:00:00Z',
+  repository: 'released/app',
+  tags: ['1.4.2', 'stable'],
+  verdict: 'compliant',
+};
+
+const PENDING = {
+  ...RELEASED,
+  digest: `sha256:${'b1d6'.repeat(16)}`,
+  isReleased: false,
+  repository: 'team/app',
+  tags: [],
+  verdict: 'pending',
+};
+
+function page(overrides: object = {}) {
+  return { artefacts: [RELEASED], next: null, ...overrides };
+}
+
+describe('Artefacts', () => {
+  let server: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    server = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => server.verify());
+
+  async function opened(answer: object = page(), home: object = { artefacts: ARTEFACTS }) {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: home }, OK);
+    await settled(fixture);
+    if ('artefacts' in home) {
+      server.expectOne({ method: 'GET', url: ARTEFACTS.href }).flush(answer, OK);
+      await settled(fixture);
+    }
+    return fixture;
+  }
+
+  async function settled(fixture: ComponentFixture<Artefacts>) {
+    await new Promise((answered) => setTimeout(answered));
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  function text(fixture: ComponentFixture<Artefacts>) {
+    return (fixture.nativeElement as HTMLElement).textContent?.replace(/\s+/g, ' ') ?? '';
+  }
+
+  function rows() {
+    return Array.from(document.querySelectorAll('tbody tr')).map(
+      (row) => row.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+    );
+  }
+
+  function control(name: string) {
+    return Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.trim() === name,
+    );
+  }
+
+  function field(label: string) {
+    const labelled = Array.from(document.querySelectorAll('label')).find(
+      (candidate) => candidate.textContent?.trim() === label,
+    );
+    return document.getElementById(labelled!.htmlFor) as HTMLInputElement & HTMLSelectElement;
+  }
+
+  function type(label: string, value: string) {
+    const typed = field(label);
+    typed.value = value;
+    typed.dispatchEvent(new Event('input'));
+    typed.dispatchEvent(new Event('change'));
+  }
+
+  async function filtered(fixture: ComponentFixture<Artefacts>) {
+    control('Filter')!.click();
+    await settled(fixture);
+  }
+
+  it('lists each artefact through the link the home offers, by repository, tags and digest', async () => {
+    await opened();
+
+    expect(rows()).toEqual([
+      expect.stringMatching(
+        /released\/app.*1\.4\.2.*stable.*sha256:4f2a9c0e4f2a.*2026-12-01 09:00 UTC/,
+      ),
+    ]);
+  });
+
+  it('says each verdict in words, and an artefact not yet judged is pending', async () => {
+    await opened(page({ artefacts: [RELEASED, PENDING] }));
+
+    expect(rows()[0]).toContain('Compliant');
+    expect(rows()[1]).toContain('Pending');
+  });
+
+  it('says an unevaluable artefact is served without a policy check, never as compliant', async () => {
+    await opened(page({ artefacts: [{ ...RELEASED, verdict: 'unevaluable' }] }));
+
+    expect(rows()[0]).toContain('Not evaluated — served without a policy check');
+    expect(rows()[0]).not.toContain('Compliant');
+  });
+
+  it('marks an artefact held by an immutable repository as released', async () => {
+    await opened(page({ artefacts: [RELEASED, PENDING] }));
+
+    expect(rows()[0]).toContain('Released');
+    expect(rows()[1]).not.toContain('Released');
+  });
+
+  it('narrows the list by search, repository, ecosystem and verdict, asking only for those chosen', async () => {
+    const fixture = await opened();
+    type('Search', 'app');
+    type('Verdict', 'pending');
+    await filtered(fixture);
+
+    const asked = server.expectOne((request) => request.url === ARTEFACTS.href);
+    expect(asked.request.params.get('q')).toBe('app');
+    expect(asked.request.params.get('verdict')).toBe('pending');
+    expect(asked.request.params.has('repository')).toBe(false);
+    expect(asked.request.params.has('ecosystem')).toBe(false);
+    asked.flush(page({ artefacts: [PENDING] }), OK);
+    await settled(fixture);
+    expect(text(fixture)).toContain(
+      'Showing artefacts matching “app”, pending, newest push first.',
+    );
+  });
+
+  it('shows more below the artefacts already shown, through the next page the server named', async () => {
+    const fixture = await opened(page({ next: NEXT }));
+    control('Show more')!.click();
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: NEXT.href }).flush(page({ artefacts: [PENDING] }), OK);
+    await settled(fixture);
+
+    expect(rows()).toHaveLength(2);
+    expect(control('Show more')).toBeUndefined();
+  });
+
+  it('shows only the filtered artefacts when the first read answers after the filter', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await settled(fixture);
+    const first = server.expectOne(
+      (request) => request.url === ARTEFACTS.href && !request.params.has('verdict'),
+    );
+    type('Verdict', 'pending');
+    await filtered(fixture);
+
+    server
+      .expectOne((request) => request.params.get('verdict') === 'pending')
+      .flush(page({ artefacts: [PENDING] }), OK);
+    await settled(fixture);
+    first.flush(page(), OK);
+    await settled(fixture);
+
+    expect(rows()).toEqual([expect.stringContaining('team/app')]);
+  });
+
+  it('says more may follow when a narrowed page holds none yet but names a next', async () => {
+    const fixture = await opened();
+    type('Verdict', 'non-compliant');
+    await filtered(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(page({ artefacts: [], next: NEXT }), OK);
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('None found in what was read so far; more may follow.');
+    expect(control('Show more')).toBeDefined();
+  });
+
+  it('says no artefact matches when the filters select none and nothing follows', async () => {
+    const fixture = await opened();
+    type('Search', 'nothing-like-it');
+    await filtered(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(page({ artefacts: [] }), OK);
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('No artefact matches these filters.');
+  });
+
+  it('names docker login and docker push, to the registry Get started names, when nothing is pushed', async () => {
+    const fixture = await opened(page({ artefacts: [] }), {
+      artefacts: ARTEFACTS,
+      gettingStarted: GETTING_STARTED,
+    });
+    server
+      .expectOne({ method: 'GET', url: GETTING_STARTED.href })
+      .flush({ registry: 'vauban.example', steps: {} }, OK);
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('docker login vauban.example');
+    expect(text(fixture)).toContain('docker push vauban.example/<repository>/<image>:<tag>');
+  });
+
+  it('names a placeholder registry when Get started is not offered', async () => {
+    const fixture = await opened(page({ artefacts: [] }));
+
+    expect(text(fixture)).toContain('docker login <registry>');
+  });
+
+  it('shows the server’s refusal in place', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: ARTEFACTS.href }).flush(
+      {
+        type: 'about:blank',
+        detail: 'Artefacts cannot be read for now.',
+        status: 403,
+      },
+      FORBIDDEN,
+    );
+    await settled(fixture);
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'Artefacts cannot be read for now.',
+    );
+  });
+
+  it('says the install serves no artefacts when the home offers none', async () => {
+    const fixture = await opened(page(), {});
+
+    expect(text(fixture)).toContain('This install serves no artefacts.');
+  });
+
+  it('focuses the search when / is pressed outside a field', async () => {
+    await opened();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
+
+    expect(document.activeElement).toBe(field('Search'));
+  });
+});

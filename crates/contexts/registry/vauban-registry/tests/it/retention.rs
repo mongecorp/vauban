@@ -82,3 +82,16 @@ async fn leaves_a_repository_without_retention_untouched() {
     registry.apply_retention().await;
     assert_eq!(registry.manifest(&digest).await.status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn expires_nothing_from_a_retired_repository() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let registry = retaining("keep-last=1").await;
+    registry.pushed_manifest("1").await;
+    registry.pushed_manifest("2").await;
+    registry.retire().await;
+
+    registry.apply_retention().await;
+
+    assert_eq!(expired_here(&registry), Vec::<String>::new());
+}

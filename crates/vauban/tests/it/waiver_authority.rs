@@ -1,18 +1,8 @@
-//! Verdicts judged before waivers were bound to the authority that granted them are not served,
-//! where a live waiver reached beyond that authority.
+//! Verdicts judged before waivers were bound to the authority that granted them are left behind,
+//! where a live waiver reached beyond that authority. Each test applies the migration to waivers
+//! of its own, in a transaction it never commits.
 
-use sqlx::PgPool;
-use uuid::Uuid;
-use vauban_composition::infrastructure::PostgresCompositionRecords;
-use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
-use vauban_policy::application::port::{VerdictCache, VerdictKeys};
-use vauban_policy::application::{CurrentVerdictKeys, PullEnforcement};
-use vauban_policy::domain::Verdict;
-use vauban_policy::infrastructure::postgres::{
-    PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
-};
-use vauban_policy_contract::{Enforcement, PullDecision};
-use vauban_storage::contract::Digest;
+use sqlx::{PgConnection, PgPool};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const BOUND_TO_THEIR_AUTHORITY: &str =
@@ -23,54 +13,40 @@ async fn pool() -> PgPool {
     PgPool::connect(&url).await.expect("the migrated database")
 }
 
-fn keys(pool: &PgPool) -> impl VerdictKeys + use<> {
-    CurrentVerdictKeys::new(
-        PostgresCompositionRecords::new(pool.clone()),
-        PostgresAdvisorySets::new(pool.clone()),
-        PostgresPolicies::new(pool.clone()),
-        PostgresWaivers::new(pool.clone()),
+/// Waivers and a waiver set of this transaction's own, at version 7, with no waiver yet.
+async fn waivers_of_its_own(transaction: &mut PgConnection) {
+    sqlx::raw_sql(
+        "CREATE TEMPORARY TABLE waiver (LIKE waiver INCLUDING ALL) ON COMMIT DROP;
+         CREATE TEMPORARY TABLE waiver_set (LIKE waiver_set INCLUDING ALL) ON COMMIT DROP;
+         INSERT INTO waiver_set (version) VALUES (7);",
     )
-}
-
-async fn an_artefact(pool: &PgPool) -> Digest {
-    let digest = format!("sha256:{:0>64}", Uuid::now_v7().simple().to_string());
-    sqlx::query("INSERT INTO artefact (id, digest) VALUES ($1, $2)")
-        .bind(Uuid::now_v7())
-        .bind(&digest)
-        .execute(pool)
-        .await
-        .expect("an artefact is kept");
-    digest.parse().expect("a well-formed digest")
-}
-
-async fn compliant_now(pool: &PgPool, repository: &str, digest: &Digest) {
-    let key = keys(pool)
-        .current(repository, digest)
-        .await
-        .expect("every input is readable");
-    PostgresVerdictCache::new(pool.clone())
-        .keep(&Verdict::Compliant { key })
-        .await
-        .expect("the verdict is kept");
+    .execute(transaction)
+    .await
+    .expect("this test's own waivers");
 }
 
 /// A live component waiver, which covered the component under every authority.
-async fn a_component_waiver(pool: &PgPool) {
-    sqlx::query(
+async fn a_component_waiver(transaction: &mut PgConnection) {
+    sqlx::raw_sql(
         "INSERT INTO waiver (id, advisory, scope, component, authority, justification,
                              granted_by, granted_at, expires_at)
-         VALUES ($1, 'CVE-2026-1234', 'component', $2, $3, 'Not reachable', $3,
+         VALUES (gen_random_uuid(), 'CVE-2026-1234', 'component', 'pkg:npm/waived@1.0.0',
+                 gen_random_uuid(), 'Not reachable', gen_random_uuid(),
                  now() - interval '1 day', now() + interval '7 days')",
     )
-    .bind(Uuid::now_v7())
-    .bind(format!("pkg:npm/waived-{}@1.0.0", Uuid::now_v7().simple()))
-    .bind(Uuid::now_v7())
-    .execute(pool)
+    .execute(transaction)
     .await
     .expect("the waiver is kept");
 }
 
-async fn waiver_set_version(transaction: &mut sqlx::PgConnection) -> i64 {
+async fn bound_to_their_authority(transaction: &mut PgConnection) {
+    sqlx::raw_sql(BOUND_TO_THEIR_AUTHORITY)
+        .execute(transaction)
+        .await
+        .expect("the migration applies again");
+}
+
+async fn waiver_set_version(transaction: &mut PgConnection) -> i64 {
     sqlx::query_scalar("SELECT coalesce(max(version), 0) FROM waiver_set")
         .fetch_one(transaction)
         .await
@@ -78,35 +54,24 @@ async fn waiver_set_version(transaction: &mut sqlx::PgConnection) -> i64 {
 }
 
 #[tokio::test]
-async fn a_verdict_judged_before_waivers_were_bound_to_their_authority_is_not_served() {
+async fn verdicts_judged_before_are_left_behind_where_a_live_waiver_reached_beyond_its_authority() {
     let pool = pool().await;
-    let digest = an_artefact(&pool).await;
-    a_component_waiver(&pool).await;
-    compliant_now(&pool, "team/app", &digest).await;
-    sqlx::raw_sql(BOUND_TO_THEIR_AUTHORITY)
-        .execute(&pool)
-        .await
-        .expect("the migration applies again");
-    let enforcement = PullEnforcement::new(keys(&pool), PostgresVerdictCache::new(pool.clone()));
-    let decision = enforcement.on_pull("team/app", &digest).await;
-    assert_eq!(decision, PullDecision::ServeUnevaluated);
+    let mut transaction = pool.begin().await.expect("a transaction opens");
+    waivers_of_its_own(&mut transaction).await;
+    a_component_waiver(&mut transaction).await;
+
+    bound_to_their_authority(&mut transaction).await;
+
+    assert_eq!(waiver_set_version(&mut transaction).await, 8);
 }
 
 #[tokio::test]
 async fn verdicts_stay_served_when_no_live_waiver_reached_beyond_its_authority() {
     let pool = pool().await;
     let mut transaction = pool.begin().await.expect("a transaction opens");
-    sqlx::query(
-        "UPDATE waiver SET revoked_at = now()
-         WHERE revoked_at IS NULL AND lapsed_at IS NULL AND expires_at > now()",
-    )
-    .execute(&mut *transaction)
-    .await
-    .expect("every waiver is out of force here");
-    let before = waiver_set_version(&mut transaction).await;
-    sqlx::raw_sql(BOUND_TO_THEIR_AUTHORITY)
-        .execute(&mut *transaction)
-        .await
-        .expect("the migration applies again");
-    assert_eq!(waiver_set_version(&mut transaction).await, before);
+    waivers_of_its_own(&mut transaction).await;
+
+    bound_to_their_authority(&mut transaction).await;
+
+    assert_eq!(waiver_set_version(&mut transaction).await, 7);
 }

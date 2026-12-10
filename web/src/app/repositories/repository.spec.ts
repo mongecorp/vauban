@@ -406,6 +406,14 @@ describe('Repository', () => {
     expect(dialog()).toContain('change it there');
   });
 
+  it('says a repository no longer declared is kept read-only until declared again', async () => {
+    const { fixture } = await opened('released/app', settings({ isRetired: true }));
+
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'No longer declared: kept as it was, read-only, until its configuration declares it again.',
+    );
+  });
+
   it('says a repository’s configuration sets its enforcement, with no switch to offer', async () => {
     const { fixture } = await opened('released/app', settings({ isEnforcementDeclared: true }));
 

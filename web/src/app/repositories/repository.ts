@@ -41,6 +41,12 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
         <p class="text-muted-foreground">No repository you may read is declared as {{ name() }}.</p>
       }
       @if (settings.repository(); as repository) {
+        @if (repository.isRetired) {
+          <p class="rounded-md border p-3 text-sm">
+            No longer declared: kept as it was, read-only, until its configuration declares it
+            again.
+          </p>
+        }
         <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
           <dt class="text-muted-foreground">Kind</dt>
           <dd>{{ repository.kind }}</dd>
