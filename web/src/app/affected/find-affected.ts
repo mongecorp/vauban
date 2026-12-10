@@ -11,20 +11,23 @@ import { HlmInputImports } from '@spartan-ng/helm/input';
   template: `
     <section class="flex max-w-2xl flex-col gap-6 p-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold">Find affected</h1>
-        <p class="text-muted-foreground">What is affected? Ask by a CVE, a GHSA or a feed's id.</p>
+        <h1 class="text-2xl font-semibold" i18n>Find affected</h1>
+        <p class="text-muted-foreground" i18n>
+          What is affected? Ask by a CVE, a GHSA or a feed's id.
+        </p>
       </header>
       <form class="flex gap-2" (submit)="find($event)">
-        <label class="sr-only" for="affected-id">Advisory id</label>
+        <label class="sr-only" for="affected-id" i18n>Advisory id</label>
         <input
           hlmInput
           id="affected-id"
           class="flex-1"
           placeholder="CVE-2026-1234"
+          i18n-placeholder
           [value]="id()"
           (input)="id.set($any($event.target).value)"
         />
-        <button hlmBtn type="submit">Find</button>
+        <button hlmBtn type="submit" i18n>Find</button>
       </form>
     </section>
   `,

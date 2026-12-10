@@ -1,32 +1,4 @@
 {
-  "src/app/advisory-set/advisory-set-page.ts": {
-    "vauban/text-outside-localize": {
-      "count": 1
-    }
-  },
-  "src/app/advisory-set/advisory-set.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 11
-    },
-    "vauban/text-outside-localize": {
-      "count": 1
-    }
-  },
-  "src/app/affected/affected-answer.ts": {
-    "vauban/text-outside-localize": {
-      "count": 1
-    }
-  },
-  "src/app/affected/affected.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 13
-    }
-  },
-  "src/app/affected/find-affected.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 5
-    }
-  },
   "src/app/audit/audit-record.service.ts": {
     "vauban/text-outside-localize": {
       "count": 2

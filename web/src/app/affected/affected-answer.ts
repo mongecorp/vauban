@@ -14,7 +14,7 @@ type Problem = components['schemas']['Problem'];
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
-  detail: 'What the advisory affects cannot be read for now. Try again in a moment.',
+  detail: $localize`What the advisory affects cannot be read for now. Try again in a moment.`,
   status: 503,
 };
 
