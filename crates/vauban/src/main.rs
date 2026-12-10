@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use clap::Parser;
@@ -148,6 +148,7 @@ const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
 
 mod frame;
 mod home;
+mod migration_timings;
 mod outbound;
 mod overview;
 
@@ -1821,8 +1822,13 @@ async fn migrate(
         return Err("the install's prerequisites are not met; nothing was migrated".into());
     }
 
+    let before = migration_timings::applied_versions(&pool).await?;
+    let started = Instant::now();
     sqlx::migrate!("../../migrations").run(&pool).await?;
-    println!("vauban migrate: schema up to date");
+    let applied = migration_timings::applied_since(&pool, &before).await?;
+    for line in migration_timings::report(&applied, started.elapsed()) {
+        println!("{line}");
+    }
 
     Ok(())
 }
