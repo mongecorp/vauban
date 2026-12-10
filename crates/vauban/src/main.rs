@@ -66,8 +66,8 @@ use vauban_intel::infrastructure::postgres::{
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
 use vauban_policy::application::{
-    ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, PullEnforcement,
-    ReleasedArtefact, expiring_waivers, lapse_waivers, reevaluate_released,
+    ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, PageVerdicts,
+    PullEnforcement, ReleasedArtefact, expiring_waivers, lapse_waivers, reevaluate_released,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, AdvisorySetChangesApi, DenialsApi, PREVIEW_TIME_BOUND, PolicyApi,
@@ -1273,6 +1273,13 @@ async fn web_session(
                 PostgresPlacements::new(pool.clone()),
                 PostgresRepositories::new(pool.clone()),
                 RegistryReading::new(authorisation()),
+            ),
+            PageVerdicts::new(
+                PostgresCompositionRecords::new(pool.clone()),
+                PostgresAdvisorySets::new(pool.clone()),
+                PostgresPolicies::new(pool.clone()),
+                PostgresWaivers::new(pool.clone()),
+                PostgresVerdictCache::new(pool.clone()),
             ),
             vauban_composition::contract::composition_of,
             vauban_intel::contract::findings_of,

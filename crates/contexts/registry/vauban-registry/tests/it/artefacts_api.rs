@@ -2,8 +2,8 @@
 //! the digest it points at.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
@@ -13,6 +13,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
 use vauban_registry::application::ReadablePlacements;
 use vauban_registry::application::port::{
     ArtefactQuery, ListCursor, ListedPlacement, Placements, ReadingError, Repositories,
@@ -42,6 +43,32 @@ fn placement(n: u128, repository: &str, tags: &[&str]) -> Placement {
         tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
         is_released: false,
         pushed_at: datetime!(2026-12-01 09:00 UTC),
+    }
+}
+
+/// Non-compliant for the digests given, pending for every other; records each batch asked.
+#[derive(Clone, Default)]
+struct Judging {
+    non_compliant: Vec<String>,
+    asked: Arc<Mutex<Vec<usize>>>,
+}
+
+impl VerdictStates for Judging {
+    async fn of(
+        &self,
+        held: &[HeldArtefact],
+    ) -> Result<Vec<VerdictState>, VerdictStatesUnavailable> {
+        self.asked
+            .lock()
+            .expect("the record is not poisoned")
+            .push(held.len());
+        Ok(held
+            .iter()
+            .map(|held| match self.non_compliant.contains(&held.digest) {
+                true => VerdictState::NonCompliant,
+                false => VerdictState::Pending,
+            })
+            .collect())
     }
 }
 
@@ -255,8 +282,20 @@ async fn get_held(
     readable: Readable,
     uri: &str,
 ) -> (StatusCode, Option<String>, Value) {
+    get_judged(held, repositories, readable, Judging::default(), uri).await
+}
+
+/// As [`get_held`], with each artefact's verdict as `judging` says.
+async fn get_judged(
+    held: HashMap<String, Vec<Placement>>,
+    repositories: Vec<Repository>,
+    readable: Readable,
+    judging: Judging,
+    uri: &str,
+) -> (StatusCode, Option<String>, Value) {
     let router = artefacts_router(ArtefactsApi::new(
         ReadablePlacements::new(Held(held), Declared(repositories), readable),
+        judging,
         composition_of,
         findings_of,
         Session,
@@ -467,6 +506,7 @@ async fn resolves_a_tag_under_a_virtual_repository_through_its_members_locals_fi
     ]));
     let router = artefacts_router(ArtefactsApi::new(
         ReadablePlacements::new(held, Declared(grouped()), Readable::of(vec![authority(9)])),
+        Judging::default(),
         composition_of,
         findings_of,
         Session,
@@ -504,7 +544,7 @@ async fn answers_a_tag_under_a_virtual_repository_the_caller_may_not_read_as_an_
 }
 
 /// `count` artefacts in `released/app`, under authority 1, each pushed a minute after the last.
-fn pushed_one_a_minute(count: u8) -> HashMap<String, Vec<Placement>> {
+fn pushed_one_a_minute(count: u16) -> HashMap<String, Vec<Placement>> {
     (0..count)
         .map(|n| {
             let placement = Placement {
@@ -544,6 +584,7 @@ async fn lists_each_artefact_in_each_repository_the_caller_may_read() {
                 "tags": ["1.4.2"],
                 "isReleased": false,
                 "pushedAt": "2026-12-01T09:00:00Z",
+                "verdict": "pending",
                 "links": { "self": { "method": "GET", "href": artefact_address() } },
             }],
         })
@@ -594,6 +635,98 @@ async fn refuses_an_ecosystem_it_does_not_know() {
         Vec::new(),
         readable,
         "/api/artefacts?ecosystem=cobol",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+fn digest_pushed(n: u16) -> String {
+    format!("sha256:{n:064x}")
+}
+
+async fn list_judged(held: HashMap<String, Vec<Placement>>, judging: Judging, uri: &str) -> Value {
+    let readable = Readable::of(vec![authority(1)]);
+    get_judged(held, Vec::new(), readable, judging, uri).await.2
+}
+
+#[tokio::test]
+async fn lists_only_the_artefacts_whose_verdict_is_the_one_asked() {
+    let judging = Judging {
+        non_compliant: vec![digest_pushed(1)],
+        ..Judging::default()
+    };
+
+    let listed = list_judged(
+        pushed_one_a_minute(3),
+        judging,
+        "/api/artefacts?verdict=non-compliant",
+    )
+    .await;
+
+    assert_eq!(
+        (
+            listed["artefacts"].as_array().map(Vec::len),
+            &listed["artefacts"][0]["verdict"]
+        ),
+        (Some(1), &json!("non-compliant"))
+    );
+}
+
+#[tokio::test]
+async fn answers_a_page_short_of_fifty_with_the_next_when_the_scan_stops_before_the_end() {
+    let judging = Judging {
+        non_compliant: vec![digest_pushed(0)],
+        ..Judging::default()
+    };
+
+    let first = list_judged(
+        pushed_one_a_minute(250),
+        judging.clone(),
+        "/api/artefacts?verdict=non-compliant",
+    )
+    .await;
+    let next = first["next"]["href"]
+        .as_str()
+        .expect("a next page")
+        .to_owned();
+    let second = list_judged(pushed_one_a_minute(250), judging, &next).await;
+
+    assert_eq!(
+        (
+            first["artefacts"].as_array().map(Vec::len),
+            second["artefacts"][0]["digest"].clone(),
+        ),
+        (Some(0), json!(digest_pushed(0)))
+    );
+}
+
+#[tokio::test]
+async fn asks_the_verdicts_once_for_each_page_read() {
+    let judging = Judging::default();
+
+    list_judged(
+        pushed_one_a_minute(250),
+        judging.clone(),
+        "/api/artefacts?verdict=compliant",
+    )
+    .await;
+
+    assert_eq!(
+        *judging.asked.lock().expect("the record is not poisoned"),
+        vec![50; 4]
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_verdict_it_does_not_know() {
+    let readable = Readable::of(vec![authority(1)]);
+
+    let (status, _, _) = get_held(
+        pushed_one_a_minute(1),
+        Vec::new(),
+        readable,
+        "/api/artefacts?verdict=excellent",
     )
     .await;
 
