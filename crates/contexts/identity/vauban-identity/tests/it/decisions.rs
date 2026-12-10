@@ -195,3 +195,60 @@ async fn the_operator_s_principal_administers_the_install_and_no_repository() {
         (Outcome::Permitted, Outcome::Denied)
     );
 }
+
+#[tokio::test]
+async fn the_install_administrator_appointed_at_start_may_set_the_install_s_policy() {
+    use vauban_identity::application::{
+        Principals, appoint_install_administrator, bootstrap_principal,
+    };
+    use vauban_identity::domain::Password;
+    use vauban_identity::infrastructure::passwords::Argon2Passwords;
+    use vauban_identity::infrastructure::postgres::PostgresPrincipals;
+
+    let pool = pool().await;
+    let principals = PostgresPrincipals::new(pool.clone());
+    let grants = PostgresGrants::new(pool);
+    let name = format!("operator-{}", uuid::Uuid::now_v7().simple())
+        .parse()
+        .unwrap();
+    bootstrap_principal(
+        &principals,
+        &Argon2Passwords::new(1),
+        &name,
+        &Password::new("a long operator password".to_owned()),
+    )
+    .await
+    .unwrap();
+
+    appoint_install_administrator(&principals, &grants, &name)
+        .await
+        .unwrap();
+
+    let operator = principals
+        .credential(&name)
+        .await
+        .unwrap()
+        .unwrap()
+        .principal;
+    let decision = LocalAuthorisation::new(grants)
+        .check(operator, Action::SetPolicy, Resource::install())
+        .await
+        .unwrap();
+    assert_eq!(decision.outcome(), Outcome::Permitted);
+}
+
+#[tokio::test]
+async fn administering_the_install_does_not_by_itself_allow_setting_its_policy() {
+    let grants = PostgresGrants::new(pool().await);
+    let administrator = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+    grants
+        .give(&Grant::new(administrator, Action::Administer, Resource::install()).unwrap())
+        .await
+        .unwrap();
+
+    let decision = LocalAuthorisation::new(grants)
+        .check(administrator, Action::SetPolicy, Resource::install())
+        .await
+        .unwrap();
+    assert_eq!(decision.outcome(), Outcome::Denied);
+}
