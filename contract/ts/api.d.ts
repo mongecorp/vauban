@@ -1384,7 +1384,10 @@ export interface components {
         ArtefactWaiversView: {
             repositories: components["schemas"]["RepositoryWaiversView"][];
         };
-        /** @description A page of the artefacts the caller may read, newest push first, and how to read the next. */
+        /**
+         * @description A page of the artefacts the caller may read, newest push first, and how to read the next:
+         *     a page narrowed by verdict may hold fewer rows than a full one while `next` names more.
+         */
         ArtefactsView: {
             artefacts: components["schemas"]["ListedArtefactView"][];
             next?: components["schemas"]["Affordance"] | null;
@@ -1826,6 +1829,12 @@ export interface components {
             /** @example released/app */
             repository: string;
             tags: string[];
+            /**
+             * @description `compliant`, `non-compliant`, `unevaluable`, or `pending`: not judged under the inputs
+             *     as they are now, which is never compliant.
+             * @example pending
+             */
+            verdict: string;
         };
         /** @description A token to mint: it must expire, and may be narrowed to some repositories and actions. */
         MintToken: {
@@ -2698,6 +2707,12 @@ export interface operations {
                 repository?: string;
                 /** @description `oci`. */
                 ecosystem?: string;
+                /**
+                 * @description `compliant`, `non-compliant`, `unevaluable`, or `pending` for one not judged under the
+                 *     inputs as they are now. A list narrowed so reads a bounded number of placements per
+                 *     request: a page may hold fewer rows than a full one, or none, and still name a `next`.
+                 */
+                verdict?: string;
                 /** @description The page to read, as a previous answer's `next` names it. */
                 after?: string;
             };
@@ -2707,7 +2722,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A page of the artefacts the caller may read, newest push first */
+            /** @description A page of the artefacts the caller may read, newest push first; narrowed by verdict, a page may hold fewer rows than a full one, or none, and still name a next */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2716,7 +2731,7 @@ export interface operations {
                     "application/json": components["schemas"]["ArtefactsView"];
                 };
             };
-            /** @description An ecosystem not known, or a page this did not offer */
+            /** @description An ecosystem or verdict not known, or a page this did not offer */
             400: {
                 headers: {
                     [name: string]: unknown;
