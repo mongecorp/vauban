@@ -88,6 +88,13 @@ pub trait Repositories: Send + Sync {
         name: &RepositoryName,
         upstream: &Upstream,
     ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
+
+    /// Makes a virtual repository already kept resolve through other members, in this order.
+    fn set_members(
+        &self,
+        name: &RepositoryName,
+        members: &[RepositoryName],
+    ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
 }
 
 /// Where artefacts are held, whoever asks: read only through [`crate::contract::ArtefactPlacements`].
@@ -271,6 +278,13 @@ pub trait AuditTrail: Send + Sync {
         &self,
         repository: &Repository,
         upstream: &Upstream,
+    ) -> impl Future<Output = ()> + Send;
+
+    /// `repository`'s declaration gave it other members to resolve through.
+    fn members_declared(
+        &self,
+        repository: &Repository,
+        members: &[RepositoryName],
     ) -> impl Future<Output = ()> + Send;
 }
 

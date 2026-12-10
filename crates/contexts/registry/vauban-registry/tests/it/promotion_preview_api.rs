@@ -156,6 +156,14 @@ impl Repositories for Declared {
     ) -> Result<(), RepositoriesError> {
         unreachable!("no upstream is declared here")
     }
+
+    async fn set_members(
+        &self,
+        _: &RepositoryName,
+        _: &[RepositoryName],
+    ) -> Result<(), RepositoriesError> {
+        unreachable!("no members are declared here")
+    }
 }
 
 /// The caller may promote into the authorities given.

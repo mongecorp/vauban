@@ -345,7 +345,8 @@ offers no switch for it, and left out, it stays as it is and the screen decides)
 or `KiB`, `MiB`, `GiB`, `TiB`; a write past it is refused). For example,
 `releases;immutable,dev;keep-last=20;quota=50GiB`.
 
-Declaring another upstream for a remote points it there at the next start, audited. A
+Declaring another upstream for a remote, or other members for a virtual repository, applies it at
+the next start, audited. A
 repository kept as one kind and declared as another (local, remote, virtual) stops the start with
 an error naming it, since changing kind would touch what it holds.
 

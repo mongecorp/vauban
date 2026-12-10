@@ -355,3 +355,26 @@ async fn pointing_a_remote_at_another_upstream_is_audited_against_the_system() {
         )]
     );
 }
+
+#[tokio::test]
+async fn giving_a_virtual_repository_other_members_is_audited_against_the_system() {
+    let pool = audit_writer().await;
+    let repository = released();
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(grants().await),
+        PostgresAudit::new(pool.clone()),
+    );
+    trail
+        .members_declared(&repository, &["ghcr".parse().expect("a member")])
+        .await;
+    assert_eq!(
+        recorded_for(&pool, &repository).await,
+        [(
+            uuid::Uuid::max(),
+            "set_policy".to_owned(),
+            "members_changed".to_owned(),
+            None,
+            "permitted".to_owned(),
+        )]
+    );
+}
