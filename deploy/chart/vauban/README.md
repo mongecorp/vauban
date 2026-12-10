@@ -84,7 +84,8 @@ your own, and declare your repositories in `registry.repositories`: a declaratio
 screen. `serve` applies the declarations when it starts, so a change to them rolls its pods and takes
 effect as each one restarts; nothing reloads them in a running pod. A repository left out of the
 list is retired at the next start, never deleted: it keeps what it holds and still serves pulls, but
-refuses pushes, deletions and promotions, and declaring it again returns it to service. Then install:
+refuses pushes, deletions and promotions, and declaring it again returns it to service. Its grants
+stay as they were; whether retiring should take them back is an open question. Then install:
 
 ```sh
 helm pull oci://ghcr.io/mongecorp/charts/vauban --version <version> --untar
