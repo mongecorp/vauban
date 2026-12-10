@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
-use vauban_policy_contract::verdicts_of;
+use vauban_policy_contract::{verdicts_of, waivers_of};
 use vauban_storage::contract::Digest;
 
 use super::repositories::{Affordance, Problem, caller, problem, unavailable};
@@ -62,6 +62,14 @@ pub struct ArtefactPlacementView {
     is_released: bool,
     #[schema(example = "2026-12-01T09:00:00Z")]
     pushed_at: String,
+    links: ArtefactPlacementLinks,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtefactPlacementLinks {
+    /// The released repositories the caller may promote it into from here.
+    promotion_targets: Affordance,
 }
 
 /// What may be read about the artefact; each other link is offered by the context that answers it.
@@ -113,6 +121,15 @@ impl ArtefactView {
             placements: placements
                 .into_iter()
                 .map(|placement| ArtefactPlacementView {
+                    links: ArtefactPlacementLinks {
+                        promotion_targets: Affordance {
+                            method: "GET",
+                            href: format!(
+                                "{ARTEFACTS}/{digest}/promotion-targets?from={}",
+                                placement.repository
+                            ),
+                        },
+                    },
                     repository: placement.repository,
                     tags: placement.tags,
                     is_released: placement.is_released,
@@ -131,7 +148,10 @@ impl ArtefactView {
                     method: "GET",
                     href: verdicts_of(&digest.to_string()),
                 }),
-                waivers: None,
+                waivers: Some(Affordance {
+                    method: "GET",
+                    href: waivers_of(&digest.to_string()),
+                }),
                 composition: Some(Affordance {
                     method: "GET",
                     href: composition_of(&digest.to_string()),

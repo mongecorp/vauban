@@ -3,6 +3,7 @@ mod attach_referrer;
 mod declare_repositories;
 mod enforce_policy;
 pub mod port;
+mod preview_promotion;
 mod promote_artefact;
 mod pull_activity;
 mod read_repositories;
@@ -12,6 +13,7 @@ pub use apply_retention::{RetentionError, apply_retention};
 pub use attach_referrer::ReferrerAttachment;
 pub use declare_repositories::declare_repositories;
 pub use enforce_policy::{EnforcePolicyError, Enforcing, enable_enforcement, enforcement_impact};
+pub use preview_promotion::{PromotionPreviewError, PromotionPreviews};
 pub use promote_artefact::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
 pub use pull_activity::{PulledManifests, flush_pulls, keep_flushing};
 pub use read_repositories::{

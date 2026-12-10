@@ -115,11 +115,13 @@ impl Waiver {
         })
     }
 
-    /// Whether, at `now`, this waiver suppresses `finding` of the artefact `artefact` in `repository`.
+    /// Whether, at `now`, this waiver suppresses `finding` of the artefact `artefact` in
+    /// `repository`, judged under `authority`.
     pub fn covers(
         &self,
         artefact: &str,
         repository: &str,
+        authority: Uuid,
         finding: &Finding,
         now: OffsetDateTime,
     ) -> bool {
@@ -132,6 +134,9 @@ impl Waiver {
             WaiverScope::Repository { repository: waived } => waived == repository,
             WaiverScope::Component { component } => *component == finding.component,
         };
-        is_in_scope && self.advisory == finding.advisory && now < self.expires_at
+        is_in_scope
+            && self.authority == authority
+            && self.advisory == finding.advisory
+            && now < self.expires_at
     }
 }

@@ -93,6 +93,15 @@ pub trait PolicySetting: Send + Sync {
     ) -> impl Future<Output = Result<bool, ReadingError>> + Send;
 }
 
+/// Whether a caller may promote an artefact into a repository.
+pub trait Promoting: Send + Sync {
+    fn may_promote(
+        &self,
+        caller: &Caller,
+        authority: RepositoryId,
+    ) -> impl Future<Output = Result<bool, ReadingError>> + Send;
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("which repositories the caller may read could not be told: {0}")]
 pub struct ReadingError(#[source] pub Box<dyn std::error::Error + Send + Sync>);

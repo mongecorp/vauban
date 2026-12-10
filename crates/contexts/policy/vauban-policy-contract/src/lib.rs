@@ -3,10 +3,12 @@
 mod addresses;
 mod enforcement;
 mod impact;
+mod verdict_inputs;
 
-pub use addresses::{INHERITED_RULES, inherited_rules_of, verdicts_of};
+pub use addresses::{INHERITED_RULES, inherited_rules_of, verdicts_of, waivers_of};
 pub use enforcement::{
-    DenialReference, Enforcement, PromotionDecision, PromotionGate, PullDecision, Refusal,
-    RefusalKind, Unevaluable,
+    DenialReference, Enforcement, PromotionDecision, PromotionGate, PromotionPreview, PullDecision,
+    Refusal, RefusalKind, Unevaluable,
 };
 pub use impact::{Impact, ImpactPreview, PreviewUnavailable, RuleCount};
+pub use verdict_inputs::{ChangedInput, JudgedUpTo, VERDICT_INPUTS_CHANGED, VerdictInputsChanged};

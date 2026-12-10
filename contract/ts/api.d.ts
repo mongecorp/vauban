@@ -121,6 +121,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artefacts/{digest}/promotion-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["preview_promotion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artefacts/{digest}/promotion-targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_promotion_targets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/artefacts/{digest}/verdicts": {
         parameters: {
             query?: never;
@@ -129,6 +161,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["read_artefact_verdicts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artefacts/{digest}/waivers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_artefact_waivers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1289,10 +1337,15 @@ export interface components {
             verdicts?: components["schemas"]["Affordance"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
         };
+        ArtefactPlacementLinks: {
+            /** @description The released repositories the caller may promote it into from here. */
+            promotionTargets: components["schemas"]["Affordance"];
+        };
         /** @description Where the artefact is held. */
         ArtefactPlacementView: {
             /** @description Held by a repository declared immutable. */
             isReleased: boolean;
+            links: components["schemas"]["ArtefactPlacementLinks"];
             /** @example 2026-12-01T09:00:00Z */
             pushedAt: string;
             /** @example released/app */
@@ -1311,6 +1364,9 @@ export interface components {
             mediaType: string;
             /** @description Each repository the caller may read that holds it, by name. */
             placements: components["schemas"]["ArtefactPlacementView"][];
+        };
+        ArtefactWaiversView: {
+            repositories: components["schemas"]["RepositoryWaiversView"][];
         };
         /** @description A page of the audit record, newest first. */
         AuditRecordPageView: {
@@ -1397,6 +1453,26 @@ export interface components {
             advisory: string;
             /** @example team-a/api */
             repository: string;
+            scope: components["schemas"]["ScopeView"];
+        };
+        CoveredFindingView: {
+            /** @example pkg:npm/rxjs@7.8.1 */
+            component: string;
+            /** @example app/node_modules/rxjs/package.json */
+            path: string;
+        };
+        /** @description A live waiver, and the findings of the artefact it covers. */
+        CoveringWaiverView: {
+            /** @example CVE-2026-1234 */
+            advisory: string;
+            covers: components["schemas"]["CoveredFindingView"][];
+            /** @description RFC 3339. */
+            expiresAt: string;
+            /** @description RFC 3339. */
+            grantedAt: string;
+            /** Format: uuid */
+            id: string;
+            justification: string;
             scope: components["schemas"]["ScopeView"];
         };
         CreateServiceAccount: {
@@ -1535,6 +1611,16 @@ export interface components {
              * @example HIGH
              */
             severity?: string | null;
+        };
+        ForeseenRefusalView: {
+            advisory?: string | null;
+            component?: string | null;
+            path?: string | null;
+            /** @example no-critical */
+            rule: string;
+            ruleAuthor: string;
+            /** @description RFC 3339. */
+            ruleModifiedAt: string;
         };
         /**
          * @description Whether this install answers alone or federated with a core.
@@ -1932,6 +2018,24 @@ export interface components {
             /** @example releases/app */
             target: string;
         };
+        /** @description What policy would decide of the promotion now. A preview is never a refusal recorded. */
+        PromotionPreviewView: {
+            /**
+             * @description `promotable` or `refused`.
+             * @example refused
+             */
+            decision: string;
+            /** @example team/app */
+            from: string;
+            refusal?: components["schemas"]["ForeseenRefusalView"] | null;
+            /** @example releases/app */
+            to: string;
+            /**
+             * @description Why it would be refused when it cannot be judged yet: `composition-unknown`,
+             *     `composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`.
+             */
+            unevaluable?: string | null;
+        };
         PromotionRefusalLinks: {
             /** @description The refusal's permanent address. */
             denial: components["schemas"]["Affordance"];
@@ -1956,6 +2060,19 @@ export interface components {
             status: number;
             /** @example urn:vauban:problem:promotion-refused */
             type: string;
+        };
+        PromotionTargetLinks: {
+            /** @description What policy would decide of promoting it there. */
+            preview: components["schemas"]["Affordance"];
+        };
+        /** @description A released repository the caller may promote the artefact into. */
+        PromotionTargetView: {
+            links: components["schemas"]["PromotionTargetLinks"];
+            /** @example releases/app */
+            repository: string;
+        };
+        PromotionTargetsView: {
+            targets: components["schemas"]["PromotionTargetView"][];
         };
         ProofAffordances: {
             proveWithPasskey?: components["schemas"]["Affordance"] | null;
@@ -2064,6 +2181,12 @@ export interface components {
              */
             upstream?: string | null;
             upstreamStanding?: components["schemas"]["UpstreamStandingView"] | null;
+        };
+        /** @description The waivers granted in one repository holding the artefact that cover some of its findings. */
+        RepositoryWaiversView: {
+            /** @example released/app */
+            repository: string;
+            waivers: components["schemas"]["CoveringWaiverView"][];
         };
         RequestSignUp: {
             /** @example sam */
@@ -2705,6 +2828,114 @@ export interface operations {
             };
         };
     };
+    preview_promotion: {
+        parameters: {
+            query?: {
+                /** @description A repository holding the artefact that the caller may read. */
+                from?: string;
+                /** @description A released repository the caller may promote into. */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The artefact's digest, `sha256:` and all */
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What policy would decide of the promotion now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionPreviewView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No artefact the caller may promote from `from` into `to` is known */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Policy or access could not be asked */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_promotion_targets: {
+        parameters: {
+            query?: {
+                /** @description A repository holding the artefact that the caller may read. */
+                from?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The artefact's digest, `sha256:` and all */
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The released repositories the caller may promote the artefact into */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionTargetsView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No artefact the caller may read is known in `from` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Access could not be asked */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     read_artefact_verdicts: {
         parameters: {
             query?: never;
@@ -2736,6 +2967,47 @@ export interface operations {
                 };
             };
             /** @description The verdicts cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_artefact_waivers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The artefact's digest, `sha256:` and all */
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description In each repository the caller may read, the live waivers covering its findings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtefactWaiversView"];
+                };
+            };
+            /** @description No artefact the caller may read is known under this digest */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The waivers cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;

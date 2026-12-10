@@ -5,6 +5,7 @@ mod blobs;
 mod enforcement;
 mod error;
 mod manifests;
+mod promotion_preview;
 mod promotions;
 mod referrers;
 mod remote;
@@ -17,6 +18,10 @@ pub use artefacts::{
 };
 pub use enforcement::{
     EnforcementApi, openapi as repository_enforcement_openapi, repository_enforcement_router,
+};
+pub use promotion_preview::{
+    ArtefactPromotionApi, PROMOTION_PREVIEW, PROMOTION_TARGETS, artefact_promotion_router,
+    openapi as promotion_preview_openapi,
 };
 pub use promotions::{Promotions, openapi, promotions_router};
 pub use repositories::{
