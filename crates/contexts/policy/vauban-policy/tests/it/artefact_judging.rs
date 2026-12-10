@@ -301,27 +301,57 @@ async fn a_moderate_finding_counts_as_medium() {
     assert_eq!(verdict, Verdict::Compliant { key: key() });
 }
 
-#[tokio::test]
-async fn a_live_waiver_covers_the_finding_it_names() {
-    let cache = Cache::default();
-    let waiver = Waiver::grant(
+fn granted_on(authority: Uuid, scope: WaiverScope) -> Waiver {
+    Waiver::grant(
         WaiverRequest {
             advisory: "CVE-2026-1234".to_owned(),
-            scope: WaiverScope::Repository {
-                repository: REPOSITORY.to_owned(),
-            },
-            authority: Uuid::nil(),
+            scope,
+            authority,
             justification: "Not reachable from the service".to_owned(),
             expires_at: NOW + Duration::days(7),
         },
         NOW - Duration::days(1),
     )
-    .expect("a justified waiver within the cap");
+    .expect("a justified waiver within the cap")
+}
+
+async fn judged_under(waiver: Waiver) -> Verdict {
+    let cache = Cache::default();
     let judging = Judging {
         waivers: Register(vec![waiver]),
         ..judging(&cache, above_high(), vec![critical_finding()])
     };
-    assert_eq!(judged(&judging).await, Verdict::Compliant { key: key() });
+    judged(&judging).await
+}
+
+fn this_repository() -> WaiverScope {
+    WaiverScope::Repository {
+        repository: REPOSITORY.to_owned(),
+    }
+}
+
+fn the_component() -> WaiverScope {
+    WaiverScope::Component {
+        component: critical_finding().component,
+    }
+}
+
+#[tokio::test]
+async fn a_live_waiver_covers_the_finding_it_names() {
+    let verdict = judged_under(granted_on(AUTHORITY, this_repository())).await;
+    assert_eq!(verdict, Verdict::Compliant { key: key() });
+}
+
+#[tokio::test]
+async fn a_waiver_naming_the_repository_granted_on_another_authority_leaves_the_finding_refusing() {
+    let verdict = judged_under(granted_on(Uuid::from_u128(7), this_repository())).await;
+    assert!(matches!(verdict, Verdict::NonCompliant { .. }));
+}
+
+#[tokio::test]
+async fn a_component_waiver_granted_on_another_authority_leaves_the_finding_refusing() {
+    let verdict = judged_under(granted_on(Uuid::from_u128(7), the_component())).await;
+    assert!(matches!(verdict, Verdict::NonCompliant { .. }));
 }
 
 #[tokio::test]
