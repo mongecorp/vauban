@@ -3,7 +3,9 @@
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
-use crate::application::port::{VerdictCache, VerdictCacheError};
+use vauban_policy_contract::VerdictState;
+
+use crate::application::port::{CachedVerdictStates, VerdictCache, VerdictCacheError};
 use crate::domain::{Denial, DenialRef, Judged, Severity, UnevaluableReason, Verdict, VerdictKey};
 
 pub struct PostgresVerdictCache {
@@ -35,6 +37,50 @@ struct DenialRow {
     advisory_set_version: Option<i64>,
     severity: Option<String>,
     fixed_version: Option<String>,
+}
+
+impl CachedVerdictStates for PostgresVerdictCache {
+    async fn states(
+        &self,
+        keys: &[VerdictKey],
+    ) -> Result<Vec<Option<VerdictState>>, VerdictCacheError> {
+        let column = |field: fn(&VerdictKey) -> String| keys.iter().map(field).collect::<Vec<_>>();
+        let versions = |field: fn(&VerdictKey) -> i64| keys.iter().map(field).collect::<Vec<_>>();
+        let rows = sqlx::query!(
+            r#"SELECT k.n AS "n!", v.state
+                 FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],
+                             $6::bigint[])
+                      WITH ORDINALITY AS k(repository, digest, facts, policy, advisories, waivers, n)
+                 JOIN verdict v
+                   ON v.repository = k.repository AND v.artefact_digest = k.digest
+                  AND v.artefact_facts_version = k.facts AND v.policy_version = k.policy
+                  AND v.advisory_set_version = k.advisories AND v.waiver_set_version = k.waivers"#,
+            &column(|key| key.repository.clone()),
+            &column(|key| key.artefact_digest.clone()),
+            &versions(|key| key.artefact_facts_version),
+            &versions(|key| key.policy_version),
+            &versions(|key| key.advisory_set_version),
+            &versions(|key| key.waiver_set_version),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let mut states = vec![None; keys.len()];
+        for row in rows {
+            let at = usize::try_from(row.n - 1).map_err(|_| malformed("a key's position"))?;
+            states[at] = Some(state_of(&row.state)?);
+        }
+        Ok(states)
+    }
+}
+
+fn state_of(text: &str) -> Result<VerdictState, VerdictCacheError> {
+    match text {
+        "compliant" => Ok(VerdictState::Compliant),
+        "non_compliant" => Ok(VerdictState::NonCompliant),
+        "unevaluable" => Ok(VerdictState::Unevaluable),
+        _ => Err(malformed("a verdict state")),
+    }
 }
 
 impl VerdictCache for PostgresVerdictCache {

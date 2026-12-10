@@ -9,6 +9,7 @@ mod enforcement_preview;
 mod held_rejudging;
 mod judging;
 mod nothing_verified;
+mod page_verdicts;
 mod policy_api;
 mod policy_previews_api;
 mod policy_text;
