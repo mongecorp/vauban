@@ -52,7 +52,7 @@ use vauban_identity::infrastructure::postgres::{
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
 use vauban_intel::application::{
-    ArtefactMatching, feed_age, rebuild_findings, rematch_advisories, sync_advisories,
+    AffectedBy, ArtefactMatching, feed_age, rebuild_findings, rematch_advisories, sync_advisories,
 };
 use vauban_intel::infrastructure::authorised_feeds_access::AuthorisedFeedsAccess;
 use vauban_intel::infrastructure::components_extracted::ComponentsExtractedHandler;
@@ -60,8 +60,8 @@ use vauban_intel::infrastructure::http::{self as intel_http, AdvisoryFeedsApi};
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::{
-    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings, PostgresFindingsRebuilds,
-    PostgresMatchingTurns,
+    PostgresAdvisoryRanges, PostgresAdvisoryResolution, PostgresAdvisorySets, PostgresFindings,
+    PostgresFindingsRebuilds, PostgresMatchingTurns,
 };
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
@@ -1228,6 +1228,16 @@ async fn web_session(
         .merge(intel_http::advisory_feeds_router(AdvisoryFeedsApi::new(
             PostgresAdvisorySets::new(pool.clone()),
             AuthorisedFeedsAccess::new(authorisation()),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
+        .merge(intel_http::affected_router(intel_http::AffectedApi::new(
+            AffectedBy::new(
+                AuthorisedFeedsAccess::new(authorisation()),
+                PostgresAdvisoryResolution::new(pool.clone()),
+                PostgresFindings::new(pool.clone()),
+                PostgresCompositionRecords::new(pool.clone()),
+                PostgresArtefactHoldings::new(pool.clone()),
+            ),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
         .merge(repositories_router(RepositoriesApi::new(

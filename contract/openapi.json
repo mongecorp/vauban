@@ -34,6 +34,67 @@
         }
       }
     },
+    "/api/advisories/{id}/affected": {
+      "get": {
+        "tags": [
+          "advisories"
+        ],
+        "operationId": "read_affected",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A CVE, a GHSA or a feed's own advisory id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the advisory affects, in three groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffectedView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "What the advisory affects cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/advisory-feeds": {
       "get": {
         "tags": [
@@ -5453,6 +5514,34 @@
           }
         }
       },
+      "AffectedView": {
+        "type": "object",
+        "required": [
+          "advisories",
+          "affected",
+          "undetermined",
+          "unaffected"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResolvedAdvisoryView"
+            },
+            "description": "The records the id names, in each feed that keeps one; none for an id no feed knows."
+          },
+          "affected": {
+            "$ref": "#/components/schemas/GroupView"
+          },
+          "unaffected": {
+            "$ref": "#/components/schemas/GroupView"
+          },
+          "undetermined": {
+            "$ref": "#/components/schemas/GroupView",
+            "description": "Held, not found affected, and of a composition not known complete."
+          }
+        }
+      },
       "Affordance": {
         "type": "object",
         "description": "A transition the server offers: the request that takes it.",
@@ -6656,6 +6745,20 @@
           }
         }
       },
+      "GroupView": {
+        "type": "object",
+        "description": "How many held artefacts stand in one group, each counted once.",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "required": [
@@ -6710,6 +6813,17 @@
               {
                 "$ref": "#/components/schemas/AffordanceTemplate",
                 "description": "What one advisory set changed, by its version: where a verdict's \"as of\" leads."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "affected": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "What an advisory affects across the install, by a CVE, a GHSA or a feed's own id."
               },
               {
                 "type": "null"
@@ -8448,6 +8562,27 @@
           }
         }
       },
+      "ResolvedAdvisoryView": {
+        "type": "object",
+        "required": [
+          "feed",
+          "id",
+          "isWithdrawn"
+        ],
+        "properties": {
+          "feed": {
+            "type": "string",
+            "example": "GHSA"
+          },
+          "id": {
+            "type": "string",
+            "example": "GHSA-7fh5-64p2-3v2j"
+          },
+          "isWithdrawn": {
+            "type": "boolean"
+          }
+        }
+      },
       "RuleCountView": {
         "type": "object",
         "required": [
@@ -9606,6 +9741,10 @@
     {
       "name": "advisory-feeds",
       "description": "The advisory feeds the install syncs."
+    },
+    {
+      "name": "advisories",
+      "description": "What an advisory affects across the install."
     },
     {
       "name": "promotions",

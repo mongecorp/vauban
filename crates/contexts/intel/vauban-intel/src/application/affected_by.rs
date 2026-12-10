@@ -3,6 +3,7 @@
 //! counted in no group.
 
 use std::collections::HashSet;
+use std::future::Future;
 
 use vauban_composition::contract::{CompleteCompositions, ReadModelError};
 use vauban_identity_contract::Caller;
@@ -39,6 +40,16 @@ pub struct AffectedAnswer {
     pub unaffected: u64,
 }
 
+/// What an advisory affects, asked by its id.
+pub trait FindAffected: Send + Sync {
+    /// None for an id no feed knows.
+    fn answer(
+        &self,
+        caller: &Caller,
+        id: &str,
+    ) -> impl Future<Output = Result<Option<AffectedAnswer>, AffectedByError>> + Send;
+}
+
 pub struct AffectedBy<A, V, F, C, H> {
     access: A,
     resolution: V,
@@ -47,14 +58,7 @@ pub struct AffectedBy<A, V, F, C, H> {
     held: H,
 }
 
-impl<A, V, F, C, H> AffectedBy<A, V, F, C, H>
-where
-    A: AffectedAccess,
-    V: AdvisoryResolution,
-    F: AffectedArtefacts,
-    C: CompleteCompositions,
-    H: HeldArtefacts,
-{
+impl<A, V, F, C, H> AffectedBy<A, V, F, C, H> {
     pub fn new(access: A, resolution: V, findings: F, compositions: C, held: H) -> Self {
         Self {
             access,
@@ -64,9 +68,17 @@ where
             held,
         }
     }
+}
 
-    /// None for an id no feed knows.
-    pub async fn answer(
+impl<A, V, F, C, H> FindAffected for AffectedBy<A, V, F, C, H>
+where
+    A: AffectedAccess,
+    V: AdvisoryResolution,
+    F: AffectedArtefacts,
+    C: CompleteCompositions,
+    H: HeldArtefacts,
+{
+    async fn answer(
         &self,
         caller: &Caller,
         id: &str,

@@ -21,6 +21,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/advisories/{id}/affected": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_affected"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/advisory-feeds": {
         parameters: {
             query?: never;
@@ -1303,6 +1319,14 @@ export interface components {
              */
             version: number;
         };
+        AffectedView: {
+            /** @description The records the id names, in each feed that keeps one; none for an id no feed knows. */
+            advisories: components["schemas"]["ResolvedAdvisoryView"][];
+            affected: components["schemas"]["GroupView"];
+            unaffected: components["schemas"]["GroupView"];
+            /** @description Held, not found affected, and of a composition not known complete. */
+            undetermined: components["schemas"]["GroupView"];
+        };
         /** @description A transition the server offers: the request that takes it. */
         Affordance: {
             /** @example /api/session */
@@ -1724,6 +1748,11 @@ export interface components {
             repository: string;
             scope: components["schemas"]["ScopeView"];
         };
+        /** @description How many held artefacts stand in one group, each counted once. */
+        GroupView: {
+            /** Format: int64 */
+            count: number;
+        };
         Health: {
             /**
              * @description `ok` when the process is serving. Readiness is a separate route.
@@ -1742,6 +1771,7 @@ export interface components {
         HomeAffordances: {
             advisoryFeeds?: components["schemas"]["Affordance"] | null;
             advisorySet?: components["schemas"]["AffordanceTemplate"] | null;
+            affected?: components["schemas"]["AffordanceTemplate"] | null;
             artefact?: components["schemas"]["AffordanceTemplate"] | null;
             artefacts?: components["schemas"]["Affordance"] | null;
             audit?: components["schemas"]["Affordance"] | null;
@@ -2278,6 +2308,13 @@ export interface components {
             /** Format: password */
             password: string;
         };
+        ResolvedAdvisoryView: {
+            /** @example GHSA */
+            feed: string;
+            /** @example GHSA-7fh5-64p2-3v2j */
+            id: string;
+            isWithdrawn: boolean;
+        };
         RuleCountView: {
             /** Format: int64 */
             artefacts: number;
@@ -2639,6 +2676,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiHome"];
+                };
+            };
+        };
+    };
+    read_affected: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A CVE, a GHSA or a feed's own advisory id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the advisory affects, in three groups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AffectedView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description What the advisory affects cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

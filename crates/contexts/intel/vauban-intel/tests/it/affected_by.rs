@@ -8,7 +8,7 @@ use vauban_intel::application::port::{
     AdvisoryReference, AdvisoryResolution, AffectedAccess, AffectedArtefacts, FeedsAccessError,
     ResolvedAdvisory,
 };
-use vauban_intel::application::{AffectedAnswer, AffectedBy, AffectedByError};
+use vauban_intel::application::{AffectedAnswer, AffectedBy, AffectedByError, FindAffected};
 use vauban_intel::contract::FindingsUnavailable;
 use vauban_registry::contract::{HeldArtefacts, HeldArtefactsUnavailable};
 
