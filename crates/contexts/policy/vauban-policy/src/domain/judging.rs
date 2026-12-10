@@ -152,9 +152,14 @@ fn is_listed(licences: &[String], required: &spdx::LicenseReq) -> bool {
 /// The findings no live waiver covers: a waiver suppresses a finding's effect, never the finding.
 fn unwaived(facts: &ArtefactFacts, now: OffsetDateTime) -> impl Iterator<Item = &Finding> + '_ {
     facts.findings.iter().filter(move |finding| {
-        !facts
-            .waivers
-            .iter()
-            .any(|waiver| waiver.covers(&facts.artefact, &facts.repository, finding, now))
+        !facts.waivers.iter().any(|waiver| {
+            waiver.covers(
+                &facts.artefact,
+                &facts.repository,
+                facts.authority,
+                finding,
+                now,
+            )
+        })
     })
 }
