@@ -3,6 +3,7 @@ use std::future::Future;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
+use vauban_policy_contract::VerdictState;
 use vauban_storage::contract::Digest;
 
 use super::{DraftImpact, DraftPreviewError, JudgingError};
@@ -20,6 +21,15 @@ pub trait VerdictCache: Send + Sync {
     /// Keeping a verdict already kept changes nothing.
     fn keep(&self, verdict: &Verdict)
     -> impl Future<Output = Result<(), VerdictCacheError>> + Send;
+}
+
+/// The states of the verdicts cached under many keys at once: none where none is cached.
+pub trait CachedVerdictStates: Send + Sync {
+    /// One per key, in the order asked.
+    fn states(
+        &self,
+        keys: &[VerdictKey],
+    ) -> impl Future<Output = Result<Vec<Option<VerdictState>>, VerdictCacheError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]

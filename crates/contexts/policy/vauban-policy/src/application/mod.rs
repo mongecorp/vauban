@@ -6,6 +6,7 @@ mod denial_reading;
 mod draft_preview;
 mod enforcement_preview;
 mod impact_tally;
+mod page_verdicts;
 mod policy_change;
 mod policy_text;
 pub mod port;
@@ -29,6 +30,7 @@ pub use denial_reading::{
 };
 pub use draft_preview::{DraftImpact, DraftPreview, DraftPreviewError, RepositoryCount};
 pub use enforcement_preview::EnforcementPreview;
+pub use page_verdicts::PageVerdicts;
 pub use policy_change::{
     PolicyChangeError, PolicyInForce, change_policy, policy_in_force, rules_inherited_by,
 };

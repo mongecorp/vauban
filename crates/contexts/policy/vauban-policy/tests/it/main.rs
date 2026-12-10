@@ -8,6 +8,7 @@ mod draft_preview;
 mod enforcement_preview;
 mod judging;
 mod nothing_verified;
+mod page_verdicts;
 mod policy_api;
 mod policy_previews_api;
 mod policy_text;
