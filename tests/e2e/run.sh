@@ -18,7 +18,7 @@ export VAUBAN_OCI_ENABLED=true
 export VAUBAN_TOKEN_SIGNING_KEYS="journeys=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 # The repositories journeys walk, applied as a deployment applies them, once serve has created the
 # principal they grant to: a journey that needs another adds it here.
-DECLARATION="journeys/waivers;read=operator;waive=operator,journeys/robin;read=operator;write=operator,journeys/jordan;enforce;read=operator;write=operator;waive=operator"
+DECLARATION="journeys/waivers;read=operator;waive=operator,journeys/robin;read=operator;write=operator,journeys/jordan;enforce;read=operator;write=operator;waive=operator,journeys/alex;read=operator;write=operator;set-policy=operator"
 # The advisories journeys ask about, as a feed's mirror bundle holds them: a journey that needs
 # another adds its OSV record to tests/e2e/advisories.
 FEED="journeys"
