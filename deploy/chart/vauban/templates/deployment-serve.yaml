@@ -9,6 +9,11 @@ spec:
   {{- if not .Values.serve.autoscaling.enabled }}
   replicas: {{ .Values.serve.replicas }}
   {{- end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       {{- include "vauban.selectorLabels" . | nindent 6 }}
