@@ -17,6 +17,14 @@ pub trait ExpiringWaivers: Send + Sync {
     ) -> impl Future<Output = Result<u64, PolicyStateUnavailable>> + Send;
 }
 
+/// How many pulls every replica served without a verdict since a moment, by whole hours.
+pub trait UnevaluatedPullActivity: Send + Sync {
+    fn unevaluated_since(
+        &self,
+        since: OffsetDateTime,
+    ) -> impl Future<Output = Result<u64, PolicyStateUnavailable>> + Send;
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("the policy state is unavailable: {0}")]
 pub struct PolicyStateUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
