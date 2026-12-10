@@ -18,18 +18,25 @@ export VAUBAN_OCI_ENABLED=true
 export VAUBAN_TOKEN_SIGNING_KEYS="journeys=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 # The repositories journeys walk, applied as a deployment applies them, once serve has created the
 # principal they grant to: a journey that needs another adds it here.
-DECLARATION="journeys/waivers;read=operator;waive=operator"
+DECLARATION="journeys/waivers;read=operator;waive=operator,journeys/robin;read=operator;write=operator"
+# The advisories journeys ask about, as a feed's mirror bundle holds them: a journey that needs
+# another adds its OSV record to tests/e2e/advisories.
+FEED="journeys"
 
 # Every journey reaches serve from 127.0.0.1, so one run's deliberate refusals throttle the next.
 psql "${DATABASE_URL}" -qc "DELETE FROM sign_in_throttle"
 
-pid=""
-trap '[[ -n ${pid} ]] && kill ${pid} 2>/dev/null || true' EXIT
+pids=()
+mirror=$(mktemp -d)
+trap 'kill "${pids[@]}" 2>/dev/null || true; rm -rf "${mirror}"' EXIT
 
 echo "→ serving on ${LISTEN}"
 cargo build --quiet --bin vauban
 ./target/debug/vauban serve --listen "${LISTEN}" &
-pid=$!
+pids+=($!)
+# Composes and matches what journeys push, as a deployment's work does.
+./target/debug/vauban work --listen 127.0.0.1:0 >/dev/null &
+pids+=($!)
 
 for _ in $(seq 50); do
   curl -sf -m 2 "http://${LISTEN}/health" >/dev/null && break
@@ -37,5 +44,9 @@ for _ in $(seq 50); do
 done
 
 VAUBAN_REPOSITORIES="${DECLARATION}" ./target/debug/vauban maintain --apply-declaration
+
+mkdir "${mirror}/${FEED}"
+(cd tests/e2e/advisories && zip -qj "${mirror}/${FEED}/all.zip" ./*.json)
+VAUBAN_ADVISORY_FEEDS="${FEED}" VAUBAN_ADVISORY_MIRROR="${mirror}" ./target/debug/vauban maintain
 
 (cd web && pnpm e2e "$@")
