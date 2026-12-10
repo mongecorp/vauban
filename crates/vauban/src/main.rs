@@ -84,7 +84,7 @@ use vauban_policy::infrastructure::{
 };
 use vauban_policy_contract::VERDICT_INPUTS_CHANGED;
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
-use vauban_registry::application::port::{Repositories, RepositoriesError};
+use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
     PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
     keep_flushing, retire_undeclared_repositories,
@@ -97,8 +97,8 @@ use vauban_registry::infrastructure::http::{
     self as oci, Oci, Promotions, RepositoriesApi, repositories_openapi, repositories_router,
 };
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresManifests, PostgresPlacements, PostgresPullLog,
-    PostgresRepositories,
+    PostgresArtefactHoldings, PostgresDeclarationTurns, PostgresManifests, PostgresPlacements,
+    PostgresPullLog, PostgresRepositories,
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
@@ -794,12 +794,16 @@ async fn oci_registry(
             audit.clone(),
         )
     };
+    let turn = PostgresDeclarationTurns::new(pool.clone())
+        .exclusive()
+        .await?;
     declare_repositories(&repositories, &trail(), &names).await?;
     retire_undeclared_repositories(&repositories, &trail(), &names).await?;
     let principals = PostgresPrincipals::new(pool.clone());
     for declared in &names {
         declare_grants(&repositories, &principals, &grants, declared).await?;
     }
+    drop(turn);
     let keys: SigningKeys =
         required(settings.token_signing_keys, "VAUBAN_TOKEN_SIGNING_KEYS")?.parse()?;
     let tokens = PostgresTokens::new(pool.clone());
