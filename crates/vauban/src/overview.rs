@@ -4,15 +4,19 @@ use std::time::Duration;
 
 use sqlx::PgPool;
 use time::OffsetDateTime;
-use vauban_api::{OverviewState, OverviewStateUnavailable, PlatformChanges, PlatformHealth};
+use vauban_api::{
+    CHANGES_WINDOW, OverviewState, OverviewStateUnavailable, PlatformChanges, PlatformHealth,
+};
 use vauban_composition::contract::CompositionActivity;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_identity::infrastructure::audit::PostgresAuditRecords;
 use vauban_identity_contract::{AuditCode, AuditTally};
 use vauban_intel::contract::CurrentAdvisorySet;
 use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
-use vauban_policy::contract::{ExpiringWaivers, NonComplianceActivity};
-use vauban_policy::infrastructure::postgres::{PostgresReevaluations, PostgresWaivers};
+use vauban_policy::contract::{ExpiringWaivers, NonComplianceActivity, UnevaluatedPullActivity};
+use vauban_policy::infrastructure::postgres::{
+    PostgresReevaluations, PostgresUnevaluatedPulls, PostgresWaivers,
+};
 use vauban_registry::contract::IngestActivity;
 use vauban_registry::infrastructure::postgres::PostgresArtefactHoldings;
 
@@ -57,6 +61,10 @@ impl OverviewState for InstallOverview {
         Ok(PlatformHealth {
             feed_age: refreshed_at.map(|refreshed| (now - refreshed).unsigned_abs()),
             outbox_age: self.outbox_age().await?,
+            unevaluated_pulls: PostgresUnevaluatedPulls::new(self.pool.clone())
+                .unevaluated_since(now - CHANGES_WINDOW)
+                .await
+                .map_err(unavailable)?,
         })
     }
 

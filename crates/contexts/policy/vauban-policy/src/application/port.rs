@@ -339,3 +339,23 @@ pub trait RepositoryNames: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("the repositories' names are unavailable: {0}")]
 pub struct RepositoryNamesError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// Where each replica writes how many pulls it served without a verdict, by the hour.
+pub trait UnevaluatedPullLog: Send + Sync {
+    /// Each hour's count as this replica holds it now: writing an hour again replaces it.
+    fn keep(
+        &self,
+        replica: Uuid,
+        hours: &[(OffsetDateTime, u64)],
+    ) -> impl Future<Output = Result<(), UnevaluatedPullLogError>> + Send;
+
+    /// Drops every hour that began before `moment`, whichever replica wrote it.
+    fn forget_before(
+        &self,
+        moment: OffsetDateTime,
+    ) -> impl Future<Output = Result<(), UnevaluatedPullLogError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the unevaluated pulls cannot be written: {0}")]
+pub struct UnevaluatedPullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);

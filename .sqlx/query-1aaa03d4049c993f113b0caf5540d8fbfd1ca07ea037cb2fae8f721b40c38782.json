@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO unevaluated_pull (replica, hour, pulls)\n             SELECT $1, hour, pulls FROM unnest($2::timestamptz[], $3::bigint[]) AS held (hour, pulls)\n             ON CONFLICT (replica, hour) DO UPDATE\n                SET pulls = greatest(unevaluated_pull.pulls, excluded.pulls)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TimestamptzArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1aaa03d4049c993f113b0caf5540d8fbfd1ca07ea037cb2fae8f721b40c38782"
+}

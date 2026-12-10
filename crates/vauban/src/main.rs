@@ -64,11 +64,11 @@ use vauban_intel::infrastructure::postgres::{
     PostgresFindingsRebuilds, PostgresMatchingTurns,
 };
 use vauban_outbox::Worker;
-use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
+use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError, UnevaluatedPullLog};
 use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
-    PageVerdicts, PullEnforcement, ReleasedArtefact, expiring_waivers, lapse_waivers,
-    reevaluate_released,
+    PageVerdicts, PullEnforcement, ReleasedArtefact, UnevaluatedPulls, expiring_waivers,
+    keep_flushing_unevaluated_pulls, lapse_waivers, reevaluate_released,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, AdvisorySetChangesApi, DenialsApi, PREVIEW_TIME_BOUND, PolicyApi,
@@ -77,7 +77,7 @@ use vauban_policy::infrastructure::http::{
 };
 use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresPolicies, PostgresReevaluations, PostgresRejudgingPages,
-    PostgresVerdictCache, PostgresWaivers,
+    PostgresUnevaluatedPulls, PostgresVerdictCache, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     AuthorisedDenialAccess, AuthorisedWaiverAccess, NothingVerified, VerdictInputsChangedHandler,
@@ -568,6 +568,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             reseal_totp(&durable, &totp).await?;
             apply_repository_retention(&durable, &audit).await?;
             lapse_expired_waivers(&durable, &audit).await?;
+            forget_old_unevaluated_pulls(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             sync_advisory_feeds(&durable, &advisories).await?;
             maintain(durable, Duration::from_secs(gc_grace_seconds)).await
@@ -603,6 +604,7 @@ async fn serve(
         return Err(required(None, "DATABASE_URL").unwrap_err().into());
     }
     let pulled = Arc::new(PulledManifests::default());
+    let unevaluated = Arc::new(UnevaluatedPulls::default());
     let mut pull_log = None;
     if registry.durable.database_url.is_some() {
         let proxies = identity.trusted_proxies.clone();
@@ -615,9 +617,19 @@ async fn serve(
         app = app.merge(session_routes);
         home.affordances = served;
         if registry.oci_enabled {
-            pull_log = Some(PostgresPullLog::new(pool));
+            pull_log = Some((
+                PostgresPullLog::new(pool.clone()),
+                PostgresUnevaluatedPulls::new(pool),
+            ));
             app = app.merge(
-                oci_registry(registry, proxies, public_url, pulled.clone(), lifetime).await?,
+                oci_registry(
+                    registry,
+                    proxies,
+                    public_url,
+                    (pulled.clone(), unevaluated.clone()),
+                    lifetime,
+                )
+                .await?,
             );
         }
     }
@@ -627,14 +639,26 @@ async fn serve(
     let stopping = termination();
     println!("vauban serve listening on {}", listener.local_addr()?);
 
-    let (stop_flushing, flushing_stopped) = tokio::sync::oneshot::channel::<()>();
-    let flusher = pull_log.map(|log| {
-        let pulled = pulled.clone();
+    let (stop_flushing, flushing_stopped) = tokio::sync::watch::channel(false);
+    let flusher = pull_log.map(|(log, unevaluated_log)| {
+        let (pulled, unevaluated) = (pulled.clone(), unevaluated.clone());
+        let stopped = move || {
+            let mut flushing_stopped = flushing_stopped.clone();
+            async move {
+                let _ = flushing_stopped.wait_for(|is_stopped| *is_stopped).await;
+            }
+        };
         tokio::spawn(async move {
-            let stopped = async {
-                let _ = flushing_stopped.await;
-            };
-            keep_flushing(&pulled, &log, PULL_FLUSH_PERIOD, stopped).await;
+            tokio::join!(
+                keep_flushing(&pulled, &log, PULL_FLUSH_PERIOD, stopped()),
+                keep_flushing_unevaluated_pulls(
+                    &unevaluated,
+                    &unevaluated_log,
+                    uuid::Uuid::now_v7(),
+                    PULL_FLUSH_PERIOD,
+                    stopped(),
+                ),
+            );
         })
     });
     axum::serve(
@@ -643,7 +667,7 @@ async fn serve(
     )
     .with_graceful_shutdown(stopping)
     .await?;
-    let _ = stop_flushing.send(());
+    let _ = stop_flushing.send(true);
     if let Some(flusher) = flusher {
         let _ = flusher.await;
     }
@@ -803,7 +827,7 @@ async fn oci_registry(
     settings: RegistrySettings,
     proxies: TrustedProxies,
     public_url: Option<String>,
-    pulled: Arc<PulledManifests>,
+    (pulled, unevaluated): (Arc<PulledManifests>, Arc<UnevaluatedPulls>),
     lifetime: SessionLifetime,
 ) -> Result<Router, Box<dyn std::error::Error>> {
     let pool = settings.durable.pool().await?;
@@ -852,15 +876,18 @@ async fn oci_registry(
         Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
         None => HttpUpstream::new(),
     };
-    let enforcement = Arc::new(PullEnforcement::new(
-        CurrentVerdictKeys::new(
-            PostgresCompositionRecords::new(pool.clone()),
-            PostgresAdvisorySets::new(pool.clone()),
-            PostgresPolicies::new(pool.clone()),
-            PostgresWaivers::new(pool.clone()),
-        ),
-        PostgresVerdictCache::new(pool.clone()),
-    ));
+    let enforcement = Arc::new(
+        PullEnforcement::new(
+            CurrentVerdictKeys::new(
+                PostgresCompositionRecords::new(pool.clone()),
+                PostgresAdvisorySets::new(pool.clone()),
+                PostgresPolicies::new(pool.clone()),
+                PostgresWaivers::new(pool.clone()),
+            ),
+            PostgresVerdictCache::new(pool.clone()),
+        )
+        .counting_hours_in(unevaluated),
+    );
     let promotions = oci::promotions_router(
         Promotions {
             repositories: PostgresRepositories::new(pool.clone()),
@@ -1530,6 +1557,19 @@ async fn apply_repository_retention(
     )
     .await?;
     println!("vauban maintain: expired {} manifests", expired.len());
+    Ok(())
+}
+
+/// How long the hourly counts of unevaluated pulls are kept: longer than the overview reads.
+const UNEVALUATED_PULLS_KEPT: time::Duration = time::Duration::days(7);
+
+/// Forgets the hourly counts of unevaluated pulls older than [`UNEVALUATED_PULLS_KEPT`].
+async fn forget_old_unevaluated_pulls(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    PostgresUnevaluatedPulls::new(durable.pool().await?)
+        .forget_before(OffsetDateTime::now_utc() - UNEVALUATED_PULLS_KEPT)
+        .await?;
     Ok(())
 }
 

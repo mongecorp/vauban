@@ -18,6 +18,8 @@ mod pull_enforcement;
 mod reevaluations_store;
 mod released_reevaluation;
 mod repository_policy;
+mod unevaluated_pull_log;
+mod unevaluated_pulls;
 mod verdict_cache;
 mod verdict_inputs_published;
 mod verdict_keys;

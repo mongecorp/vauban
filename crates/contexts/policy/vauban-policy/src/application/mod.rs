@@ -13,6 +13,7 @@ mod policy_text;
 pub mod port;
 mod pull_enforcement;
 mod released_reevaluation;
+mod unevaluated_pulls;
 mod verdict_keys;
 mod waiver_register;
 mod waivers;
@@ -39,6 +40,9 @@ pub use policy_change::{
 pub use policy_text::{ImportError, export_policy, import_policy};
 pub use pull_enforcement::PullEnforcement;
 pub use released_reevaluation::{Reevaluated, ReleasedArtefact, reevaluate_released};
+pub use unevaluated_pulls::{
+    UnevaluatedPulls, flush_unevaluated_pulls, keep_flushing_unevaluated_pulls,
+};
 pub use verdict_keys::CurrentVerdictKeys;
 pub use waiver_register::{
     RegisterError, VisibleWaiver, authority_named, readable_waivers, suppressed_findings,

@@ -7,6 +7,7 @@ import { OverviewService } from './overview.service';
 
 type OverviewView = components['schemas']['OverviewView'];
 type OverviewSignal = components['schemas']['OverviewSignal'];
+type OverviewCount = components['schemas']['OverviewCount'];
 
 /** A screen that resolves what a row says, and the words that lead to it. */
 export interface Resolution {
@@ -56,6 +57,14 @@ function sentence(
   return check ? `${breaching}: ${check}` : breaching;
 }
 
+function unevaluated(pulls: OverviewCount): string {
+  if (pulls.count === 0) {
+    return 'No pull served without a verdict since yesterday';
+  }
+  const said = `${pulls.count} ${pulls.count === 1 ? 'pull' : 'pulls'} served without a verdict since yesterday`;
+  return pulls.isBreaching ? `${said}, which enforcement did not judge` : said;
+}
+
 /** How the platform is working today: the health strip and what changed. */
 @Injectable()
 export class PlatformToday {
@@ -95,6 +104,10 @@ export class PlatformToday {
           'check that work is running and keeping up',
         ),
         isBreaching: health.outbox.isBreaching,
+      },
+      {
+        sentence: unevaluated(health.unevaluatedPulls),
+        isBreaching: health.unevaluatedPulls.isBreaching,
       },
     ];
     return [...signals.filter((s) => s.isBreaching), ...signals.filter((s) => !s.isBreaching)];

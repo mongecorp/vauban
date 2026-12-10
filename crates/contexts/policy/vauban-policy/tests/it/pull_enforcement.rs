@@ -207,6 +207,22 @@ async fn every_unevaluated_pull_is_counted() {
 }
 
 #[tokio::test]
+async fn every_unevaluated_pull_is_counted_in_the_hour_it_was_served() {
+    let cache = Cache::default();
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache);
+    enforcement.on_pull(REPOSITORY, &digest()).await;
+    enforcement.on_pull(REPOSITORY, &digest()).await;
+
+    let held: u64 = enforcement
+        .unevaluated_by_hour()
+        .held()
+        .iter()
+        .map(|(_, pulls)| pulls)
+        .sum();
+    assert_eq!(held, 2);
+}
+
+#[tokio::test]
 async fn a_refusal_names_the_finding_behind_it() {
     let cache = Cache::holding(Verdict::NonCompliant {
         key: key(),
