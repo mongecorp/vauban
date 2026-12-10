@@ -64,7 +64,7 @@ export const routes: Routes = [
         path: 'findings',
         title: $localize`Findings`,
         loadComponent: unbuilt,
-        data: { trail: $localize`Findings`, heading: 'Findings' },
+        data: { trail: $localize`Findings`, heading: $localize`Findings` },
       },
       {
         path: 'policies',
