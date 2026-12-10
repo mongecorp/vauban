@@ -235,6 +235,21 @@ pub trait Manifests: Send + Sync {
         repository: &RepositoryName,
     ) -> impl Future<Output = Result<Vec<HeldManifest>, ManifestsError>> + Send;
 
+    /// Whether `repository` holds `digest`: as a manifest, as a blob one of its manifests
+    /// references, or as a blob uploaded or mounted into it.
+    fn holds(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Records that a blob was uploaded or mounted into `repository`.
+    fn hold(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
     /// Bytes the repository holds: its manifests and every blob they reference, each counted once.
     fn usage(
         &self,

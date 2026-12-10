@@ -128,6 +128,52 @@ impl Manifests for PostgresManifests {
             .collect()
     }
 
+    async fn holds(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> Result<bool, ManifestsError> {
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                 SELECT 1 FROM repository_blob
+                 JOIN repository ON repository.id = repository_blob.repository_id
+                 WHERE repository.name = $1 AND repository_blob.blob_digest = $2
+               UNION ALL
+                 SELECT 1 FROM manifest_reference
+                 JOIN repository ON repository.id = manifest_reference.repository_id
+                 WHERE repository.name = $1 AND manifest_reference.blob_digest = $2
+               UNION ALL
+                 SELECT 1 FROM manifest
+                 JOIN repository ON repository.id = manifest.repository_id
+                 JOIN artefact ON artefact.id = manifest.artefact_id
+                 WHERE repository.name = $1 AND artefact.digest = $2
+               ) AS "holds!""#,
+            repository.to_string(),
+            digest.to_string(),
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+
+    async fn hold(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> Result<(), ManifestsError> {
+        sqlx::query!(
+            "INSERT INTO repository_blob (repository_id, blob_digest)
+             SELECT id, $2 FROM repository WHERE name = $1
+             ON CONFLICT DO NOTHING",
+            repository.to_string(),
+            digest.to_string(),
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
     async fn usage(&self, repository: &RepositoryName) -> Result<u64, ManifestsError> {
         let mut connection = self.pool.acquire().await.map_err(unavailable)?;
         usage_of(&mut connection, &repository.to_string()).await

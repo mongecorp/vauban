@@ -777,6 +777,15 @@ impl Registry {
         (digest, content)
     }
 
+    /// A blob pushed into this registry's repository in one request, as a client uploads it.
+    pub async fn uploaded_blob(&self, size: usize) -> (String, Vec<u8>) {
+        let (digest, content) = blob(size);
+        let uri = format!("/v2/{}/blobs/uploads/?digest={digest}", self.name);
+        let response = self.send(Method::POST, &uri, &[], content.clone()).await;
+        assert_eq!(response.status, StatusCode::CREATED);
+        (digest, content)
+    }
+
     pub async fn holds_blob(&self, digest: &str) -> bool {
         let parsed: Digest = digest.parse().expect("a valid digest");
         self.store.exists(&parsed).await.expect("the store answers")

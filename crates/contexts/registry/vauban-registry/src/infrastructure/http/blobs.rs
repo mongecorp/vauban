@@ -13,8 +13,9 @@ use vauban_storage::contract::{
 use vauban_policy_contract::Enforcement;
 
 use super::error::OciError;
-use super::{Oci, Who, content};
-use crate::application::port::{Manifests, Repositories, RepositoryAccess};
+use super::{Oci, Use, Who, content};
+use crate::application::port::{Manifests, ManifestsError, Repositories, RepositoryAccess};
+use crate::domain::{Repository, RepositoryKind};
 
 type Answer = Result<Response, OciError>;
 
@@ -53,6 +54,7 @@ pub(super) async fn start<
             None => false,
         };
         if is_readable_where_it_lies && oci.store.exists(&digest).await.map_err(unavailable)? {
+            hold(oci, &repository, &digest).await?;
             return Ok(created(name, &digest));
         }
     }
@@ -65,7 +67,7 @@ pub(super) async fn start<
         .append(upload, 0, content(body))
         .await
         .map_err(upload_error)?;
-    finish(oci, name, upload, &digest).await
+    finish(oci, &repository, upload, &digest).await
 }
 
 pub(super) async fn append<
@@ -99,7 +101,7 @@ pub(super) async fn append<
 
 pub(super) async fn close<
     R: Repositories,
-    M,
+    M: Manifests,
     S: BlobStore + BlobUploads,
     T,
     G: RepositoryAccess,
@@ -112,7 +114,7 @@ pub(super) async fn close<
     query: &HashMap<String, String>,
     body: Body,
 ) -> Answer {
-    oci.writable(name, who).await?;
+    let repository = oci.writable(name, who).await?;
     let upload = parse_upload(upload)?;
     let digest = parse_digest(query.get("digest").ok_or(OciError::DigestInvalid)?)?;
     let received = oci.store.received(upload).await.map_err(upload_error)?;
@@ -120,7 +122,7 @@ pub(super) async fn close<
         .append(upload, received, content(body))
         .await
         .map_err(upload_error)?;
-    finish(oci, name, upload, &digest).await
+    finish(oci, &repository, upload, &digest).await
 }
 
 pub(super) async fn progress<
@@ -165,7 +167,7 @@ pub(super) async fn cancel<
 
 pub(super) async fn exists<
     R: Repositories,
-    M,
+    M: Manifests,
     S: BlobStore + BlobUploads,
     T,
     G: RepositoryAccess,
@@ -176,8 +178,9 @@ pub(super) async fn exists<
     name: &str,
     digest: &str,
 ) -> Answer {
-    oci.readable(name, who).await?;
+    let repository = oci.readable(name, who).await?;
     let digest = parse_digest(digest)?;
+    held(oci, who, &repository, &digest).await?;
     let blob = oci.store.get(&digest).await.map_err(unavailable)?;
     let blob = blob.ok_or(OciError::BlobUnknown)?;
     Ok((
@@ -195,7 +198,7 @@ pub(super) async fn exists<
 
 pub(super) async fn fetch<
     R: Repositories,
-    M,
+    M: Manifests,
     S: BlobStore + BlobUploads,
     T,
     G: RepositoryAccess,
@@ -206,8 +209,9 @@ pub(super) async fn fetch<
     name: &str,
     digest: &str,
 ) -> Answer {
-    oci.readable(name, who).await?;
+    let repository = oci.readable(name, who).await?;
     let digest = parse_digest(digest)?;
+    held(oci, who, &repository, &digest).await?;
     let blob = oci.store.get(&digest).await.map_err(unavailable)?;
     let blob = blob.ok_or(OciError::BlobUnknown)?;
     Ok((
@@ -224,9 +228,9 @@ pub(super) async fn fetch<
         .into_response())
 }
 
-async fn finish<R: Repositories, M, S: BlobStore + BlobUploads, T, G, E>(
+async fn finish<R: Repositories, M: Manifests, S: BlobStore + BlobUploads, T, G, E>(
     oci: &Oci<R, M, S, T, G, E>,
-    name: &str,
+    repository: &Repository,
     upload: UploadId,
     digest: &Digest,
 ) -> Answer {
@@ -234,7 +238,67 @@ async fn finish<R: Repositories, M, S: BlobStore + BlobUploads, T, G, E>(
         .finish(upload, digest)
         .await
         .map_err(upload_error)?;
-    Ok(created(name, digest))
+    hold(oci, repository, digest).await?;
+    Ok(created(&repository.name().to_string(), digest))
+}
+
+/// Finds `digest` held by `repository`, or by a member of it the caller may read; a blob held
+/// only elsewhere is unknown here.
+async fn held<R, M, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
+    who: &Who,
+    repository: &Repository,
+    digest: &Digest,
+) -> Result<(), OciError>
+where
+    R: Repositories,
+    M: Manifests,
+    G: RepositoryAccess,
+    E: Enforcement,
+{
+    if repository.kind() != RepositoryKind::Virtual {
+        return holds(oci, repository, digest).await;
+    }
+    for member in oci.resolution_order(repository).await?.repositories() {
+        if oci.may(member, Use::Read, who).await.is_ok() && holds(oci, member, digest).await.is_ok()
+        {
+            return Ok(());
+        }
+    }
+    Err(OciError::BlobUnknown)
+}
+
+async fn holds<R, M: Manifests, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
+    repository: &Repository,
+    digest: &Digest,
+) -> Result<(), OciError> {
+    let is_held = oci
+        .manifests
+        .holds(repository.name(), digest)
+        .await
+        .map_err(manifests_unavailable)?;
+    if is_held {
+        Ok(())
+    } else {
+        Err(OciError::BlobUnknown)
+    }
+}
+
+async fn hold<R, M: Manifests, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
+    repository: &Repository,
+    digest: &Digest,
+) -> Result<(), OciError> {
+    oci.manifests
+        .hold(repository.name(), digest)
+        .await
+        .map_err(manifests_unavailable)
+}
+
+fn manifests_unavailable(error: ManifestsError) -> OciError {
+    tracing::error!(%error, "the manifests failed a request");
+    OciError::Unavailable
 }
 
 fn created(name: &str, digest: &Digest) -> Response {

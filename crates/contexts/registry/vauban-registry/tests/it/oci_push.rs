@@ -184,7 +184,7 @@ async fn starts_an_upload_when_the_blob_to_mount_is_unknown() {
 #[tokio::test]
 async fn tells_whether_it_holds_a_blob() {
     let registry = Registry::start().await;
-    let (digest, _) = registry.stored_blob(1024).await;
+    let (digest, _) = registry.uploaded_blob(1024).await;
     let (unknown, _) = blob(1024);
     let held = registry
         .send(
@@ -358,7 +358,7 @@ async fn records_nothing_for_a_refused_manifest() {
 #[tokio::test]
 async fn serves_back_a_blob_it_holds() {
     let registry = Registry::start().await;
-    let (digest, content) = registry.stored_blob(1024).await;
+    let (digest, content) = registry.uploaded_blob(1024).await;
     let response = registry
         .send(
             Method::GET,

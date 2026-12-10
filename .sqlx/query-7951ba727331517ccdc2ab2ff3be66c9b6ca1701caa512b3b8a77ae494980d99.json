@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                 SELECT 1 FROM repository_blob\n                 JOIN repository ON repository.id = repository_blob.repository_id\n                 WHERE repository.name = $1 AND repository_blob.blob_digest = $2\n               UNION ALL\n                 SELECT 1 FROM manifest_reference\n                 JOIN repository ON repository.id = manifest_reference.repository_id\n                 WHERE repository.name = $1 AND manifest_reference.blob_digest = $2\n               UNION ALL\n                 SELECT 1 FROM manifest\n                 JOIN repository ON repository.id = manifest.repository_id\n                 JOIN artefact ON artefact.id = manifest.artefact_id\n                 WHERE repository.name = $1 AND artefact.digest = $2\n               ) AS \"holds!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "holds!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7951ba727331517ccdc2ab2ff3be66c9b6ca1701caa512b3b8a77ae494980d99"
+}
