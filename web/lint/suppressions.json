@@ -27,11 +27,6 @@
       "count": 5
     }
   },
-  "src/app/app.routes.ts": {
-    "vauban/text-outside-localize": {
-      "count": 10
-    }
-  },
   "src/app/artefacts/artefact-page.ts": {
     "vauban/text-outside-localize": {
       "count": 1
@@ -352,49 +347,6 @@
   "src/app/settings/settings.ts": {
     "@angular-eslint/template/i18n": {
       "count": 3
-    }
-  },
-  "src/app/shell/components/install-footer/install-footer.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 1
-    }
-  },
-  "src/app/shell/components/rail/rail.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 2
-    }
-  },
-  "src/app/shell/components/re-enrolment-banner/re-enrolment-banner.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 4
-    },
-    "vauban/text-outside-localize": {
-      "count": 1
-    }
-  },
-  "src/app/shell/components/topbar/topbar.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 9
-    }
-  },
-  "src/app/shell/components/trail/trail.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 1
-    }
-  },
-  "src/app/shell/components/unbuilt-screen/unbuilt-screen.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 1
-    }
-  },
-  "src/app/shell/frame.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 2
-    }
-  },
-  "src/app/shell/navigation.ts": {
-    "vauban/text-outside-localize": {
-      "count": 2
     }
   },
   "src/app/waivers/components/grant-form.ts": {

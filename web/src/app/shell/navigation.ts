@@ -10,35 +10,45 @@ export interface RailEntry {
 
 /** Pinned above the questions until every step is done. */
 export const GET_STARTED: RailEntry = {
-  label: 'Get started',
+  label: $localize`Get started`,
   path: '/supply/start',
   icon: 'lucideListChecks',
   isExact: false,
 };
 
 export const QUESTIONS: readonly RailEntry[] = [
-  { label: 'Overview', path: '/supply', icon: 'lucideLayoutDashboard', isExact: true },
-  { label: 'Artefacts', path: '/supply/artefacts', icon: 'lucidePackage', isExact: false },
-  { label: 'Find affected', path: '/supply/affected', icon: 'lucideCrosshair', isExact: false },
+  { label: $localize`Overview`, path: '/supply', icon: 'lucideLayoutDashboard', isExact: true },
+  { label: $localize`Artefacts`, path: '/supply/artefacts', icon: 'lucidePackage', isExact: false },
+  {
+    label: $localize`Find affected`,
+    path: '/supply/affected',
+    icon: 'lucideCrosshair',
+    isExact: false,
+  },
 ];
 
 export const WORKING_SURFACES: readonly RailEntry[] = [
   {
-    label: 'Findings',
+    label: $localize`Findings`,
     path: '/supply/findings',
     icon: 'lucideTriangleAlert',
     isExact: false,
-    count: { of: 'findings', meaning: 'advisories found' },
+    count: { of: 'findings', meaning: $localize`advisories found` },
   },
-  { label: 'Policies', path: '/supply/policies', icon: 'lucideScale', isExact: false },
+  { label: $localize`Policies`, path: '/supply/policies', icon: 'lucideScale', isExact: false },
   {
-    label: 'Waivers',
+    label: $localize`Waivers`,
     path: '/supply/waivers',
     icon: 'lucideFileCheck',
     isExact: false,
-    count: { of: 'expiringWaivers', meaning: 'expiring soon' },
+    count: { of: 'expiringWaivers', meaning: $localize`expiring soon` },
   },
-  { label: 'Repositories', path: '/supply/repositories', icon: 'lucideDatabase', isExact: false },
-  { label: 'Audit', path: '/supply/audit', icon: 'lucideScrollText', isExact: false },
-  { label: 'Settings', path: '/supply/settings', icon: 'lucideSettings', isExact: false },
+  {
+    label: $localize`Repositories`,
+    path: '/supply/repositories',
+    icon: 'lucideDatabase',
+    isExact: false,
+  },
+  { label: $localize`Audit`, path: '/supply/audit', icon: 'lucideScrollText', isExact: false },
+  { label: $localize`Settings`, path: '/supply/settings', icon: 'lucideSettings', isExact: false },
 ];
