@@ -45,8 +45,9 @@ where
             .ok_or(OciError::ManifestUnknown)?;
         let document: serde_json::Value =
             serde_json::from_slice(&fetched.bytes).map_err(|_| OciError::ManifestInvalid)?;
+        oci.keep(repository).await?;
         for blob in listed(&document, &["layers"], true) {
-            keep_blob(oci, upstream, &path, &blob).await?;
+            keep_blob(oci, repository, upstream, &path, &blob).await?;
         }
         for child in listed(&document, &["manifests"], false) {
             pull_through(oci, repository, upstream, &child.to_string()).await?;
@@ -57,7 +58,6 @@ where
             tracing::error!(%named, "the upstream served other bytes under a digest");
             return Err(OciError::Unavailable);
         }
-        oci.keep(repository).await?;
         let stored = manifests::store(
             oci,
             repository.name(),
@@ -88,6 +88,33 @@ async fn record<R: Repositories, M, S, T, G, E>(
 
 async fn keep_blob<R, M, S, T, G, E>(
     oci: &Oci<R, M, S, T, G, E>,
+    repository: &Repository,
+    upstream: &Upstream,
+    path: &str,
+    digest: &Digest,
+) -> Result<(), OciError>
+where
+    M: Manifests,
+    S: BlobStore + BlobUploads,
+{
+    let is_stored = oci.store.exists(digest).await.map_err(|error| {
+        tracing::error!(%error, "the blob store failed a request");
+        OciError::Unavailable
+    })?;
+    if !is_stored {
+        fetch_blob(oci, upstream, path, digest).await?;
+    }
+    oci.manifests
+        .hold(repository.name(), digest)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "the manifests failed a request");
+            OciError::Unavailable
+        })
+}
+
+async fn fetch_blob<R, M, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
     upstream: &Upstream,
     path: &str,
     digest: &Digest,
@@ -95,13 +122,6 @@ async fn keep_blob<R, M, S, T, G, E>(
 where
     S: BlobStore + BlobUploads,
 {
-    let is_held = oci.store.exists(digest).await.map_err(|error| {
-        tracing::error!(%error, "the blob store failed a request");
-        OciError::Unavailable
-    })?;
-    if is_held {
-        return Ok(());
-    }
     let blob = oci
         .upstream
         .blob(upstream, path, digest)

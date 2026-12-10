@@ -162,8 +162,8 @@ impl World {
     }
 
     async fn put_blob(&self, digest: &str, content: &[u8]) -> bool {
-        let digest: Digest = digest.parse().expect("a digest");
-        self.store.put(&digest, content).await.is_ok()
+        let uri = format!("/v2/{}/blobs/uploads/?digest={digest}", self.name);
+        self.send(Method::POST, &uri, content.to_vec()).await == StatusCode::CREATED
     }
 
     async fn send(&self, method: Method, uri: &str, body: Vec<u8>) -> StatusCode {

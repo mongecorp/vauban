@@ -49,11 +49,14 @@ pub(super) async fn start<
     }
     if let Some(mounted) = query.get("mount") {
         let digest = parse_digest(mounted)?;
-        let is_readable_where_it_lies = match query.get("from") {
-            Some(from) => oci.readable(from, who).await.is_ok(),
+        let is_held_where_it_lies = match query.get("from") {
+            Some(from) => match oci.readable(from, who).await {
+                Ok(source) => held(oci, who, &source, &digest).await.is_ok(),
+                Err(_) => false,
+            },
             None => false,
         };
-        if is_readable_where_it_lies && oci.store.exists(&digest).await.map_err(unavailable)? {
+        if is_held_where_it_lies && oci.store.exists(&digest).await.map_err(unavailable)? {
             hold(oci, &repository, &digest).await?;
             return Ok(created(name, &digest));
         }

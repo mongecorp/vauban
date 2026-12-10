@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT k.n AS \"n!\", v.state\n                 FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],\n                             $6::bigint[])\n                      WITH ORDINALITY AS k(repository, digest, facts, policy, advisories, waivers, n)\n                 JOIN verdict v\n                   ON v.repository = k.repository AND v.artefact_digest = k.digest\n                  AND v.artefact_facts_version = k.facts AND v.policy_version = k.policy\n                  AND v.advisory_set_version = k.advisories AND v.waiver_set_version = k.waivers",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "state"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      false
+    ]
+  },
+  "hash": "4a1e5e44ebf98752defec6ee19113e437316f91b7231eeaab00ba6b6c81b917c"
+}

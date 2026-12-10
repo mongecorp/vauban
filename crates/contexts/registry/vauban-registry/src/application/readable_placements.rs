@@ -1,13 +1,56 @@
-//! Where an artefact is held, filtered to what the caller may read, and a tag resolved likewise.
+//! Where an artefact is held, filtered to what the caller may read; a tag resolved likewise; and
+//! what the registry holds, listed likewise.
 
 use std::collections::HashSet;
 
 use vauban_identity_contract::Caller;
+use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
 use vauban_storage::contract::Digest;
 
-use super::port::{Placements, Repositories, RepositoriesError, RepositoryReading};
+use super::port::{
+    ArtefactQuery, ListCursor, ListedPlacement, Placements, Repositories, RepositoriesError,
+    RepositoryReading,
+};
 use crate::contract::{ArtefactPlacements, Placement, PlacementsError};
 use crate::domain::{RepositoryKind, RepositoryName, ResolutionOrder};
+
+/// How many placements a page of the artefacts list holds.
+pub const ARTEFACTS_PAGE: u32 = 50;
+
+/// How many pages of placements a list narrowed by verdict reads before it answers.
+pub const VERDICT_SCAN_PAGES: u32 = 4;
+
+/// A placement, and where its verdict stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JudgedPlacement {
+    pub listed: ListedPlacement,
+    pub verdict: VerdictState,
+}
+
+/// A page of the artefacts list, and where the next one starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtefactsPage {
+    pub placements: Vec<JudgedPlacement>,
+    /// Present while more placements may follow, even after a page short of full.
+    pub next: Option<ListCursor>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ListError {
+    #[error(transparent)]
+    Placements(#[from] PlacementsError),
+    #[error(transparent)]
+    Verdicts(#[from] VerdictStatesUnavailable),
+}
+
+fn held(read: &[ListedPlacement]) -> Vec<HeldArtefact> {
+    read.iter()
+        .map(|listed| HeldArtefact {
+            repository: listed.placement.repository.clone(),
+            digest: listed.digest.to_string(),
+        })
+        .collect()
+}
 
 pub struct ReadablePlacements<P, R, A> {
     placements: P,
@@ -59,6 +102,77 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         Ok(tagged
             .filter(|(authority, _)| readable.contains(authority))
             .map(|(_, digest)| digest))
+    }
+
+    /// A page of what the repositories the caller may read hold, newest push first, each with
+    /// its verdict state; with `wanted`, only those in that state, read across at most
+    /// [`VERDICT_SCAN_PAGES`] pages, so a page may hold fewer rows and still name a next.
+    pub async fn list(
+        &self,
+        caller: &Caller,
+        query: &ArtefactQuery,
+        wanted: Option<VerdictState>,
+        after: Option<&ListCursor>,
+        verdicts: &impl VerdictStates,
+    ) -> Result<ArtefactsPage, ListError> {
+        let readable: Vec<uuid::Uuid> = self
+            .readable_authorities(caller)
+            .await?
+            .into_iter()
+            .collect();
+        let pages = if wanted.is_some() {
+            VERDICT_SCAN_PAGES
+        } else {
+            1
+        };
+        let mut kept = Vec::new();
+        let mut after = after.cloned();
+        for _ in 0..pages {
+            let (read, has_more) = self.read_page(&readable, query, after.as_ref()).await?;
+            let states = verdicts.of(&held(&read)).await?;
+            let last = read.last().map(ListCursor::after);
+            for (listed, verdict) in read.into_iter().zip(states) {
+                if wanted.is_some_and(|wanted| wanted != verdict) {
+                    continue;
+                }
+                let cursor = ListCursor::after(&listed);
+                kept.push(JudgedPlacement { listed, verdict });
+                if kept.len() == ARTEFACTS_PAGE as usize {
+                    let is_last_of_all = !has_more && last.as_ref() == Some(&cursor);
+                    return Ok(ArtefactsPage {
+                        placements: kept,
+                        next: (!is_last_of_all).then_some(cursor),
+                    });
+                }
+            }
+            if !has_more {
+                return Ok(ArtefactsPage {
+                    placements: kept,
+                    next: None,
+                });
+            }
+            after = last;
+        }
+        Ok(ArtefactsPage {
+            placements: kept,
+            next: after,
+        })
+    }
+
+    /// One page of placements under `readable`, and whether more follow.
+    async fn read_page(
+        &self,
+        readable: &[uuid::Uuid],
+        query: &ArtefactQuery,
+        after: Option<&ListCursor>,
+    ) -> Result<(Vec<ListedPlacement>, bool), PlacementsError> {
+        let mut read = self
+            .placements
+            .listed(readable, query, after, ARTEFACTS_PAGE + 1)
+            .await?;
+        let has_more = read.len() > ARTEFACTS_PAGE as usize;
+        read.truncate(ARTEFACTS_PAGE as usize);
+        Ok((read, has_more))
     }
 
     /// Under a virtual repository, what its members tag so, in the order a pull resolves

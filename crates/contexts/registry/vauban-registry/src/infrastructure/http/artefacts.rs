@@ -1,5 +1,6 @@
-//! `/api/artefacts`: one artefact by its digest, where the caller may read it, and a tag resolved
-//! to the digest it points at.
+//! `/api/artefacts`: what the caller may read, a page at a time; `/api/artefacts/{digest}`, one
+//! artefact, where the caller may read it; and `/api/artefacts/resolve`, a tag resolved to the
+//! digest it points at.
 
 use std::sync::Arc;
 
@@ -12,20 +13,29 @@ use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
-use vauban_policy_contract::{verdicts_of, waivers_of};
+use vauban_policy_contract::{VerdictState, VerdictStates, verdicts_of, waivers_of};
 use vauban_storage::contract::Digest;
 
 use super::repositories::{Affordance, Problem, caller, problem, unavailable};
-use crate::application::ReadablePlacements;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use time::OffsetDateTime;
+use vauban_ecosystem::contract::Ecosystem;
+
+use crate::application::port::{ArtefactQuery, ListCursor};
 use crate::application::port::{Placements, Repositories, RepositoryReading};
+use crate::application::{ArtefactsPage, JudgedPlacement, ReadablePlacements};
 use crate::contract::{ArtefactPlacements, Placement};
 
 pub const ARTEFACTS: &str = "/api/artefacts";
+pub const RESOLVE: &str = "/api/artefacts/resolve";
 pub const ARTEFACT: &str = "/api/artefacts/{digest}";
 
 /// What the artefact routes answer from.
-pub struct ArtefactsApi<P, R, A, S> {
+pub struct ArtefactsApi<P, R, A, V, S> {
     placements: ReadablePlacements<P, R, A>,
+    /// Where each listed artefact's verdict stands.
+    verdicts: V,
     /// Where the composition root says an artefact's composition is answered.
     composition_of: fn(&str) -> String,
     /// Where the composition root says an artefact's findings are answered.
@@ -33,15 +43,17 @@ pub struct ArtefactsApi<P, R, A, S> {
     sessions: S,
 }
 
-impl<P, R, A, S> ArtefactsApi<P, R, A, S> {
+impl<P, R, A, V, S> ArtefactsApi<P, R, A, V, S> {
     pub fn new(
         placements: ReadablePlacements<P, R, A>,
+        verdicts: V,
         composition_of: fn(&str) -> String,
         findings_of: fn(&str) -> String,
         sessions: S,
     ) -> Self {
         Self {
             placements,
+            verdicts,
             composition_of,
             findings_of,
             sessions,
@@ -49,7 +61,7 @@ impl<P, R, A, S> ArtefactsApi<P, R, A, S> {
     }
 }
 
-type Shared<P, R, A, S> = State<Arc<ArtefactsApi<P, R, A, S>>>;
+type Shared<P, R, A, V, S> = State<Arc<ArtefactsApi<P, R, A, V, S>>>;
 
 /// Where the artefact is held.
 #[derive(Debug, Serialize, ToSchema)]
@@ -165,6 +177,259 @@ impl ArtefactView {
     }
 }
 
+/// What narrows the list, each left out to admit everything, and the page to read.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListQuery {
+    /// Part of a repository's name, a tag or a digest, in any case.
+    q: Option<String>,
+    /// A repository's whole name.
+    repository: Option<String>,
+    /// `oci`.
+    ecosystem: Option<String>,
+    /// `compliant`, `non-compliant`, `unevaluable`, or `pending` for one not judged under the
+    /// inputs as they are now. A list narrowed so reads a bounded number of placements per
+    /// request: a page may hold fewer rows than a full one, or none, and still name a `next`.
+    verdict: Option<String>,
+    /// The page to read, as a previous answer's `next` names it.
+    after: Option<String>,
+}
+
+/// An artefact held in one repository the caller may read.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ListedArtefactView {
+    #[schema(example = "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e")]
+    digest: String,
+    #[schema(example = "released/app")]
+    repository: String,
+    #[schema(example = "oci")]
+    ecosystem: &'static str,
+    #[schema(example = "application/vnd.oci.image.manifest.v1+json")]
+    media_type: String,
+    tags: Vec<String>,
+    /// Held by a repository declared immutable.
+    is_released: bool,
+    #[schema(example = "2026-12-01T09:00:00Z")]
+    pushed_at: String,
+    /// `compliant`, `non-compliant`, `unevaluable`, or `pending`: not judged under the inputs
+    /// as they are now, which is never compliant.
+    #[schema(example = "pending")]
+    verdict: &'static str,
+    links: ListedArtefactLinks,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ListedArtefactLinks {
+    #[serde(rename = "self")]
+    own: Affordance,
+}
+
+/// A page of the artefacts the caller may read, newest push first, and how to read the next:
+/// a page narrowed by verdict may hold fewer rows than a full one while `next` names more.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ArtefactsView {
+    artefacts: Vec<ListedArtefactView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next: Option<Affordance>,
+}
+
+impl ListedArtefactView {
+    fn of(judged: JudgedPlacement) -> Self {
+        let listed = judged.listed;
+        let digest = listed.digest.to_string();
+        Self {
+            links: ListedArtefactLinks {
+                own: Affordance {
+                    method: "GET",
+                    href: format!("{ARTEFACTS}/{digest}"),
+                },
+            },
+            digest,
+            repository: listed.placement.repository,
+            ecosystem: ecosystem_text(listed.ecosystem),
+            media_type: listed.placement.media_type,
+            tags: listed.placement.tags,
+            is_released: listed.placement.is_released,
+            verdict: verdict_text(judged.verdict),
+            pushed_at: listed
+                .placement
+                .pushed_at
+                .format(&Rfc3339)
+                .expect("a recorded time is RFC 3339"),
+        }
+    }
+}
+
+fn ecosystem_text(ecosystem: Ecosystem) -> &'static str {
+    match ecosystem {
+        Ecosystem::Oci => "oci",
+    }
+}
+
+fn ecosystem_from(text: &str) -> Option<Ecosystem> {
+    (text == "oci").then_some(Ecosystem::Oci)
+}
+
+fn artefacts_view(query: &ListQuery, page: ArtefactsPage) -> ArtefactsView {
+    ArtefactsView {
+        artefacts: page
+            .placements
+            .into_iter()
+            .map(ListedArtefactView::of)
+            .collect(),
+        next: page.next.map(|after| Affordance {
+            method: "GET",
+            href: next_page(query, &after),
+        }),
+    }
+}
+
+/// The list's address with the same filters, reading after `after`.
+fn next_page(query: &ListQuery, after: &ListCursor) -> String {
+    let filters = [
+        ("q", query.q.as_deref()),
+        ("repository", query.repository.as_deref()),
+        ("ecosystem", query.ecosystem.as_deref()),
+        ("verdict", query.verdict.as_deref()),
+    ];
+    let mut parameters: Vec<String> = filters
+        .into_iter()
+        .filter_map(|(name, value)| value.map(|value| format!("{name}={}", encoded(value))))
+        .collect();
+    parameters.push(format!("after={}", cursor_of(after)));
+    format!("{ARTEFACTS}?{}", parameters.join("&"))
+}
+
+fn cursor_of(after: &ListCursor) -> String {
+    let fields = [
+        after.pushed_at.unix_timestamp_nanos().to_string(),
+        after.repository.clone(),
+        after.digest.clone(),
+    ];
+    URL_SAFE_NO_PAD.encode(serde_json::to_vec(&fields).expect("strings serialise"))
+}
+
+/// The cursor a `next` named; none for anything this did not offer.
+fn cursor_from(text: &str) -> Option<ListCursor> {
+    let bytes = URL_SAFE_NO_PAD.decode(text).ok()?;
+    let [nanos, repository, digest]: [String; 3] = serde_json::from_slice(&bytes).ok()?;
+    let pushed_at = OffsetDateTime::from_unix_timestamp_nanos(nanos.parse().ok()?).ok()?;
+    Some(ListCursor {
+        pushed_at,
+        repository,
+        digest,
+    })
+}
+
+/// Percent-encodes all but the characters a query value may carry bare.
+fn encoded(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' | b'_' | b'~' | b'/' | b':' => {
+                (byte as char).to_string()
+            }
+            other => format!("%{other:02X}"),
+        })
+        .collect()
+}
+
+/// The query and page a list request names; none when a criterion names nothing known.
+fn list_query(
+    query: &ListQuery,
+) -> Option<(ArtefactQuery, Option<VerdictState>, Option<ListCursor>)> {
+    let ecosystem = match query.ecosystem.as_deref() {
+        None => None,
+        Some(text) => Some(ecosystem_from(text)?),
+    };
+    let verdict = match query.verdict.as_deref() {
+        None => None,
+        Some(text) => Some(verdict_from(text)?),
+    };
+    let after = match query.after.as_deref() {
+        None => None,
+        Some(text) => Some(cursor_from(text)?),
+    };
+    Some((
+        ArtefactQuery {
+            text: query.q.clone().filter(|text| !text.is_empty()),
+            repository: query.repository.clone(),
+            ecosystem,
+        },
+        verdict,
+        after,
+    ))
+}
+
+fn verdict_text(verdict: VerdictState) -> &'static str {
+    match verdict {
+        VerdictState::Compliant => "compliant",
+        VerdictState::NonCompliant => "non-compliant",
+        VerdictState::Unevaluable => "unevaluable",
+        VerdictState::Pending => "pending",
+    }
+}
+
+fn verdict_from(text: &str) -> Option<VerdictState> {
+    match text {
+        "compliant" => Some(VerdictState::Compliant),
+        "non-compliant" => Some(VerdictState::NonCompliant),
+        "unevaluable" => Some(VerdictState::Unevaluable),
+        "pending" => Some(VerdictState::Pending),
+        _ => None,
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = ARTEFACTS,
+    operation_id = "list_artefacts",
+    tag = "artefacts",
+    params(ListQuery),
+    responses(
+        (status = 200, description = "A page of the artefacts the caller may read, newest push first; narrowed by verdict, a page may hold fewer rows than a full one, or none, and still name a next", body = ArtefactsView),
+        (status = 400, description = "An ecosystem or verdict not known, or a page this did not offer", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "Artefacts cannot be read for now", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn list<P, R, A, V, S>(
+    State(api): Shared<P, R, A, V, S>,
+    Query(query): Query<ListQuery>,
+    headers: HeaderMap,
+) -> Response
+where
+    P: Placements,
+    R: Repositories,
+    A: RepositoryReading,
+    V: VerdictStates,
+    S: Sessions,
+{
+    let caller = match caller(&api.sessions, &headers).await {
+        Ok(caller) => caller,
+        Err(refusal) => return refusal.into_response(),
+    };
+    let Some((filter, wanted, after)) = list_query(&query) else {
+        return problem(
+            StatusCode::BAD_REQUEST,
+            "urn:vauban:problem:artefacts-query-invalid",
+            "Name a known ecosystem and verdict, and follow a next page as an answer named it.",
+        );
+    };
+    let page = api
+        .placements
+        .list(&caller, &filter, wanted, after.as_ref(), &api.verdicts)
+        .await;
+    match page {
+        Ok(page) => Json(artefacts_view(&query, page)).into_response(),
+        Err(error) => {
+            tracing::error!(%error, "the artefacts could not be listed");
+            unavailable()
+        }
+    }
+}
+
 /// A tag to resolve to the digest it points at.
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -196,8 +461,8 @@ fn unknown() -> Response {
         (status = 503, description = "Artefacts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, R, A, S>(
-    State(api): Shared<P, R, A, S>,
+pub async fn read<P, R, A, V, S>(
+    State(api): Shared<P, R, A, V, S>,
     Path(digest): Path<String>,
     headers: HeaderMap,
 ) -> Response
@@ -232,7 +497,7 @@ where
 
 #[utoipa::path(
     get,
-    path = ARTEFACTS,
+    path = RESOLVE,
     operation_id = "resolve_tag",
     tag = "artefacts",
     params(TagQuery),
@@ -243,8 +508,8 @@ where
         (status = 503, description = "Artefacts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn resolve<P, R, A, S>(
-    State(api): Shared<P, R, A, S>,
+pub async fn resolve<P, R, A, V, S>(
+    State(api): Shared<P, R, A, V, S>,
     Query(query): Query<TagQuery>,
     headers: HeaderMap,
 ) -> Response
@@ -276,22 +541,24 @@ where
     }
 }
 
-pub fn artefacts_router<P, R, A, S>(api: ArtefactsApi<P, R, A, S>) -> Router
+pub fn artefacts_router<P, R, A, V, S>(api: ArtefactsApi<P, R, A, V, S>) -> Router
 where
     P: Placements + 'static,
     R: Repositories + 'static,
     A: RepositoryReading + 'static,
+    V: VerdictStates + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(ARTEFACTS, get(resolve::<P, R, A, S>))
-        .route(ARTEFACT, get(read::<P, R, A, S>))
+        .route(ARTEFACTS, get(list::<P, R, A, V, S>))
+        .route(RESOLVE, get(resolve::<P, R, A, V, S>))
+        .route(ARTEFACT, get(read::<P, R, A, V, S>))
         .with_state(Arc::new(api))
 }
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(read, resolve),
+    paths(list, read, resolve),
     tags((name = "artefacts", description = "One artefact by its digest, where the caller may read it."))
 )]
 struct ArtefactsDocument;

@@ -1,5 +1,7 @@
 use std::future::Future;
 
+use time::OffsetDateTime;
+use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Action, Caller};
 use vauban_storage::contract::Digest;
 
@@ -68,6 +70,51 @@ pub trait Placements: Send + Sync {
         repository: &str,
         tag: &str,
     ) -> impl Future<Output = Result<Option<(uuid::Uuid, Digest)>, PlacementsError>> + Send;
+
+    /// A page of what is held under `authorities`, newest push first, narrowed by `query`; what
+    /// is attached to an artefact is left out.
+    fn listed(
+        &self,
+        authorities: &[uuid::Uuid],
+        query: &ArtefactQuery,
+        after: Option<&ListCursor>,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<ListedPlacement>, PlacementsError>> + Send;
+}
+
+/// What a list of artefacts is narrowed to; nothing narrows it by default.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArtefactQuery {
+    /// Part of a repository's name, a tag or a digest.
+    pub text: Option<String>,
+    pub repository: Option<String>,
+    pub ecosystem: Option<Ecosystem>,
+}
+
+/// An artefact held in one repository, as a list shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedPlacement {
+    pub digest: Digest,
+    pub ecosystem: Ecosystem,
+    pub placement: Placement,
+}
+
+/// Where the next page of a list starts: just after this placement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListCursor {
+    pub pushed_at: OffsetDateTime,
+    pub repository: String,
+    pub digest: String,
+}
+
+impl ListCursor {
+    pub fn after(listed: &ListedPlacement) -> Self {
+        Self {
+            pushed_at: listed.placement.pushed_at,
+            repository: listed.placement.repository.clone(),
+            digest: listed.digest.to_string(),
+        }
+    }
 }
 
 /// Which repositories a caller may read: the authorities to list, and whether one may be shown.

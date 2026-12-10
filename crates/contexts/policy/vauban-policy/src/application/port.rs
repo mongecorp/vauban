@@ -3,9 +3,12 @@ use std::future::Future;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
+use vauban_policy_contract::VerdictState;
 use vauban_storage::contract::Digest;
 
-use super::{DraftImpact, DraftPreviewError, JudgingError};
+use vauban_policy_contract::VerdictInputsChanged;
+
+use super::{DraftImpact, DraftPreviewError, JudgingError, Rejudged, RejudgingError};
 use crate::domain::{
     Decision, Denial, DenialRef, Policy, Provenance, RegisteredWaiver, Verdict, VerdictKey, Waiver,
 };
@@ -20,6 +23,15 @@ pub trait VerdictCache: Send + Sync {
     /// Keeping a verdict already kept changes nothing.
     fn keep(&self, verdict: &Verdict)
     -> impl Future<Output = Result<(), VerdictCacheError>> + Send;
+}
+
+/// The states of the verdicts cached under many keys at once: none where none is cached.
+pub trait CachedVerdictStates: Send + Sync {
+    /// One per key, in the order asked.
+    fn states(
+        &self,
+        keys: &[VerdictKey],
+    ) -> impl Future<Output = Result<Vec<Option<VerdictState>>, VerdictCacheError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -185,6 +197,23 @@ pub trait DenialAccess: Send + Sync {
 pub enum DenialAccessError {
     #[error("who may read the denial cannot be decided: {0}")]
     Undecidable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// Judges again one page of what repositories that enforce policy hold, after a change.
+pub trait RejudgeHeld: Send + Sync {
+    fn rejudge(
+        &self,
+        changed: &VerdictInputsChanged,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
+/// Where the next page of a re-judging is asked for.
+pub trait RejudgingPages: Send + Sync {
+    fn continue_after(
+        &self,
+        next: &VerdictInputsChanged,
+    ) -> impl Future<Output = Result<(), RejudgingError>> + Send;
 }
 
 /// Judging as the released pass asks it: an artefact against a repository's policy, now.

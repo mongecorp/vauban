@@ -1,9 +1,10 @@
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use vauban_policy::application::port::{Denials, VerdictCache};
+use vauban_policy::application::port::{CachedVerdictStates, Denials, VerdictCache};
 use vauban_policy::domain::{Denial, Judged, Severity, UnevaluableReason, Verdict, VerdictKey};
 use vauban_policy::infrastructure::postgres::{PostgresDenials, PostgresVerdictCache};
+use vauban_policy_contract::VerdictState;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
@@ -354,4 +355,27 @@ async fn a_reference_never_minted_finds_no_denial() {
         .await
         .unwrap();
     assert_eq!(found, None);
+}
+
+#[tokio::test]
+async fn reads_the_states_kept_under_many_keys_at_once_in_the_order_asked() {
+    let pool = pool().await;
+    let (judged, never_judged) = (
+        key_of_a_new_artefact(&pool).await,
+        key_of_a_new_artefact(&pool).await,
+    );
+    let cache = PostgresVerdictCache::new(pool);
+    cache
+        .keep(&Verdict::Compliant {
+            key: judged.clone(),
+        })
+        .await
+        .expect("the verdict is kept");
+
+    let states = cache
+        .states(&[never_judged, judged])
+        .await
+        .expect("the states read");
+
+    assert_eq!(states, [None, Some(VerdictState::Compliant)]);
 }
