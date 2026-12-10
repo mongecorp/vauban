@@ -1,3 +1,4 @@
+mod addresses;
 mod component;
 mod composition_quality;
 mod events;
@@ -5,6 +6,7 @@ mod lineage;
 mod read_model;
 mod supplied_sbom;
 
+pub use addresses::composition_of;
 pub use component::{Component, Licence, Occurrence};
 pub use composition_quality::{CompositionQuality, Limit, PartialReason, UnknownReason};
 pub use events::{
