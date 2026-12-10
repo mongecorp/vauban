@@ -1695,6 +1695,7 @@ export interface components {
         HomeAffordances: {
             advisoryFeeds?: components["schemas"]["Affordance"] | null;
             artefact?: components["schemas"]["AffordanceTemplate"] | null;
+            artefacts?: components["schemas"]["Affordance"] | null;
             audit?: components["schemas"]["Affordance"] | null;
             denial?: components["schemas"]["AffordanceTemplate"] | null;
             frame?: components["schemas"]["Affordance"] | null;

@@ -6484,6 +6484,17 @@
               }
             ]
           },
+          "artefacts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The artefacts the caller may read, a page at a time."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "audit": {
             "oneOf": [
               {
