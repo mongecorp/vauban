@@ -112,4 +112,67 @@ describe('Artefact', () => {
 
     expect(page(fixture)).toContain('No artefact you may read is known by this digest.');
   });
+
+  const VERDICTS = { method: 'GET', href: `${READ}/verdicts` };
+  const AS_OF = { advisorySet: 42, policyVersion: 3, waiverSet: 7 };
+
+  async function judged(verdicts: object[]) {
+    const fixture = await opened(
+      artefact({ links: { self: { method: 'GET', href: READ }, verdicts: VERDICTS } }),
+    );
+    server.expectOne({ method: 'GET', url: VERDICTS.href }).flush({ verdicts }, OK);
+    await settled(fixture);
+    return fixture;
+  }
+
+  function verdicts(fixture: ComponentFixture<Artefact>): string[] {
+    return Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('[aria-label="Verdicts"] li'),
+    ).map((item) => item.textContent?.replace(/\s+/g, ' ').trim() ?? '');
+  }
+
+  it('says the verdict a pull from each repository would meet, and against which inputs', async () => {
+    const fixture = await judged([{ repository: 'team/app', verdict: 'compliant', asOf: AS_OF }]);
+
+    expect(verdicts(fixture)).toEqual([
+      expect.stringMatching(
+        /team\/app.*Compliant.*advisory set 42, policy version 3, waiver set 7/,
+      ),
+    ]);
+  });
+
+  it('names the rule, advisory and component that make it non-compliant', async () => {
+    const fixture = await judged([
+      {
+        repository: 'released/app',
+        verdict: 'non-compliant',
+        asOf: AS_OF,
+        refusal: {
+          rule: 'no-critical',
+          advisory: 'CVE-2026-1234',
+          component: 'pkg:deb/debian/openssl@3.0.9-1',
+        },
+      },
+    ]);
+
+    expect(verdicts(fixture)[0]).toMatch(
+      /Non-compliant.*no-critical.*CVE-2026-1234.*pkg:deb\/debian\/openssl@3\.0\.9-1/,
+    );
+  });
+
+  it('says an unevaluable artefact is served without a policy check, and why, never as refused', async () => {
+    const fixture = await judged([
+      {
+        repository: 'team/app',
+        verdict: 'unevaluable',
+        asOf: AS_OF,
+        unevaluable: 'composition-unknown',
+      },
+    ]);
+
+    expect(verdicts(fixture)[0]).toContain(
+      'Not evaluated — served without a policy check: its composition is unknown.',
+    );
+    expect(verdicts(fixture)[0]).not.toContain('Non-compliant');
+  });
 });

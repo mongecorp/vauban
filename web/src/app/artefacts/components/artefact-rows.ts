@@ -3,16 +3,9 @@ import { RouterLink } from '@angular/router';
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock } from '@ng-icons/lucide';
+import { verdictSaid } from '../verdicts';
 
 type ListedArtefactView = components['schemas']['ListedArtefactView'];
-
-/** Each verdict in words, with an icon that repeats it, never colour alone. */
-const VERDICTS: Readonly<Record<string, { said: string; icon: string }>> = {
-  compliant: { said: 'Compliant', icon: 'lucideCircleCheck' },
-  'non-compliant': { said: 'Non-compliant', icon: 'lucideCircleX' },
-  unevaluable: { said: 'Not evaluated — served without a policy check', icon: 'lucideCircleHelp' },
-  pending: { said: 'Pending', icon: 'lucideClock' },
-};
 
 /** The artefacts as spacious rows: where each is held, its tags, its digest, when and how judged. */
 @Component({
@@ -90,6 +83,6 @@ export class ArtefactRows {
   }
 
   protected verdict(artefact: ListedArtefactView) {
-    return VERDICTS[artefact.verdict] ?? { said: artefact.verdict, icon: 'lucideCircleHelp' };
+    return verdictSaid(artefact.verdict);
   }
 }

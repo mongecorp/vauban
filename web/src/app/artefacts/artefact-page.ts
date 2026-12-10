@@ -6,7 +6,9 @@ import { expanded } from '@core/api-home/uri-template';
 import { firstValueFrom } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
 
+type Affordance = components['schemas']['Affordance'];
 type ArtefactView = components['schemas']['ArtefactView'];
+type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
 type Problem = components['schemas']['Problem'];
 
 const UNAVAILABLE: Problem = {
@@ -23,6 +25,7 @@ export class ArtefactPage {
 
   readonly artefact = signal<ArtefactView | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
+  readonly verdicts = signal<RepositoryVerdictView[] | undefined>(undefined);
 
   /** Reads the artefact at the address the home's template gives for `digest`. */
   async load(digest: string): Promise<void> {
@@ -32,9 +35,17 @@ export class ArtefactPage {
     }
     try {
       const href = expanded(template.href, { digest });
-      this.artefact.set(await firstValueFrom(this.server.read(template.method, href)));
+      const artefact = await firstValueFrom(this.server.read(template.method, href));
+      this.artefact.set(artefact);
+      await this.judge(artefact.links.verdicts);
     } catch (refusal) {
       this.refusal.set(problemOf(refusal));
+    }
+  }
+
+  private async judge(offered: Affordance | null | undefined): Promise<void> {
+    if (offered) {
+      this.verdicts.set((await firstValueFrom(this.server.verdicts(offered))).verdicts);
     }
   }
 }

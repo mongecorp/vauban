@@ -1,12 +1,21 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input } from '@angular/core';
+import { components } from '@contract';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock } from '@ng-icons/lucide';
 import { Refusal } from '@shared/refusal';
 import { ArtefactPage } from './artefact-page';
+import { unevaluableBecause, verdictSaid } from './verdicts';
+
+type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
 
 /** Artefact: one digest, where it is held, and how it stands. */
 @Component({
   selector: 'vb-artefact',
-  imports: [Refusal],
-  providers: [ArtefactPage],
+  imports: [NgIcon, Refusal],
+  providers: [
+    ArtefactPage,
+    provideIcons({ lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock }),
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="flex flex-col gap-6 p-6">
@@ -38,6 +47,33 @@ import { ArtefactPage } from './artefact-page';
             }
           </ul>
         </section>
+        @if (page.verdicts(); as verdicts) {
+          <section aria-labelledby="verdicts" class="flex flex-col gap-2">
+            <h2 id="verdicts" class="text-lg font-semibold">Verdicts</h2>
+            <ul aria-label="Verdicts" class="flex flex-col divide-y rounded-md border">
+              @for (verdict of verdicts; track verdict.repository) {
+                <li class="flex flex-col gap-1 p-3 text-sm">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-medium">{{ verdict.repository }}</span>
+                    <ng-icon [name]="said(verdict).icon" aria-hidden="true" />
+                    <span>{{ explained(verdict) }}</span>
+                  </div>
+                  @if (verdict.refusal; as refusal) {
+                    <p>
+                      Refused by rule {{ refusal.rule
+                      }}{{ refusal.advisory ? ', for ' + refusal.advisory : ''
+                      }}{{ refusal.component ? ' in ' + refusal.component : '' }}.
+                    </p>
+                  }
+                  <p class="text-muted-foreground text-xs">
+                    As of advisory set {{ verdict.asOf.advisorySet }}, policy version
+                    {{ verdict.asOf.policyVersion }}, waiver set {{ verdict.asOf.waiverSet }}.
+                  </p>
+                </li>
+              }
+            </ul>
+          </section>
+        }
       }
     </section>
   `,
@@ -49,6 +85,16 @@ export class Artefact {
 
   constructor() {
     effect(() => void this.page.load(this.digest()));
+  }
+
+  protected said(verdict: RepositoryVerdictView) {
+    return verdictSaid(verdict.verdict);
+  }
+
+  /** The verdict in words, with why when it could not be judged. */
+  protected explained(verdict: RepositoryVerdictView): string {
+    const said = this.said(verdict).said;
+    return verdict.unevaluable ? `${said}: ${unevaluableBecause(verdict.unevaluable)}.` : said;
   }
 
   protected moment(pushedAt: string): string {
