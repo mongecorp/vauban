@@ -260,6 +260,57 @@
         }
       }
     },
+    "/api/artefacts/{digest}/verdicts": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "read_artefact_verdicts",
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "description": "The artefact's digest, `sha256:` and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its verdict in each repository the caller may read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtefactVerdictsView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No artefact the caller may read is known under this digest",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The verdicts cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/audit": {
       "get": {
         "tags": [
@@ -5045,6 +5096,20 @@
           }
         }
       },
+      "ArtefactVerdictsView": {
+        "type": "object",
+        "required": [
+          "verdicts"
+        ],
+        "properties": {
+          "verdicts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryVerdictView"
+            }
+          }
+        }
+      },
       "ArtefactView": {
         "type": "object",
         "description": "One artefact, as the caller may read it.",
@@ -7185,6 +7250,47 @@
           }
         }
       },
+      "RepositoryVerdictView": {
+        "type": "object",
+        "description": "The verdict a pull from one repository would meet. `unevaluable` is a third state: a pull is\nserved, never refused, for it.",
+        "required": [
+          "repository",
+          "verdict",
+          "asOf"
+        ],
+        "properties": {
+          "asOf": {
+            "$ref": "#/components/schemas/VerdictAsOfView"
+          },
+          "refusal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VerdictRefusalView",
+                "description": "Present when non-compliant."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repository": {
+            "type": "string",
+            "example": "released/app"
+          },
+          "unevaluable": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it could not be judged, when unevaluable: `composition-unknown`,\n`composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`."
+          },
+          "verdict": {
+            "type": "string",
+            "description": "`compliant`, `non-compliant` or `unevaluable`.",
+            "example": "non-compliant"
+          }
+        }
+      },
       "RepositoryView": {
         "type": "object",
         "description": "One repository's settings.",
@@ -8098,6 +8204,54 @@
               "null"
             ],
             "example": "2026-12-01T09:00:00Z"
+          }
+        }
+      },
+      "VerdictAsOfView": {
+        "type": "object",
+        "description": "The versions of every input the verdict was judged on.",
+        "required": [
+          "policyVersion",
+          "advisorySet",
+          "waiverSet"
+        ],
+        "properties": {
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "policyVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "waiverSet": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "VerdictRefusalView": {
+        "type": "object",
+        "description": "Why a pull would be refused: the rule, and the finding behind it.",
+        "required": [
+          "rule"
+        ],
+        "properties": {
+          "advisory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "component": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rule": {
+            "type": "string",
+            "example": "no-critical"
           }
         }
       },

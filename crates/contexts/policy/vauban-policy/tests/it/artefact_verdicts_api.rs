@@ -1,0 +1,257 @@
+//! `/api/artefacts/{digest}/verdicts`: the artefact's verdict in each repository the caller may
+//! read, as a pull there would meet it.
+
+use std::collections::HashMap;
+
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode, header};
+use serde_json::{Value, json};
+use time::OffsetDateTime;
+use time::macros::datetime;
+use tower::ServiceExt;
+use uuid::Uuid;
+use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_policy::application::JudgingError;
+use vauban_policy::application::port::ForeseeVerdict;
+use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
+use vauban_policy::infrastructure::http::{ArtefactVerdictsApi, artefact_verdicts_router};
+use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
+use vauban_storage::contract::Digest;
+
+const SESSION: &str = "vauban_session=a-live-session";
+const DIGEST: &str = "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e";
+
+fn placement(repository: &str) -> Placement {
+    Placement {
+        repository: repository.to_owned(),
+        authority: Uuid::from_u128(1),
+        media_type: "application/vnd.oci.image.manifest.v1+json".to_owned(),
+        tags: Vec::new(),
+        is_released: false,
+        pushed_at: datetime!(2026-12-01 09:00 UTC),
+    }
+}
+
+fn key(repository: &str) -> VerdictKey {
+    VerdictKey {
+        repository: repository.to_owned(),
+        artefact_digest: DIGEST.to_owned(),
+        artefact_facts_version: 1,
+        policy_version: 7,
+        advisory_set_version: 42,
+        waiver_set_version: 3,
+    }
+}
+
+/// What the caller may read of where the artefact is held: the registry's check, as a double.
+struct Readable(Vec<Placement>);
+
+impl ArtefactPlacements for Readable {
+    async fn readable(
+        &self,
+        _: &Caller,
+        digest: &Digest,
+    ) -> Result<Vec<Placement>, PlacementsError> {
+        Ok(if digest.to_string() == DIGEST {
+            self.0.clone()
+        } else {
+            Vec::new()
+        })
+    }
+}
+
+/// Each repository's verdict as the test says.
+struct Foresee(HashMap<String, Verdict>);
+
+impl ForeseeVerdict for Foresee {
+    async fn foresee(
+        &self,
+        repository: &str,
+        _: Uuid,
+        _: &Digest,
+        _: OffsetDateTime,
+        _: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        self.0
+            .get(repository)
+            .cloned()
+            .ok_or_else(|| JudgingError("an input could not be read".into()))
+    }
+}
+
+struct Session;
+
+impl Sessions for Session {
+    async fn caller(&self, cookie_header: &str) -> Result<Option<Caller>, IdentityError> {
+        Ok((cookie_header == SESSION)
+            .then(|| Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7)))))
+    }
+}
+
+async fn get(
+    readable: Vec<Placement>,
+    verdicts: Vec<(&str, Verdict)>,
+    digest: &str,
+) -> (StatusCode, Value) {
+    let router = artefact_verdicts_router(ArtefactVerdictsApi::new(
+        Readable(readable),
+        Foresee(
+            verdicts
+                .into_iter()
+                .map(|(repository, verdict)| (repository.to_owned(), verdict))
+                .collect(),
+        ),
+        Session,
+    ));
+    let request = Request::get(format!("/api/artefacts/{digest}/verdicts"))
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+    let response = router.oneshot(request).await.expect("a response");
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn answers_the_verdict_in_each_repository_the_caller_may_read_with_what_it_is_as_of() {
+    let (status, verdicts) = get(
+        vec![placement("released/app")],
+        vec![(
+            "released/app",
+            Verdict::Compliant {
+                key: key("released/app"),
+            },
+        )],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        (status, verdicts),
+        (
+            StatusCode::OK,
+            json!({
+                "verdicts": [{
+                    "repository": "released/app",
+                    "verdict": "compliant",
+                    "asOf": { "policyVersion": 7, "advisorySet": 42, "waiverSet": 3 },
+                }]
+            })
+        )
+    );
+}
+
+#[tokio::test]
+async fn names_the_rule_and_finding_a_refusal_would_give() {
+    let mut denial = Denial::mint(
+        "no-critical".to_owned(),
+        "bob".to_owned(),
+        datetime!(2026-12-01 09:00 UTC),
+    );
+    denial.advisory = Some("CVE-2026-1234".to_owned());
+    denial.component = Some("pkg:deb/debian/openssl@3.0.9-1".to_owned());
+    let (_, verdicts) = get(
+        vec![placement("released/app")],
+        vec![(
+            "released/app",
+            Verdict::NonCompliant {
+                key: key("released/app"),
+                denial: Box::new(denial),
+            },
+        )],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        verdicts["verdicts"][0]["refusal"],
+        json!({
+            "rule": "no-critical",
+            "advisory": "CVE-2026-1234",
+            "component": "pkg:deb/debian/openssl@3.0.9-1",
+        })
+    );
+    assert_eq!(verdicts["verdicts"][0]["verdict"], "non-compliant");
+}
+
+#[tokio::test]
+async fn answers_an_unevaluable_verdict_as_its_own_state_with_why_never_as_a_refusal() {
+    let (_, verdicts) = get(
+        vec![placement("released/app")],
+        vec![(
+            "released/app",
+            Verdict::Unevaluable {
+                key: key("released/app"),
+                reason: UnevaluableReason::CompositionUnknown,
+            },
+        )],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        (
+            &verdicts["verdicts"][0]["verdict"],
+            &verdicts["verdicts"][0]["unevaluable"],
+            verdicts["verdicts"][0].get("refusal")
+        ),
+        (&json!("unevaluable"), &json!("composition-unknown"), None)
+    );
+}
+
+#[tokio::test]
+async fn lists_verdicts_only_in_the_repositories_the_caller_may_read() {
+    let (_, verdicts) = get(
+        vec![placement("released/app")],
+        vec![
+            (
+                "released/app",
+                Verdict::Compliant {
+                    key: key("released/app"),
+                },
+            ),
+            (
+                "team-b/app",
+                Verdict::Compliant {
+                    key: key("team-b/app"),
+                },
+            ),
+        ],
+        DIGEST,
+    )
+    .await;
+
+    let repositories: Vec<&str> = verdicts["verdicts"]
+        .as_array()
+        .expect("verdicts")
+        .iter()
+        .map(|verdict| verdict["repository"].as_str().expect("a repository"))
+        .collect();
+    assert_eq!(repositories, ["released/app"]);
+}
+
+#[tokio::test]
+async fn answers_a_caller_who_reads_none_of_its_repositories_as_for_an_unknown_digest() {
+    let (unreadable, unreadable_problem) = get(
+        vec![],
+        vec![(
+            "released/app",
+            Verdict::Compliant {
+                key: key("released/app"),
+            },
+        )],
+        DIGEST,
+    )
+    .await;
+    let other = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+    let (unknown, unknown_problem) = get(vec![placement("released/app")], vec![], other).await;
+
+    assert_eq!(
+        (unreadable, unreadable_problem),
+        (StatusCode::NOT_FOUND, unknown_problem)
+    );
+    assert_eq!(unknown, StatusCode::NOT_FOUND);
+}
