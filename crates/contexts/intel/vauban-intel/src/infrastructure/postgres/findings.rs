@@ -2,7 +2,9 @@
 
 use sqlx::PgPool;
 
-use crate::application::port::{AdvisoryReference, Findings, FindingsByAdvisory, MatchingError};
+use crate::application::port::{
+    AdvisoryReference, AffectedArtefacts, Findings, FindingsByAdvisory, MatchingError,
+};
 use crate::contract::{ArtefactFindings, FindingsCount, FindingsUnavailable, PublishedFinding};
 use crate::domain::Finding;
 
@@ -252,5 +254,28 @@ impl FindingsCount for PostgresFindings {
             .await
             .map_err(|error| FindingsUnavailable(Box::new(error)))?;
         Ok(u64::try_from(found).unwrap_or(0))
+    }
+}
+
+impl AffectedArtefacts for PostgresFindings {
+    async fn affected(
+        &self,
+        advisories: &[AdvisoryReference],
+    ) -> Result<Vec<String>, FindingsUnavailable> {
+        let (feeds, ids): (Vec<&str>, Vec<&str>) = advisories
+            .iter()
+            .map(|advisory| (advisory.feed.as_str(), advisory.id.as_str()))
+            .unzip();
+        sqlx::query_scalar!(
+            "SELECT DISTINCT f.artefact_digest
+               FROM finding f
+               JOIN unnest($1::text[], $2::text[]) AS asked (feed, advisory_id)
+                 ON (f.feed, f.advisory_id) = (asked.feed, asked.advisory_id)",
+            &feeds as &[&str],
+            &ids as &[&str],
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| FindingsUnavailable(Box::new(error)))
     }
 }
