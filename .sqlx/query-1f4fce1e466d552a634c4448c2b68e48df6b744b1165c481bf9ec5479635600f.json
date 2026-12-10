@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(r.declared_by, r.id) AS \"authority!\", a.digest\n               FROM tag t\n               JOIN repository r ON r.id = t.repository_id\n               JOIN artefact a ON a.id = t.artefact_id\n              WHERE r.name = $1 AND t.name = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "authority!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      false
+    ]
+  },
+  "hash": "1f4fce1e466d552a634c4448c2b68e48df6b744b1165c481bf9ec5479635600f"
+}

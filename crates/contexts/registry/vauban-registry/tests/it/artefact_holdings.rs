@@ -5,6 +5,7 @@ use crate::oci;
 
 use axum::http::{Method, StatusCode};
 use oci::{OCI_MANIFEST, Registry};
+use vauban_registry::application::port::Placements;
 use vauban_registry::contract::{ArtefactHoldings, Holding, RegistryProgress, RepositoryHoldings};
 use vauban_storage::contract::Digest;
 
@@ -253,4 +254,24 @@ async fn once_a_repository_enforces_policy_the_install_is_enforcing() {
         .await
         .expect("the progress is readable");
     assert!(progress.has_enforcing_repository);
+}
+
+#[tokio::test]
+async fn places_a_pushed_artefact_in_its_repository_with_its_tags() {
+    let registry = Registry::start().await;
+    let (_, digest) = registry.pushed_manifest("v1").await;
+
+    let placed = registry
+        .placements()
+        .of(&digest.parse().expect("a digest"))
+        .await
+        .expect("the placements read");
+
+    assert_eq!(
+        placed
+            .iter()
+            .map(|placement| (placement.repository.as_str(), placement.tags.clone()))
+            .collect::<Vec<_>>(),
+        [(registry.name.as_str(), vec!["v1".to_owned()])]
+    );
 }

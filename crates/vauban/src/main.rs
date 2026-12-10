@@ -83,7 +83,8 @@ use vauban_policy::infrastructure::{
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
 use vauban_registry::application::{
-    PulledManifests, ReferrerAttachment, apply_retention, declare_repositories, keep_flushing,
+    PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
+    keep_flushing,
 };
 use vauban_registry::contract::{ARTEFACT_INGESTED, ArtefactHoldings};
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId};
@@ -93,7 +94,8 @@ use vauban_registry::infrastructure::http::{
     self as oci, Oci, Promotions, RepositoriesApi, repositories_openapi, repositories_router,
 };
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresManifests, PostgresPullLog, PostgresRepositories,
+    PostgresArtefactHoldings, PostgresManifests, PostgresPlacements, PostgresPullLog,
+    PostgresRepositories,
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
@@ -1208,6 +1210,13 @@ async fn web_session(
             PostgresManifests::new(pool.clone()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
+        .merge(oci::artefacts_router(oci::ArtefactsApi::new(
+            ReadablePlacements::new(
+                PostgresPlacements::new(pool.clone()),
+                RegistryReading::new(authorisation()),
+            ),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
         .merge(oci::repository_enforcement_router(
             oci::EnforcementApi::new(
                 PostgresRepositories::new(pool.clone()),
@@ -1653,6 +1662,7 @@ fn contexts_openapi() -> utoipa::openapi::OpenApi {
         oci::openapi(),
         repositories_openapi(),
         oci::repository_enforcement_openapi(),
+        oci::artefacts_openapi(),
     ])
     .expect("no two contexts define a schema differently or declare the same operation id")
 }

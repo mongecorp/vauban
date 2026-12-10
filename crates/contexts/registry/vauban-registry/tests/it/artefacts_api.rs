@@ -1,0 +1,220 @@
+//! `/api/artefacts/{digest}`: one artefact, where the caller may read it; and a tag, resolved to
+//! the digest it points at.
+
+use std::collections::HashMap;
+
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode, header};
+use serde_json::{Value, json};
+use time::macros::datetime;
+use tower::ServiceExt;
+use uuid::Uuid;
+use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_registry::application::ReadablePlacements;
+use vauban_registry::application::port::{Placements, ReadingError, RepositoryReading};
+use vauban_registry::contract::{Placement, PlacementsError};
+use vauban_registry::domain::RepositoryId;
+use vauban_registry::infrastructure::http::{ArtefactsApi, artefacts_router};
+use vauban_storage::contract::Digest;
+
+const SESSION: &str = "vauban_session=a-live-session";
+const DIGEST: &str = "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e";
+
+fn authority(n: u128) -> Uuid {
+    Uuid::from_u128(n)
+}
+
+fn placement(n: u128, repository: &str, tags: &[&str]) -> Placement {
+    Placement {
+        repository: repository.to_owned(),
+        authority: authority(n),
+        media_type: "application/vnd.oci.image.manifest.v1+json".to_owned(),
+        tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
+        is_released: false,
+        pushed_at: datetime!(2026-12-01 09:00 UTC),
+    }
+}
+
+/// Where each digest is held, whoever asks.
+struct Held(HashMap<String, Vec<Placement>>);
+
+impl Placements for Held {
+    async fn of(&self, digest: &Digest) -> Result<Vec<Placement>, PlacementsError> {
+        Ok(self.0.get(&digest.to_string()).cloned().unwrap_or_default())
+    }
+
+    async fn tagged(
+        &self,
+        repository: &str,
+        tag: &str,
+    ) -> Result<Option<(Uuid, Digest)>, PlacementsError> {
+        Ok(self.0.iter().find_map(|(digest, placements)| {
+            placements
+                .iter()
+                .find(|placement| {
+                    placement.repository == repository && placement.tags.iter().any(|t| t == tag)
+                })
+                .map(|placement| (placement.authority, digest.parse().expect("a digest")))
+        }))
+    }
+}
+
+/// The caller may read the authorities given.
+struct Readable(Vec<Uuid>);
+
+impl RepositoryReading for Readable {
+    async fn readable(&self, _: &Caller) -> Result<Vec<RepositoryId>, ReadingError> {
+        unreachable!("an artefact is read by its placements")
+    }
+
+    async fn may_read(&self, _: &Caller, authority: RepositoryId) -> Result<bool, ReadingError> {
+        Ok(self.0.contains(&authority.as_uuid()))
+    }
+}
+
+struct Session;
+
+impl Sessions for Session {
+    async fn caller(&self, cookie_header: &str) -> Result<Option<Caller>, IdentityError> {
+        Ok((cookie_header == SESSION)
+            .then(|| Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7)))))
+    }
+}
+
+async fn get(
+    held: Vec<Placement>,
+    readable: &[u128],
+    uri: &str,
+) -> (StatusCode, Option<String>, Value) {
+    let held = Held(HashMap::from([(DIGEST.to_owned(), held)]));
+    let readable = Readable(readable.iter().map(|n| authority(*n)).collect());
+    let router = artefacts_router(ArtefactsApi::new(
+        ReadablePlacements::new(held, readable),
+        Session,
+    ));
+    let request = Request::get(uri)
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+    let response = router.oneshot(request).await.expect("a response");
+    let status = response.status();
+    let location = response
+        .headers()
+        .get(header::LOCATION)
+        .map(|value| value.to_str().expect("an ASCII location").to_owned());
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    (
+        status,
+        location,
+        serde_json::from_slice(&body).unwrap_or(Value::Null),
+    )
+}
+
+fn artefact_address() -> String {
+    format!("/api/artefacts/{DIGEST}")
+}
+
+#[tokio::test]
+async fn reads_an_artefact_where_it_is_held_with_its_tags() {
+    let (status, _, artefact) = get(
+        vec![placement(1, "released/app", &["1.4.2", "latest"])],
+        &[1],
+        &artefact_address(),
+    )
+    .await;
+
+    assert_eq!(
+        (status, artefact),
+        (
+            StatusCode::OK,
+            json!({
+                "digest": DIGEST,
+                "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                "placements": [{
+                    "repository": "released/app",
+                    "tags": ["1.4.2", "latest"],
+                    "isReleased": false,
+                    "pushedAt": "2026-12-01T09:00:00Z",
+                }],
+                "links": { "self": { "method": "GET", "href": artefact_address() } },
+            })
+        )
+    );
+}
+
+#[tokio::test]
+async fn lists_only_the_placements_the_caller_may_read() {
+    let (_, _, artefact) = get(
+        vec![
+            placement(1, "released/app", &[]),
+            placement(2, "team-b/app", &[]),
+        ],
+        &[1],
+        &artefact_address(),
+    )
+    .await;
+
+    let repositories: Vec<&str> = artefact["placements"]
+        .as_array()
+        .expect("placements")
+        .iter()
+        .map(|placement| placement["repository"].as_str().expect("a repository"))
+        .collect();
+    assert_eq!(repositories, ["released/app"]);
+}
+
+#[tokio::test]
+async fn answers_a_caller_who_reads_none_of_its_repositories_as_for_an_unknown_digest() {
+    let (unreadable, _, unreadable_problem) = get(
+        vec![placement(1, "released/app", &[])],
+        &[],
+        &artefact_address(),
+    )
+    .await;
+    let (unknown, _, unknown_problem) = get(vec![], &[1], &artefact_address()).await;
+
+    assert_eq!(
+        (unreadable, unreadable_problem),
+        (StatusCode::NOT_FOUND, unknown_problem.clone())
+    );
+    assert_eq!(unknown, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn resolves_a_tag_to_the_artefact_it_points_at() {
+    let (status, location, _) = get(
+        vec![placement(1, "released/app", &["1.4.2"])],
+        &[1],
+        "/api/artefacts?repository=released/app&tag=1.4.2",
+    )
+    .await;
+
+    assert_eq!(
+        (status, location),
+        (StatusCode::SEE_OTHER, Some(artefact_address()))
+    );
+}
+
+#[tokio::test]
+async fn answers_a_tag_in_a_repository_the_caller_may_not_read_as_an_unknown_tag() {
+    let (unreadable, _, unreadable_problem) = get(
+        vec![placement(1, "released/app", &["1.4.2"])],
+        &[],
+        "/api/artefacts?repository=released/app&tag=1.4.2",
+    )
+    .await;
+    let (unknown, _, unknown_problem) = get(
+        vec![placement(1, "released/app", &["1.4.2"])],
+        &[1],
+        "/api/artefacts?repository=released/app&tag=9.9.9",
+    )
+    .await;
+
+    assert_eq!(
+        (unreadable, unreadable_problem),
+        (StatusCode::NOT_FOUND, unknown_problem)
+    );
+    assert_eq!(unknown, StatusCode::NOT_FOUND);
+}

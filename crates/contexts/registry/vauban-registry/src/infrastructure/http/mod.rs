@@ -1,5 +1,6 @@
 //! The OCI distribution protocol at `/v2`, verbatim.
 
+mod artefacts;
 mod blobs;
 mod enforcement;
 mod error;
@@ -11,6 +12,9 @@ mod repositories;
 mod route;
 mod tags;
 
+pub use artefacts::{
+    ARTEFACT, ARTEFACTS, ArtefactsApi, artefacts_router, openapi as artefacts_openapi,
+};
 pub use enforcement::{
     EnforcementApi, openapi as repository_enforcement_openapi, repository_enforcement_router,
 };

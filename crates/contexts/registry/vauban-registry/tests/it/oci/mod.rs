@@ -25,7 +25,8 @@ use vauban_registry::application::{
 use vauban_registry::domain::{Repository, RepositoryDeclaration, RepositoryId, RepositoryName};
 use vauban_registry::infrastructure::http::{Oci, Promotions, promotions_router, router};
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresManifests, PostgresPullLog, PostgresRepositories,
+    PostgresArtefactHoldings, PostgresManifests, PostgresPlacements, PostgresPullLog,
+    PostgresRepositories,
 };
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::contract::{BlobStore, Digest};
@@ -902,6 +903,11 @@ impl Registry {
         let pulled = self.send(Method::GET, &uri, &[], Vec::new()).await;
         assert_eq!(pulled.status, StatusCode::OK);
         pulled.json()
+    }
+
+    /// Where each artefact is held, over the registry's database.
+    pub fn placements(&self) -> PostgresPlacements {
+        PostgresPlacements::new(self.pool.clone())
     }
 
     /// The manifests port over the registry's database.

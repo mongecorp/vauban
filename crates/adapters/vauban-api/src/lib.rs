@@ -153,6 +153,9 @@ pub struct HomeAffordances {
     /// The waiver register.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waivers: Option<Affordance>,
+    /// One artefact, by its digest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artefact: Option<AffordanceTemplate>,
     /// One denial, by the reference a refusal names: the address a CLI error prints.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub denial: Option<AffordanceTemplate>,

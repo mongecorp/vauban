@@ -57,6 +57,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artefacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["resolve_tag"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artefacts/{digest}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_artefact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/audit": {
         parameters: {
             query?: never;
@@ -1183,6 +1215,34 @@ export interface components {
         ApiHome: {
             affordances: components["schemas"]["HomeAffordances"];
         };
+        /** @description What may be read about the artefact; each other link is offered by the context that answers it. */
+        ArtefactLinks: {
+            composition?: components["schemas"]["Affordance"] | null;
+            findings?: components["schemas"]["Affordance"] | null;
+            self: components["schemas"]["Affordance"];
+            verdicts?: components["schemas"]["Affordance"] | null;
+            waivers?: components["schemas"]["Affordance"] | null;
+        };
+        /** @description Where the artefact is held. */
+        ArtefactPlacementView: {
+            /** @description Held by a repository declared immutable. */
+            isReleased: boolean;
+            /** @example 2026-12-01T09:00:00Z */
+            pushedAt: string;
+            /** @example released/app */
+            repository: string;
+            tags: string[];
+        };
+        /** @description One artefact, as the caller may read it. */
+        ArtefactView: {
+            /** @example sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e */
+            digest: string;
+            links: components["schemas"]["ArtefactLinks"];
+            /** @example application/vnd.oci.image.manifest.v1+json */
+            mediaType: string;
+            /** @description Each repository the caller may read that holds it, by name. */
+            placements: components["schemas"]["ArtefactPlacementView"][];
+        };
         /** @description A page of the audit record, newest first. */
         AuditRecordPageView: {
             /** @description Every record these filters select, as CSV. */
@@ -1458,6 +1518,7 @@ export interface components {
         /** @description One entry per resource this install serves; absent where it serves none. */
         HomeAffordances: {
             advisoryFeeds?: components["schemas"]["Affordance"] | null;
+            artefact?: components["schemas"]["AffordanceTemplate"] | null;
             audit?: components["schemas"]["Affordance"] | null;
             denial?: components["schemas"]["AffordanceTemplate"] | null;
             frame?: components["schemas"]["Affordance"] | null;
@@ -2294,6 +2355,105 @@ export interface operations {
                 };
             };
             /** @description Advisory sets cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    resolve_tag: {
+        parameters: {
+            query: {
+                /** @description The repository's name, slashes and all. */
+                repository: string;
+                tag: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The artefact the tag points at, at its digest's address */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No tag the caller may read is known under this name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Artefacts cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_artefact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The artefact's digest, `sha256:` and all */
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The artefact, where the caller may read it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtefactView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No artefact the caller may read is known under this digest */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Artefacts cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;

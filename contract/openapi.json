@@ -137,6 +137,129 @@
         }
       }
     },
+    "/api/artefacts": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "resolve_tag",
+        "parameters": [
+          {
+            "name": "repository",
+            "in": "query",
+            "description": "The repository's name, slashes and all.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "The artefact the tag points at, at its digest's address"
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No tag the caller may read is known under this name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Artefacts cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/artefacts/{digest}": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "read_artefact",
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "description": "The artefact's digest, `sha256:` and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The artefact, where the caller may read it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtefactView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No artefact the caller may read is known under this digest",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Artefacts cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/audit": {
       "get": {
         "tags": [
@@ -4836,6 +4959,122 @@
           }
         }
       },
+      "ArtefactLinks": {
+        "type": "object",
+        "description": "What may be read about the artefact; each other link is offered by the context that answers it.",
+        "required": [
+          "self"
+        ],
+        "properties": {
+          "composition": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What it is made of."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "findings": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The advisories that affect what it is made of."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "self": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "verdicts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Its verdict in each repository the caller may read."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waivers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The waivers in force over its findings."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ArtefactPlacementView": {
+        "type": "object",
+        "description": "Where the artefact is held.",
+        "required": [
+          "repository",
+          "tags",
+          "isReleased",
+          "pushedAt"
+        ],
+        "properties": {
+          "isReleased": {
+            "type": "boolean",
+            "description": "Held by a repository declared immutable."
+          },
+          "pushedAt": {
+            "type": "string",
+            "example": "2026-12-01T09:00:00Z"
+          },
+          "repository": {
+            "type": "string",
+            "example": "released/app"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ArtefactView": {
+        "type": "object",
+        "description": "One artefact, as the caller may read it.",
+        "required": [
+          "digest",
+          "mediaType",
+          "placements",
+          "links"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "example": "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e"
+          },
+          "links": {
+            "$ref": "#/components/schemas/ArtefactLinks"
+          },
+          "mediaType": {
+            "type": "string",
+            "example": "application/vnd.oci.image.manifest.v1+json"
+          },
+          "placements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtefactPlacementView"
+            },
+            "description": "Each repository the caller may read that holds it, by name."
+          }
+        }
+      },
       "AuditRecordPageView": {
         "type": "object",
         "description": "A page of the audit record, newest first.",
@@ -5606,6 +5845,17 @@
               {
                 "$ref": "#/components/schemas/Affordance",
                 "description": "Which advisory feeds the install syncs, and how fresh each is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "artefact": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "One artefact, by its digest."
               },
               {
                 "type": "null"
@@ -8113,6 +8363,10 @@
     {
       "name": "repositories",
       "description": "The repositories a person may read, flat and filtered, and one repository's settings."
+    },
+    {
+      "name": "artefacts",
+      "description": "One artefact by its digest, where the caller may read it."
     }
   ]
 }
