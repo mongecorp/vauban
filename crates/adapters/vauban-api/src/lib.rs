@@ -108,6 +108,9 @@ pub struct HomeAffordances {
     /// Which advisory feeds the install syncs, and how fresh each is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub advisory_feeds: Option<Affordance>,
+    /// The artefacts the caller may read, a page at a time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artefacts: Option<Affordance>,
     /// The audit record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audit: Option<Affordance>,

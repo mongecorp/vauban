@@ -19,4 +19,4 @@ pub use pull_activity::{PulledManifests, flush_pulls, keep_flushing};
 pub use read_repositories::{
     ReadRepositoriesError, RepositorySettings, readable_repositories, readable_repository,
 };
-pub use readable_placements::ReadablePlacements;
+pub use readable_placements::{ARTEFACTS_PAGE, ArtefactsPage, ReadablePlacements};
