@@ -5,6 +5,8 @@ import { lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock } from 
 import { Refusal } from '@shared/refusal';
 import { ArtefactPage } from './artefact-page';
 import { ArtefactComposition } from './components/artefact-composition';
+import { ArtefactFindings } from './components/artefact-findings';
+import { ArtefactWaivers } from './components/artefact-waivers';
 import { unevaluableBecause, verdictSaid } from './verdicts';
 
 type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
@@ -12,7 +14,7 @@ type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
 /** Artefact: one digest, where it is held, and how it stands. */
 @Component({
   selector: 'vb-artefact',
-  imports: [ArtefactComposition, NgIcon, Refusal],
+  imports: [ArtefactComposition, ArtefactFindings, ArtefactWaivers, NgIcon, Refusal],
   providers: [
     ArtefactPage,
     provideIcons({ lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock }),
@@ -79,6 +81,18 @@ type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
           <section aria-labelledby="composition" class="flex flex-col gap-2">
             <h2 id="composition" class="text-lg font-semibold">Composition</h2>
             <vb-artefact-composition [composition]="composition" />
+          </section>
+        }
+        @if (page.findings(); as findings) {
+          <section aria-labelledby="findings" class="flex flex-col gap-2">
+            <h2 id="findings" class="text-lg font-semibold">Findings</h2>
+            <vb-artefact-findings [findings]="findings" />
+          </section>
+        }
+        @if (page.waivers(); as waivers) {
+          <section aria-labelledby="waivers" class="flex flex-col gap-2">
+            <h2 id="waivers" class="text-lg font-semibold">Waivers</h2>
+            <vb-artefact-waivers [repositories]="waivers" />
           </section>
         }
       }

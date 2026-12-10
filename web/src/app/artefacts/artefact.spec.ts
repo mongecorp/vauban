@@ -246,4 +246,98 @@ describe('Artefact', () => {
 
     expect(composition(fixture)).toContain('Its composition is not recorded yet.');
   });
+
+  const FINDINGS = { method: 'GET', href: `${READ}/findings` };
+  const WAIVERS = { method: 'GET', href: `${READ}/waivers` };
+
+  async function read(links: object, answers: [string, object][]) {
+    const fixture = await opened(
+      artefact({ links: { self: { method: 'GET', href: READ }, ...links } }),
+    );
+    for (const [url, answer] of answers) {
+      server.expectOne({ method: 'GET', url }).flush(answer, OK);
+    }
+    await settled(fixture);
+    return fixture;
+  }
+
+  function section(fixture: ComponentFixture<Artefact>, id: string): string {
+    return (
+      (fixture.nativeElement as HTMLElement)
+        .querySelector(`[aria-labelledby="${id}"]`)
+        ?.textContent?.replace(/\s+/g, ' ') ?? ''
+    );
+  }
+
+  it('lists each advisory that affects it, with its severity, component and fix', async () => {
+    const fixture = await read({ findings: FINDINGS }, [
+      [
+        FINDINGS.href,
+        {
+          findings: [
+            {
+              advisory: 'CVE-2026-1234',
+              severity: 'critical',
+              component: 'pkg:deb/debian/openssl@3.0.9-1',
+              path: 'var/lib/dpkg/status',
+              feed: 'osv',
+              fixedVersion: '3.0.13-1',
+            },
+            {
+              advisory: 'CVE-2026-5678',
+              component: 'pkg:deb/debian/zlib@1.2.13',
+              path: 'var/lib/dpkg/status',
+              feed: 'osv',
+            },
+          ],
+        },
+      ],
+    ]);
+
+    expect(section(fixture, 'findings')).toMatch(
+      /CVE-2026-1234.*critical.*openssl@3\.0\.9-1.*Fixed in 3\.0\.13-1.*CVE-2026-5678.*No fixed version is known yet/,
+    );
+  });
+
+  it('says no known advisory affects it when there is no finding', async () => {
+    const fixture = await read({ findings: FINDINGS }, [[FINDINGS.href, { findings: [] }]]);
+
+    expect(section(fixture, 'findings')).toContain('No known advisory affects it.');
+  });
+
+  it('names each waiver that covers it, in the repository that granted it, why and until when', async () => {
+    const fixture = await read({ waivers: WAIVERS }, [
+      [
+        WAIVERS.href,
+        {
+          repositories: [
+            {
+              repository: 'team/app',
+              waivers: [
+                {
+                  id: '0190c8f0-0000-7000-8000-0000000000a1',
+                  advisory: 'CVE-2026-1234',
+                  justification: 'Not reachable from the service.',
+                  grantedAt: '2026-12-01T09:00:00Z',
+                  expiresAt: '2026-12-31T00:00:00Z',
+                  scope: { kind: 'artefact', artefact: DIGEST },
+                  covers: [],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    ]);
+
+    expect(section(fixture, 'waivers')).toMatch(
+      /team\/app.*CVE-2026-1234.*Not reachable from the service\..*until 2026-12-31/,
+    );
+  });
+
+  it('says no waiver covers it when none does', async () => {
+    const fixture = await read({ waivers: WAIVERS }, [[WAIVERS.href, { repositories: [] }]]);
+
+    expect(section(fixture, 'waivers')).toContain('No waiver covers it.');
+  });
 });
