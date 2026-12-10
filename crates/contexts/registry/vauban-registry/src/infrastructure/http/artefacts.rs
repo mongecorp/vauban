@@ -17,20 +17,20 @@ use vauban_storage::contract::Digest;
 
 use super::repositories::{Affordance, Problem, caller, problem, unavailable};
 use crate::application::ReadablePlacements;
-use crate::application::port::{Placements, RepositoryReading};
+use crate::application::port::{Placements, Repositories, RepositoryReading};
 use crate::contract::{ArtefactPlacements, Placement};
 
 pub const ARTEFACTS: &str = "/api/artefacts";
 pub const ARTEFACT: &str = "/api/artefacts/{digest}";
 
 /// What the artefact routes answer from.
-pub struct ArtefactsApi<P, A, S> {
-    placements: ReadablePlacements<P, A>,
+pub struct ArtefactsApi<P, R, A, S> {
+    placements: ReadablePlacements<P, R, A>,
     sessions: S,
 }
 
-impl<P, A, S> ArtefactsApi<P, A, S> {
-    pub fn new(placements: ReadablePlacements<P, A>, sessions: S) -> Self {
+impl<P, R, A, S> ArtefactsApi<P, R, A, S> {
+    pub fn new(placements: ReadablePlacements<P, R, A>, sessions: S) -> Self {
         Self {
             placements,
             sessions,
@@ -38,7 +38,7 @@ impl<P, A, S> ArtefactsApi<P, A, S> {
     }
 }
 
-type Shared<P, A, S> = State<Arc<ArtefactsApi<P, A, S>>>;
+type Shared<P, R, A, S> = State<Arc<ArtefactsApi<P, R, A, S>>>;
 
 /// Where the artefact is held.
 #[derive(Debug, Serialize, ToSchema)]
@@ -154,13 +154,14 @@ fn unknown() -> Response {
         (status = 503, description = "Artefacts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, A, S>(
-    State(api): Shared<P, A, S>,
+pub async fn read<P, R, A, S>(
+    State(api): Shared<P, R, A, S>,
     Path(digest): Path<String>,
     headers: HeaderMap,
 ) -> Response
 where
     P: Placements,
+    R: Repositories,
     A: RepositoryReading,
     S: Sessions,
 {
@@ -194,13 +195,14 @@ where
         (status = 503, description = "Artefacts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn resolve<P, A, S>(
-    State(api): Shared<P, A, S>,
+pub async fn resolve<P, R, A, S>(
+    State(api): Shared<P, R, A, S>,
     Query(query): Query<TagQuery>,
     headers: HeaderMap,
 ) -> Response
 where
     P: Placements,
+    R: Repositories,
     A: RepositoryReading,
     S: Sessions,
 {
@@ -226,15 +228,16 @@ where
     }
 }
 
-pub fn artefacts_router<P, A, S>(api: ArtefactsApi<P, A, S>) -> Router
+pub fn artefacts_router<P, R, A, S>(api: ArtefactsApi<P, R, A, S>) -> Router
 where
     P: Placements + 'static,
+    R: Repositories + 'static,
     A: RepositoryReading + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(ARTEFACTS, get(resolve::<P, A, S>))
-        .route(ARTEFACT, get(read::<P, A, S>))
+        .route(ARTEFACTS, get(resolve::<P, R, A, S>))
+        .route(ARTEFACT, get(read::<P, R, A, S>))
         .with_state(Arc::new(api))
 }
 

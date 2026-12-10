@@ -11,11 +11,17 @@ use serde_json::{Value, json};
 use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
+use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_registry::application::ReadablePlacements;
-use vauban_registry::application::port::{Placements, ReadingError, RepositoryReading};
+use vauban_registry::application::port::{
+    Placements, ReadingError, Repositories, RepositoriesError, RepositoryReading,
+};
 use vauban_registry::contract::{Placement, PlacementsError};
-use vauban_registry::domain::RepositoryId;
+use vauban_registry::domain::{
+    Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, UpstreamOutcome,
+    UpstreamStanding,
+};
 use vauban_registry::infrastructure::http::{ArtefactsApi, artefacts_router};
 use vauban_storage::contract::Digest;
 
@@ -59,6 +65,74 @@ impl Placements for Held {
                 .map(|placement| (placement.authority, digest.parse().expect("a digest")))
         }))
     }
+}
+
+/// The repositories declared, found by name.
+struct Declared(Vec<Repository>);
+
+impl Repositories for Declared {
+    async fn create(&self, _: &Repository) -> Result<(), RepositoriesError> {
+        unreachable!("reading an artefact creates nothing")
+    }
+
+    async fn find(&self, wanted: &RepositoryName) -> Result<Option<Repository>, RepositoriesError> {
+        Ok(self.0.iter().find(|kept| kept.name() == wanted).cloned())
+    }
+
+    async fn retained(&self) -> Result<Vec<Repository>, RepositoriesError> {
+        unreachable!("reading an artefact applies no retention")
+    }
+
+    async fn set_rules(
+        &self,
+        _: &RepositoryName,
+        _: RepositoryRules,
+    ) -> Result<(), RepositoriesError> {
+        unreachable!("reading an artefact changes no rule")
+    }
+
+    async fn listed(&self) -> Result<Vec<Repository>, RepositoriesError> {
+        unreachable!("reading an artefact lists nothing")
+    }
+
+    async fn record_upstream(
+        &self,
+        _: RepositoryId,
+        _: UpstreamOutcome,
+    ) -> Result<(), RepositoriesError> {
+        unreachable!("reading an artefact records no upstream outcome")
+    }
+
+    async fn upstream_standing(
+        &self,
+        _: RepositoryId,
+    ) -> Result<UpstreamStanding, RepositoriesError> {
+        unreachable!("reading an artefact reads no upstream")
+    }
+
+    async fn enable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("reading an artefact enforces nothing")
+    }
+}
+
+fn declared(n: u128, name: &str, kind: RepositoryKind, members: &[&str]) -> Repository {
+    Repository::restore(
+        RepositoryId::from_uuid(authority(n)),
+        name.parse().expect("a repository name"),
+        kind,
+        Ecosystem::Oci,
+        false,
+        match kind {
+            RepositoryKind::Remote => {
+                Some("registry-1.docker.io/library".parse().expect("an upstream"))
+            }
+            _ => None,
+        },
+        members
+            .iter()
+            .map(|member| member.parse().expect("a member"))
+            .collect(),
+    )
 }
 
 /// The caller may read the authorities given; counts each question asked of it.
@@ -106,7 +180,7 @@ async fn get(
     uri: &str,
 ) -> (StatusCode, Option<String>, Value) {
     let readable = Readable::of(readable.iter().map(|n| authority(*n)).collect());
-    get_asking(held, readable, uri).await
+    get_declaring(held, Vec::new(), readable, uri).await
 }
 
 /// As [`get`], asking `readable` what the caller may read.
@@ -115,9 +189,19 @@ async fn get_asking(
     readable: Readable,
     uri: &str,
 ) -> (StatusCode, Option<String>, Value) {
+    get_declaring(held, Vec::new(), readable, uri).await
+}
+
+/// As [`get_asking`], with the repositories `repositories` declared.
+async fn get_declaring(
+    held: Vec<Placement>,
+    repositories: Vec<Repository>,
+    readable: Readable,
+    uri: &str,
+) -> (StatusCode, Option<String>, Value) {
     let held = Held(HashMap::from([(DIGEST.to_owned(), held)]));
     let router = artefacts_router(ArtefactsApi::new(
-        ReadablePlacements::new(held, readable),
+        ReadablePlacements::new(held, Declared(repositories), readable),
         Session,
     ));
     let request = Request::get(uri)
@@ -283,4 +367,60 @@ async fn asks_what_the_caller_may_read_even_of_a_tag_no_repository_holds() {
     .await;
 
     assert_eq!(readable.asked(), 1);
+}
+
+/// A virtual repository `all` over a remote `hub` and a local `released/app`, declared in that
+/// order; a pull through it resolves locals first.
+fn grouped() -> Vec<Repository> {
+    vec![
+        declared(9, "all", RepositoryKind::Virtual, &["hub", "released/app"]),
+        declared(2, "hub", RepositoryKind::Remote, &[]),
+        declared(1, "released/app", RepositoryKind::Local, &[]),
+    ]
+}
+
+#[tokio::test]
+async fn resolves_a_tag_under_a_virtual_repository_through_its_members_locals_first() {
+    const OTHER: &str = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+    let held = Held(HashMap::from([
+        (
+            DIGEST.to_owned(),
+            vec![placement(1, "released/app", &["1.4.2"])],
+        ),
+        (OTHER.to_owned(), vec![placement(2, "hub", &["1.4.2"])]),
+    ]));
+    let router = artefacts_router(ArtefactsApi::new(
+        ReadablePlacements::new(held, Declared(grouped()), Readable::of(vec![authority(9)])),
+        Session,
+    ));
+    let request = Request::get("/api/artefacts?repository=all&tag=1.4.2")
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+
+    let response = router.oneshot(request).await.expect("a response");
+
+    assert_eq!(
+        (
+            response.status(),
+            response
+                .headers()
+                .get(header::LOCATION)
+                .map(|value| value.to_str().unwrap().to_owned())
+        ),
+        (StatusCode::SEE_OTHER, Some(artefact_address()))
+    );
+}
+
+#[tokio::test]
+async fn answers_a_tag_under_a_virtual_repository_the_caller_may_not_read_as_an_unknown_tag() {
+    let (status, _, _) = get_declaring(
+        vec![placement(1, "released/app", &["1.4.2"])],
+        grouped(),
+        Readable::of(vec![authority(1)]),
+        "/api/artefacts?repository=all&tag=1.4.2",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
