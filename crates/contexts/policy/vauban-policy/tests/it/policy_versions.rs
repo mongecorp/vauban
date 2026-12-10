@@ -45,6 +45,17 @@ async fn importing_a_change_bumps_the_policy_version() {
 }
 
 #[tokio::test]
+async fn importing_a_change_publishes_that_the_policy_changed() {
+    let _turn = THE_POLICY.lock().await;
+    let policies = policies().await;
+    let imported = import_policy(&policies, &text_of_a_new_policy(), "bob", NOW).await;
+    let pool = crate::verdict_inputs_published::pool().await;
+    assert!(
+        crate::verdict_inputs_published::is_published(&pool, "policy", imported.unwrap()).await
+    );
+}
+
+#[tokio::test]
 async fn importing_the_exported_text_keeps_the_policy_version() {
     let _turn = THE_POLICY.lock().await;
     let policies = policies().await;

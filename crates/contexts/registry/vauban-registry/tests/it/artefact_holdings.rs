@@ -6,7 +6,10 @@ use crate::oci;
 use axum::http::{Method, StatusCode};
 use oci::{OCI_MANIFEST, Registry};
 use vauban_registry::application::port::Placements;
-use vauban_registry::contract::{ArtefactHoldings, Holding, RegistryProgress, RepositoryHoldings};
+use vauban_registry::contract::{
+    ArtefactHoldings, EnforcedHoldings, Holding, HoldingCursor, RegistryProgress,
+    RepositoryHoldings,
+};
 use vauban_storage::contract::Digest;
 
 fn digest(text: &str) -> Digest {
@@ -273,5 +276,85 @@ async fn places_a_pushed_artefact_in_its_repository_with_its_tags() {
             .map(|placement| (placement.repository.as_str(), placement.tags.clone()))
             .collect::<Vec<_>>(),
         [(registry.name.as_str(), vec!["v1".to_owned()])]
+    );
+}
+
+async fn enforcing(registry: &Registry) {
+    let url = std::env::var("DATABASE_URL")
+        .unwrap_or_else(|_| "postgres://vauban_app:app_pw@localhost:5432/vauban".to_owned());
+    sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
+        .bind(&registry.name)
+        .execute(
+            &sqlx::PgPool::connect(&url)
+                .await
+                .expect("the migrated database"),
+        )
+        .await
+        .expect("the repository enforces policy");
+}
+
+/// The page of enforced holdings from the start of `repository`, as (repository, digest).
+async fn enforced_from(
+    registry: &Registry,
+    repository: &str,
+    limit: usize,
+) -> Vec<(String, String)> {
+    let from = HoldingCursor {
+        repository: repository.to_owned(),
+        digest: String::new(),
+    };
+    enforced_after(registry, &from, limit).await
+}
+
+async fn enforced_after(
+    registry: &Registry,
+    after: &HoldingCursor,
+    limit: usize,
+) -> Vec<(String, String)> {
+    registry
+        .holdings()
+        .enforced_after(Some(after), limit)
+        .await
+        .expect("the enforced holdings are readable")
+        .into_iter()
+        .map(|holding: Holding| (holding.repository, holding.digest.to_string()))
+        .collect()
+}
+
+#[tokio::test]
+async fn what_an_enforcing_repository_holds_is_read_a_page_at_a_time_in_order() {
+    let registry = Registry::start().await;
+    let mut pushed = Vec::new();
+    for tag in ["1.0", "2.0", "3.0"] {
+        pushed.push(registry.pushed_manifest(tag).await.1);
+    }
+    pushed.sort();
+    enforcing(&registry).await;
+
+    let first = enforced_from(&registry, &registry.name, 2).await;
+    let (repository, digest) = first.last().expect("a full page").clone();
+    let next = enforced_after(&registry, &HoldingCursor { repository, digest }, 1).await;
+
+    let name = registry.name.clone();
+    assert_eq!(
+        [first, next].concat(),
+        [
+            (name.clone(), pushed[0].clone()),
+            (name.clone(), pushed[1].clone()),
+            (name, pushed[2].clone())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn what_a_repository_that_does_not_enforce_policy_holds_is_not_read() {
+    let registry = Registry::start().await;
+    registry.pushed_manifest("1.0").await;
+
+    let read = enforced_from(&registry, &registry.name, 1).await;
+
+    assert!(
+        read.iter()
+            .all(|(repository, _)| *repository != registry.name)
     );
 }
