@@ -1,0 +1,9 @@
+# The pairs below their WCAG AA minimum in the shipped theme, each accepted at the ratio it
+# measures today: the check fails on any pair fainter than its entry. These are upstream token
+# values, kept until the theme is changed; a change that lifts a pair to its minimum removes it.
+# mode  foreground                  background       ratio  why
+light   muted-foreground            muted            4.08   upstream token value
+light   sidebar-primary-foreground  sidebar-primary  4.48   upstream token value
+light   input                       background       2.02   upstream token value
+dark    primary-foreground          primary          3.12   upstream token value
+dark    input                       background       1.90   upstream token value

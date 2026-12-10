@@ -45,6 +45,13 @@ lint:
     cd web && pnpm exec prettier --check "src/**/*.{ts,html,css}"
     ./tests/lint/colours.test.sh
     ./tests/lint/colours.sh web/src
+    just theme-check
+
+# Every colour pair the SPA puts together, legible in both modes: at its WCAG AA minimum, or no
+# fainter than the accepted deviation recorded for it.
+theme-check:
+    ./tests/theme/contrast.test.sh
+    node tests/theme/contrast.mjs web/src/styles.css tests/theme/pairs tests/theme/deviations
 
 test:
     cargo test --workspace --locked
