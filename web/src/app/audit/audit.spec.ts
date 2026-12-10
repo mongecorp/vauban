@@ -152,6 +152,28 @@ describe('Audit', () => {
     expect(text(fixture)).toContain('Showing records by sam, denied, newest first.');
   });
 
+  it('shows only the filtered records when the first read answers after the filter', async () => {
+    const fixture = TestBed.createComponent(Audit);
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: { audit: AUDIT } }, OK);
+    await settled(fixture);
+    const first = server.expectOne(
+      (request) => request.url === AUDIT.href && !request.params.has('actor'),
+    );
+    type('Actor', 'sam');
+    control('Filter')!.click();
+    await settled(fixture);
+
+    server
+      .expectOne((request) => request.params.get('actor') === 'sam')
+      .flush(page({ records: [REFUSED] }), OK);
+    await settled(fixture);
+    first.flush(page(), OK);
+    await settled(fixture);
+
+    expect(rows()).toEqual([expect.stringContaining('tag_move_refused')]);
+  });
+
   it('follows the older page the server offered, below the records already shown', async () => {
     const fixture = await opened(page({ next: NEXT }));
     control('Show older records')!.click();
