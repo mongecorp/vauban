@@ -169,6 +169,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artefacts/{digest}/waivers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_artefact_waivers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/audit": {
         parameters: {
             query?: never;
@@ -1349,6 +1365,9 @@ export interface components {
             /** @description Each repository the caller may read that holds it, by name. */
             placements: components["schemas"]["ArtefactPlacementView"][];
         };
+        ArtefactWaiversView: {
+            repositories: components["schemas"]["RepositoryWaiversView"][];
+        };
         /** @description A page of the audit record, newest first. */
         AuditRecordPageView: {
             /** @description Every record these filters select, as CSV. */
@@ -1434,6 +1453,26 @@ export interface components {
             advisory: string;
             /** @example team-a/api */
             repository: string;
+            scope: components["schemas"]["ScopeView"];
+        };
+        CoveredFindingView: {
+            /** @example pkg:npm/rxjs@7.8.1 */
+            component: string;
+            /** @example app/node_modules/rxjs/package.json */
+            path: string;
+        };
+        /** @description A live waiver, and the findings of the artefact it covers. */
+        CoveringWaiverView: {
+            /** @example CVE-2026-1234 */
+            advisory: string;
+            covers: components["schemas"]["CoveredFindingView"][];
+            /** @description RFC 3339. */
+            expiresAt: string;
+            /** @description RFC 3339. */
+            grantedAt: string;
+            /** Format: uuid */
+            id: string;
+            justification: string;
             scope: components["schemas"]["ScopeView"];
         };
         CreateServiceAccount: {
@@ -2142,6 +2181,12 @@ export interface components {
              */
             upstream?: string | null;
             upstreamStanding?: components["schemas"]["UpstreamStandingView"] | null;
+        };
+        /** @description The waivers granted in one repository holding the artefact that cover some of its findings. */
+        RepositoryWaiversView: {
+            /** @example released/app */
+            repository: string;
+            waivers: components["schemas"]["CoveringWaiverView"][];
         };
         RequestSignUp: {
             /** @example sam */
@@ -2922,6 +2967,47 @@ export interface operations {
                 };
             };
             /** @description The verdicts cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_artefact_waivers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The artefact's digest, `sha256:` and all */
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description In each repository the caller may read, the live waivers covering its findings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtefactWaiversView"];
+                };
+            };
+            /** @description No artefact the caller may read is known under this digest */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The waivers cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;
