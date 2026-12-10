@@ -1,10 +1,12 @@
-//! Which artefacts have a complete composition: read by another context through composition's
-//! contract.
+//! Which artefacts have a complete composition, and why the others do not: read by another
+//! context through composition's contract.
 
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_composition::application::port::CompositionRecords;
-use vauban_composition::contract::{CompleteCompositions, CompositionQuality, PartialReason};
+use vauban_composition::contract::{
+    CompleteCompositions, CompositionQuality, IncompleteComposition, PartialReason, UnknownReason,
+};
 use vauban_composition::domain::Composition;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_storage::contract::Digest;
@@ -88,4 +90,46 @@ async fn counts_every_artefact_of_complete_composition() {
         .await
         .expect("the read model is readable");
     assert!(after > before, "{after} after, {before} before");
+}
+
+async fn incomplete(records: &PostgresCompositionRecords) -> Vec<IncompleteComposition> {
+    records
+        .incomplete()
+        .await
+        .expect("the read model is readable")
+}
+
+#[tokio::test]
+async fn names_each_artefact_of_partial_or_unknown_composition_with_why() {
+    let records = records().await;
+    let partial_artefact = recorded(&records, partial()).await;
+    let unknown = CompositionQuality::Unknown {
+        reason: UnknownReason::NoPackageDatabase,
+    };
+    let unknown_artefact = recorded(&records, unknown.clone()).await;
+
+    let incomplete = incomplete(&records).await;
+
+    assert!(incomplete.contains(&IncompleteComposition {
+        artefact_digest: partial_artefact,
+        quality: partial(),
+    }));
+    assert!(incomplete.contains(&IncompleteComposition {
+        artefact_digest: unknown_artefact,
+        quality: unknown,
+    }));
+}
+
+#[tokio::test]
+async fn never_names_an_artefact_of_complete_composition_as_incomplete() {
+    let records = records().await;
+    let complete = recorded(&records, CompositionQuality::Complete).await;
+
+    let incomplete = incomplete(&records).await;
+
+    assert!(
+        !incomplete
+            .iter()
+            .any(|composition| composition.artefact_digest == complete)
+    );
 }

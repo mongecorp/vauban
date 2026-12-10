@@ -2,7 +2,7 @@
 //! determined is undetermined, never unaffected, and the affected are listed released first.
 
 use uuid::Uuid;
-use vauban_composition::contract::{CompleteCompositions, ReadModelError};
+use vauban_composition::contract::{CompleteCompositions, IncompleteComposition, ReadModelError};
 use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_intel::application::port::{
     AdvisoryReference, AdvisoryResolution, AffectedAccess, AffectedArtefacts, ArtefactFound,
@@ -147,6 +147,10 @@ impl CompleteCompositions for &Install {
             .iter()
             .filter(|digest| self.complete.contains(digest))
             .count() as u64)
+    }
+
+    async fn incomplete(&self) -> Result<Vec<IncompleteComposition>, ReadModelError> {
+        Ok(Vec::new())
     }
 }
 

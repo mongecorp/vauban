@@ -86,4 +86,15 @@ pub trait CompleteCompositions: Send + Sync {
         &self,
         digests: &[String],
     ) -> impl Future<Output = Result<u64, ReadModelError>> + Send;
+
+    /// Each artefact whose composition is recorded partial or unknown, with why.
+    fn incomplete(
+        &self,
+    ) -> impl Future<Output = Result<Vec<IncompleteComposition>, ReadModelError>> + Send;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncompleteComposition {
+    pub artefact_digest: String,
+    pub quality: CompositionQuality,
 }

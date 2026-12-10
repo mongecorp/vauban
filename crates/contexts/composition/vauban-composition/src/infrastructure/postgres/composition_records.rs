@@ -10,8 +10,8 @@ use crate::contract::{
     ArtefactCompositions, ArtefactOccurrence, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED,
     COMPOSITION_UNDETERMINED, CompleteCompositions, Component, ComponentsExtracted,
     CompositionActivity, CompositionProgress, CompositionQuality, CompositionRecorded,
-    CompositionSource, CompositionUndetermined, FactsVersions, Licence, Occurrence, PackageName,
-    PackageOccurrences, ReadModelError, SuppliedSbom, SuppliedSboms,
+    CompositionSource, CompositionUndetermined, FactsVersions, IncompleteComposition, Licence,
+    Occurrence, PackageName, PackageOccurrences, ReadModelError, SuppliedSbom, SuppliedSboms,
 };
 use crate::domain::{self, Composition, SuppliedClaims};
 
@@ -518,5 +518,23 @@ impl CompleteCompositions for PostgresCompositionRecords {
         .await
         .map_err(unreadable)?;
         Ok(u64::try_from(complete).expect("a count is never negative"))
+    }
+
+    async fn incomplete(&self) -> Result<Vec<IncompleteComposition>, ReadModelError> {
+        let rows = sqlx::query!(
+            "SELECT artefact_digest, quality, reasons FROM artefact_composition
+              WHERE quality <> 'complete'"
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(IncompleteComposition {
+                    artefact_digest: row.artefact_digest,
+                    quality: read_quality(&row.quality, row.reasons).map_err(unreadable)?,
+                })
+            })
+            .collect()
     }
 }
