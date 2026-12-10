@@ -155,6 +155,14 @@ kubectl -n vauban create secret generic vauban-s3 \
   --from-literal=access-key-id=… --from-literal=secret-access-key=…
 ```
 
+A remote repository whose upstream needs a sign-in takes it from a Docker `config.json`, named in
+`registry.upstreamCredentialsSecret` (key `config.json`, or `.dockerconfigjson` for a pull Secret
+that already exists):
+
+```sh
+kubectl -n vauban create secret generic vauban-upstream --from-file=config.json="$HOME/.docker/config.json"
+```
+
 With the registry on, `maintain` runs on `maintain.schedule` as every role it needs: the three
 database Secrets, the store's, and the TOTP keys if named. A failed run is not retried, so it can
 page, and a run never overlaps the last (`concurrencyPolicy: Forbid`). `maintain.advisories.feeds`
@@ -319,15 +327,16 @@ lists them. The ones an operator sets:
 | `OTEL_EXPORTER_OTLP_HEADERS` · `OTEL_SERVICE_NAME` | `serve` · `work` · `maintain` · `migrate` | The collector's credentials as `key=value` pairs, from a Secret; and the name spans are exported under, `vauban-<command>` by default |
 | `RUST_LOG` | every command but `dump-openapi` | The level of the events told on stdout, `info` by default |
 | `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations and no registry |
-| `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped. Unset keeps everything: no period is decided yet |
+| `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped; `maintain.auditRetentionMonths` in the chart. Unset keeps everything: no period is decided yet |
 | `VAUBAN_S3_ENDPOINT` · `_REGION` · `_BUCKET` · `_ACCESS_KEY_ID` · `_SECRET_ACCESS_KEY` | `serve` · `maintain` | The durable store |
 | `VAUBAN_LISTEN` | `serve` | The address to serve on, `0.0.0.0:8080` by default |
 | `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry at `/v2` on, off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` | The repositories to declare, comma-separated — see below |
-| `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with |
+| `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously |
 | `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
-| `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, a day by default |
+| `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, a day by default; `maintain.gcGraceSeconds` in the chart |
+| `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. Not set by the chart |
 | `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is |
 | `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |

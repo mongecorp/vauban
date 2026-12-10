@@ -86,6 +86,10 @@ spec:
             - name: VAUBAN_REPOSITORIES
               value: {{ join "," . | quote }}
             {{- end }}
+            {{- if .upstreamCredentialsSecret.name }}
+            - name: VAUBAN_UPSTREAM_CREDENTIALS
+              value: /var/run/vauban/upstream/config.json
+            {{- end }}
             - name: VAUBAN_TOKEN_SIGNING_KEYS
               valueFrom:
                 secretKeyRef:
@@ -126,12 +130,30 @@ spec:
           {{- end }}
           resources:
             {{- toYaml $resources | nindent 12 }}
-          {{- if $diskCache }}
+          {{- $upstream := and .Values.registry.enabled .Values.registry.upstreamCredentialsSecret.name }}
+          {{- if or $diskCache $upstream }}
           volumeMounts:
+            {{- if $diskCache }}
             - name: cache
               mountPath: /var/cache/vauban
+            {{- end }}
+            {{- if $upstream }}
+            - name: upstream-credentials
+              mountPath: /var/run/vauban/upstream
+              readOnly: true
+            {{- end }}
       volumes:
+        {{- if $diskCache }}
         - name: cache
           emptyDir:
             sizeLimit: {{ include "vauban.cacheVolumeSize" . }}
+        {{- end }}
+        {{- with $upstream }}
+        - name: upstream-credentials
+          secret:
+            secretName: {{ . }}
+            items:
+              - key: {{ $.Values.registry.upstreamCredentialsSecret.key }}
+                path: config.json
+        {{- end }}
           {{- end }}

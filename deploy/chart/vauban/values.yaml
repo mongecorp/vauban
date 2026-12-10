@@ -104,6 +104,12 @@ registry:
       name: ""
       accessKeyIdKey: access-key-id
       secretAccessKeyKey: secret-access-key
+  # The Docker config.json remote repositories sign in to their upstreams with, from an existing
+  # Secret; a kubernetes.io/dockerconfigjson pull Secret works with key `.dockerconfigjson`.
+  # Mounted read-only into serve. Empty, every upstream is pulled from anonymously.
+  upstreamCredentialsSecret:
+    name: ""
+    key: config.json
   # Bytes of memory the read cache keeps small blobs in; zero runs without it.
   cacheMemorySize: 0
   # Bytes of node disk the read cache claims at startup; zero runs without it. The cache
@@ -166,6 +172,10 @@ maintain:
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }
+  # Seconds a blob stays unreferenced before garbage collection may take it. Empty: a day.
+  gcGraceSeconds: ""
+  # Months of audit record kept before maintain drops their partitions. Empty: all of it is kept.
+  auditRetentionMonths: ""
   # Advisory feeds, brought to the vintage of a mirror bundle each run.
   advisories:
     # The feeds to sync, as OSV names its ecosystems: Debian, Alpine, npm, Maven. Empty: none.

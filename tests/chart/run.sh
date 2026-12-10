@@ -87,7 +87,7 @@ expect "the node reserves the cache's disk before scheduling serve" \
 expect "the kubelet never evicts serve for a full cache" \
   "$serve | .containers[0].resources.limits[\"ephemeral-storage\"]" 1207959552
 expect "serve claims no cache volume without a disk cache" \
-  "$serve | .volumes" null --set registry.cacheDiskSize=0
+  "$serve | .volumes" null --set registry.cacheDiskSize=0 --set registry.upstreamCredentialsSecret.name=
 
 expect "serve outlasts a large layer over a slow client" "$serve | .terminationGracePeriodSeconds" 1800
 
@@ -243,5 +243,23 @@ expect "serve is given no repository list when none is declared" \
   "$(env "$serve" VAUBAN_REPOSITORIES) | .name" "" --set-json 'registry.repositories=[]'
 expect "serve is given the declared repositories, comma-separated" \
   "$(env "$serve" VAUBAN_REPOSITORIES) | .value" "releases;immutable;read=ci;write=ci,dockerhub=registry-1.docker.io;anonymous-read"
+
+# Settings the binary reads, which the chart passes only when the operator sets them.
+expect "serve signs in to upstreams with the Docker config.json from a Secret" \
+  "$(env "$serve" VAUBAN_UPSTREAM_CREDENTIALS) | .value" /var/run/vauban/upstream/config.json
+expect "serve mounts that Secret" \
+  "$serve | .volumes[] | select(.name == \"upstream-credentials\") | .secret.secretName" vauban-upstream
+expect "serve mounts it read-only" \
+  "$serve | .containers[0].volumeMounts[] | select(.name == \"upstream-credentials\") | .readOnly" true
+expect "serve signs in to no upstream unless a Secret is named" \
+  "$(env "$serve" VAUBAN_UPSTREAM_CREDENTIALS) | .name" "" --set registry.upstreamCredentialsSecret.name=
+expect "maintain waits the grace the operator sets before collecting an unreferenced blob" \
+  "$(env "$maintain" VAUBAN_GC_GRACE_SECONDS) | .value" 3600
+expect "maintain keeps its own grace unless one is set" \
+  "$(env "$maintain" VAUBAN_GC_GRACE_SECONDS) | .name" "" --set maintain.gcGraceSeconds=
+expect "maintain drops audit partitions past the retention the operator sets" \
+  "$(env "$maintain" VAUBAN_AUDIT_RETENTION_MONTHS) | .value" 24
+expect "maintain keeps the whole audit record unless a retention is set" \
+  "$(env "$maintain" VAUBAN_AUDIT_RETENTION_MONTHS) | .name" "" --set maintain.auditRetentionMonths=
 
 exit $((failures > 0))
