@@ -43,6 +43,12 @@ export const routes: Routes = [
         data: { trail: 'Artefacts' },
       },
       {
+        path: 'artefacts/:digest',
+        title: 'Artefact',
+        loadComponent: () => import('./artefacts/artefact').then((m) => m.Artefact),
+        data: { trail: 'Artefact' },
+      },
+      {
         path: 'affected',
         title: 'Find affected',
         loadComponent: unbuilt,

@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { Artefacts } from './artefacts';
 
 const ARTEFACTS = { method: 'GET', href: '/api/artefacts' };
@@ -42,7 +43,7 @@ describe('Artefacts', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
     server = TestBed.inject(HttpTestingController);
   });
@@ -124,6 +125,30 @@ describe('Artefacts', () => {
 
     expect(rows()[0]).toContain('Not evaluated — served without a policy check');
     expect(rows()[0]).not.toContain('Compliant');
+  });
+
+  function links() {
+    return Array.from(document.querySelectorAll<HTMLAnchorElement>('tbody a'));
+  }
+
+  it('opens each artefact on its own page, by its digest', async () => {
+    await opened(page({ artefacts: [RELEASED, PENDING] }));
+
+    expect(links().map((link) => link.getAttribute('href'))).toEqual([
+      `/supply/artefacts/${RELEASED.digest}`,
+      `/supply/artefacts/${PENDING.digest}`,
+    ]);
+  });
+
+  it('moves between artefacts with the arrow keys', async () => {
+    await opened(page({ artefacts: [RELEASED, PENDING] }));
+    links()[0].focus();
+
+    links()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    const down = document.activeElement;
+    links()[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+
+    expect([down, document.activeElement]).toEqual([links()[1], links()[0]]);
   });
 
   it('marks an artefact held by an immutable repository as released', async () => {
