@@ -24,12 +24,6 @@ jobs:
       contents: read
       packages: read
     steps:
-      # The runner ships SDKs this build never uses, and `just ci` needs their room.
-      - name: make room for the build
-        run: |
-          (sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
-            /opt/hostedtoolcache/CodeQL; touch "$RUNNER_TEMP/room-made") > /dev/null 2>&1 &
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
 
@@ -108,12 +102,6 @@ jobs:
           docker compose -f deploy/local/compose.yaml up -d --wait garage
           ./deploy/local/garage-bootstrap.sh
 
-      # The Rust cache restores gigabytes; the room must be made first.
-      - name: wait for the room
-        run: |
-          until [[ -e "$RUNNER_TEMP/room-made" ]]; do sleep 1; done
-          df -h /
-
       - name: install the toolchain rust-toolchain.toml names
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3 # zizmor: ignore[cache-poisoning]
@@ -143,14 +131,6 @@ jobs:
       # Only what this run built is cached, so the cache main saves stops growing (#153).
       - run: just prune-build
         if: github.ref == 'refs/heads/main' && matrix.part == 'test'
-
-      # The Rust cache is saved after the job, and on main the runner's disk is too full for it.
-      - name: make room for the Rust cache
-        if: github.ref == 'refs/heads/main' && matrix.part == 'test'
-        run: |
-          docker system prune --all --force --volumes
-          rm -rf ~/.cache/ms-playwright web/node_modules
-          df -h /
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
