@@ -548,3 +548,42 @@ async fn an_ingested_artefact_whose_manifest_is_gone_is_parked_and_later_events_
         ]
     );
 }
+
+#[tokio::test]
+async fn an_ingested_artefact_whose_layer_is_gone_is_parked_and_later_events_are_delivered() {
+    let pool = pool().await;
+    let (store, layers) = MemoryStore::of(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    let kept = store.hold_manifest(image_manifest(&layers));
+    let layerless = store.hold_manifest(image_manifest(&[position_digest(11)]));
+    let store = Arc::new(store);
+    let gone = ingested(
+        MemoryStore::default(),
+        layerless.to_string(),
+        IMAGE_MANIFEST,
+    );
+    let later = ingested(MemoryStore::default(), kept.to_string(), IMAGE_MANIFEST);
+    let topic = format!("test.{}", uuid::Uuid::now_v7().simple());
+    let worker = vauban_outbox::Worker::new(pool.clone(), std::time::Duration::from_secs(30))
+        .subscribe(&topic, "composition", handler(store, pool.clone()));
+    enqueued(&pool, &topic, &gone.payload).await;
+    enqueued(&pool, &topic, &later.payload).await;
+
+    let delivered = [
+        worker
+            .deliver_next()
+            .await
+            .expect("the outbox is reachable"),
+        worker
+            .deliver_next()
+            .await
+            .expect("the outbox is reachable"),
+    ];
+
+    assert_eq!(
+        delivered,
+        [
+            Some(vauban_outbox::Delivered::Parked),
+            Some(vauban_outbox::Delivered::Handled)
+        ]
+    );
+}

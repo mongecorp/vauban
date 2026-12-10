@@ -30,9 +30,14 @@ pub enum CompositionFailure {
 }
 
 impl CompositionFailure {
-    /// Whether no later attempt could compose the artefact: its manifest is gone from the store.
+    /// Whether no later attempt could compose the artefact: a document it names is gone from the
+    /// store.
     pub fn is_permanent(&self) -> bool {
-        matches!(self, Self::Manifest(ManifestError::Missing(_)))
+        matches!(
+            self,
+            Self::Manifest(ManifestError::Missing(_))
+                | Self::Extraction(ExtractionError(TraversalError::MissingLayer { .. }))
+        )
     }
 }
 
