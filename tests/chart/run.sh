@@ -227,7 +227,7 @@ example="$chart/vauban/examples/first-install.yaml"
 guide="$chart/vauban/README.md"
 if example_rendered=$(helm template vauban "$chart/vauban" --values "$example" 2>&1); then
   echo "ok   the first-install example renders on its own"
-  for secret in $(yq -r '.. | (.secretKeyRef?.name, .secretName?) | select(. != null)' <<<"$example_rendered" | sort -u); do
+  for secret in $(yq -r '.. | (.secretKeyRef?.name, .secretName?) | select(. != null)' <<<"$example_rendered" | grep -vxF -- '---' | sort -u); do
     if grep -qE "create secret [a-z]+ ${secret}( |\\|$)" "$guide" 2>/dev/null; then
       echo "ok   the guide creates ${secret}, which the example names"
     else
