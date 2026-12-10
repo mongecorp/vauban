@@ -32,14 +32,28 @@ pub trait Handler: Send + Sync {
     fn handle<'a>(&'a self, payload: &'a Value) -> Handling<'a>;
 }
 
-/// Why a handler could not take a delivery.
+/// Why a handler could not take a delivery, and whether a later attempt could.
 #[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub struct Failure(String);
+#[error("{reason}")]
+pub struct Failure {
+    reason: String,
+    is_permanent: bool,
+}
 
 impl Failure {
     pub fn new(reason: impl Into<String>) -> Self {
-        Self(reason.into())
+        Self {
+            reason: reason.into(),
+            is_permanent: false,
+        }
+    }
+
+    /// A failure no retry can mend: the delivery is parked at once.
+    pub fn permanent(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+            is_permanent: true,
+        }
     }
 }
 
@@ -220,9 +234,12 @@ impl Worker {
         let handled = tokio::time::timeout(self.deadline(), handler.handle(&claimed.payload)).await;
         match handled {
             Ok(Ok(())) => self.complete(claimed).await,
-            Ok(Err(failure)) => self.retry_or_park(claimed, &failure.to_string()).await,
+            Ok(Err(failure)) => {
+                self.retry_or_park(claimed, &failure.reason, failure.is_permanent)
+                    .await
+            }
             Err(_) => {
-                self.retry_or_park(claimed, "the handler outlasted its lease")
+                self.retry_or_park(claimed, "the handler outlasted its lease", false)
                     .await
             }
         }
@@ -351,8 +368,17 @@ impl Worker {
         &self,
         claimed: &Claimed,
         failure: &str,
+        is_permanent: bool,
     ) -> Result<Delivered, OutboxError> {
-        if claimed.attempts >= PARKED_AFTER {
+        if is_permanent || claimed.attempts >= PARKED_AFTER {
+            tracing::warn!(
+                topic = %claimed.topic,
+                subscriber = %claimed.subscriber,
+                event = %claimed.event_id,
+                attempts = claimed.attempts,
+                failure,
+                "delivery parked"
+            );
             sqlx::query!(
                 "UPDATE outbox_delivery SET parked_at = now(), failure = $4
                  WHERE event_id = $1 AND subscriber = $2 AND attempts = $3",

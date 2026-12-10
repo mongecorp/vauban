@@ -16,7 +16,7 @@ pub trait ComposeArtefact: Send + Sync {
     ) -> impl Future<Output = Result<(), CompositionFailure>> + Send;
 }
 
-/// The artefact could not be composed now; the delivery is retried.
+/// The artefact could not be composed: retried, unless no attempt ever could.
 #[derive(Debug, thiserror::Error)]
 pub enum CompositionFailure {
     #[error("the ingested digest is not one: {0}")]
@@ -27,6 +27,13 @@ pub enum CompositionFailure {
     Extraction(#[from] ExtractionError),
     #[error(transparent)]
     Records(#[from] RecordsError),
+}
+
+impl CompositionFailure {
+    /// Whether no later attempt could compose the artefact: its manifest is gone from the store.
+    pub fn is_permanent(&self) -> bool {
+        matches!(self, Self::Manifest(ManifestError::Missing(_)))
+    }
 }
 
 /// Attaches an artefact's canonical SBOM to it as a referrer in `repository`.

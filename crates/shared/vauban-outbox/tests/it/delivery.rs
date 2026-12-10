@@ -91,6 +91,15 @@ impl Handler for Failing {
     }
 }
 
+/// Fails in a way no retry can mend.
+struct FailingForGood;
+
+impl Handler for FailingForGood {
+    fn handle<'a>(&'a self, _: &'a Value) -> Handling<'a> {
+        Box::pin(async { Err(Failure::permanent("what the event names is gone")) })
+    }
+}
+
 struct Stalling;
 
 impl Handler for Stalling {
@@ -195,6 +204,19 @@ async fn parks_an_event_that_keeps_failing() {
     let worker = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Failing);
     enqueue(&pool, &topic, json!({})).await;
     set_attempts(&pool, &topic, PARKED_AFTER - 1).await;
+
+    assert_eq!(
+        worker.deliver_next().await.unwrap(),
+        Some(Delivered::Parked)
+    );
+}
+
+#[tokio::test]
+async fn parks_at_once_an_event_no_retry_can_deliver() {
+    let pool = pool().await;
+    let topic = unique_topic();
+    let worker = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, FailingForGood);
+    enqueue(&pool, &topic, json!({})).await;
 
     assert_eq!(
         worker.deliver_next().await.unwrap(),
