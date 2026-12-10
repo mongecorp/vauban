@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO read_cache_signal (replica, hour, hits, evictions, bypasses)\n             SELECT $1, hour, hits, evictions, bypasses\n               FROM unnest($2::timestamptz[], $3::bigint[], $4::bigint[], $5::bigint[])\n                    AS held (hour, hits, evictions, bypasses)\n             ON CONFLICT (replica, hour) DO UPDATE\n                SET hits = greatest(read_cache_signal.hits, excluded.hits),\n                    evictions = greatest(read_cache_signal.evictions, excluded.evictions),\n                    bypasses = greatest(read_cache_signal.bypasses, excluded.bypasses)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TimestamptzArray",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "56aafd87ecc66dccbe9b8949f162d60c2ff88817d02c8fcdb0df59599d33c11e"
+}

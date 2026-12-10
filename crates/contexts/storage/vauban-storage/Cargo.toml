@@ -16,7 +16,7 @@ sqlx.workspace = true
 thiserror.workspace = true
 time = "0.3"
 tracing.workspace = true
-tokio = { workspace = true, features = ["fs", "io-util", "sync"] }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "sync", "time"] }
 uuid.workspace = true
 vauban-telemetry.workspace = true
 

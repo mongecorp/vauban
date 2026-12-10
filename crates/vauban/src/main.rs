@@ -104,8 +104,11 @@ use vauban_registry::infrastructure::postgres::{
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
+use vauban_storage::application::port::CacheSignalLog;
+use vauban_storage::application::{CacheSignals, HourlyCacheSignals, keep_flushing_cache_signals};
 use vauban_storage::contract::Digest;
 use vauban_storage::domain::collect_garbage;
+use vauban_storage::infrastructure::PostgresCacheSignals;
 use vauban_storage::infrastructure::blob_ledger::PostgresBlobLedger;
 use vauban_storage::infrastructure::custody::Custody;
 use vauban_storage::infrastructure::read_cache::{ReadCache, ReadCacheSettings};
@@ -578,6 +581,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             apply_repository_retention(&durable, &audit).await?;
             lapse_expired_waivers(&durable, &audit).await?;
             forget_old_unevaluated_pulls(&durable).await?;
+            forget_old_read_cache_signals(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             sync_advisory_feeds(&durable, &advisories).await?;
             maintain(durable, Duration::from_secs(gc_grace_seconds)).await
@@ -626,20 +630,20 @@ async fn serve(
         app = app.merge(session_routes);
         home.affordances = served;
         if registry.oci_enabled {
+            let (oci, observed) = oci_registry(
+                registry,
+                proxies,
+                public_url,
+                (pulled.clone(), unevaluated.clone()),
+                lifetime,
+            )
+            .await?;
+            app = app.merge(oci);
             pull_log = Some((
                 PostgresPullLog::new(pool.clone()),
-                PostgresUnevaluatedPulls::new(pool),
+                PostgresUnevaluatedPulls::new(pool.clone()),
+                (PostgresCacheSignals::new(pool), observed),
             ));
-            app = app.merge(
-                oci_registry(
-                    registry,
-                    proxies,
-                    public_url,
-                    (pulled.clone(), unevaluated.clone()),
-                    lifetime,
-                )
-                .await?,
-            );
         }
     }
     app = app.merge(vauban_api::home_router(home));
@@ -649,8 +653,10 @@ async fn serve(
     println!("vauban serve listening on {}", listener.local_addr()?);
 
     let (stop_flushing, flushing_stopped) = tokio::sync::watch::channel(false);
-    let flusher = pull_log.map(|(log, unevaluated_log)| {
+    let flusher = pull_log.map(|(log, unevaluated_log, (cache_log, observed))| {
         let (pulled, unevaluated) = (pulled.clone(), unevaluated.clone());
+        let replica = uuid::Uuid::now_v7();
+        let cache_signals = HourlyCacheSignals::default();
         let stopped = move || {
             let mut flushing_stopped = flushing_stopped.clone();
             async move {
@@ -663,7 +669,15 @@ async fn serve(
                 keep_flushing_unevaluated_pulls(
                     &unevaluated,
                     &unevaluated_log,
-                    uuid::Uuid::now_v7(),
+                    replica,
+                    PULL_FLUSH_PERIOD,
+                    stopped(),
+                ),
+                keep_flushing_cache_signals(
+                    &cache_signals,
+                    || observed(),
+                    &cache_log,
+                    replica,
                     PULL_FLUSH_PERIOD,
                     stopped(),
                 ),
@@ -846,7 +860,7 @@ async fn oci_registry(
     public_url: Option<String>,
     (pulled, unevaluated): (Arc<PulledManifests>, Arc<UnevaluatedPulls>),
     lifetime: SessionLifetime,
-) -> Result<Router, Box<dyn std::error::Error>> {
+) -> Result<(Router, ObservedCache), Box<dyn std::error::Error>> {
     let pool = settings.durable.pool().await?;
     let repositories = PostgresRepositories::new(pool.clone());
     let names = declarations(&settings.repositories)?;
@@ -919,19 +933,32 @@ async fn oci_registry(
     let trail = trail();
     let manifests = PostgresManifests::new(pool);
     let (observed, counted) = (cache.clone(), enforcement.clone());
+    let signalled = cache.clone();
+    let signals: ObservedCache = Arc::new(move || {
+        let statistics = signalled.statistics();
+        CacheSignals {
+            hits: statistics.hits,
+            evictions: statistics.evictions,
+            bypasses: statistics.bypasses,
+        }
+    });
     let oci = Oci::new(repositories, manifests, cache, upstream, trail, access)
         .recording_pulls_in(pulled);
     let oci = match public_url {
         Some(public_url) => oci.addressing_denials_at(&public_url),
         None => oci,
     };
-    Ok(oci::router(oci.enforcing(enforcement))
+    let router = oci::router(oci.enforcing(enforcement))
         .merge(token_endpoint)
         .merge(promotions)
         .merge(vauban_api::metrics(move || {
             [observed.statistics().samples(), counted.samples()].concat()
-        })))
+        }));
+    Ok((router, signals))
 }
+
+/// The read cache's running signals, as it reports them now.
+type ObservedCache = Arc<dyn Fn() -> CacheSignals + Send + Sync>;
 
 type VerdictKeys = CurrentVerdictKeys<
     PostgresCompositionRecords,
@@ -1591,6 +1618,19 @@ async fn forget_old_unevaluated_pulls(
 ) -> Result<(), Box<dyn std::error::Error>> {
     PostgresUnevaluatedPulls::new(durable.pool().await?)
         .forget_before(OffsetDateTime::now_utc() - UNEVALUATED_PULLS_KEPT)
+        .await?;
+    Ok(())
+}
+
+/// How long the read cache's hourly signals are kept: longer than the settings read.
+const READ_CACHE_SIGNALS_KEPT: time::Duration = time::Duration::days(7);
+
+/// Forgets the read cache's hourly signals older than [`READ_CACHE_SIGNALS_KEPT`].
+async fn forget_old_read_cache_signals(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    PostgresCacheSignals::new(durable.pool().await?)
+        .forget_before(OffsetDateTime::now_utc() - READ_CACHE_SIGNALS_KEPT)
         .await?;
     Ok(())
 }
