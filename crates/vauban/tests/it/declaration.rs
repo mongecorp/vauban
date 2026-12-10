@@ -104,3 +104,23 @@ async fn serve_handed_no_declaration_retires_no_repository() {
         "{announcement}"
     );
 }
+
+#[tokio::test]
+async fn maintain_handed_no_declaration_applies_none_and_retires_no_repository() {
+    let pool = pool().await;
+    let kept = a_kept_repository(&pool).await;
+
+    let output = Command::new(env!("CARGO_BIN_EXE_vauban"))
+        .args(["maintain", "--apply-declaration"])
+        .env("DATABASE_URL", database_url())
+        .env("VAUBAN_REPOSITORIES", "")
+        .output()
+        .expect("vauban maintain runs");
+
+    assert_eq!(
+        (output.status.success(), standing(&pool, &kept).await),
+        (true, Some(false)),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

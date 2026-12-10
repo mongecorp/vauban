@@ -818,9 +818,7 @@ async fn oci_registry(
             audit.clone(),
         )
     };
-    if !names.is_empty() {
-        apply_repository_declaration(&pool, &audit, &names).await?;
-    }
+    apply_repository_declaration(&pool, &audit, &names).await?;
     let keys: SigningKeys =
         required(settings.token_signing_keys, "VAUBAN_TOKEN_SIGNING_KEYS")?.parse()?;
     let tokens = PostgresTokens::new(pool.clone());
@@ -930,12 +928,16 @@ fn artefact_judging(pool: PgPool) -> Judging {
 
 /// Makes a declared repository's grants what its declaration says, naming whom it skipped.
 /// Applies the repository declaration in one turn: declares each repository, retires those it no
-/// longer names, and declares their grants.
+/// longer names, and declares their grants. A declaration naming no repository applies nothing.
 async fn apply_repository_declaration(
     pool: &PgPool,
     audit: &PostgresAudit,
     declared: &[RepositoryDeclaration],
 ) -> Result<(), Box<dyn std::error::Error>> {
+    if declared.is_empty() {
+        eprintln!("vauban: the repository declaration names no repository; nothing applied");
+        return Ok(());
+    }
     let repositories = PostgresRepositories::new(pool.clone());
     let grants = PostgresGrants::new(pool.clone());
     let trail = AuditedTrail::new(
