@@ -1,5 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { severitySaid } from './severity';
 
 /** What a refusal names, as a denial and a refused promotion both carry it. */
 export interface RefusalFields {
@@ -27,7 +28,9 @@ export interface RefusalFields {
       </dd>
       @if (given.advisory) {
         <dt class="text-muted-foreground" i18n>Advisory</dt>
-        <dd>{{ given.advisory }}{{ given.severity ? ' (' + given.severity + ')' : '' }}</dd>
+        <dd>
+          {{ given.advisory }}{{ given.severity ? ' (' + severitySaid(given.severity) + ')' : '' }}
+        </dd>
       }
       @if (given.component) {
         <dt class="text-muted-foreground" i18n>Component</dt>
@@ -42,4 +45,6 @@ export interface RefusalFields {
 })
 export class RefusalFacts {
   public readonly refusal = input.required<RefusalFields>();
+
+  protected readonly severitySaid = severitySaid;
 }
