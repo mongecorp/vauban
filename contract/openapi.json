@@ -5906,11 +5906,17 @@
           "repository",
           "artefactDigest",
           "rule",
+          "denialReference",
           "links"
         ],
         "properties": {
           "artefactDigest": {
             "type": "string"
+          },
+          "denialReference": {
+            "type": "string",
+            "description": "The refusal's permanent reference, as its denial page is reached by.",
+            "example": "dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6"
           },
           "links": {
             "$ref": "#/components/schemas/BecameNonCompliantLinks"
@@ -6693,6 +6699,17 @@
               {
                 "$ref": "#/components/schemas/Affordance",
                 "description": "Which advisory feeds the install syncs, and how fresh each is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "advisorySet": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "What one advisory set changed, by its version: where a verdict's \"as of\" leads."
               },
               {
                 "type": "null"

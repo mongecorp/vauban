@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { Refusal } from '@shared/refusal';
 import { RefusalFacts } from '@shared/refusal-facts';
 import { WaiveForm } from './components/waive-form';
@@ -7,7 +8,7 @@ import { DenialPage } from './denial-page';
 /** Denial: one refusal, permanent at its reference, and what can be done about it. */
 @Component({
   selector: 'vb-denial',
-  imports: [Refusal, RefusalFacts, WaiveForm],
+  imports: [Refusal, RefusalFacts, RouterLink, WaiveForm],
   providers: [DenialPage],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -24,7 +25,11 @@ import { DenialPage } from './denial-page';
           @case ('superseded') {
             @if (denial.standing?.state === 'superseded' && denial.standing.current; as current) {
               <p class="font-medium">
-                Superseded: against advisory set {{ current.advisorySet }} the artefact is now
+                Superseded: against
+                <a class="underline" [routerLink]="['/supply/advisories', current.advisorySet]"
+                  >advisory set {{ current.advisorySet }}</a
+                >
+                the artefact is now
                 {{ current.verdict }}.
               </p>
             }

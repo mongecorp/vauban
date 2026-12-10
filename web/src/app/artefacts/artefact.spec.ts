@@ -154,6 +154,16 @@ describe('Artefact', () => {
     ]);
   });
 
+  it('leads from each verdict to the advisory set it was judged against', async () => {
+    const fixture = await judged([{ repository: 'team/app', verdict: 'compliant', asOf: AS_OF }]);
+
+    const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
+      '[aria-label="Verdicts"] a',
+    );
+    expect(link?.textContent?.trim()).toBe('advisory set 42');
+    expect(link?.getAttribute('href')).toBe('/supply/advisories/42');
+  });
+
   it('names the rule, advisory and component that make it non-compliant', async () => {
     const fixture = await judged([
       {

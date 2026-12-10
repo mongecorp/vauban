@@ -11,6 +11,7 @@ export const ROUTES = [
   '/supply/findings',
   '/supply/policies',
   '/supply/denials/dn_unknown',
+  '/supply/advisories/1',
   '/supply/waivers',
   '/supply/repositories',
   '/supply/repositories/journeys/waivers',
