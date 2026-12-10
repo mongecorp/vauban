@@ -239,6 +239,9 @@ else
 fi
 
 # With the registry on and nothing declared yet, serve starts: an empty list is no list at all.
+rollout='select(.kind == "Deployment" and .metadata.name == "vauban-serve") | .spec.strategy.rollingUpdate'
+expect "an upgrade replaces serve's pods without lowering the number ready" "$rollout.maxUnavailable" 0
+expect "an upgrade starts one new serve pod at a time" "$rollout.maxSurge" 1
 expect "serve is given no repository list when none is declared" \
   "$(env "$serve" VAUBAN_REPOSITORIES) | .name" "" --set-json 'registry.repositories=[]'
 expect "serve is given the declared repositories, comma-separated" \

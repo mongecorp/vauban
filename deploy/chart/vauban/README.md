@@ -102,7 +102,8 @@ what is missing (`kubectl -n vauban logs job/vauban-migrate`). Once the pods are
 
 `helm upgrade` with the next chart version. The migrate hook runs before any pod is replaced, and
 every migration is forward-only and leaves the schema usable by the release before it, so the
-old pods keep serving until the rollout ends.
+old pods keep serving until the rollout ends. `serve`'s pods are replaced one at a time, each old
+one stopped only once its replacement is ready, so an upgrade never lowers the number serving.
 
 ## Configuring
 
