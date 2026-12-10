@@ -1,5 +1,6 @@
 image:
-  registry: ""
+  # Where this repository publishes vauban and vauban-web; a mirror's address in an air-gapped install.
+  registry: ghcr.io/mongecorp
   repository: vauban
   tag: ""
   pullPolicy: IfNotPresent
