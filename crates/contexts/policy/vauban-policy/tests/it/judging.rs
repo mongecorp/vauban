@@ -514,13 +514,17 @@ fn an_expression_no_rule_can_read_counts_as_undetermined() {
 }
 
 fn waived_until(expires_at: OffsetDateTime) -> Waiver {
+    granted_by(AUTHORITY, expires_at)
+}
+
+fn granted_by(authority: uuid::Uuid, expires_at: OffsetDateTime) -> Waiver {
     Waiver::grant(
         WaiverRequest {
             advisory: "CVE-2026-1234".to_owned(),
             scope: WaiverScope::Artefact {
                 artefact: "sha256:aaaa".to_owned(),
             },
-            authority: uuid::Uuid::nil(),
+            authority,
             justification: "Not reachable from the service".to_owned(),
             expires_at,
         },
@@ -546,6 +550,22 @@ fn a_waived_finding_no_longer_refuses() {
 fn a_finding_whose_waiver_lapsed_refuses_again() {
     let facts = ArtefactFacts {
         waivers: vec![waived_until(NOW)],
+        ..with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical))
+    };
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn a_waiver_granted_under_another_authority_does_not_suppress_the_finding() {
+    let facts = ArtefactFacts {
+        waivers: vec![granted_by(
+            uuid::Uuid::from_u128(7),
+            NOW + Duration::days(7),
+        )],
         ..with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical))
     };
     let verdict = only(Rule::SeverityThreshold {
