@@ -1,5 +1,8 @@
 //! What an advisory affects across every held artefact: affected, undetermined, unaffected. Only
-//! an artefact of complete composition is ever counted unaffected.
+//! an artefact of complete composition is ever counted unaffected, and one no repository holds is
+//! counted in no group.
+
+use std::collections::HashSet;
 
 use vauban_composition::contract::{CompleteCompositions, ReadModelError};
 use vauban_registry::contract::{HeldArtefacts, HeldArtefactsUnavailable};
@@ -57,12 +60,24 @@ where
         if advisories.is_empty() {
             return Ok(None);
         }
-        let affected = self.findings.affected(&advisories).await?;
+        let unheld = self.held.unheld().await?;
+        let is_unheld: HashSet<&str> = unheld.iter().map(String::as_str).collect();
+        let affected: Vec<String> = self
+            .findings
+            .affected(&advisories)
+            .await?
+            .into_iter()
+            .filter(|digest| !is_unheld.contains(digest.as_str()))
+            .collect();
         let held = self.held.held_artefacts().await?;
-        let complete = self.compositions.complete().await?;
+        let complete_and_held = self
+            .compositions
+            .complete()
+            .await?
+            .saturating_sub(self.compositions.complete_among(&unheld).await?);
         let complete_and_affected = self.compositions.complete_among(&affected).await?;
         let affected = affected.len() as u64;
-        let unaffected = complete.saturating_sub(complete_and_affected);
+        let unaffected = complete_and_held.saturating_sub(complete_and_affected);
         Ok(Some(AffectedAnswer {
             advisories,
             affected,

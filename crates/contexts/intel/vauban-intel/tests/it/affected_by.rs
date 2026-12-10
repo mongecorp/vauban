@@ -50,11 +50,16 @@ impl CompleteCompositions for Complete {
     }
 }
 
-struct Held(u64);
+/// `0` artefacts held; those of `1` received once and held no more.
+struct Held(u64, Vec<&'static str>);
 
 impl HeldArtefacts for Held {
     async fn held_artefacts(&self) -> Result<u64, HeldArtefactsUnavailable> {
         Ok(self.0)
+    }
+
+    async fn unheld(&self) -> Result<Vec<String>, HeldArtefactsUnavailable> {
+        Ok(self.1.iter().map(|digest| (*digest).to_owned()).collect())
     }
 }
 
@@ -69,7 +74,7 @@ async fn answer(
         Known(true),
         Affected(affected),
         Complete(complete),
-        Held(held),
+        Held(held, vec![]),
     )
     .answer(CVE)
     .await
@@ -103,6 +108,22 @@ async fn counts_an_artefact_of_partial_composition_found_affected_as_affected() 
 }
 
 #[tokio::test]
+async fn counts_an_artefact_no_repository_holds_in_no_group() {
+    let answer = AffectedBy::new(
+        Known(true),
+        Affected(vec!["held", "gone"]),
+        Complete(vec!["held", "gone"]),
+        Held(1, vec!["gone"]),
+    )
+    .answer(CVE)
+    .await
+    .expect("every count is readable")
+    .expect("the advisory is known");
+
+    assert_eq!(counts(&answer), (1, 0, 0));
+}
+
+#[tokio::test]
 async fn names_the_records_the_id_resolves_to() {
     let answer = answer(1, vec!["affected"], vec!["affected"]).await;
 
@@ -111,10 +132,15 @@ async fn names_the_records_the_id_resolves_to() {
 
 #[tokio::test]
 async fn answers_nothing_for_an_id_no_feed_knows() {
-    let answer = AffectedBy::new(Known(false), Affected(vec![]), Complete(vec![]), Held(0))
-        .answer(CVE)
-        .await
-        .expect("every count is readable");
+    let answer = AffectedBy::new(
+        Known(false),
+        Affected(vec![]),
+        Complete(vec![]),
+        Held(0, vec![]),
+    )
+    .answer(CVE)
+    .await
+    .expect("every count is readable");
 
     assert_eq!(answer, None);
 }
