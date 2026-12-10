@@ -38,7 +38,7 @@
     "@angular/compiler-cli": "^22.3.2",
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.65.2",
-    "@spartan-ng/cli": "^1.11.2",
+    "@spartan-ng/cli": "^1.11.3",
     "@tailwindcss/postcss": "^4.3.5",
     "jsdom": "^31.0.1",
     "openapi-typescript": "^7.13.0",
