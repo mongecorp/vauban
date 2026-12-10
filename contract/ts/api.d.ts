@@ -89,6 +89,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artefacts/{digest}/verdicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_artefact_verdicts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/audit": {
         parameters: {
             query?: never;
@@ -1233,6 +1249,9 @@ export interface components {
             repository: string;
             tags: string[];
         };
+        ArtefactVerdictsView: {
+            verdicts: components["schemas"]["RepositoryVerdictView"][];
+        };
         /** @description One artefact, as the caller may read it. */
         ArtefactView: {
             /** @example sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e */
@@ -1915,6 +1934,26 @@ export interface components {
             /** @example released/app */
             name: string;
         };
+        /**
+         * @description The verdict a pull from one repository would meet. `unevaluable` is a third state: a pull is
+         *     served, never refused, for it.
+         */
+        RepositoryVerdictView: {
+            asOf: components["schemas"]["VerdictAsOfView"];
+            refusal?: components["schemas"]["VerdictRefusalView"] | null;
+            /** @example released/app */
+            repository: string;
+            /**
+             * @description Why it could not be judged, when unevaluable: `composition-unknown`,
+             *     `composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`.
+             */
+            unevaluable?: string | null;
+            /**
+             * @description `compliant`, `non-compliant` or `unevaluable`.
+             * @example non-compliant
+             */
+            verdict: string;
+        };
         /** @description One repository's settings. */
         RepositoryView: {
             /** @example oci */
@@ -2194,6 +2233,22 @@ export interface components {
             /** @example 2026-12-01T09:00:00Z */
             since?: string | null;
         };
+        /** @description The versions of every input the verdict was judged on. */
+        VerdictAsOfView: {
+            /** Format: int64 */
+            advisorySet: number;
+            /** Format: int64 */
+            policyVersion: number;
+            /** Format: int64 */
+            waiverSet: number;
+        };
+        /** @description Why a pull would be refused: the rule, and the finding behind it. */
+        VerdictRefusalView: {
+            advisory?: string | null;
+            component?: string | null;
+            /** @example no-critical */
+            rule: string;
+        };
         /** @description `POST` a waiver, prefilled with the finding the refusal names; the caller adds why and until when. */
         WaiveAffordance: {
             /** @example /api/waivers */
@@ -2454,6 +2509,47 @@ export interface operations {
                 };
             };
             /** @description Artefacts cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_artefact_verdicts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The artefact's digest, `sha256:` and all */
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Its verdict in each repository the caller may read */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtefactVerdictsView"];
+                };
+            };
+            /** @description No artefact the caller may read is known under this digest */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The verdicts cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;

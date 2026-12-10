@@ -166,7 +166,10 @@ async fn reads_an_artefact_where_it_is_held_with_its_tags() {
                     "isReleased": false,
                     "pushedAt": "2026-12-01T09:00:00Z",
                 }],
-                "links": { "self": { "method": "GET", "href": artefact_address() } },
+                "links": {
+                    "self": { "method": "GET", "href": artefact_address() },
+                    "verdicts": { "method": "GET", "href": format!("{}/verdicts", artefact_address()) },
+                },
             })
         )
     );
