@@ -3,6 +3,7 @@ use std::future::Future;
 use vauban_identity_contract::{Action, Caller};
 use vauban_storage::contract::Digest;
 
+use crate::contract::{Placement, PlacementsError};
 use crate::domain::{
     HeldManifest, KeptManifest, PushedManifest, Referrer, Repository, RepositoryId, RepositoryName,
     RepositoryRules, TagMove, TagName, UpstreamOutcome, UpstreamStanding,
@@ -52,6 +53,21 @@ pub trait Repositories: Send + Sync {
         &self,
         name: &RepositoryName,
     ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
+}
+
+/// Where artefacts are held, whoever asks: read only through [`crate::contract::ArtefactPlacements`].
+pub trait Placements: Send + Sync {
+    fn of(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Vec<Placement>, PlacementsError>> + Send;
+
+    /// The authority of `repository` and the digest `tag` points at in it, if the tag exists.
+    fn tagged(
+        &self,
+        repository: &str,
+        tag: &str,
+    ) -> impl Future<Output = Result<Option<(uuid::Uuid, Digest)>, PlacementsError>> + Send;
 }
 
 /// Which repositories a caller may read: the authorities to list, and whether one may be shown.

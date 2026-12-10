@@ -6,6 +6,7 @@ pub mod port;
 mod promote_artefact;
 mod pull_activity;
 mod read_repositories;
+mod readable_placements;
 
 pub use apply_retention::{RetentionError, apply_retention};
 pub use attach_referrer::ReferrerAttachment;
@@ -16,3 +17,4 @@ pub use pull_activity::{PulledManifests, flush_pulls, keep_flushing};
 pub use read_repositories::{
     ReadRepositoriesError, RepositorySettings, readable_repositories, readable_repository,
 };
+pub use readable_placements::ReadablePlacements;
