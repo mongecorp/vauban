@@ -222,4 +222,20 @@ for image in vauban vauban-web; do
   fi
 done
 
+# The install the chart's README walks through: its example, and every Secret it names created there.
+example="$chart/vauban/examples/first-install.yaml"
+guide="$chart/vauban/README.md"
+if example_rendered=$(helm template vauban "$chart/vauban" --values "$example" 2>&1); then
+  echo "ok   the first-install example renders on its own"
+  for secret in $(yq -r '.. | (.secretKeyRef?.name, .secretName?) | select(. != null)' <<<"$example_rendered" | sort -u); do
+    if grep -qE "create secret [a-z]+ ${secret}( |\\|$)" "$guide" 2>/dev/null; then
+      echo "ok   the guide creates ${secret}, which the example names"
+    else
+      echo "FAIL the guide never creates ${secret}, which the example names"; failures=$((failures + 1))
+    fi
+  done
+else
+  echo "FAIL the first-install example did not render: $example_rendered"; failures=$((failures + 1))
+fi
+
 exit $((failures > 0))
