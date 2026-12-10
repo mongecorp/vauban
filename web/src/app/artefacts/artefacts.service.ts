@@ -4,6 +4,7 @@ import { components } from '@contract';
 import { Observable } from 'rxjs';
 
 type Affordance = components['schemas']['Affordance'];
+type ArtefactView = components['schemas']['ArtefactView'];
 type ArtefactsView = components['schemas']['ArtefactsView'];
 type GettingStartedView = components['schemas']['GettingStartedView'];
 
@@ -14,6 +15,11 @@ export class ArtefactsService {
   /** A page of the artefacts the caller may read, through a link the server offered. */
   list(offered: Affordance, filters: Record<string, string> = {}): Observable<ArtefactsView> {
     return this.http.get<ArtefactsView>(offered.href, { params: filters });
+  }
+
+  /** One artefact, at the address its digest fills the home's template with. */
+  read(method: string, href: string): Observable<ArtefactView> {
+    return this.http.request<ArtefactView>(method, href);
   }
 
   /** Get started, read for where a registry client pushes. */
