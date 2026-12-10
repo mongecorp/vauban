@@ -206,7 +206,7 @@ async fn leaves_the_findings_of_advisories_the_set_did_not_change_alone() {
         fixed_version: None,
     };
     PostgresFindings::new(pool.clone())
-        .replace(&artefact, &[kept])
+        .replace(&artefact, 1, &[kept])
         .await
         .expect("the finding is kept");
     committed(
@@ -487,7 +487,7 @@ impl PackageOccurrences for RecordedDuringTheRead {
         let digest = self.holding.artefact_digest.clone();
         let ingest = tokio::spawn(async move {
             matching
-                .match_artefact(&digest)
+                .match_artefact(&digest, 1)
                 .await
                 .expect("matching at ingest reads its inputs");
         });

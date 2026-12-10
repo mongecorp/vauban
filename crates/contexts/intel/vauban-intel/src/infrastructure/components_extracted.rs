@@ -24,7 +24,7 @@ impl<M: MatchArtefact> Handler for ComponentsExtractedHandler<M> {
                 Failure::new(format!("not a components.extracted event: {error}"))
             })?;
             self.matcher
-                .match_artefact(&extracted.digest)
+                .match_artefact(&extracted.digest, extracted.facts_version)
                 .await
                 .map_err(|failure| Failure::new(failure.to_string()))
         })
