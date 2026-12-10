@@ -12,7 +12,7 @@ export const ROUTES: Routes = [
       },
       {
         path: 'join',
-        title: 'Join',
+        title: $localize`Join`,
         loadComponent: () => import('./components/join-form').then((m) => m.JoinForm),
       },
       {

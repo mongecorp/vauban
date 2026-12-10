@@ -1,12 +1,38 @@
 const placeholder = 'Placeholder';
 const word = /^[\p{L}][\p{L}'’-]*[.,:;!?…]*$/u;
 const capitalised = /^\p{Lu}/u;
+const letter = /\p{L}/u;
+const shownProperties = new Set([
+  'label',
+  'title',
+  'heading',
+  'ariaLabel',
+  'placeholder',
+  'meaning',
+  'trail',
+]);
 
 function isProse(text) {
   const tokens = text.trim().split(/\s+/);
   return (
     tokens.length >= 2 && capitalised.test(tokens[0]) && tokens.every((token) => word.test(token))
   );
+}
+
+function shownProperty(node) {
+  let value = node;
+  while (value.parent.type === 'ConditionalExpression' && value.parent.test !== value) {
+    value = value.parent;
+  }
+  const property = value.parent;
+  if (property.type !== 'Property' || property.value !== value) {
+    return undefined;
+  }
+  return property.key.type === 'Identifier' ? property.key.name : property.key.value;
+}
+
+function isShown(node, text) {
+  return shownProperties.has(shownProperty(node)) && letter.test(text);
 }
 
 function isLocalized(template) {
@@ -31,14 +57,15 @@ export default {
         if (
           typeof node.value === 'string' &&
           node.parent.type !== 'TSLiteralType' &&
-          isProse(node.value)
+          (isProse(node.value) || isShown(node, node.value))
         ) {
           context.report({ node, messageId: 'textOutsideLocalize' });
         }
       },
       TemplateLiteral(node) {
-        const text = node.quasis.map((quasi) => quasi.value.cooked ?? '').join(` ${placeholder} `);
-        if (!isLocalized(node) && isProse(text)) {
+        const quasis = node.quasis.map((quasi) => quasi.value.cooked ?? '');
+        const text = quasis.join(` ${placeholder} `);
+        if (!isLocalized(node) && (isProse(text) || isShown(node, quasis.join('')))) {
           context.report({ node, messageId: 'textOutsideLocalize' });
         }
       },
