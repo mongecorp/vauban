@@ -20,7 +20,12 @@ type WaiverView = components['schemas']['WaiverView'];
           <span class="font-medium">{{ waiver().advisory }}</span>
           <span class="text-sm break-all">{{ covers(waiver().scope) }}</span>
           <span class="text-muted-foreground text-sm">
-            {{ waiver().repository ?? 'a repository no longer declared' }} · {{ standing() }}
+            @if (waiver().repository; as repository) {
+              {{ repository }} · {{ standing() }}
+            } @else {
+              <ng-container i18n>a repository no longer declared</ng-container> ·
+              {{ standing() }}
+            }
           </span>
           <span class="text-muted-foreground text-sm">“{{ waiver().justification }}”</span>
         </div>
@@ -30,8 +35,9 @@ type WaiverView = components['schemas']['WaiverView'];
             variant="outline"
             size="sm"
             type="button"
-            [attr.aria-label]="'Revoke the waiver of ' + waiver().advisory"
+            [attr.aria-label]="revokeLabel()"
             (click)="revoke()"
+            i18n
           >
             Revoke
           </button>
@@ -53,25 +59,33 @@ export class WaiverRow {
   protected covers(scope: ScopeView): string {
     switch (scope.kind) {
       case 'finding':
-        return `${scope.component} in ${scope.artefact}`;
+        return $localize`${scope.component}:component: in ${scope.artefact}:artefact:`;
       case 'artefact':
-        return `every finding in ${scope.artefact}`;
+        return $localize`every finding in ${scope.artefact}:artefact:`;
       case 'repository':
-        return `every finding in ${scope.repository}`;
+        return $localize`every finding in ${scope.repository}:repository:`;
       case 'component':
-        return `${scope.component}, wherever it is found`;
+        return $localize`${scope.component}:component:, wherever it is found`;
     }
   }
 
   protected standing(): string {
     const { standing, expiresAt, endedAt } = this.waiver();
     if (standing === 'in-force' || standing === 'expiring') {
-      return `expires ${day(expiresAt)}`;
+      return $localize`expires ${day(expiresAt)}:day:`;
     }
     if (standing === 'expired') {
-      return `expired ${day(expiresAt)} · kept for audit`;
+      return $localize`expired ${day(expiresAt)}:day: · kept for audit`;
     }
-    return `${standing} ${day(endedAt ?? expiresAt)} · kept for audit`;
+    const ended = day(endedAt ?? expiresAt);
+    if (standing === 'revoked') {
+      return $localize`revoked ${ended}:day: · kept for audit`;
+    }
+    return $localize`lapsed ${ended}:day: · kept for audit`;
+  }
+
+  protected revokeLabel(): string {
+    return $localize`Revoke the waiver of ${this.waiver().advisory}:advisory:`;
   }
 
   protected async revoke() {
