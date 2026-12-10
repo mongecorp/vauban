@@ -54,6 +54,7 @@ use vauban_identity_contract::{Action, Resource};
 use vauban_intel::application::{
     AffectedBy, ArtefactMatching, feed_age, rebuild_findings, rematch_advisories, sync_advisories,
 };
+use vauban_intel::contract::FINDINGS_CHANGED;
 use vauban_intel::infrastructure::authorised_feeds_access::AuthorisedFeedsAccess;
 use vauban_intel::infrastructure::components_extracted::ComponentsExtractedHandler;
 use vauban_intel::infrastructure::http::{self as intel_http, AdvisoryFeedsApi};
@@ -66,9 +67,9 @@ use vauban_intel::infrastructure::postgres::{
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError, UnevaluatedPullLog};
 use vauban_policy::application::{
-    ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
-    PageVerdicts, PullEnforcement, ReleasedArtefact, UnevaluatedPulls, expiring_waivers,
-    keep_flushing_unevaluated_pulls, lapse_waivers, reevaluate_released,
+    ArtefactJudging, ChangedFindingsJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview,
+    HeldRejudging, PageVerdicts, PullEnforcement, ReleasedArtefact, UnevaluatedPulls,
+    expiring_waivers, keep_flushing_unevaluated_pulls, lapse_waivers, reevaluate_released,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, AdvisorySetChangesApi, DenialsApi, PREVIEW_TIME_BOUND, PolicyApi,
@@ -80,7 +81,8 @@ use vauban_policy::infrastructure::postgres::{
     PostgresUnevaluatedPulls, PostgresVerdictCache, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
-    AuthorisedDenialAccess, AuthorisedWaiverAccess, NothingVerified, VerdictInputsChangedHandler,
+    AuthorisedDenialAccess, AuthorisedWaiverAccess, FindingsChangedHandler, NothingVerified,
+    VerdictInputsChangedHandler,
 };
 use vauban_policy_contract::VERDICT_INPUTS_CHANGED;
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
@@ -129,7 +131,13 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
             ],
         ),
         (INTEL, vec![COMPONENTS_EXTRACTED.to_owned()]),
-        (POLICY, vec![VERDICT_INPUTS_CHANGED.to_owned()]),
+        (
+            POLICY,
+            vec![
+                FINDINGS_CHANGED.to_owned(),
+                VERDICT_INPUTS_CHANGED.to_owned(),
+            ],
+        ),
     ]
 }
 /// How often `work` reads the outbox backlog it exports.
@@ -718,6 +726,14 @@ async fn work(
             COMPOSITION_RECORDED,
             COMPOSITION,
             CompositionRecordedHandler::new(sbom_attachment(custody, pool.clone())),
+        )
+        .subscribe(
+            FINDINGS_CHANGED,
+            POLICY,
+            FindingsChangedHandler::new(ChangedFindingsJudging {
+                holdings: PostgresArtefactHoldings::new(pool.clone()),
+                judging: artefact_judging(pool.clone()),
+            }),
         )
         .subscribe(
             VERDICT_INPUTS_CHANGED,
