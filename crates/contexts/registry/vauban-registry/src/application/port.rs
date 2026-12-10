@@ -61,6 +61,18 @@ pub trait Repositories: Send + Sync {
         &self,
         name: &RepositoryName,
     ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
+
+    /// Makes a repository already kept read-only, as it is, no longer declared.
+    fn retire(
+        &self,
+        name: &RepositoryName,
+    ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
+
+    /// Returns a retired repository to service, declared again.
+    fn unretire(
+        &self,
+        name: &RepositoryName,
+    ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
 }
 
 /// Where artefacts are held, whoever asks: read only through [`crate::contract::ArtefactPlacements`].
@@ -230,6 +242,13 @@ pub trait AuditTrail: Send + Sync {
         &self,
         repository: &Repository,
         is_enforced: bool,
+    ) -> impl Future<Output = ()> + Send;
+
+    /// `repository` left the declaration and was retired, or came back to it.
+    fn retirement_declared(
+        &self,
+        repository: &Repository,
+        is_retired: bool,
     ) -> impl Future<Output = ()> + Send;
 }
 
