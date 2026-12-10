@@ -142,13 +142,22 @@ describe('GetStarted', () => {
     expect(link(fixture, 'Artefacts')).toBe('/supply/artefacts');
   });
 
-  it('says previewing policy and turning on enforcement are not available yet', async () => {
+  it('leads to the policies, to preview what a rule would block before it is saved', async () => {
     await served({ gettingStarted: GETTING_STARTED });
 
     const fixture = await opened();
 
-    expect(step(fixture, 'Preview what policy blocks')).toContain('Not available yet');
-    expect(step(fixture, 'Turn on enforcement')).toContain('Not available yet');
+    expect(step(fixture, 'Preview what policy blocks')).toContain('before you save it');
+    expect(link(fixture, 'Policies')).toBe('/supply/policies');
+  });
+
+  it('leads to the repositories, to turn on enforcement once its impact is shown', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened();
+
+    expect(step(fixture, 'Turn on enforcement')).toContain('the enforce rule');
+    expect(link(fixture, 'Repositories')).toBe('/supply/repositories');
   });
 
   it('tells someone who does not administer the install there is nothing to set up', async () => {
