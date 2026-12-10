@@ -83,6 +83,7 @@ chart-check:
     helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml
     helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml \
       --values deploy/chart/lint-values-gateway.yaml
+    helm lint --strict deploy/chart/vauban --values deploy/chart/vauban/examples/first-install.yaml
     ./tests/chart/run.sh
 
 # The commits in `range` scanned for a secret, every branch's by default; .gitleaks.toml names the fixtures that look like one.

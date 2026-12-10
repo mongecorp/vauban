@@ -1,0 +1,38 @@
+# A first install: the web interface, sign-in, and the OCI registry at /v2, behind an
+# ingress-nginx Ingress. Every name ending in a Secret is one README.md creates first;
+# replace every example.com and the store's settings with your own.
+serve:
+  databaseSecret:
+    name: vauban-db-app
+  bootstrapSecret:
+    name: vauban-bootstrap
+  totpKeysSecret:
+    name: vauban-totp-keys
+
+registry:
+  enabled: true
+  repositories:
+    - "apps;read=operator;write=operator"
+    - "dockerhub=registry-1.docker.io;read=operator"
+  signingKeysSecret:
+    name: vauban-token-signing
+  auditDatabaseSecret:
+    name: vauban-db-audit
+  store:
+    endpoint: https://s3.example.com
+    region: garage
+    bucket: vauban
+    credentialsSecret:
+      name: vauban-s3
+
+migrate:
+  databaseSecret:
+    name: vauban-db-migration
+
+ingress:
+  enabled: true
+  className: nginx
+  host: vauban.example.com
+  tlsSecret: vauban-tls
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
