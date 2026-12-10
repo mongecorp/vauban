@@ -17,6 +17,8 @@ are the hardest to reach by hand, so if reaching them is contrived they will sil
 being tested.
 
 `registry.ts` pushes an image through the registry's own API, as the signed-in principal, with
-the packages a journey needs. `tests/e2e/run.sh` runs `work` beside serve, so what is pushed is
+the packages a journey needs, and pulls a manifest back, answering a refusal's body. `tests/e2e/run.sh` runs `work` beside serve, so what is pushed is
 composed and matched, and imports the advisories in `tests/e2e/advisories` as a feed's mirror.
+It declares `journeys/jordan` enforcing policy, and sets `tests/e2e/policy.toml` as the policy
+in force, through the API, signed in as the bootstrap principal.
 Each journey spec takes its state from here.

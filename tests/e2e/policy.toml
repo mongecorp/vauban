@@ -1,0 +1,17 @@
+[[rules]]
+id = "known-composition"
+author = "vauban"
+modified_at = "2026-12-05T00:00:00Z"
+
+[rules.rule]
+kind = "composition_quality"
+refuses_partial = false
+
+[[rules]]
+id = "no-critical"
+author = "operator"
+modified_at = "2026-12-10T00:00:00Z"
+
+[rules.rule]
+kind = "severity_threshold"
+minimum = "critical"
