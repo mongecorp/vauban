@@ -1,6 +1,7 @@
 //! The install's policy kept in PostgreSQL, one row per version.
 
 use sqlx::PgPool;
+use vauban_policy_contract::{ChangedInput, VERDICT_INPUTS_CHANGED, VerdictInputsChanged};
 
 use crate::application::port::{Policies, PoliciesError};
 use crate::contract::{PolicyState, PolicyStateUnavailable};
@@ -41,22 +42,36 @@ impl Policies for PostgresPolicies {
 
     async fn supersede(&self, superseded: i64, policy: &Policy) -> Result<i64, PoliciesError> {
         let version = superseded + 1;
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let inserted = sqlx::query!(
             "INSERT INTO policy (version, text) VALUES ($1, $2)",
             version,
             policy.to_text(),
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await;
         match inserted {
-            Ok(_) => Ok(version),
+            Ok(_) => {}
             Err(sqlx::Error::Database(error))
                 if error.code().as_deref() == Some(UNIQUE_VIOLATION) =>
             {
-                Err(PoliciesError::Superseded)
+                return Err(PoliciesError::Superseded);
             }
-            Err(error) => Err(unavailable(error)),
+            Err(error) => return Err(unavailable(error)),
         }
+        vauban_outbox::enqueue(
+            &mut transaction,
+            VERDICT_INPUTS_CHANGED,
+            &VerdictInputsChanged {
+                input: ChangedInput::Policy,
+                version,
+                after: None,
+            },
+        )
+        .await
+        .map_err(unavailable)?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(version)
     }
 }
 

@@ -7,6 +7,7 @@ mod feeds_access;
 mod findings_rebuild;
 mod garbage_collection_is_safe;
 mod guarded_reads;
+mod held_rejudging;
 mod hybrid_key_exchange;
 mod install_administration;
 mod lineage_reading;

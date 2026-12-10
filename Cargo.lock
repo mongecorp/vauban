@@ -5279,6 +5279,7 @@ dependencies = [
  "vauban-identity-contract",
  "vauban-intel",
  "vauban-openapi",
+ "vauban-outbox",
  "vauban-policy-contract",
  "vauban-registry",
  "vauban-storage",
@@ -5289,6 +5290,7 @@ dependencies = [
 name = "vauban-policy-contract"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "thiserror 2.0.21",
  "time",
  "uuid",

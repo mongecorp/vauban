@@ -4,6 +4,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::PrincipalId;
+use vauban_policy_contract::{ChangedInput, VERDICT_INPUTS_CHANGED, VerdictInputsChanged};
 
 use crate::application::expiring_waivers;
 use crate::application::port::{WaiverRegister, Waivers, WaiversError};
@@ -196,14 +197,26 @@ async fn next_version(transaction: &mut Transaction<'_, Postgres>) -> Result<i64
         .execute(&mut **transaction)
         .await
         .map_err(unavailable)?;
-    sqlx::query_scalar!(
+    let version = sqlx::query_scalar!(
         "INSERT INTO waiver_set (version)
          SELECT coalesce(max(version), 0) + 1 FROM waiver_set
          RETURNING version"
     )
     .fetch_one(&mut **transaction)
     .await
-    .map_err(unavailable)
+    .map_err(unavailable)?;
+    vauban_outbox::enqueue(
+        transaction,
+        VERDICT_INPUTS_CHANGED,
+        &VerdictInputsChanged {
+            input: ChangedInput::WaiverSet,
+            version,
+            after: None,
+        },
+    )
+    .await
+    .map_err(|error| WaiversError::Unavailable(Box::new(error)))?;
+    Ok(version)
 }
 
 fn columns(scope: &WaiverScope) -> (&'static str, Option<&str>, Option<&str>, Option<&str>) {

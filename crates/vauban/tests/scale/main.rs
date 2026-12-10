@@ -3,3 +3,4 @@
 
 mod corpus;
 mod reevaluation;
+mod rejudging;

@@ -66,8 +66,8 @@ use vauban_intel::infrastructure::postgres::{
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
 use vauban_policy::application::{
-    ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, PullEnforcement,
-    ReleasedArtefact, expiring_waivers, lapse_waivers, reevaluate_released,
+    ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
+    PullEnforcement, ReleasedArtefact, expiring_waivers, lapse_waivers, reevaluate_released,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, AdvisorySetChangesApi, DenialsApi, PREVIEW_TIME_BOUND, PolicyApi,
@@ -75,11 +75,13 @@ use vauban_policy::infrastructure::http::{
     policy_previews_router, policy_router, waivers_router,
 };
 use vauban_policy::infrastructure::postgres::{
-    PostgresDenials, PostgresPolicies, PostgresReevaluations, PostgresVerdictCache, PostgresWaivers,
+    PostgresDenials, PostgresPolicies, PostgresReevaluations, PostgresRejudgingPages,
+    PostgresVerdictCache, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
-    AuthorisedDenialAccess, AuthorisedWaiverAccess, NothingVerified,
+    AuthorisedDenialAccess, AuthorisedWaiverAccess, NothingVerified, VerdictInputsChangedHandler,
 };
+use vauban_policy_contract::VERDICT_INPUTS_CHANGED;
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
 use vauban_registry::application::{
@@ -112,6 +114,7 @@ const DELIVERY_LEASE: Duration = Duration::from_secs(15 * 60);
 /// The contexts that subscribe to outbox topics, by name: an event leaves once each has it.
 const COMPOSITION: &str = "composition";
 const INTEL: &str = "intel";
+const POLICY: &str = "policy";
 
 /// Each outbox subscriber `work` delivers to, with its topics, as `Worker::subscribers` lists them:
 /// what serve reads the outbox age of.
@@ -125,6 +128,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
             ],
         ),
         (INTEL, vec![COMPONENTS_EXTRACTED.to_owned()]),
+        (POLICY, vec![VERDICT_INPUTS_CHANGED.to_owned()]),
     ]
 }
 /// How often `work` reads the outbox backlog it exports.
@@ -661,6 +665,15 @@ async fn work(
             COMPOSITION_RECORDED,
             COMPOSITION,
             CompositionRecordedHandler::new(sbom_attachment(custody, pool.clone())),
+        )
+        .subscribe(
+            VERDICT_INPUTS_CHANGED,
+            POLICY,
+            VerdictInputsChangedHandler::new(HeldRejudging {
+                holdings: PostgresArtefactHoldings::new(pool.clone()),
+                judging: artefact_judging(pool.clone()),
+                pages: PostgresRejudgingPages::new(pool.clone()),
+            }),
         );
     let worker = Arc::new(worker);
     let subscribers = worker.subscribers();

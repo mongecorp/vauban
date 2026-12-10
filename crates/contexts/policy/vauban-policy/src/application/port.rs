@@ -5,7 +5,9 @@ use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_storage::contract::Digest;
 
-use super::{DraftImpact, DraftPreviewError, JudgingError};
+use vauban_policy_contract::VerdictInputsChanged;
+
+use super::{DraftImpact, DraftPreviewError, JudgingError, Rejudged, RejudgingError};
 use crate::domain::{
     Decision, Denial, DenialRef, Policy, Provenance, RegisteredWaiver, Verdict, VerdictKey, Waiver,
 };
@@ -185,6 +187,23 @@ pub trait DenialAccess: Send + Sync {
 pub enum DenialAccessError {
     #[error("who may read the denial cannot be decided: {0}")]
     Undecidable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// Judges again one page of what repositories that enforce policy hold, after a change.
+pub trait RejudgeHeld: Send + Sync {
+    fn rejudge(
+        &self,
+        changed: &VerdictInputsChanged,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
+/// Where the next page of a re-judging is asked for.
+pub trait RejudgingPages: Send + Sync {
+    fn continue_after(
+        &self,
+        next: &VerdictInputsChanged,
+    ) -> impl Future<Output = Result<(), RejudgingError>> + Send;
 }
 
 /// Judging as the released pass asks it: an artefact against a repository's policy, now.
