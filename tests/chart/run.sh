@@ -224,8 +224,7 @@ done
 
 # With the registry on and nothing declared yet, serve starts: an empty list is no list at all.
 expect "serve is given no repository list when none is declared" \
-  "$serve | [.containers[0].env[] | select(.name == \"VAUBAN_REPOSITORIES\")] | length" 0 \
-  --set-json 'registry.repositories=[]'
+  "$(env "$serve" VAUBAN_REPOSITORIES) | .name" "" --set-json 'registry.repositories=[]'
 expect "serve is given the declared repositories, comma-separated" \
   "$(env "$serve" VAUBAN_REPOSITORIES) | .value" "releases;immutable;read=ci;write=ci,dockerhub=registry-1.docker.io;anonymous-read"
 
