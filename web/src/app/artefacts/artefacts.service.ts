@@ -7,6 +7,8 @@ type Affordance = components['schemas']['Affordance'];
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
 type ArtefactFindingsView = components['schemas']['ArtefactFindingsView'];
 type ArtefactWaiversView = components['schemas']['ArtefactWaiversView'];
+type PromoteAffordance = components['schemas']['PromoteAffordance'];
+type PromotedView = components['schemas']['PromotedView'];
 type PromotionPreviewView = components['schemas']['PromotionPreviewView'];
 type PromotionTargetsView = components['schemas']['PromotionTargetsView'];
 type ArtefactVerdictsView = components['schemas']['ArtefactVerdictsView'];
@@ -56,6 +58,13 @@ export class ArtefactsService {
   /** What policy would decide now of one promotion; never a refusal recorded. */
   promotionPreview(offered: Affordance): Observable<PromotionPreviewView> {
     return this.http.request<PromotionPreviewView>(offered.method, offered.href);
+  }
+
+  /** Promotes the artefact the offer prefills, under `tag` in its target. */
+  promote(offered: PromoteAffordance, tag: string): Observable<PromotedView> {
+    return this.http.request<PromotedView>(offered.method, offered.href, {
+      body: { ...offered.prefill, tag },
+    });
   }
 
   /** Get started, read for where a registry client pushes. */

@@ -1,0 +1,77 @@
+import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { components } from '@contract';
+import { HlmButtonImports } from '@spartan-ng/helm/button';
+import { HlmDialogImports } from '@spartan-ng/helm/dialog';
+import { HlmInputImports } from '@spartan-ng/helm/input';
+import { HlmLabelImports } from '@spartan-ng/helm/label';
+
+type Problem = components['schemas']['Problem'];
+
+/** A refusal as a promotion answers it: a policy refusal also names its permanent reference. */
+export type PromotionRefusal = Problem & { reference?: string };
+
+/** Asks the tag an artefact takes in its target, then confirms the promotion. */
+@Component({
+  selector: 'vb-promotion-dialog',
+  imports: [HlmButtonImports, HlmDialogImports, HlmInputImports, HlmLabelImports, RouterLink],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <hlm-dialog [state]="isAsking() ? 'open' : 'closed'" (closed)="cancelled.emit()">
+      <ng-template hlmDialogPortal>
+        @if (isAsking()) {
+          <hlm-dialog-content [showCloseButton]="false">
+            <hlm-dialog-header>
+              <h2 hlmDialogTitle>Promote from {{ from() }} into {{ target() }}?</h2>
+              <p hlmDialogDescription>
+                Policy judges the artefact for {{ target() }}; it is promoted only if policy allows.
+              </p>
+            </hlm-dialog-header>
+            <div class="flex flex-col gap-1">
+              <label hlmLabel for="promotion-tag">Tag in {{ target() }}</label>
+              <input
+                hlmInput
+                id="promotion-tag"
+                type="text"
+                placeholder="1.4.2"
+                [value]="tag()"
+                (input)="tag.set($any($event.target).value)"
+              />
+            </div>
+            @if (refusal(); as refusal) {
+              <div role="alert" class="flex flex-col gap-1 text-sm">
+                <p>{{ refusal.detail }}</p>
+                @if (refusal.reference; as reference) {
+                  <a
+                    class="underline underline-offset-4"
+                    [routerLink]="'/supply/denials/' + reference"
+                    >See the refusal</a
+                  >
+                }
+              </div>
+            }
+            <hlm-dialog-footer>
+              <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()">
+                Cancel
+              </button>
+              <button hlmBtn type="button" [disabled]="!tag()" (click)="confirmed.emit(tag())">
+                Promote
+              </button>
+            </hlm-dialog-footer>
+          </hlm-dialog-content>
+        }
+      </ng-template>
+    </hlm-dialog>
+  `,
+})
+export class PromotionDialog {
+  readonly from = input.required<string>();
+  readonly target = input.required<string>();
+  readonly isAsking = input(false);
+  readonly refusal = input<PromotionRefusal | undefined>();
+
+  readonly confirmed = output<string>();
+  readonly cancelled = output();
+
+  protected readonly tag = signal('');
+}
