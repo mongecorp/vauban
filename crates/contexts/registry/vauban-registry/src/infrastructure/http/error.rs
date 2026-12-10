@@ -32,7 +32,17 @@ pub(super) enum OciError {
     Unsupported,
     TooManyRequests(Option<String>),
     Unavailable,
+    /// A repository that enforces policy has no verdict on the artefact yet: a retry passes once
+    /// it is judged.
+    BeingEvaluated,
+    /// A repository that enforces policy could not ask it.
+    PolicyUnavailable,
 }
+
+/// Seconds a client waits before pulling again an artefact being evaluated.
+const EVALUATED_WITHIN: &str = "5";
+/// Seconds a client waits before pulling again while policy cannot be asked.
+const POLICY_BACK_WITHIN: &str = "30";
 
 impl OciError {
     fn code(&self) -> (StatusCode, &'static str, &'static str) {
@@ -127,6 +137,16 @@ impl OciError {
                 "UNKNOWN",
                 "the registry could not complete the request",
             ),
+            Self::BeingEvaluated => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "UNKNOWN",
+                "the image is being evaluated by policy; retry shortly",
+            ),
+            Self::PolicyUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "UNKNOWN",
+                "policy cannot be asked right now; retry later",
+            ),
         }
     }
 }
@@ -154,7 +174,13 @@ impl IntoResponse for OciError {
                 .headers_mut()
                 .insert(axum::http::header::WWW_AUTHENTICATE, value);
         }
-        if let Self::TooManyRequests(Some(retry_after)) = &self
+        let retry_after = match &self {
+            Self::TooManyRequests(retry_after) => retry_after.as_deref(),
+            Self::BeingEvaluated => Some(EVALUATED_WITHIN),
+            Self::PolicyUnavailable => Some(POLICY_BACK_WITHIN),
+            _ => None,
+        };
+        if let Some(retry_after) = retry_after
             && let Ok(value) = axum::http::HeaderValue::from_str(retry_after)
         {
             response

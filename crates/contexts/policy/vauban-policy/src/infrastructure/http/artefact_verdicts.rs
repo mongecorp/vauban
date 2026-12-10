@@ -12,14 +12,13 @@ use serde::Serialize;
 use time::OffsetDateTime;
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
-use vauban_policy_contract::PullDecision;
 use vauban_registry::contract::ArtefactPlacements;
 use vauban_storage::contract::Digest;
 
 use super::denials::{Problem, caller, problem};
 use crate::application::port::ForeseeVerdict;
 use crate::application::{RepositoryVerdict, artefact_verdicts};
-use crate::domain::{UnevaluableReason, Verdict};
+use crate::domain::{Decision, UnevaluableReason, Verdict};
 
 const ARTEFACT_VERDICTS: &str = "/api/artefacts/{digest}/verdicts";
 
@@ -105,19 +104,17 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
             waiver_set: key.waiver_set_version,
         };
         let (verdict, refusal, unevaluable) = match judged.decision {
-            PullDecision::Serve => ("compliant", None, None),
-            PullDecision::Refuse(refusal) => (
+            Decision::Compliant => ("compliant", None, None),
+            Decision::NonCompliant(denial) => (
                 "non-compliant",
                 Some(VerdictRefusalView {
-                    rule: refusal.rule,
-                    advisory: refusal.advisory,
-                    component: refusal.component,
+                    rule: denial.rule,
+                    advisory: denial.advisory,
+                    component: denial.component,
                 }),
                 None,
             ),
-            PullDecision::ServeUnevaluated => {
-                ("unevaluable", None, unevaluable_reason(&judged.verdict))
-            }
+            Decision::Unevaluable(_) => ("unevaluable", None, unevaluable_reason(&judged.verdict)),
         };
         Self {
             repository: judged.repository,

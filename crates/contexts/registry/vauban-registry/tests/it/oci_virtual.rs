@@ -61,7 +61,13 @@ impl Group {
 struct RefusingIn(String);
 
 impl Enforcement for RefusingIn {
-    async fn on_pull(&self, repository: &str, _: &Digest) -> PullDecision {
+    async fn on_pull(
+        &self,
+        repository: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+        _: time::OffsetDateTime,
+    ) -> PullDecision {
         if repository != self.0 {
             return PullDecision::Serve;
         }

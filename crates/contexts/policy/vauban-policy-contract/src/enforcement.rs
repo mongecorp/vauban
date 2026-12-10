@@ -6,12 +6,14 @@ use vauban_storage_contract::Digest;
 
 /// Policy as the registry asks it, at the points where an artefact may be refused.
 pub trait Enforcement: Send + Sync {
-    /// What to do with a pull from a repository that enforces policy; never fails, since a pull
-    /// fails open.
+    /// What to do with a pull of `digest`, pushed at `pushed_at`, from a repository that enforces
+    /// policy, governed by `authority`.
     fn on_pull(
         &self,
         repository: &str,
+        authority: Uuid,
         digest: &Digest,
+        pushed_at: OffsetDateTime,
     ) -> impl Future<Output = PullDecision> + Send;
 }
 
@@ -61,8 +63,12 @@ pub enum Unevaluable {
 pub enum PullDecision {
     Serve,
     Refuse(Refusal),
-    /// Served without a verdict to judge it by: recorded and counted, never refused.
+    /// Served under a verdict that could not judge it: recorded and counted, never refused.
     ServeUnevaluated,
+    /// Refused because no verdict could be reached in time: it is being judged, so a retry passes.
+    RefuseUnjudged,
+    /// Refused because policy could not be asked.
+    RefuseUnavailable,
 }
 
 /// Why an artefact may not pass, in the shape every refusal takes.
@@ -100,7 +106,15 @@ impl DenialReference {
 }
 
 impl<E: Enforcement> Enforcement for std::sync::Arc<E> {
-    async fn on_pull(&self, repository: &str, digest: &Digest) -> PullDecision {
-        (**self).on_pull(repository, digest).await
+    async fn on_pull(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+    ) -> PullDecision {
+        (**self)
+            .on_pull(repository, authority, digest, pushed_at)
+            .await
     }
 }

@@ -1,21 +1,25 @@
-//! Pulls from a repository that enforces policy, judged by the cached verdict.
+//! Pulls from a repository that enforces policy, judged by policy.
 
 use crate::oci;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use axum::http::{Method, StatusCode};
 use oci::Registry;
+use time::OffsetDateTime;
 use time::macros::datetime;
+use uuid::Uuid;
 use vauban_policy_contract::{DenialReference, Enforcement, PullDecision, Refusal, RefusalKind};
+use vauban_registry::contract::ArtefactHoldings;
 use vauban_storage::contract::Digest;
 
-/// Answers every pull with one decision, and counts how often it was asked.
+/// Answers every pull with one decision, and remembers the authority and push time it was given.
 #[derive(Clone)]
 struct Deciding {
     decision: PullDecision,
     asked: Arc<AtomicUsize>,
+    given: Arc<Mutex<Option<(Uuid, OffsetDateTime)>>>,
 }
 
 impl Deciding {
@@ -23,13 +27,21 @@ impl Deciding {
         Self {
             decision,
             asked: Arc::default(),
+            given: Arc::default(),
         }
     }
 }
 
 impl Enforcement for Deciding {
-    async fn on_pull(&self, _: &str, _: &Digest) -> PullDecision {
+    async fn on_pull(
+        &self,
+        _: &str,
+        authority: Uuid,
+        _: &Digest,
+        pushed_at: OffsetDateTime,
+    ) -> PullDecision {
         self.asked.fetch_add(1, Ordering::SeqCst);
+        *self.given.lock().expect("no test thread panics") = Some((authority, pushed_at));
         self.decision.clone()
     }
 }
@@ -50,6 +62,66 @@ fn refused() -> PullDecision {
 async fn pull(registry: &Registry, method: Method) -> oci::Response {
     let uri = format!("/v2/{}/manifests/v1", registry.name);
     registry.send(method, &uri, &[], Vec::new()).await
+}
+
+#[tokio::test]
+async fn a_pull_being_evaluated_is_refused_as_unavailable_with_a_retry() {
+    let registry = Registry::start().await;
+    registry.pushed_manifest("v1").await;
+    let registry = registry
+        .enforced_by(Deciding::always(PullDecision::RefuseUnjudged))
+        .await;
+    let response = pull(&registry, Method::GET).await;
+    let message = response.json()["errors"][0]["message"].clone();
+    assert_eq!(
+        (response.status, response.header("retry-after"), message),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Some("5"),
+            serde_json::json!("the image is being evaluated by policy; retry shortly")
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_pull_policy_cannot_be_asked_about_is_refused_as_unavailable_with_a_retry() {
+    let registry = Registry::start().await;
+    registry.pushed_manifest("v1").await;
+    let registry = registry
+        .enforced_by(Deciding::always(PullDecision::RefuseUnavailable))
+        .await;
+    let response = pull(&registry, Method::GET).await;
+    let message = response.json()["errors"][0]["message"].clone();
+    assert_eq!(
+        (response.status, response.header("retry-after"), message),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Some("30"),
+            serde_json::json!("policy cannot be asked right now; retry later")
+        )
+    );
+}
+
+#[tokio::test]
+async fn policy_is_asked_with_the_repository_s_authority_and_when_the_manifest_was_pushed() {
+    let registry = Registry::start().await;
+    let (_, pushed) = registry.pushed_manifest("v1").await;
+    let digest: Digest = pushed.parse().expect("a digest");
+    let held = registry
+        .holdings()
+        .held(std::slice::from_ref(&digest))
+        .await
+        .expect("the holdings are readable")
+        .remove(0);
+    let deciding = Deciding::always(PullDecision::Serve);
+    let registry = registry.enforced_by(deciding.clone()).await;
+
+    pull(&registry, Method::GET).await;
+
+    assert_eq!(
+        *deciding.given.lock().expect("no test thread panics"),
+        Some((held.authority, held.pushed_at))
+    );
 }
 
 #[tokio::test]

@@ -214,34 +214,49 @@ where
 
 /// Asks policy whether a manifest may be served, for the repository requested and the one holding
 /// it, each that enforces policy.
-pub(super) async fn judged_where_enforced<R, M, S, T, G, E: Enforcement>(
+pub(super) async fn judged_where_enforced<R, M: Manifests, S, T, G, E: Enforcement>(
     oci: &Oci<R, M, S, T, G, E>,
     requested: &Repository,
     holder: &Repository,
     digest: &Digest,
 ) -> Result<(), OciError> {
     if requested.is_enforcement_enabled() {
-        judged(oci, requested, digest).await?;
+        judged(oci, requested, holder.name(), digest).await?;
     }
     if holder.name() != requested.name() && holder.is_enforcement_enabled() {
-        judged(oci, holder, digest).await?;
+        judged(oci, holder, holder.name(), digest).await?;
     }
     Ok(())
 }
 
-/// Asks policy whether a manifest read from a repository that enforces it may be served; it fails
-/// open. A HEAD is never asked: its answer carries no body, so a refusal there would reach
-/// the client without its reason.
-async fn judged<R, M, S, T, G, E: Enforcement>(
+/// Asks policy whether a manifest read from a repository that enforces it may be served, as
+/// pushed into `holder`. A HEAD is never asked: its answer carries no body, so a refusal there
+/// would reach the client without its reason.
+async fn judged<R, M: Manifests, S, T, G, E: Enforcement>(
     oci: &Oci<R, M, S, T, G, E>,
     repository: &Repository,
+    holder: &RepositoryName,
     digest: &Digest,
 ) -> Result<(), OciError> {
-    match oci
-        .enforcement
-        .on_pull(&repository.name().to_string(), digest)
+    let kept = oci
+        .manifests
+        .kept(holder, digest)
         .await
-    {
+        .map_err(|error| {
+            tracing::error!(%error, "the manifests failed a request");
+            OciError::Unavailable
+        })?
+        .ok_or(OciError::ManifestUnknown)?;
+    let decision = oci
+        .enforcement
+        .on_pull(
+            &repository.name().to_string(),
+            repository.authority().as_uuid(),
+            digest,
+            kept.pushed_at,
+        )
+        .await;
+    match decision {
         PullDecision::Serve => Ok(()),
         PullDecision::Refuse(refusal) => Err(OciError::RefusedByPolicy {
             address: oci.denial_address(refusal.reference.as_str()),
@@ -250,6 +265,14 @@ async fn judged<R, M, S, T, G, E: Enforcement>(
         PullDecision::ServeUnevaluated => {
             tracing::warn!(repository = %repository.name(), %digest, "pull served unevaluated");
             Ok(())
+        }
+        PullDecision::RefuseUnjudged => {
+            tracing::warn!(repository = %repository.name(), %digest, "pull refused while being evaluated");
+            Err(OciError::BeingEvaluated)
+        }
+        PullDecision::RefuseUnavailable => {
+            tracing::warn!(repository = %repository.name(), %digest, "pull refused as policy cannot be asked");
+            Err(OciError::PolicyUnavailable)
         }
     }
 }

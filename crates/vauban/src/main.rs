@@ -277,6 +277,10 @@ struct RegistrySettings {
         default_value = "/var/cache/vauban"
     )]
     cache_directory: PathBuf,
+    /// Milliseconds a pull with no verdict waits for it to be judged before it is refused as
+    /// being evaluated.
+    #[arg(long, env = "VAUBAN_PULL_JUDGING_TIMEOUT_MS", default_value_t = 300)]
+    pull_judging_timeout_ms: u64,
 }
 
 /// The web session at `/api/session`, served when `DATABASE_URL` is set.
@@ -988,6 +992,8 @@ async fn oci_registry(
                 PostgresWaivers::new(pool.clone()),
             ),
             PostgresVerdictCache::new(pool.clone()),
+            artefact_judging(pool.clone()),
+            Duration::from_millis(settings.pull_judging_timeout_ms),
         )
         .counting_hours_in(unevaluated),
     );

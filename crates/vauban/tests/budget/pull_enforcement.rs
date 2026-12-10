@@ -9,8 +9,9 @@ use uuid::Uuid;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
 use vauban_policy::application::port::{VerdictCache, VerdictKeys};
-use vauban_policy::application::{CurrentVerdictKeys, PullEnforcement};
+use vauban_policy::application::{ArtefactJudging, CurrentVerdictKeys, PullEnforcement};
 use vauban_policy::domain::{Denial, Verdict};
+use vauban_policy::infrastructure::NothingVerified;
 use vauban_policy::infrastructure::postgres::{
     PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
 };
@@ -19,6 +20,7 @@ use vauban_storage::contract::Digest;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const PULL_PATH_BUDGET: Duration = Duration::from_millis(10);
+const JUDGED_WITHIN: Duration = Duration::from_millis(300);
 
 async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| APP.to_owned());
@@ -70,7 +72,28 @@ async fn refused_now(pool: &PgPool, repository: &str, digest: &Digest) {
 }
 
 fn enforcement(pool: &PgPool) -> impl Enforcement + use<> {
-    PullEnforcement::new(keys(pool), PostgresVerdictCache::new(pool.clone()))
+    let judging = ArtefactJudging {
+        keys: keys(pool),
+        cache: PostgresVerdictCache::new(pool.clone()),
+        compositions: PostgresCompositionRecords::new(pool.clone()),
+        findings: PostgresFindings::new(pool.clone()),
+        advisory_set: PostgresAdvisorySets::new(pool.clone()),
+        policies: PostgresPolicies::new(pool.clone()),
+        waivers: PostgresWaivers::new(pool.clone()),
+        provenance: NothingVerified,
+    };
+    PullEnforcement::new(
+        keys(pool),
+        PostgresVerdictCache::new(pool.clone()),
+        judging,
+        JUDGED_WITHIN,
+    )
+}
+
+async fn pulled(pool: &PgPool, repository: &str, digest: &Digest) -> PullDecision {
+    enforcement(pool)
+        .on_pull(repository, Uuid::nil(), digest, OffsetDateTime::now_utc())
+        .await
 }
 
 #[tokio::test]
@@ -78,7 +101,7 @@ async fn a_pull_is_refused_by_the_verdict_cached_under_the_current_key() {
     let pool = pool().await;
     let digest = an_artefact(&pool).await;
     refused_now(&pool, "team/app", &digest).await;
-    let decision = enforcement(&pool).on_pull("team/app", &digest).await;
+    let decision = pulled(&pool, "team/app", &digest).await;
     assert!(matches!(decision, PullDecision::Refuse(refusal) if refusal.rule == "no-critical"));
 }
 
@@ -87,7 +110,7 @@ async fn a_verdict_cached_for_another_repository_does_not_decide_this_one() {
     let pool = pool().await;
     let digest = an_artefact(&pool).await;
     refused_now(&pool, "team/app", &digest).await;
-    let decision = enforcement(&pool).on_pull("team/other", &digest).await;
+    let decision = pulled(&pool, "team/other", &digest).await;
     assert_eq!(decision, PullDecision::ServeUnevaluated);
 }
 
@@ -100,7 +123,9 @@ async fn a_pull_is_decided_within_the_pull_path_budget() {
     let mut took = Vec::new();
     for _ in 0..200 {
         let started = Instant::now();
-        enforcement.on_pull("team/app", &digest).await;
+        enforcement
+            .on_pull("team/app", Uuid::nil(), &digest, OffsetDateTime::now_utc())
+            .await;
         took.push(started.elapsed());
     }
     took.sort();

@@ -2,14 +2,12 @@
 
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
-use vauban_policy_contract::PullDecision;
 use vauban_registry::contract::{ArtefactPlacements, PlacementsError};
 use vauban_storage::contract::Digest;
 
 use super::JudgingError;
 use super::port::ForeseeVerdict;
-use super::pull_enforcement::pull_decision;
-use crate::domain::Verdict;
+use crate::domain::{Decision, Verdict};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ArtefactVerdictsError {
@@ -24,8 +22,7 @@ pub enum ArtefactVerdictsError {
 pub struct RepositoryVerdict {
     pub repository: String,
     pub verdict: Verdict,
-    /// Decided as a pull decides it, so the two never disagree on what fails open.
-    pub decision: PullDecision,
+    pub decision: Decision,
 }
 
 /// One verdict per repository the caller may read that holds the artefact; none alike when it
@@ -52,7 +49,7 @@ pub async fn artefact_verdicts(
                 now,
             )
             .await?;
-        let decision = pull_decision(Some(verdict.clone().decision()));
+        let decision = verdict.clone().decision();
         verdicts.push(RepositoryVerdict {
             repository: placement.repository,
             verdict,

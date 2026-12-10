@@ -9,7 +9,7 @@ use time::macros::datetime;
 use uuid::Uuid;
 use vauban_intel::contract::{AdvisorySetUnavailable, CurrentAdvisorySet};
 use vauban_policy::application::port::{
-    ForeseeVerdict, VerdictCache, VerdictCacheError, VerdictKeys, VerdictKeysError,
+    ForeseeVerdict, JudgeArtefact, VerdictCache, VerdictCacheError, VerdictKeys, VerdictKeysError,
 };
 use vauban_policy::application::{EnforcementPreview, JudgingError, PullEnforcement};
 use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
@@ -409,13 +409,34 @@ impl VerdictKeys for AnyKey {
     }
 }
 
+/// Never asked: a cached verdict decides every pull here.
+struct NeverJudged;
+
+impl JudgeArtefact for NeverJudged {
+    async fn judge(
+        &self,
+        _: &str,
+        _: Uuid,
+        _: &Digest,
+        _: OffsetDateTime,
+        _: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        Err(JudgingError(
+            "a cached verdict decides every pull here".into(),
+        ))
+    }
+}
+
 /// What a pull does with an artefact so judged: refused, served unevaluated, or served.
 async fn pulled(verdict: Verdict) -> (u64, u64) {
-    match PullEnforcement::new(AnyKey, Cached(verdict))
-        .on_pull(DECLARED, &digest("a"))
+    let timeout = std::time::Duration::from_millis(300);
+    match PullEnforcement::new(AnyKey, Cached(verdict), NeverJudged, timeout)
+        .on_pull(DECLARED, AUTHORITY, &digest("a"), PUSHED_AT)
         .await
     {
-        PullDecision::Refuse(_) => (1, 0),
+        PullDecision::Refuse(_)
+        | PullDecision::RefuseUnjudged
+        | PullDecision::RefuseUnavailable => (1, 0),
         PullDecision::ServeUnevaluated => (0, 1),
         PullDecision::Serve => (0, 0),
     }
