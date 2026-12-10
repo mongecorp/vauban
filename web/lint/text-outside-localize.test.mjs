@@ -23,6 +23,16 @@ tester.run('text-outside-localize', textOutsideLocalize, {
     { name: 'lowercase words', code: "const s = 'relative flex';" },
     { name: 'an import source', code: "import { x } from '@angular/core';" },
     { name: 'an interpolated path', code: 'const s = `/api/advisories/${id}/affected`;' },
+    {
+      name: 'a one-word label inside $localize',
+      code: 'const r = { label: $localize`Artefacts` };',
+    },
+    {
+      name: 'a single word on a property that is not shown',
+      code: "const r = { path: 'artefacts' };",
+    },
+    { name: 'an empty label', code: "const r = { label: '' };" },
+    { name: 'a label made only of a value', code: 'const r = { label: `${name}` };' },
   ],
   invalid: [
     { name: 'a sentence in quotes', code: "const s = 'No artefacts yet.';", errors: reported },
@@ -35,6 +45,31 @@ tester.run('text-outside-localize', textOutsideLocalize, {
     {
       name: 'a sentence in a template tagged by something else',
       code: 'const s = html`Refused ${count} pulls.`;',
+      errors: reported,
+    },
+    { name: 'a one-word label', code: "const r = { label: 'Artefacts' };", errors: reported },
+    { name: 'a one-word route title', code: "const r = { title: 'Audit' };", errors: reported },
+    { name: 'a one-word heading', code: "const r = { heading: 'Feeds' };", errors: reported },
+    {
+      name: 'a one-word accessible name',
+      code: "const r = { ariaLabel: 'Close' };",
+      errors: reported,
+    },
+    {
+      name: 'a one-word placeholder',
+      code: "const r = { placeholder: 'Search' };",
+      errors: reported,
+    },
+    { name: 'a one-word meaning', code: "const r = { meaning: 'Severity' };", errors: reported },
+    { name: 'a one-word trail', code: "const r = { trail: 'Settings' };", errors: reported },
+    {
+      name: 'a one-word label in an untagged template',
+      code: 'const r = { label: `Artefacts` };',
+      errors: reported,
+    },
+    {
+      name: 'a one-word label chosen by a condition',
+      code: "const r = { label: isOpen ? 'Open' : $localize`Closed` };",
       errors: reported,
     },
   ],
