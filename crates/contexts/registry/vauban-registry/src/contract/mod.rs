@@ -8,7 +8,9 @@ mod registry_progress;
 use serde::{Deserialize, Serialize};
 
 pub use artefact_activity::{ActivityError, ArtefactActivity};
-pub use artefact_holdings::{ArtefactHoldings, Holding, HoldingsError, RepositoryHoldings};
+pub use artefact_holdings::{
+    ArtefactHoldings, EnforcedHoldings, Holding, HoldingCursor, HoldingsError, RepositoryHoldings,
+};
 pub use artefact_placements::{ArtefactPlacements, Placement, PlacementsError};
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
 pub use ingest_activity::{IngestActivity, IngestActivityUnavailable};

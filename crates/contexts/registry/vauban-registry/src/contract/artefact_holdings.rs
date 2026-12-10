@@ -21,6 +21,32 @@ pub trait RepositoryHoldings: Send + Sync {
     ) -> impl Future<Output = Result<Vec<Holding>, HoldingsError>> + Send;
 }
 
+/// What repositories that enforce policy hold, the repositories reached below them included.
+pub trait EnforcedHoldings: Send + Sync {
+    /// Up to `limit` holdings after `after`, in order of repository and digest.
+    fn enforced_after(
+        &self,
+        after: Option<&HoldingCursor>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<Holding>, HoldingsError>> + Send;
+}
+
+/// Where a reading of holdings in order of repository and digest left off.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HoldingCursor {
+    pub repository: String,
+    pub digest: String,
+}
+
+impl From<&Holding> for HoldingCursor {
+    fn from(holding: &Holding) -> Self {
+        Self {
+            repository: holding.repository.clone(),
+            digest: holding.digest.to_string(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Holding {
     pub digest: Digest,

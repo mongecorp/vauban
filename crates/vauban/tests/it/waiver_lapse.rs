@@ -82,3 +82,39 @@ async fn maintain_names_a_waiver_that_expires_within_seven_days() {
             .contains(&format!("waiver {waiver} on CVE-2026-1234 expires"))
     );
 }
+
+#[tokio::test]
+async fn maintain_publishes_that_the_waiver_set_changed_when_a_waiver_lapses() {
+    let app = pool(database_url()).await;
+    let before: i64 = sqlx::query_scalar("SELECT coalesce(max(version), 0) FROM waiver_set")
+        .fetch_one(&app)
+        .await
+        .expect("the waiver set is readable");
+    a_waiver_expiring(&app, "-1 hour").await;
+
+    let status = Command::new(env!("CARGO_BIN_EXE_vauban"))
+        .arg("maintain")
+        .env("DATABASE_URL", database_url())
+        .status()
+        .expect("vauban maintain runs");
+
+    let unpublished: Vec<i64> = sqlx::query_scalar(
+        "SELECT version FROM waiver_set s WHERE version > $1
+           AND NOT EXISTS (SELECT 1 FROM outbox WHERE topic = 'verdict_inputs.changed'
+                             AND payload->>'input' = 'waiver_set'
+                             AND (payload->>'version')::bigint = s.version)",
+    )
+    .bind(before)
+    .fetch_all(&app)
+    .await
+    .expect("the outbox is readable");
+    let lapsed: i64 = sqlx::query_scalar("SELECT count(*) FROM waiver_set WHERE version > $1")
+        .bind(before)
+        .fetch_one(&app)
+        .await
+        .expect("the waiver set is readable");
+    assert_eq!(
+        (status.success(), lapsed > 0, unpublished),
+        (true, true, vec![])
+    );
+}
