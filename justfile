@@ -43,6 +43,8 @@ lint:
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cd web && pnpm exec prettier --check "src/**/*.{ts,html,css}"
+    cd web && node --test lint/*.test.mjs
+    cd web && pnpm exec eslint --suppressions-location lint/suppressions.json src/app
     ./tests/lint/colours.test.sh
     ./tests/lint/colours.sh web/src
     just theme-check
