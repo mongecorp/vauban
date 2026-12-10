@@ -107,6 +107,10 @@ workflow-check:
 hooks-test:
     ./tests/hooks/run.sh
 
+# What `advisory-summary` tells apart, against a real cargo deny report.
+advisory-summary-test:
+    ./tests/advisories/run.sh
+
 # Every event still waiting in the `just up` database's outbox, dropped; any other database is refused.
 empty-outbox:
     @[[ "$DATABASE_URL" == {{ quote(LOCAL_DATABASE_URL) }} ]] || { echo "empty-outbox empties only the just up database" >&2; exit 1; }
@@ -123,7 +127,37 @@ advisories:
 
 # ── the architecture checks ────────────────────────────────────────────
 licence-check:
-    cargo deny check licenses advisories bans
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo deny check licenses advisories bans && exit 0
+    report="$(mktemp)"
+    trap 'rm -f "$report"' EXIT
+    cargo deny --format json check advisories 2> "$report" || true
+    {{ just_executable() }} advisory-summary "$report" <(git show origin/main:Cargo.lock 2>/dev/null || true) \
+      >> "${GITHUB_STEP_SUMMARY:-/dev/stderr}"
+    exit 1
+
+# Each advisory or yanked release a cargo deny `report` flags, and whether `main_lock` already holds that version.
+advisory-summary report main_lock:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    flagged=$(jq -r 'select(.type == "diagnostic") | .fields
+      | select(.code | IN("vulnerability", "unsound", "unmaintained", "notice", "yanked"))
+      | [.code, (.advisory.id // "-"), .graphs[0].Krate.name, .graphs[0].Krate.version] | @tsv' {{ quote(report) }} | sort -u)
+    [[ -n "$flagged" ]] || exit 0
+    main_lock=$(cat {{ quote(main_lock) }})
+    echo "### cargo deny flags these crate versions"
+    while IFS=$'\t' read -r code advisory name version; do
+      if awk -v name="$name" -v version="$version" \
+          '$0 == "name = \"" name "\"" { getline; if ($0 == "version = \"" version "\"") found = 1 } END { exit !found }' \
+          <<<"$main_lock"; then
+        whose="already on main: the advisory database's news, not this diff; bump it in its own pull request"
+      else
+        whose="added by this branch"
+      fi
+      [[ "$advisory" == - ]] && advisory=""
+      echo "- ${code}${advisory:+ ${advisory}}: ${name} ${version}, ${whose}"
+    done <<<"$flagged"
 
 crate-rules:
     #!/usr/bin/env bash
@@ -348,7 +382,7 @@ promote tag chart_version: release-test (release-images tag) (web-check REGISTRY
 # Every gate, in three parts CI runs side by side on separate runners.
 ci: ci-static ci-test ci-system
 
-ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test hooks-test empty-outbox-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check release-test check-sql api-check && (disk "after ci-static")
+ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test hooks-test empty-outbox-test advisory-summary-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check release-test check-sql api-check && (disk "after ci-static")
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 
