@@ -82,8 +82,10 @@ spec:
             {{- if .enabled }}
             - name: VAUBAN_OCI_ENABLED
               value: "true"
+            {{- with .repositories }}
             - name: VAUBAN_REPOSITORIES
-              value: {{ join "," .repositories | quote }}
+              value: {{ join "," . | quote }}
+            {{- end }}
             - name: VAUBAN_TOKEN_SIGNING_KEYS
               valueFrom:
                 secretKeyRef:

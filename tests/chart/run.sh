@@ -222,4 +222,10 @@ for image in vauban vauban-web; do
   fi
 done
 
+# With the registry on and nothing declared yet, serve starts: an empty list is no list at all.
+expect "serve is given no repository list when none is declared" \
+  "$(env "$serve" VAUBAN_REPOSITORIES) | .name" "" --set-json 'registry.repositories=[]'
+expect "serve is given the declared repositories, comma-separated" \
+  "$(env "$serve" VAUBAN_REPOSITORIES) | .value" "releases;immutable;read=ci;write=ci,dockerhub=registry-1.docker.io;anonymous-read"
+
 exit $((failures > 0))
