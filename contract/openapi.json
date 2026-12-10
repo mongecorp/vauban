@@ -260,6 +260,57 @@
         }
       }
     },
+    "/api/artefacts/{digest}/composition": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "read_artefact_composition",
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "description": "The artefact's digest, `sha256:` and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the artefact is made of",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtefactCompositionView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No artefact the caller may read is known under this digest",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The composition cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/artefacts/{digest}/verdicts": {
       "get": {
         "tags": [
@@ -5010,6 +5061,45 @@
           }
         }
       },
+      "ArtefactCompositionView": {
+        "type": "object",
+        "description": "What an artefact is made of. An empty list of components is only ever a claim when\n`quality` is `complete`.",
+        "required": [
+          "quality",
+          "components"
+        ],
+        "properties": {
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComponentView"
+            }
+          },
+          "partial": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnreadRecordView"
+            },
+            "description": "Each record that could not be read, when partial."
+          },
+          "quality": {
+            "type": "string",
+            "description": "`complete`, `partial`, `unknown`, or `pending` until it is recorded.",
+            "example": "complete"
+          },
+          "unknown": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UnknownCompositionView",
+                "description": "Why nothing can be claimed, when unknown."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "ArtefactLinks": {
         "type": "object",
         "description": "What may be read about the artefact; each other link is offered by the context that answers it.",
@@ -5345,6 +5435,47 @@
         "properties": {
           "isRequired": {
             "type": "boolean"
+          }
+        }
+      },
+      "ComponentView": {
+        "type": "object",
+        "description": "A component at one path of the artefact; one per path, never merged.",
+        "required": [
+          "purl",
+          "name",
+          "version",
+          "path",
+          "layer"
+        ],
+        "properties": {
+          "layer": {
+            "type": "string",
+            "description": "The layer that wrote it, by digest."
+          },
+          "licence": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its SPDX expression; absent when nobody could determine it.",
+            "example": "Apache-2.0"
+          },
+          "name": {
+            "type": "string",
+            "example": "rxjs"
+          },
+          "path": {
+            "type": "string",
+            "example": "app/node_modules/rxjs/package.json"
+          },
+          "purl": {
+            "type": "string",
+            "example": "pkg:npm/rxjs@7.8.1"
+          },
+          "version": {
+            "type": "string",
+            "example": "7.8.1"
           }
         }
       },
@@ -8184,6 +8315,40 @@
           "code": {
             "type": "string",
             "example": "abcd-efgh-ijkm-npqr"
+          }
+        }
+      },
+      "UnknownCompositionView": {
+        "type": "object",
+        "required": [
+          "reason",
+          "explanation"
+        ],
+        "properties": {
+          "explanation": {
+            "type": "string",
+            "example": "Reading layer sha256:9b0a… crossed the entry count limit."
+          },
+          "reason": {
+            "type": "string",
+            "description": "`no-package-database`, `unreadable-database`, `unsupported-database`, `limit-crossed`,\n`escapes-root` or `unreadable-layer`.",
+            "example": "limit-crossed"
+          }
+        }
+      },
+      "UnreadRecordView": {
+        "type": "object",
+        "required": [
+          "path",
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "example": "var/lib/dpkg/status"
           }
         }
       },

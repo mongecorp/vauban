@@ -87,7 +87,7 @@ pub struct Problem {
 }
 
 impl Problem {
-    fn new(status: StatusCode, kind: &str, detail: &'static str) -> Self {
+    pub(super) fn new(status: StatusCode, kind: &str, detail: &'static str) -> Self {
         Self {
             kind: format!("urn:vauban:problem:{kind}"),
             detail,
@@ -165,7 +165,10 @@ pub async fn lookup<L: Lineage, H: ArtefactHoldings, R: RepositoryReading, S: Se
 
 /// The session's caller; anonymous without a live session, reading only what anonymous read
 /// reaches.
-async fn caller(sessions: &impl Sessions, headers: &HeaderMap) -> Result<Caller, Problem> {
+pub(super) async fn caller(
+    sessions: &impl Sessions,
+    headers: &HeaderMap,
+) -> Result<Caller, Problem> {
     let Some(cookies) = headers
         .get(header::COOKIE)
         .and_then(|value| value.to_str().ok())

@@ -26,13 +26,20 @@ pub const ARTEFACT: &str = "/api/artefacts/{digest}";
 /// What the artefact routes answer from.
 pub struct ArtefactsApi<P, R, A, S> {
     placements: ReadablePlacements<P, R, A>,
+    /// Where the composition root says an artefact's composition is answered.
+    composition_of: fn(&str) -> String,
     sessions: S,
 }
 
 impl<P, R, A, S> ArtefactsApi<P, R, A, S> {
-    pub fn new(placements: ReadablePlacements<P, R, A>, sessions: S) -> Self {
+    pub fn new(
+        placements: ReadablePlacements<P, R, A>,
+        composition_of: fn(&str) -> String,
+        sessions: S,
+    ) -> Self {
         Self {
             placements,
+            composition_of,
             sessions,
         }
     }
@@ -87,7 +94,7 @@ pub struct ArtefactView {
 }
 
 impl ArtefactView {
-    fn of(digest: &Digest, placements: Vec<Placement>) -> Self {
+    fn of(digest: &Digest, placements: Vec<Placement>, composition_of: fn(&str) -> String) -> Self {
         Self {
             digest: digest.to_string(),
             media_type: placements
@@ -116,7 +123,10 @@ impl ArtefactView {
                     href: verdicts_of(&digest.to_string()),
                 }),
                 waivers: None,
-                composition: None,
+                composition: Some(Affordance {
+                    method: "GET",
+                    href: composition_of(&digest.to_string()),
+                }),
                 findings: None,
             },
         }
@@ -174,7 +184,9 @@ where
     };
     match api.placements.readable(&caller, &digest).await {
         Ok(placements) if placements.is_empty() => unknown(),
-        Ok(placements) => Json(ArtefactView::of(&digest, placements)).into_response(),
+        Ok(placements) => {
+            Json(ArtefactView::of(&digest, placements, api.composition_of)).into_response()
+        }
         Err(error) => {
             tracing::error!(%error, "an artefact could not be read");
             unavailable()

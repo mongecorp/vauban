@@ -89,6 +89,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artefacts/{digest}/composition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_artefact_composition"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/artefacts/{digest}/verdicts": {
         parameters: {
             query?: never;
@@ -1231,6 +1247,21 @@ export interface components {
         ApiHome: {
             affordances: components["schemas"]["HomeAffordances"];
         };
+        /**
+         * @description What an artefact is made of. An empty list of components is only ever a claim when
+         *     `quality` is `complete`.
+         */
+        ArtefactCompositionView: {
+            components: components["schemas"]["ComponentView"][];
+            /** @description Each record that could not be read, when partial. */
+            partial?: components["schemas"]["UnreadRecordView"][];
+            /**
+             * @description `complete`, `partial`, `unknown`, or `pending` until it is recorded.
+             * @example complete
+             */
+            quality: string;
+            unknown?: components["schemas"]["UnknownCompositionView"] | null;
+        };
         /** @description What may be read about the artefact; each other link is offered by the context that answers it. */
         ArtefactLinks: {
             composition?: components["schemas"]["Affordance"] | null;
@@ -1318,6 +1349,24 @@ export interface components {
         ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
         ChangeSecondFactorPolicy: {
             isRequired: boolean;
+        };
+        /** @description A component at one path of the artefact; one per path, never merged. */
+        ComponentView: {
+            /** @description The layer that wrote it, by digest. */
+            layer: string;
+            /**
+             * @description Its SPDX expression; absent when nobody could determine it.
+             * @example Apache-2.0
+             */
+            licence?: string | null;
+            /** @example rxjs */
+            name: string;
+            /** @example app/node_modules/rxjs/package.json */
+            path: string;
+            /** @example pkg:npm/rxjs@7.8.1 */
+            purl: string;
+            /** @example 7.8.1 */
+            version: string;
         };
         /** @description What a waiver would suppress. */
         ConsequenceView: {
@@ -2223,6 +2272,21 @@ export interface components {
             /** @example abcd-efgh-ijkm-npqr */
             code: string;
         };
+        UnknownCompositionView: {
+            /** @example Reading layer sha256:9b0a… crossed the entry count limit. */
+            explanation: string;
+            /**
+             * @description `no-package-database`, `unreadable-database`, `unsupported-database`, `limit-crossed`,
+             *     `escapes-root` or `unreadable-layer`.
+             * @example limit-crossed
+             */
+            reason: string;
+        };
+        UnreadRecordView: {
+            detail: string;
+            /** @example var/lib/dpkg/status */
+            path: string;
+        };
         /**
          * @description Whether a remote's upstream answered when last asked: `unasked` before any pull through it,
          *     `reachable`, or `servingFromCache` once it failed, since `since`.
@@ -2509,6 +2573,47 @@ export interface operations {
                 };
             };
             /** @description Artefacts cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_artefact_composition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The artefact's digest, `sha256:` and all */
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the artefact is made of */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtefactCompositionView"];
+                };
+            };
+            /** @description No artefact the caller may read is known under this digest */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The composition cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;
