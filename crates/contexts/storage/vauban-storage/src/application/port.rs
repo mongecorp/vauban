@@ -49,3 +49,15 @@ pub trait CacheSignalLog: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("the read cache's signals cannot be written: {0}")]
 pub struct CacheSignalLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// What every replica's read cache did since a moment.
+pub trait CacheSignalActivity: Send + Sync {
+    fn signals_since(
+        &self,
+        since: OffsetDateTime,
+    ) -> impl Future<Output = Result<CacheSignals, CacheSignalsUnavailable>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the read cache's signals cannot be read: {0}")]
+pub struct CacheSignalsUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
