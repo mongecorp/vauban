@@ -29,40 +29,54 @@ const TWO_DAYS = 48 * HOUR;
 /** An age in the largest unit that keeps it readable: seconds, minutes, hours, then days. */
 export function spoken(seconds: number): string {
   if (seconds < MINUTE) {
-    return `${seconds} s`;
+    return $localize`${seconds}:seconds: s`;
   }
   if (seconds < HOUR) {
-    return `${Math.floor(seconds / MINUTE)} min`;
+    return $localize`${Math.floor(seconds / MINUTE)}:minutes: min`;
   }
   if (seconds < TWO_DAYS) {
-    return `${Math.floor(seconds / HOUR)} h`;
+    return $localize`${Math.floor(seconds / HOUR)}:hours: h`;
   }
-  return `${Math.floor(seconds / (24 * HOUR))} d`;
+  return $localize`${Math.floor(seconds / (24 * HOUR))}:days: d`;
 }
 
-function sentence(
-  signal: OverviewSignal,
-  name: string,
-  measured: (age: string) => string,
-  check?: string,
-) {
+function feed(signal: OverviewSignal): string {
   if (signal.ageSeconds === null || signal.ageSeconds === undefined) {
-    return `No advisory ${name.toLowerCase()} has synced yet`;
+    return $localize`No advisory feed has synced yet`;
   }
-  const said = `${name} ${measured(spoken(signal.ageSeconds))}`;
+  const age = spoken(signal.ageSeconds);
   if (!signal.isBreaching) {
-    return said;
+    return $localize`Feed ${age}:age: old`;
   }
-  const breaching = `${said}, past its ${spoken(signal.thresholdSeconds)} threshold`;
-  return check ? `${breaching}: ${check}` : breaching;
+  const threshold = spoken(signal.thresholdSeconds);
+  return $localize`Feed ${age}:age: old, past its ${threshold}:threshold: threshold`;
+}
+
+function outbox(signal: OverviewSignal): string {
+  if (signal.ageSeconds === null || signal.ageSeconds === undefined) {
+    return $localize`No advisory outbox has synced yet`;
+  }
+  const age = spoken(signal.ageSeconds);
+  if (!signal.isBreaching) {
+    return $localize`Outbox ${age}:age: behind`;
+  }
+  const threshold = spoken(signal.thresholdSeconds);
+  return $localize`Outbox ${age}:age: behind, past its ${threshold}:threshold: threshold: check that work is running and keeping up`;
 }
 
 function unevaluated(pulls: OverviewCount): string {
-  if (pulls.count === 0) {
-    return 'No pull served without a verdict since yesterday';
+  const count = pulls.count;
+  if (count === 0) {
+    return $localize`No pull served without a verdict since yesterday`;
   }
-  const said = `${pulls.count} ${pulls.count === 1 ? 'pull' : 'pulls'} served without a verdict since yesterday`;
-  return pulls.isBreaching ? `${said}, which enforcement did not judge` : said;
+  if (pulls.isBreaching) {
+    return count === 1
+      ? $localize`1 pull served without a verdict since yesterday, which enforcement did not judge`
+      : $localize`${count}:count: pulls served without a verdict since yesterday, which enforcement did not judge`;
+  }
+  return count === 1
+    ? $localize`1 pull served without a verdict since yesterday`
+    : $localize`${count}:count: pulls served without a verdict since yesterday`;
 }
 
 /** How the platform is working today: the health strip and what changed. */
@@ -92,17 +106,12 @@ export class PlatformToday {
     }
     const signals = [
       {
-        sentence: sentence(health.feed, 'Feed', (age) => `${age} old`),
+        sentence: feed(health.feed),
         isBreaching: health.feed.isBreaching,
-        resolution: { route: '/supply/settings/feeds', label: 'Check the feeds' },
+        resolution: { route: '/supply/settings/feeds', label: $localize`Check the feeds` },
       },
       {
-        sentence: sentence(
-          health.outbox,
-          'Outbox',
-          (age) => `${age} behind`,
-          'check that work is running and keeping up',
-        ),
+        sentence: outbox(health.outbox),
         isBreaching: health.outbox.isBreaching,
       },
       {

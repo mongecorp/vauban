@@ -167,11 +167,6 @@
       "count": 1
     }
   },
-  "src/app/get-started/get-started.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 30
-    }
-  },
   "src/app/identity/components/enrolment-form.ts": {
     "@angular-eslint/template/i18n": {
       "count": 10
@@ -235,16 +230,6 @@
   "src/app/identity/sign-in.service.ts": {
     "vauban/text-outside-localize": {
       "count": 18
-    }
-  },
-  "src/app/overview/overview.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 17
-    }
-  },
-  "src/app/overview/platform-today.ts": {
-    "vauban/text-outside-localize": {
-      "count": 11
     }
   },
   "src/app/policies/components/rule-list.ts": {
