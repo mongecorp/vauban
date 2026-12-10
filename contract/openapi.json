@@ -7476,11 +7476,36 @@
           }
         }
       },
+      "OverviewCount": {
+        "type": "object",
+        "description": "A count against the threshold it is alerted at.",
+        "required": [
+          "count",
+          "threshold",
+          "isBreaching"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "isBreaching": {
+            "type": "boolean"
+          },
+          "threshold": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "OverviewHealth": {
         "type": "object",
         "required": [
           "feed",
-          "outbox"
+          "outbox",
+          "unevaluatedPulls"
         ],
         "properties": {
           "feed": {
@@ -7488,6 +7513,10 @@
           },
           "outbox": {
             "$ref": "#/components/schemas/OverviewSignal"
+          },
+          "unevaluatedPulls": {
+            "$ref": "#/components/schemas/OverviewCount",
+            "description": "Pulls served without a verdict since yesterday, which bypassed enforcement."
           }
         }
       },

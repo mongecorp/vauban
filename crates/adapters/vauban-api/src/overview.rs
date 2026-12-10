@@ -28,6 +28,9 @@ const FEED_AGE_THRESHOLD: Duration = Duration::from_secs(24 * 60 * 60);
 /// The outbox age the chart alerts on.
 const OUTBOX_AGE_THRESHOLD: Duration = Duration::from_secs(15 * 60);
 
+/// The pulls served without a verdict since yesterday tolerated before the signal breaches.
+const UNEVALUATED_PULLS_THRESHOLD: u64 = 0;
+
 /// The correctness signals as the contexts read them.
 #[derive(Debug, Clone, Copy)]
 pub struct PlatformHealth {
@@ -35,6 +38,8 @@ pub struct PlatformHealth {
     pub feed_age: Option<Duration>,
     /// How long the event waiting longest for any subscriber has waited.
     pub outbox_age: Duration,
+    /// The pulls every replica served without a verdict since yesterday.
+    pub unevaluated_pulls: u64,
 }
 
 /// What changed within the window, and what needs attention soon.
@@ -73,10 +78,22 @@ pub struct OverviewSignal {
     pub is_breaching: bool,
 }
 
+/// A count against the threshold it is alerted at.
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OverviewCount {
+    pub count: u64,
+    pub threshold: u64,
+    pub is_breaching: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct OverviewHealth {
     pub feed: OverviewSignal,
     pub outbox: OverviewSignal,
+    /// Pulls served without a verdict since yesterday, which bypassed enforcement.
+    pub unevaluated_pulls: OverviewCount,
 }
 
 /// What changed since yesterday, and the waivers lapsing within their notice.
@@ -155,6 +172,11 @@ impl From<PlatformHealth> for OverviewHealth {
         Self {
             feed: OverviewSignal::against(health.feed_age, FEED_AGE_THRESHOLD),
             outbox: OverviewSignal::against(Some(health.outbox_age), OUTBOX_AGE_THRESHOLD),
+            unevaluated_pulls: OverviewCount {
+                count: health.unevaluated_pulls,
+                threshold: UNEVALUATED_PULLS_THRESHOLD,
+                is_breaching: health.unevaluated_pulls > UNEVALUATED_PULLS_THRESHOLD,
+            },
         }
     }
 }
@@ -258,6 +280,7 @@ mod tests {
     const HEALTHY: PlatformHealth = PlatformHealth {
         feed_age: Some(Duration::from_secs(840)),
         outbox_age: Duration::from_secs(3),
+        unevaluated_pulls: 0,
     };
 
     async fn get(
@@ -293,6 +316,7 @@ mod tests {
                 "health": {
                     "feed": { "ageSeconds": 840, "thresholdSeconds": 86400, "isBreaching": false },
                     "outbox": { "ageSeconds": 3, "thresholdSeconds": 900, "isBreaching": false },
+                    "unevaluatedPulls": { "count": 0, "threshold": 0, "isBreaching": false },
                 },
                 "sinceYesterday": {
                     "ingested": 847,
@@ -361,6 +385,21 @@ mod tests {
         let (_, body) = get(Install(Some(lagging)), false, Some(SESSION)).await;
 
         assert_eq!(body["health"]["outbox"]["isBreaching"], true);
+    }
+
+    #[tokio::test]
+    async fn marks_any_pull_served_without_a_verdict_since_yesterday_as_breaching() {
+        let unevaluated = PlatformHealth {
+            unevaluated_pulls: 1,
+            ..HEALTHY
+        };
+
+        let (_, body) = get(Install(Some(unevaluated)), false, Some(SESSION)).await;
+
+        assert_eq!(
+            body["health"]["unevaluatedPulls"],
+            json!({ "count": 1, "threshold": 0, "isBreaching": true })
+        );
     }
 
     #[tokio::test]
