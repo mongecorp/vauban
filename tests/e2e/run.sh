@@ -13,11 +13,12 @@ export VAUBAN_BOOTSTRAP_PRINCIPAL="operator"
 export VAUBAN_BOOTSTRAP_PASSWORD="journeys-walk-the-supply-frame"
 # Seals the journeys' TOTP secrets: a local test key, 32 zero bytes.
 export VAUBAN_TOTP_KEYS="journeys=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-# The registry, over the durable store `just up` starts, with the repositories journeys walk:
-# a journey that needs another adds it here.
+# The registry, over the durable store `just up` starts.
 export VAUBAN_OCI_ENABLED=true
 export VAUBAN_TOKEN_SIGNING_KEYS="journeys=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-export VAUBAN_REPOSITORIES="journeys/waivers;read=operator;waive=operator"
+# The repositories journeys walk, applied as a deployment applies them, once serve has created the
+# principal they grant to: a journey that needs another adds it here.
+DECLARATION="journeys/waivers;read=operator;waive=operator"
 
 # Every journey reaches serve from 127.0.0.1, so one run's deliberate refusals throttle the next.
 psql "${DATABASE_URL}" -qc "DELETE FROM sign_in_throttle"
@@ -34,5 +35,7 @@ for _ in $(seq 50); do
   curl -sf -m 2 "http://${LISTEN}/health" >/dev/null && break
   sleep 0.2
 done
+
+VAUBAN_REPOSITORIES="${DECLARATION}" ./target/debug/vauban maintain --apply-declaration
 
 (cd web && pnpm e2e "$@")
