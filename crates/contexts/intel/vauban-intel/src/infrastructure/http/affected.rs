@@ -32,6 +32,8 @@ impl<Q, S> AffectedApi<Q, S> {
     }
 }
 
+/// The groups are counted by reads moments apart, so they may for a moment not add up to every
+/// held artefact.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AffectedView {
     /// The records the id names, in each feed that keeps one; none for an id no feed knows.

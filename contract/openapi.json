@@ -5619,6 +5619,7 @@
       },
       "AffectedView": {
         "type": "object",
+        "description": "The groups are counted by reads moments apart, so they may for a moment not add up to every\nheld artefact.",
         "required": [
           "advisories",
           "affected",

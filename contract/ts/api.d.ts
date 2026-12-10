@@ -1342,6 +1342,10 @@ export interface components {
             count: number;
             links: components["schemas"]["PageLinks"];
         };
+        /**
+         * @description The groups are counted by reads moments apart, so they may for a moment not add up to every
+         *     held artefact.
+         */
         AffectedView: {
             /** @description The records the id names, in each feed that keeps one; none for an id no feed knows. */
             advisories: components["schemas"]["ResolvedAdvisoryView"][];
