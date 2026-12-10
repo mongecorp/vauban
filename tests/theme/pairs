@@ -1,0 +1,20 @@
+# Every pair of colour tokens the SPA puts together, and its WCAG AA minimum: 4.5 for text,
+# 3 for the boundary of a control or a focus ring.
+# foreground                  background         minimum
+foreground                    background         4.5
+card-foreground               card               4.5
+popover-foreground            popover            4.5
+primary-foreground            primary            4.5
+secondary-foreground          secondary          4.5
+muted-foreground              background         4.5
+muted-foreground              muted              4.5
+accent-foreground             accent             4.5
+sidebar-foreground            sidebar            4.5
+sidebar-primary-foreground    sidebar-primary    4.5
+sidebar-accent-foreground     sidebar-accent     4.5
+destructive                   background         4.5
+refused                       refused-surface    4.5
+compliant                     compliant-surface  4.5
+undetermined                  undetermined-surface 4.5
+ring                          background         3
+input                         background         3
