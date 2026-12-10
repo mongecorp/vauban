@@ -11,3 +11,9 @@ pub fn inherited_rules_of(repository: &str) -> String {
 pub fn verdicts_of(digest: &str) -> String {
     format!("/api/artefacts/{digest}/verdicts")
 }
+
+/// Where the waivers covering an artefact's findings in each repository the caller may read are
+/// read.
+pub fn waivers_of(digest: &str) -> String {
+    format!("/api/artefacts/{digest}/waivers")
+}
