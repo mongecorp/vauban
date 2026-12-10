@@ -238,6 +238,10 @@ else
   echo "FAIL the first-install example did not render: $example_rendered"; failures=$((failures + 1))
 fi
 
+rollout='select(.kind == "Deployment" and .metadata.name == "vauban-serve") | .spec.strategy.rollingUpdate'
+expect "an upgrade replaces serve's pods without lowering the number ready" "$rollout.maxUnavailable" 0
+expect "an upgrade starts one new serve pod at a time" "$rollout.maxSurge" 1
+
 # The declaration is applied once per release, by a Job after the rollout, never by serve's pods.
 declare_job='select(.kind == "Job" and .metadata.name == "vauban-declare")'
 declare="$declare_job | .spec.template.spec"
