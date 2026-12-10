@@ -17,7 +17,7 @@ type Sent<T> = { readonly answer: T } | { readonly problem: Problem };
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
-  detail: 'Your tokens are unavailable for now. Try again in a moment.',
+  detail: $localize`Your tokens are unavailable for now. Try again in a moment.`,
   status: 503,
 };
 

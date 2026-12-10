@@ -15,10 +15,9 @@ type Problem = components['schemas']['Problem'];
 type SecondFactorDueView = components['schemas']['SecondFactorDueView'];
 type SessionView = components['schemas']['SessionView'];
 
-const UNAVAILABLE = 'Signing in is unavailable for now. Try again in a moment.';
+const UNAVAILABLE = $localize`Signing in is unavailable for now. Try again in a moment.`;
 
-export const PASSKEY_SILENT =
-  'The passkey did not answer. Try again, or use another way to sign in.';
+export const PASSKEY_SILENT = $localize`The passkey did not answer. Try again, or use another way to sign in.`;
 
 const OVERVIEW = '/supply';
 

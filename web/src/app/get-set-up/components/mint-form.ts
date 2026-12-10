@@ -23,7 +23,7 @@ const EXPIRIES = [30, 90, 180, 365] as const;
   template: `
     <form [formRoot]="mintForm" class="flex flex-col gap-4">
       <hlm-field>
-        <label hlmFieldLabel for="token-name">Name (required)</label>
+        <label hlmFieldLabel for="token-name" i18n>Name (required)</label>
         <input hlmInput type="text" id="token-name" [formField]="mintForm.name" />
         @if (mintForm.name().touched()) {
           @for (error of mintForm.name().errors(); track error) {
@@ -32,16 +32,16 @@ const EXPIRIES = [30, 90, 180, 365] as const;
         }
       </hlm-field>
       <hlm-field>
-        <label hlmFieldLabel for="token-expiry">Expires (required)</label>
+        <label hlmFieldLabel for="token-expiry" i18n>Expires (required)</label>
         <select hlmInput id="token-expiry" [formField]="mintForm.expiresInDays">
           @for (days of expiries; track days) {
-            <option [value]="days">{{ days }} days</option>
+            <option [value]="days" i18n>{{ days }} days</option>
           }
         </select>
       </hlm-field>
       @if (reachable().length > 0) {
         <fieldset class="flex flex-col gap-2">
-          <legend class="text-sm font-medium">Narrow it to (optional)</legend>
+          <legend class="text-sm font-medium" i18n>Narrow it to (optional)</legend>
           @for (entry of choices(); track entry.repository + entry.action) {
             <div class="flex items-center gap-2 text-sm">
               <input
@@ -50,15 +50,17 @@ const EXPIRIES = [30, 90, 180, 365] as const;
                 [checked]="isChosen(entry)"
                 (change)="toggle(entry)"
               />
-              <label [for]="'scope-' + $index">{{ entry.action }} on {{ entry.repository }}</label>
+              <label [for]="'scope-' + $index" i18n
+                >{{ entry.action }} on {{ entry.repository }}</label
+              >
             </div>
           }
-          <p class="text-muted-foreground text-sm">
+          <p class="text-muted-foreground text-sm" i18n>
             Nothing ticked, the token reaches everything you may do.
           </p>
         </fieldset>
       }
-      <p class="font-medium">This token is shown once and never again.</p>
+      <p class="font-medium" i18n>This token is shown once and never again.</p>
       <div>
         <button hlmBtn type="submit" [disabled]="mintForm().submitting()">
           {{ mintForm().submitting() ? 'Creating…' : 'Create token' }}
@@ -83,7 +85,7 @@ export class MintForm {
   public readonly mintForm = form(
     signal({ name: '', expiresInDays: '90' }),
     (schemaPath) => {
-      required(schemaPath.name, { message: 'A name is required.' });
+      required(schemaPath.name, { message: $localize`A name is required.` });
     },
     {
       submission: {

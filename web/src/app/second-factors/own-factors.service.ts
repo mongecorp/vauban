@@ -21,13 +21,13 @@ export type Factor = TotpFactorView | PasskeyView;
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
-  detail: 'Your second factors are unavailable for now. Try again in a moment.',
+  detail: $localize`Your second factors are unavailable for now. Try again in a moment.`,
   status: 503,
 };
 
 const PASSKEY_SILENT: Problem = {
   type: 'about:blank',
-  detail: 'The passkey did not answer. Try again.',
+  detail: $localize`The passkey did not answer. Try again.`,
   status: 0,
 };
 
@@ -60,7 +60,7 @@ export class OwnFactors {
   }
 
   beginTotp(offered: Affordance): Promise<Change<TotpEnrolmentView>> {
-    return this.change<TotpEnrolmentView>(offered, 'To add an authenticator app.');
+    return this.change<TotpEnrolmentView>(offered, $localize`To add an authenticator app.`);
   }
 
   /** Enrols the awaiting factor with its first code, then names it. */
@@ -78,7 +78,10 @@ export class OwnFactors {
 
   /** Registers the passkey the browser creates for the registration offered, then names it. */
   async enrolPasskey(offered: Affordance, name: string): Promise<Problem | undefined> {
-    const registration = await this.change<PasskeyRegistrationView>(offered, 'To add a passkey.');
+    const registration = await this.change<PasskeyRegistrationView>(
+      offered,
+      $localize`To add a passkey.`,
+    );
     if (!('answer' in registration)) {
       return 'problem' in registration ? registration.problem : undefined;
     }
@@ -118,7 +121,7 @@ export class OwnFactors {
   async issueRecoveryCodes(offered: Affordance): Promise<Change<IssuedRecoveryCodesView>> {
     const issued = await this.change<IssuedRecoveryCodesView>(
       offered,
-      'To issue new recovery codes.',
+      $localize`To issue new recovery codes.`,
     );
     if ('answer' in issued) {
       await this.load();

@@ -32,29 +32,37 @@ import { HlmInputImports } from '@spartan-ng/helm/input';
     <form [formRoot]="form">
       <hlm-field-group>
         <div class="flex flex-col items-center gap-1 text-center">
-          <h1 class="text-2xl font-bold">Create your account</h1>
-          <p class="text-muted-foreground text-sm text-balance">
+          <h1 class="text-2xl font-bold" i18n>Create your account</h1>
+          <p class="text-muted-foreground text-sm text-balance" i18n>
             Fill in the form below to create your account
           </p>
         </div>
         <hlm-field>
-          <label hlmFieldLabel for="name">Full Name</label>
-          <input hlmInput type="text" id="name" placeholder="John Doe" [formField]="form.name" />
+          <label hlmFieldLabel for="name" i18n>Full Name</label>
+          <input
+            hlmInput
+            type="text"
+            id="name"
+            placeholder="John Doe"
+            i18n-placeholder
+            [formField]="form.name"
+          />
           @for (error of form.name().errors(); track error) {
             <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
           }
         </hlm-field>
         <hlm-field>
-          <label hlmFieldLabel for="email">Email</label>
+          <label hlmFieldLabel for="email" i18n>Email</label>
           <input
             hlmInput
             type="email"
             id="email"
             placeholder="you@example.com"
+            i18n-placeholder
             [formField]="form.email"
           />
           @if (!(form.email().touched() && form.email().invalid())) {
-            <hlm-field-description>
+            <hlm-field-description i18n>
               We'll use this to contact you. We will not share your email with anyone else.
             </hlm-field-description>
           }
@@ -63,20 +71,20 @@ import { HlmInputImports } from '@spartan-ng/helm/input';
           }
         </hlm-field>
         <hlm-field>
-          <label hlmFieldLabel for="password">Password</label>
+          <label hlmFieldLabel for="password" i18n>Password</label>
           <input hlmInput type="password" id="password" [formField]="form.password" />
           @if (!(form.password().touched() && form.password().invalid())) {
-            <hlm-field-description>Must be at least 8 characters long.</hlm-field-description>
+            <hlm-field-description i18n>Must be at least 8 characters long.</hlm-field-description>
           }
           @for (error of form.password().errors(); track error) {
             <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
           }
         </hlm-field>
         <hlm-field>
-          <label hlmFieldLabel for="confirmPassword">Confirm Password</label>
+          <label hlmFieldLabel for="confirmPassword" i18n>Confirm Password</label>
           <input hlmInput type="password" id="confirmPassword" [formField]="form.confirmPassword" />
           @if (!(form.confirmPassword().touched() && form.confirmPassword().invalid())) {
-            <hlm-field-description>Please confirm your password.</hlm-field-description>
+            <hlm-field-description i18n>Please confirm your password.</hlm-field-description>
           }
           @if (form.confirmPassword().touched() && form.confirmPassword().invalid()) {
             @for (error of form.confirmPassword().errors(); track error) {
@@ -85,15 +93,15 @@ import { HlmInputImports } from '@spartan-ng/helm/input';
           }
         </hlm-field>
         <hlm-field>
-          <button hlmBtn type="submit" [disabled]="form().submitting()">Create Account</button>
+          <button hlmBtn type="submit" [disabled]="form().submitting()" i18n>Create Account</button>
         </hlm-field>
-        <hlm-field-separator>Or continue with</hlm-field-separator>
+        <hlm-field-separator i18n>Or continue with</hlm-field-separator>
         <hlm-field>
-          <button hlmBtn variant="outline" type="button">
+          <button hlmBtn variant="outline" type="button" i18n>
             <ng-icon name="remixGithubFill" class="text-xl" />
             Sign in with GitHub
           </button>
-          <p hlmFieldDescription class="text-center">
+          <p hlmFieldDescription class="text-center" i18n>
             Already have an account?
             <a routerLink="/login">Sign in</a>
           </p>
@@ -113,14 +121,16 @@ export class SignupForm {
   public readonly form = form(
     this._model,
     (schemaPath) => {
-      required(schemaPath.name, { message: 'Name is required.' });
-      required(schemaPath.email, { message: 'Email is required.' });
-      email(schemaPath.email, { message: 'Enter a valid email address.' });
-      required(schemaPath.password, { message: 'Password is required.' });
+      required(schemaPath.name, { message: $localize`Name is required.` });
+      required(schemaPath.email, { message: $localize`Email is required.` });
+      email(schemaPath.email, { message: $localize`Enter a valid email address.` });
+      required(schemaPath.password, { message: $localize`Password is required.` });
       minLength(schemaPath.password, 8, {
         message: 'Password must be at least 8 characters long.',
       });
-      required(schemaPath.confirmPassword, { message: 'Confirming your password is required.' });
+      required(schemaPath.confirmPassword, {
+        message: $localize`Confirming your password is required.`,
+      });
 
       validate(schemaPath.confirmPassword, ({ value, valueOf, stateOf }) => {
         if (value() === '') return null;
@@ -128,7 +138,7 @@ export class SignupForm {
         if (value() !== valueOf(schemaPath.password)) {
           return {
             kind: 'passwordMismatch',
-            message: 'Passwords must match.',
+            message: $localize`Passwords must match.`,
           };
         }
         return null;

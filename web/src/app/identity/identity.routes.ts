@@ -7,7 +7,7 @@ export const ROUTES: Routes = [
     children: [
       {
         path: 'login',
-        title: 'Sign in',
+        title: $localize`Sign in`,
         loadComponent: () => import('./components/login-form').then((m) => m.LoginForm),
       },
       {
@@ -17,7 +17,7 @@ export const ROUTES: Routes = [
       },
       {
         path: 'signup',
-        title: 'Sign up',
+        title: $localize`Sign up`,
         loadComponent: () => import('./components/signup-form').then((m) => m.SignupForm),
       },
     ],

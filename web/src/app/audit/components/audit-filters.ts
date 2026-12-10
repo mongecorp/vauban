@@ -17,44 +17,45 @@ const ACTIONS = ['read', 'write', 'promote', 'administer', 'waive', 'set_policy'
     <form
       [formRoot]="filterForm"
       aria-label="Filter the record"
+      i18n-aria-label
       class="grid grid-cols-2 items-end gap-3 lg:grid-cols-4"
     >
       <hlm-field>
-        <label hlmFieldLabel for="audit-actor">Actor</label>
+        <label hlmFieldLabel for="audit-actor" i18n>Actor</label>
         <input hlmInput type="text" id="audit-actor" [formField]="filterForm.actor" />
       </hlm-field>
       <hlm-field>
-        <label hlmFieldLabel for="audit-action">Action</label>
+        <label hlmFieldLabel for="audit-action" i18n>Action</label>
         <select hlmInput id="audit-action" [formField]="filterForm.action">
-          <option value="">Any</option>
+          <option value="" i18n>Any</option>
           @for (action of actions; track action) {
             <option [value]="action">{{ action }}</option>
           }
         </select>
       </hlm-field>
       <hlm-field>
-        <label hlmFieldLabel for="audit-outcome">Outcome</label>
+        <label hlmFieldLabel for="audit-outcome" i18n>Outcome</label>
         <select hlmInput id="audit-outcome" [formField]="filterForm.outcome">
-          <option value="">Any</option>
-          <option value="permitted">permitted</option>
-          <option value="denied">denied</option>
+          <option value="" i18n>Any</option>
+          <option value="permitted" i18n>permitted</option>
+          <option value="denied" i18n>denied</option>
         </select>
       </hlm-field>
       <hlm-field>
-        <label hlmFieldLabel for="audit-target">Target</label>
+        <label hlmFieldLabel for="audit-target" i18n>Target</label>
         <input hlmInput type="text" id="audit-target" [formField]="filterForm.target" />
       </hlm-field>
       <hlm-field>
-        <label hlmFieldLabel for="audit-from">From (UTC)</label>
+        <label hlmFieldLabel for="audit-from" i18n>From (UTC)</label>
         <input hlmInput type="date" id="audit-from" [formField]="filterForm.from" />
       </hlm-field>
       <hlm-field>
-        <label hlmFieldLabel for="audit-to">Before (UTC)</label>
+        <label hlmFieldLabel for="audit-to" i18n>Before (UTC)</label>
         <input hlmInput type="date" id="audit-to" [formField]="filterForm.to" />
       </hlm-field>
       <div class="flex gap-2">
-        <button hlmBtn type="submit">Filter</button>
-        <button hlmBtn variant="outline" type="button" (click)="clear()">Clear</button>
+        <button hlmBtn type="submit" i18n>Filter</button>
+        <button hlmBtn variant="outline" type="button" (click)="clear()" i18n>Clear</button>
       </div>
     </form>
   `,
