@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
 
 type Affordance = components['schemas']['Affordance'];
+type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
 type ArtefactView = components['schemas']['ArtefactView'];
 type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
 type Problem = components['schemas']['Problem'];
@@ -26,6 +27,7 @@ export class ArtefactPage {
   readonly artefact = signal<ArtefactView | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
   readonly verdicts = signal<RepositoryVerdictView[] | undefined>(undefined);
+  readonly composition = signal<ArtefactCompositionView | undefined>(undefined);
 
   /** Reads the artefact at the address the home's template gives for `digest`. */
   async load(digest: string): Promise<void> {
@@ -37,9 +39,18 @@ export class ArtefactPage {
       const href = expanded(template.href, { digest });
       const artefact = await firstValueFrom(this.server.read(template.method, href));
       this.artefact.set(artefact);
-      await this.judge(artefact.links.verdicts);
+      await Promise.all([
+        this.judge(artefact.links.verdicts),
+        this.compose(artefact.links.composition),
+      ]);
     } catch (refusal) {
       this.refusal.set(problemOf(refusal));
+    }
+  }
+
+  private async compose(offered: Affordance | null | undefined): Promise<void> {
+    if (offered) {
+      this.composition.set(await firstValueFrom(this.server.composition(offered)));
     }
   }
 

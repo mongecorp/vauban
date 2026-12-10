@@ -4,6 +4,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock } from '@ng-icons/lucide';
 import { Refusal } from '@shared/refusal';
 import { ArtefactPage } from './artefact-page';
+import { ArtefactComposition } from './components/artefact-composition';
 import { unevaluableBecause, verdictSaid } from './verdicts';
 
 type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
@@ -11,7 +12,7 @@ type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
 /** Artefact: one digest, where it is held, and how it stands. */
 @Component({
   selector: 'vb-artefact',
-  imports: [NgIcon, Refusal],
+  imports: [ArtefactComposition, NgIcon, Refusal],
   providers: [
     ArtefactPage,
     provideIcons({ lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock }),
@@ -72,6 +73,12 @@ type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
                 </li>
               }
             </ul>
+          </section>
+        }
+        @if (page.composition(); as composition) {
+          <section aria-labelledby="composition" class="flex flex-col gap-2">
+            <h2 id="composition" class="text-lg font-semibold">Composition</h2>
+            <vb-artefact-composition [composition]="composition" />
           </section>
         }
       }

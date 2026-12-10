@@ -175,4 +175,75 @@ describe('Artefact', () => {
     );
     expect(verdicts(fixture)[0]).not.toContain('Non-compliant');
   });
+
+  const COMPOSITION = { method: 'GET', href: `${READ}/composition` };
+  const OPENSSL = {
+    name: 'openssl',
+    version: '3.0.9-1',
+    purl: 'pkg:deb/debian/openssl@3.0.9-1',
+    layer: 'sha256:9b0a',
+    path: 'var/lib/dpkg/status',
+    licence: 'Apache-2.0',
+  };
+
+  async function composed(composition: object) {
+    const fixture = await opened(
+      artefact({ links: { self: { method: 'GET', href: READ }, composition: COMPOSITION } }),
+    );
+    server.expectOne({ method: 'GET', url: COMPOSITION.href }).flush(composition, OK);
+    await settled(fixture);
+    return fixture;
+  }
+
+  function composition(fixture: ComponentFixture<Artefact>): string {
+    return (
+      (fixture.nativeElement as HTMLElement)
+        .querySelector('[aria-labelledby="composition"]')
+        ?.textContent?.replace(/\s+/g, ' ') ?? ''
+    );
+  }
+
+  it('lists the components it is made of, each by name, version and package URL', async () => {
+    const fixture = await composed({ quality: 'complete', components: [OPENSSL] });
+
+    expect(composition(fixture)).toMatch(/openssl.*3\.0\.9-1.*pkg:deb\/debian\/openssl@3\.0\.9-1/);
+  });
+
+  it('says a completely read artefact without packages contains none', async () => {
+    const fixture = await composed({ quality: 'complete', components: [] });
+
+    expect(composition(fixture)).toContain('It contains no packages.');
+  });
+
+  it('explains in place why its composition is unknown, rather than listing nothing', async () => {
+    const fixture = await composed({
+      quality: 'unknown',
+      components: [],
+      unknown: {
+        reason: 'limit-crossed',
+        explanation: 'Reading layer sha256:9b0a crossed the entry count limit.',
+      },
+    });
+
+    expect(composition(fixture)).toContain(
+      'Its composition is unknown: Reading layer sha256:9b0a crossed the entry count limit.',
+    );
+    expect(composition(fixture)).not.toContain('It contains no packages.');
+  });
+
+  it('names each record it could not read when its composition is partial', async () => {
+    const fixture = await composed({
+      quality: 'partial',
+      components: [OPENSSL],
+      partial: [{ path: 'usr/lib/apk/db/installed', detail: 'truncated' }],
+    });
+
+    expect(composition(fixture)).toMatch(/partly read.*usr\/lib\/apk\/db\/installed.*truncated/);
+  });
+
+  it('says its composition is not recorded yet while it is pending', async () => {
+    const fixture = await composed({ quality: 'pending', components: [] });
+
+    expect(composition(fixture)).toContain('Its composition is not recorded yet.');
+  });
 });
