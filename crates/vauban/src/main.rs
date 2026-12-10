@@ -1232,6 +1232,17 @@ async fn web_session(
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             ),
         ))
+        .merge(intel_http::artefact_findings_router(
+            intel_http::ArtefactFindingsApi::new(
+                ReadablePlacements::new(
+                    PostgresPlacements::new(pool.clone()),
+                    PostgresRepositories::new(pool.clone()),
+                    RegistryReading::new(authorisation()),
+                ),
+                PostgresFindings::new(pool.clone()),
+                SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            ),
+        ))
         .merge(oci::artefacts_router(oci::ArtefactsApi::new(
             ReadablePlacements::new(
                 PostgresPlacements::new(pool.clone()),

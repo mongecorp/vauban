@@ -1,0 +1,163 @@
+//! `/api/artefacts/{digest}/findings`: the advisories that affect what an artefact the caller may
+//! read is made of.
+
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode, header};
+use serde_json::{Value, json};
+use time::macros::datetime;
+use tower::ServiceExt;
+use uuid::Uuid;
+use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_intel::contract::{ArtefactFindings, FindingsUnavailable, PublishedFinding};
+use vauban_intel::infrastructure::http::{ArtefactFindingsApi, artefact_findings_router};
+use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
+use vauban_storage::contract::Digest;
+
+const SESSION: &str = "vauban_session=a-live-session";
+const DIGEST: &str = "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e";
+const UNHELD: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+
+fn placement(repository: &str) -> Placement {
+    Placement {
+        repository: repository.to_owned(),
+        authority: Uuid::from_u128(1),
+        media_type: "application/vnd.oci.image.manifest.v1+json".to_owned(),
+        tags: Vec::new(),
+        is_released: false,
+        pushed_at: datetime!(2026-12-01 09:00 UTC),
+    }
+}
+
+fn finding(severity: Option<&str>, fixed_version: Option<&str>) -> PublishedFinding {
+    PublishedFinding {
+        advisory: "GHSA-7fh5-64p2-3v2j".to_owned(),
+        feed: "GHSA".to_owned(),
+        component: "pkg:npm/rxjs@7.8.1".to_owned(),
+        path: "app/node_modules/rxjs/package.json".to_owned(),
+        severity: severity.map(str::to_owned),
+        fixed_version: fixed_version.map(str::to_owned),
+    }
+}
+
+/// Where the caller may read the artefact: the registry's check, as a double.
+struct Readable(Vec<Placement>);
+
+impl ArtefactPlacements for Readable {
+    async fn readable(
+        &self,
+        _: &Caller,
+        digest: &Digest,
+    ) -> Result<Vec<Placement>, PlacementsError> {
+        Ok(if digest.to_string() == DIGEST {
+            self.0.clone()
+        } else {
+            Vec::new()
+        })
+    }
+}
+
+/// The findings kept for every artefact, as the test says.
+struct Kept(Vec<PublishedFinding>);
+
+impl ArtefactFindings for Kept {
+    async fn of(&self, _: &str) -> Result<Vec<PublishedFinding>, FindingsUnavailable> {
+        Ok(self.0.clone())
+    }
+}
+
+struct Session;
+
+impl Sessions for Session {
+    async fn caller(&self, cookie_header: &str) -> Result<Option<Caller>, IdentityError> {
+        Ok((cookie_header == SESSION)
+            .then(|| Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7)))))
+    }
+}
+
+async fn get(
+    readable: Vec<Placement>,
+    kept: Vec<PublishedFinding>,
+    digest: &str,
+) -> (StatusCode, Value) {
+    let router = artefact_findings_router(ArtefactFindingsApi::new(
+        Readable(readable),
+        Kept(kept),
+        Session,
+    ));
+    let request = Request::get(format!("/api/artefacts/{digest}/findings"))
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+    let response = router.oneshot(request).await.expect("a response");
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn answers_each_advisory_affecting_a_component_at_its_path_with_what_fixes_it() {
+    let answer = get(
+        vec![placement("released/app")],
+        vec![finding(Some("HIGH"), Some("7.8.2"))],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        answer,
+        (
+            StatusCode::OK,
+            json!({
+                "findings": [{
+                    "advisory": "GHSA-7fh5-64p2-3v2j",
+                    "feed": "GHSA",
+                    "component": "pkg:npm/rxjs@7.8.1",
+                    "path": "app/node_modules/rxjs/package.json",
+                    "severity": "HIGH",
+                    "fixedVersion": "7.8.2",
+                }],
+            })
+        )
+    );
+}
+
+#[tokio::test]
+async fn leaves_out_a_severity_the_feed_does_not_state_and_a_fix_nobody_published() {
+    let (_, findings) = get(
+        vec![placement("released/app")],
+        vec![finding(None, None)],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        (
+            findings["findings"][0].get("severity"),
+            findings["findings"][0].get("fixedVersion")
+        ),
+        (None, None)
+    );
+}
+
+#[tokio::test]
+async fn answers_an_artefact_no_advisory_affects_with_no_findings() {
+    let answer = get(vec![placement("released/app")], Vec::new(), DIGEST).await;
+
+    assert_eq!(answer, (StatusCode::OK, json!({ "findings": [] })));
+}
+
+#[tokio::test]
+async fn answers_an_artefact_the_caller_may_read_nowhere_as_it_answers_an_unknown_one() {
+    let unreadable = get(Vec::new(), vec![finding(Some("HIGH"), None)], DIGEST).await;
+    let unknown = get(
+        vec![placement("released/app")],
+        vec![finding(Some("HIGH"), None)],
+        UNHELD,
+    )
+    .await;
+
+    assert_eq!(unreadable, unknown);
+    assert_eq!(unknown.0, StatusCode::NOT_FOUND);
+}

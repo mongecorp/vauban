@@ -105,6 +105,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artefacts/{digest}/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_artefact_findings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/artefacts/{digest}/verdicts": {
         parameters: {
             query?: never;
@@ -1262,6 +1278,9 @@ export interface components {
             quality: string;
             unknown?: components["schemas"]["UnknownCompositionView"] | null;
         };
+        ArtefactFindingsView: {
+            findings: components["schemas"]["FindingView"][];
+        };
         /** @description What may be read about the artefact; each other link is offered by the context that answers it. */
         ArtefactLinks: {
             composition?: components["schemas"]["Affordance"] | null;
@@ -1495,6 +1514,27 @@ export interface components {
         FactorNameBody: {
             /** @example Work laptop */
             name: string;
+        };
+        /** @description An advisory that affects a component at one path of the artefact. */
+        FindingView: {
+            /** @example GHSA-7fh5-64p2-3v2j */
+            advisory: string;
+            /** @example pkg:npm/rxjs@7.8.1 */
+            component: string;
+            /** @example GHSA */
+            feed: string;
+            /**
+             * @description The first version that fixes it; absent when none is published.
+             * @example 7.8.2
+             */
+            fixedVersion?: string | null;
+            /** @example app/node_modules/rxjs/package.json */
+            path: string;
+            /**
+             * @description As the feed states it; absent when it states none.
+             * @example HIGH
+             */
+            severity?: string | null;
         };
         /**
          * @description Whether this install answers alone or federated with a core.
@@ -2614,6 +2654,47 @@ export interface operations {
                 };
             };
             /** @description The composition cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_artefact_findings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The artefact's digest, `sha256:` and all */
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The advisories that affect what the artefact is made of */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtefactFindingsView"];
+                };
+            };
+            /** @description No artefact the caller may read is known under this digest */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The findings cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;
