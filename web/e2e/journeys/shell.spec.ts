@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { landingOf } from '../landing';
 
 const RAIL = [
   ['Overview', '/supply'],
@@ -12,11 +13,12 @@ const RAIL = [
   ['Settings', '/supply/settings'],
 ] as const;
 
-test('the root lands on the overview, inside the supply frame', async ({ page }) => {
-  await page.goto('/');
+test('the root lands on the overview, or on Get started while it is incomplete', async ({
+  page,
+}) => {
+  const landing = await landingOf(page, () => page.goto('/'));
 
-  await expect(page).toHaveURL(/\/supply$/);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview');
+  await expect(page).toHaveURL(landing);
   await expect(page.getByRole('navigation', { name: 'Supply' })).toBeVisible();
 });
 
