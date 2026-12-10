@@ -69,6 +69,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `secret-check-test` | what `secret-check` refuses and passes, against throwaway repositories. Run by `ci` |
 | `shell-check` | every shell script and git hook through shellcheck, warnings included. Run by `ci` |
 | `workflow-check` | every workflow through actionlint (what breaks it) and zizmor (what makes it unsafe). Run by `ci` |
+| `advisory-summary <report> <main-lock>` · `advisory-summary-test` | each advisory or yanked release a cargo deny report flags, and whether `main`'s lock already holds that version: the advisory database's news, not the diff's. `licence-check` writes it to the job summary when it fails. Run by `ci` |
 | `hooks-test` | the pre-commit hook refuses a commit when gitleaks is missing, passes a clean one, and `VAUBAN_SKIP_HOOKS` still bypasses it. Run by `ci` |
 | `empty-outbox-test` | `empty-outbox` refuses any database but the `just up` one before psql runs, and empties that one's outbox. Run by `ci` |
 | `pg-floor` | the oldest PostgreSQL major supported; CI runs the gates against it |
