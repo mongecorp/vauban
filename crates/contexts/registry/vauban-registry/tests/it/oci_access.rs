@@ -406,3 +406,73 @@ async fn a_virtual_repository_resolves_only_through_members_the_reader_may_read(
         Some(digest.as_str())
     );
 }
+
+/// Two guarded repositories; a writer pushed an image over a fresh layer into the first.
+/// Returns the registry, both names, the layer and the manifest's digest.
+async fn held_by_one_of_two() -> (Registry, String, String, String, String) {
+    let (holding, other) = (named("guarded"), named("guarded"));
+    let registry = Registry::guarded(&[holding.clone(), other.clone()], &[]).await;
+    let (config, _) = registry.stored_blob(64).await;
+    let (layer, _) = registry.stored_blob(512).await;
+    let manifest = oci::image_manifest(&config, &[&layer]);
+    let digest = oci::blob_digest(&manifest);
+    let writer = registry.holder(&[Action::Write], &[holding.as_str()]).await;
+    let pushed = registry
+        .send(
+            Method::PUT,
+            &format!("/v2/{holding}/manifests/1.0"),
+            &[
+                ("content-type", oci::OCI_MANIFEST),
+                ("authorization", &bearing(&writer)),
+            ],
+            manifest,
+        )
+        .await;
+    assert_eq!(pushed.status, StatusCode::CREATED);
+    (registry, holding, other, layer, digest)
+}
+
+async fn blob_read_as_reader_of(
+    registry: &Registry,
+    repository: &str,
+    digest: &str,
+) -> oci::Response {
+    let reader = registry.holder(&[Action::Read], &[repository]).await;
+    registry
+        .send(
+            Method::GET,
+            &format!("/v2/{repository}/blobs/{digest}"),
+            &[("authorization", &bearing(&reader))],
+            Vec::new(),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn a_repository_serves_a_layer_it_holds() {
+    let (registry, holding, _, layer, _) = held_by_one_of_two().await;
+
+    let answer = blob_read_as_reader_of(&registry, &holding, &layer).await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_repository_refuses_a_layer_only_another_repository_holds() {
+    let (registry, _, other, layer, _) = held_by_one_of_two().await;
+
+    let answer = blob_read_as_reader_of(&registry, &other, &layer).await;
+
+    assert_eq!(answer.status, StatusCode::NOT_FOUND);
+    assert_eq!(answer.error_code().as_deref(), Some("BLOB_UNKNOWN"));
+}
+
+#[tokio::test]
+async fn a_repository_refuses_as_a_blob_a_manifest_only_another_repository_holds() {
+    let (registry, _, other, _, manifest) = held_by_one_of_two().await;
+
+    let answer = blob_read_as_reader_of(&registry, &other, &manifest).await;
+
+    assert_eq!(answer.status, StatusCode::NOT_FOUND);
+    assert_eq!(answer.error_code().as_deref(), Some("BLOB_UNKNOWN"));
+}
