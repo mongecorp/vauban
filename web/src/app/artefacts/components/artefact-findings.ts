@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { components } from '@contract';
+import { severitySaid } from '@shared/severity';
 
 type FindingView = components['schemas']['FindingView'];
 
@@ -15,7 +16,9 @@ type FindingView = components['schemas']['FindingView'];
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-medium">{{ finding.advisory }}</span>
               @if (finding.severity) {
-                <span class="rounded border px-1.5 text-xs">{{ finding.severity }}</span>
+                <span class="rounded border px-1.5 text-xs">{{
+                  severitySaid(finding.severity)
+                }}</span>
               }
             </div>
             <p class="font-mono text-xs break-all">{{ finding.component }}</p>
@@ -36,4 +39,6 @@ type FindingView = components['schemas']['FindingView'];
 })
 export class ArtefactFindings {
   public readonly findings = input.required<FindingView[]>();
+
+  protected readonly severitySaid = severitySaid;
 }

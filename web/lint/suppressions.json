@@ -14,7 +14,7 @@
   },
   "src/app/affected/affected-answer.ts": {
     "vauban/text-outside-localize": {
-      "count": 9
+      "count": 1
     }
   },
   "src/app/affected/affected.ts": {
@@ -352,34 +352,6 @@
   "src/app/settings/settings.ts": {
     "@angular-eslint/template/i18n": {
       "count": 3
-    }
-  },
-  "src/app/shared/fresh-proof-dialog.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 7
-    },
-    "vauban/text-outside-localize": {
-      "count": 3
-    }
-  },
-  "src/app/shared/recovery-codes.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 2
-    }
-  },
-  "src/app/shared/refusal-facts.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 5
-    }
-  },
-  "src/app/shared/refusal.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 1
-    }
-  },
-  "src/app/shared/snippet.ts": {
-    "@angular-eslint/template/i18n": {
-      "count": 2
     }
   },
   "src/app/shell/components/install-footer/install-footer.ts": {
