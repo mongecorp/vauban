@@ -41,6 +41,7 @@ export class AuditRecords {
   readonly refusal = signal<Problem | undefined>(undefined);
   readonly isServed = signal(true);
   readonly filters = signal<AuditFilters>(NO_FILTERS);
+  private timesFiltered = 0;
 
   /** The filters in force, said in words, so a narrowed record never looks whole. */
   readonly statement = computed(() => {
@@ -69,6 +70,7 @@ export class AuditRecords {
       this.isServed.set(false);
       return;
     }
+    this.timesFiltered += 1;
     this.filters.set(filters);
     this.records.set(undefined);
     await this.read(offered, chosen(filters));
@@ -82,8 +84,12 @@ export class AuditRecords {
   }
 
   private async read(offered: Affordance, filters?: Partial<AuditFilters>): Promise<void> {
+    const asked = this.timesFiltered;
     try {
       const page = await firstValueFrom(this.server.read(offered, filters));
+      if (asked !== this.timesFiltered) {
+        return;
+      }
       this.refusal.set(undefined);
       this.records.update((shown) => [...(shown ?? []), ...page.records]);
       this.older.set(page.next ?? undefined);
