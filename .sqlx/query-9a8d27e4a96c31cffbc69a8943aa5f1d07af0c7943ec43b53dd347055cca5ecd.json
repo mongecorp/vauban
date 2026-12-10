@@ -1,0 +1,101 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM finding\n             USING unnest($1::text[], $2::text[]) AS changed (feed, id)\n             WHERE finding.feed = changed.feed AND finding.advisory_id = changed.id\n             RETURNING finding.artefact_digest, finding.component_purl, finding.path,\n                       finding.feed, finding.advisory_id, finding.severity,\n                       finding.fixed_version",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "artefact_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "artefact_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "component_purl",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "component_purl"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "feed",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "feed"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "advisory_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "advisory_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "fixed_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "fixed_version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "9a8d27e4a96c31cffbc69a8943aa5f1d07af0c7943ec43b53dd347055cca5ecd"
+}

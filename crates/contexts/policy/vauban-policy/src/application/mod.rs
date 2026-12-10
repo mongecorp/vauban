@@ -2,6 +2,7 @@ mod advisory_set_report;
 mod artefact_judging;
 mod artefact_verdicts;
 mod artefact_waivers;
+mod changed_findings_judging;
 mod denial_reading;
 mod draft_preview;
 mod enforcement_preview;
@@ -26,6 +27,7 @@ pub use artefact_verdicts::{ArtefactVerdictsError, RepositoryVerdict, artefact_v
 pub use artefact_waivers::{
     ArtefactWaiversError, CoveringWaiver, RepositoryWaivers, artefact_waivers,
 };
+pub use changed_findings_judging::ChangedFindingsJudging;
 pub use denial_reading::{
     CurrentOutcome, CurrentVerdict, ReadDenial, ReadDenialError, Standing, WaivableFinding,
     read_denial,

@@ -88,6 +88,7 @@ async fn counts_each_artefact_an_advisory_is_found_in_once_matched() {
     findings
         .replace(
             &app,
+            1,
             &[
                 finding(&app, &advisory, "left-pad"),
                 finding(&app, &advisory, "right-pad"),
@@ -96,7 +97,7 @@ async fn counts_each_artefact_an_advisory_is_found_in_once_matched() {
         .await
         .unwrap();
     findings
-        .replace(&base, &[finding(&base, &advisory, "left-pad")])
+        .replace(&base, 1, &[finding(&base, &advisory, "left-pad")])
         .await
         .unwrap();
 
@@ -110,9 +111,9 @@ async fn matching_an_artefact_again_changes_no_count() {
     let findings = PostgresFindings::new(pool.clone());
     let (advisory, app) = (unique("GHSA"), unique("sha256:app"));
     let found = [finding(&app, &advisory, "left-pad")];
-    findings.replace(&app, &found).await.unwrap();
+    findings.replace(&app, 1, &found).await.unwrap();
 
-    findings.replace(&app, &found).await.unwrap();
+    findings.replace(&app, 1, &found).await.unwrap();
 
     assert_eq!(summarised(&pool, &[&advisory]).await, vec![Some(1)]);
 }
@@ -126,6 +127,7 @@ async fn an_artefact_matched_again_without_an_advisory_leaves_its_count() {
     findings
         .replace(
             &app,
+            1,
             &[
                 finding(&app, &kept, "left-pad"),
                 finding(&app, &gone, "left-pad"),
@@ -135,7 +137,7 @@ async fn an_artefact_matched_again_without_an_advisory_leaves_its_count() {
         .unwrap();
 
     findings
-        .replace(&app, &[finding(&app, &kept, "left-pad")])
+        .replace(&app, 1, &[finding(&app, &kept, "left-pad")])
         .await
         .unwrap();
 
@@ -152,7 +154,7 @@ async fn a_sync_delta_leaves_the_summary_as_the_findings_count_it() {
     let findings = PostgresFindings::new(pool.clone());
     let (changed, app, base) = (unique("GHSA"), unique("sha256:app"), unique("sha256:base"));
     findings
-        .replace(&app, &[finding(&app, &changed, "left-pad")])
+        .replace(&app, 1, &[finding(&app, &changed, "left-pad")])
         .await
         .unwrap();
 
@@ -180,7 +182,7 @@ async fn a_sync_delta_that_takes_every_finding_away_leaves_no_count() {
     let findings = PostgresFindings::new(pool.clone());
     let (withdrawn, app) = (unique("GHSA"), unique("sha256:app"));
     findings
-        .replace(&app, &[finding(&app, &withdrawn, "left-pad")])
+        .replace(&app, 1, &[finding(&app, &withdrawn, "left-pad")])
         .await
         .unwrap();
 
@@ -207,9 +209,9 @@ async fn the_same_artefact_matched_twice_at_once_is_counted_once() {
                 app.clone(),
                 found.clone(),
             );
-            matches.push(tokio::spawn(
-                async move { findings.replace(&app, &found).await },
-            ));
+            matches.push(tokio::spawn(async move {
+                findings.replace(&app, 1, &found).await
+            }));
         }
     }
     for matching in matches {
@@ -242,14 +244,14 @@ async fn artefacts_losing_the_same_advisories_at_once_are_all_counted_out() {
         if artefacts.len() % 2 == 1 {
             found.reverse();
         }
-        findings.replace(&app, &found).await.unwrap();
+        findings.replace(&app, 1, &found).await.unwrap();
         artefacts.push(app);
     }
     let mut matches = Vec::new();
     for app in artefacts {
         let findings = PostgresFindings::new(pool.clone());
         matches.push(tokio::spawn(
-            async move { findings.replace(&app, &[]).await },
+            async move { findings.replace(&app, 1, &[]).await },
         ));
     }
     for matching in matches {

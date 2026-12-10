@@ -4,7 +4,9 @@ use vauban_composition::contract::{
     ArtefactCompositions, CompositionQuality, Occurrence, ReadModelError,
 };
 use vauban_identity_contract::PrincipalId;
-use vauban_intel::contract::{AdvisorySetUnavailable, CurrentAdvisorySet};
+use vauban_intel::contract::{
+    AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable, MatchedFactsVersions,
+};
 use vauban_policy::application::CurrentVerdictKeys;
 use vauban_policy::application::port::{
     Policies, PoliciesError, VerdictKeys, Waivers, WaiversError,
@@ -31,6 +33,18 @@ impl ArtefactCompositions for Compositions {
     }
     async fn facts_version(&self, _: &str) -> Result<i64, ReadModelError> {
         Ok(3)
+    }
+}
+
+/// Every artefact's findings matched against its facts at version 2.
+struct Matched;
+
+impl MatchedFactsVersions for Matched {
+    async fn matched_facts_versions(
+        &self,
+        digests: &[String],
+    ) -> Result<Vec<i64>, FindingsUnavailable> {
+        Ok(vec![2; digests.len()])
     }
 }
 
@@ -100,6 +114,7 @@ impl Waivers for Versions {
 async fn the_key_names_the_repository_the_artefact_and_every_input_as_it_stands() {
     let keys = CurrentVerdictKeys::new(
         Compositions,
+        Matched,
         AdvisorySet { is_available: true },
         Versions,
         Versions,
@@ -110,6 +125,7 @@ async fn the_key_names_the_repository_the_artefact_and_every_input_as_it_stands(
             repository: "team/app".to_owned(),
             artefact_digest: digest().to_string(),
             artefact_facts_version: 3,
+            matched_facts_version: 2,
             policy_version: 7,
             advisory_set_version: 5,
             waiver_set_version: 11,
@@ -121,6 +137,7 @@ async fn the_key_names_the_repository_the_artefact_and_every_input_as_it_stands(
 async fn the_key_cannot_be_read_while_an_input_is_unavailable() {
     let keys = CurrentVerdictKeys::new(
         Compositions,
+        Matched,
         AdvisorySet {
             is_available: false,
         },

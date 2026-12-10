@@ -1,5 +1,5 @@
-//! After a waiver or policy change, `vauban work` judges again what repositories that enforce
-//! policy hold, and judging it again once more changes nothing.
+//! After a waiver or policy change, or a change to an artefact's findings, `vauban work` judges
+//! again what repositories that enforce policy hold, and judging it again changes nothing.
 
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
@@ -93,6 +93,22 @@ async fn waivers_changed_from(pool: &PgPool, repository: &str) -> Uuid {
     id
 }
 
+/// That the findings of `digest` changed, due before any other test's event; answers its id.
+async fn findings_changed_of(pool: &PgPool, digest: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'findings.changed', jsonb_build_object('artefacts', jsonb_build_array($2::text)),
+                 '-infinity')",
+    )
+    .bind(id)
+    .bind(digest)
+    .execute(pool)
+    .await
+    .expect("the event is enqueued");
+    id
+}
+
 /// A verdict kept: the versions of its key, and its state.
 type Kept = (i64, i64, i64, i64, String);
 
@@ -160,6 +176,39 @@ async fn a_page_delivered_twice_leaves_the_verdicts_as_they_were() {
     let first = verdicts_once_judged(&pool, &repository, &digest).await[0].clone();
 
     let replayed = waivers_changed_from(&pool, &repository).await;
+
+    assert!(is_delivered(&pool, replayed).await);
+    assert!(
+        verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .contains(&first)
+    );
+}
+
+#[tokio::test]
+async fn work_judges_an_artefact_where_policy_is_enforced_once_its_findings_change() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let changed = findings_changed_of(&pool, &digest).await;
+    let _work = start_work();
+
+    assert!(is_delivered(&pool, changed).await);
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_change_to_findings_delivered_twice_leaves_the_verdicts_as_they_were() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    findings_changed_of(&pool, &digest).await;
+    let _work = start_work();
+    let first = verdicts_once_judged(&pool, &repository, &digest).await[0].clone();
+
+    let replayed = findings_changed_of(&pool, &digest).await;
 
     assert!(is_delivered(&pool, replayed).await);
     assert!(

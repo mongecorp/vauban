@@ -49,15 +49,18 @@ impl CachedVerdictStates for PostgresVerdictCache {
         let rows = sqlx::query!(
             r#"SELECT k.n AS "n!", v.state
                  FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],
-                             $6::bigint[])
-                      WITH ORDINALITY AS k(repository, digest, facts, policy, advisories, waivers, n)
+                             $6::bigint[], $7::bigint[])
+                      WITH ORDINALITY
+                      AS k(repository, digest, facts, matched, policy, advisories, waivers, n)
                  JOIN verdict v
                    ON v.repository = k.repository AND v.artefact_digest = k.digest
-                  AND v.artefact_facts_version = k.facts AND v.policy_version = k.policy
+                  AND v.artefact_facts_version = k.facts AND v.matched_facts_version = k.matched
+                  AND v.policy_version = k.policy
                   AND v.advisory_set_version = k.advisories AND v.waiver_set_version = k.waivers"#,
             &column(|key| key.repository.clone()),
             &column(|key| key.artefact_digest.clone()),
             &versions(|key| key.artefact_facts_version),
+            &versions(|key| key.matched_facts_version),
             &versions(|key| key.policy_version),
             &versions(|key| key.advisory_set_version),
             &versions(|key| key.waiver_set_version),
@@ -89,10 +92,12 @@ impl VerdictCache for PostgresVerdictCache {
             VerdictRow,
             "SELECT state, reason, denial_ref FROM verdict
              WHERE repository = $1 AND artefact_digest = $2 AND artefact_facts_version = $3
-               AND policy_version = $4 AND advisory_set_version = $5 AND waiver_set_version = $6",
+               AND matched_facts_version = $4 AND policy_version = $5
+               AND advisory_set_version = $6 AND waiver_set_version = $7",
             key.repository,
             key.artefact_digest,
             key.artefact_facts_version,
+            key.matched_facts_version,
             key.policy_version,
             key.advisory_set_version,
             key.waiver_set_version,
@@ -150,12 +155,14 @@ impl VerdictCache for PostgresVerdictCache {
         let key = verdict.key();
         sqlx::query!(
             "INSERT INTO verdict
-               (repository, artefact_digest, artefact_facts_version, policy_version,
-                advisory_set_version, waiver_set_version, state, denial_ref, reason)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING",
+               (repository, artefact_digest, artefact_facts_version, matched_facts_version,
+                policy_version, advisory_set_version, waiver_set_version, state, denial_ref,
+                reason)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING",
             key.repository,
             key.artefact_digest,
             key.artefact_facts_version,
+            key.matched_facts_version,
             key.policy_version,
             key.advisory_set_version,
             key.waiver_set_version,
