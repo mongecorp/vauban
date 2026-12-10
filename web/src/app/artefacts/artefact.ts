@@ -7,6 +7,7 @@ import { ArtefactPage } from './artefact-page';
 import { ArtefactComposition } from './components/artefact-composition';
 import { ArtefactFindings } from './components/artefact-findings';
 import { ArtefactPromotion } from './components/artefact-promotion';
+import { PromotionDialog } from './components/promotion-dialog';
 import { ArtefactWaivers } from './components/artefact-waivers';
 import { unevaluableBecause, verdictSaid } from './verdicts';
 
@@ -21,6 +22,7 @@ type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
     ArtefactPromotion,
     ArtefactWaivers,
     NgIcon,
+    PromotionDialog,
     Refusal,
   ],
   providers: [
@@ -111,11 +113,23 @@ type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
                 [from]="placement.repository"
                 [targets]="targets"
                 [previews]="page.previews()[placement.repository] ?? {}"
+                [promoted]="page.promoted()[placement.repository] ?? {}"
                 (preview)="page.preview(placement.repository, $event)"
+                (promote)="page.askToPromote(placement.repository, $event)"
               />
             }
           }
         </section>
+        @if (page.promoting(); as asked) {
+          <vb-promotion-dialog
+            [from]="asked.from"
+            [target]="asked.target.repository"
+            [isAsking]="true"
+            [refusal]="page.promotionRefusal()"
+            (confirmed)="page.promote($event)"
+            (cancelled)="page.dismissPromotion()"
+          />
+        }
       }
     </section>
   `,

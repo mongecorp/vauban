@@ -5,6 +5,7 @@ import { ApiHome } from '@core/api-home/api-home';
 import { expanded } from '@core/api-home/uri-template';
 import { firstValueFrom } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
+import { PromotionRefusal } from './components/promotion-dialog';
 
 type Affordance = components['schemas']['Affordance'];
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
@@ -38,6 +39,11 @@ export class ArtefactPage {
   readonly targets = signal<Readonly<Record<string, PromotionTargetView[]>>>({});
   /** What policy said of each promotion previewed, by its source, then its target. */
   readonly previews = signal<Readonly<Record<string, Record<string, PromotionPreviewView>>>>({});
+  /** The promotion being asked about, until it is made or dismissed. */
+  readonly promoting = signal<{ from: string; target: PromotionTargetView } | undefined>(undefined);
+  readonly promotionRefusal = signal<PromotionRefusal | undefined>(undefined);
+  /** The tag each promotion made took, by its source, then its target. */
+  readonly promoted = signal<Readonly<Record<string, Record<string, string>>>>({});
 
   /** Reads the artefact at the address the home's template gives for `digest`. */
   async load(digest: string): Promise<void> {
@@ -79,6 +85,35 @@ export class ArtefactPage {
       }));
     } catch (refusal) {
       this.refusal.set(problemOf(refusal));
+    }
+  }
+
+  askToPromote(from: string, target: PromotionTargetView): void {
+    this.promotionRefusal.set(undefined);
+    this.promoting.set({ from, target });
+  }
+
+  dismissPromotion(): void {
+    this.promoting.set(undefined);
+  }
+
+  /** Promotes as asked, under `tag`; a refusal stays with the question. */
+  async promote(tag: string): Promise<void> {
+    const asked = this.promoting();
+    const offered = asked?.target.links.promote;
+    if (!asked || !offered) {
+      return;
+    }
+    try {
+      await firstValueFrom(this.server.promote(offered, tag));
+      const { from, target } = asked;
+      this.promoted.update((made) => ({
+        ...made,
+        [from]: { ...made[from], [target.repository]: tag },
+      }));
+      this.promoting.set(undefined);
+    } catch (refusal) {
+      this.promotionRefusal.set(problemOf(refusal));
     }
   }
 

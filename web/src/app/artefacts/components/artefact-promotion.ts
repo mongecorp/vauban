@@ -29,7 +29,21 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
             >
               Preview
             </button>
+            @if (target.links.promote) {
+              <button
+                hlmBtn
+                size="sm"
+                type="button"
+                [attr.aria-label]="'Promote into ' + target.repository"
+                (click)="promote.emit(target)"
+              >
+                Promote…
+              </button>
+            }
           </div>
+          @if (promoted()[target.repository]; as tag) {
+            <p role="status">Promoted into {{ target.repository }} as {{ tag }}.</p>
+          }
           @if (previews()[target.repository]; as foreseen) {
             <p role="status">
               @if (foreseen.decision === 'promotable') {
@@ -58,7 +72,10 @@ export class ArtefactPromotion {
   public readonly targets = input.required<PromotionTargetView[]>();
   /** What policy said of each target previewed so far, by its repository. */
   public readonly previews = input.required<Readonly<Record<string, PromotionPreviewView>>>();
+  /** The tag each promotion made from here took, by its target. */
+  public readonly promoted = input<Readonly<Record<string, string>>>({});
   public readonly preview = output<PromotionTargetView>();
+  public readonly promote = output<PromotionTargetView>();
 
   protected because(reason: string): string {
     return unevaluableBecause(reason);

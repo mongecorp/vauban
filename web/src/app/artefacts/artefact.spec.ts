@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Artefact } from './artefact';
 
@@ -42,7 +43,7 @@ describe('Artefact', () => {
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
     server = TestBed.inject(HttpTestingController);
     const loading = TestBed.inject(ApiHome).load();
@@ -436,5 +437,157 @@ describe('Artefact', () => {
     const fixture = await promotable();
 
     expect(button(fixture, 'Promote')).toBeUndefined();
+  });
+
+  const PROMOTE = {
+    method: 'POST',
+    href: '/api/promotions',
+    prefill: { source: 'team/app', target: 'releases/app', digest: DIGEST },
+  };
+  const FORBIDDEN = { status: 403, statusText: 'Forbidden' };
+  const CONFLICT = { status: 409, statusText: 'Conflict' };
+
+  async function offeredPromotion() {
+    return opened(artefact({ placements: [placement('team/app')] }), OK, {
+      'team/app': [{ repository: 'releases/app', links: { preview: PREVIEW, promote: PROMOTE } }],
+    });
+  }
+
+  function anywhere(name: string) {
+    return Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+      (candidate) =>
+        candidate.getAttribute('aria-label') === name || candidate.textContent?.trim() === name,
+    );
+  }
+
+  function typeTag(tag: string) {
+    const labelled = Array.from(document.querySelectorAll('label')).find(
+      (candidate) => candidate.textContent?.trim() === 'Tag in releases/app',
+    );
+    const field = document.getElementById(labelled!.htmlFor) as HTMLInputElement;
+    field.value = tag;
+    field.dispatchEvent(new Event('input'));
+  }
+
+  async function promoted(fixture: ComponentFixture<Artefact>, tag: string) {
+    anywhere('Promote into releases/app')!.click();
+    await settled(fixture);
+    typeTag(tag);
+    await settled(fixture);
+    anywhere('Promote')!.click();
+    await settled(fixture);
+    return server.expectOne({ method: 'POST', url: PROMOTE.href });
+  }
+
+  it('offers a promotion where the server offers one', async () => {
+    const fixture = await offeredPromotion();
+
+    expect(button(fixture, 'Promote into releases/app')).toBeDefined();
+  });
+
+  it('promotes once the tag is given and the promotion confirmed, and says so', async () => {
+    const fixture = await offeredPromotion();
+
+    const asked = await promoted(fixture, '1.4.2');
+    expect(asked.request.body).toEqual({ ...PROMOTE.prefill, tag: '1.4.2' });
+    asked.flush(
+      { links: { manifest: { method: 'GET', href: '/v2/releases/app/manifests/x' } } },
+      {
+        status: 201,
+        statusText: 'Created',
+      },
+    );
+    await settled(fixture);
+
+    expect(section(fixture, 'promotion')).toContain('Promoted into releases/app as 1.4.2.');
+  });
+
+  it('says why policy refused a promotion, and leads to the refusal', async () => {
+    const fixture = await offeredPromotion();
+
+    const asked = await promoted(fixture, '1.4.2');
+    asked.flush(
+      {
+        type: 'urn:vauban:problem:promotion-refused',
+        detail: 'Policy refuses this artefact for the target repository.',
+        status: 403,
+        reference: 'dn_0190',
+        rule: 'no-critical',
+        ruleAuthor: 'bob',
+        ruleModifiedAt: '2026-12-01T09:00:00Z',
+        advisory: 'CVE-2026-1234',
+        links: { denial: { method: 'GET', href: '/api/denials/dn_0190' } },
+      },
+      FORBIDDEN,
+    );
+    await settled(fixture);
+
+    const text = (document.body.textContent ?? '').replace(/\s+/g, ' ');
+    expect(text).toContain('Policy refuses this artefact for the target repository.');
+    const denial = Array.from(document.querySelectorAll('a')).find((link) =>
+      link.getAttribute('href')?.endsWith('/supply/denials/dn_0190'),
+    );
+    expect(denial).toBeDefined();
+  });
+
+  it('says why a promotion could not be made when the target refuses it', async () => {
+    const fixture = await offeredPromotion();
+
+    const asked = await promoted(fixture, '1.4.2');
+    asked.flush(
+      {
+        type: 'urn:vauban:problem:tag-immutable',
+        detail: 'The target is immutable and holds this tag on another artefact.',
+        status: 409,
+      },
+      CONFLICT,
+    );
+    await settled(fixture);
+
+    expect(document.body.textContent).toContain(
+      'The target is immutable and holds this tag on another artefact.',
+    );
+  });
+
+  function refusalFact(term: string) {
+    return Array.from(document.querySelectorAll('[role="alert"] dt'))
+      .find((candidate) => candidate.textContent?.trim() === term)
+      ?.nextElementSibling?.textContent?.replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  it('shows a refused promotion with the refusal’s own fields, as the denial page does', async () => {
+    const fixture = await offeredPromotion();
+
+    const asked = await promoted(fixture, '1.4.2');
+    asked.flush(
+      {
+        type: 'urn:vauban:problem:promotion-refused',
+        detail: 'Policy refuses this artefact for the target repository.',
+        status: 403,
+        reference: 'dn_0190',
+        rule: 'no-critical',
+        ruleAuthor: 'bob',
+        ruleModifiedAt: '2026-12-01T09:00:00Z',
+        advisory: 'CVE-2026-1234',
+        component: 'pkg:deb/debian/openssl@3.0.9-1',
+        path: 'var/lib/dpkg/status',
+        links: { denial: { method: 'GET', href: '/api/denials/dn_0190' } },
+      },
+      FORBIDDEN,
+    );
+    await settled(fixture);
+
+    expect([
+      refusalFact('Rule'),
+      refusalFact('Advisory'),
+      refusalFact('Component'),
+      refusalFact('Found at'),
+    ]).toEqual([
+      'no-critical, set by bob on 2026-12-01 09:00 UTC',
+      'CVE-2026-1234',
+      'pkg:deb/debian/openssl@3.0.9-1',
+      'var/lib/dpkg/status',
+    ]);
   });
 });
