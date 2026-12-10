@@ -121,6 +121,10 @@ hooks-test:
 prune-test:
     ./tests/prune/run.sh
 
+# What `web-licences` allows and refuses.
+web-licences-test:
+    ./tests/licences/run.sh
+
 # What `advisory-summary` tells apart, against a real cargo deny report.
 advisory-summary-test:
     ./tests/advisories/run.sh
@@ -149,6 +153,31 @@ licence-check:
     cargo deny --format json check advisories 2> "$report" || true
     {{ just_executable() }} advisory-summary "$report" <(git show origin/main:Cargo.lock 2>/dev/null || true) \
       >> "${GITHUB_STEP_SUMMARY:-/dev/stderr}"
+    exit 1
+
+# Every web/ dependency, shipped or not, under a licence cargo deny allows or one an exception names.
+web-licence-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    report="$(mktemp)"
+    trap 'rm -f "$report"' EXIT
+    (cd web && pnpm licenses list --json) > "$report"
+    {{ just_executable() }} web-licences "$report" web/licence-exceptions.json
+
+# Each package of a `pnpm licenses list --json` report whose licence cargo deny does not allow and
+# `exceptions` (package name → licence) does not name.
+web-licences report exceptions:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    allow="$(sed -n '/^\[licenses\]/,/^\[/s/^allow = //p' deny.toml)"
+    refused="$(jq -r --argjson allow "$allow" --slurpfile exceptions {{ quote(exceptions) }} '
+      def allowed: gsub("[()]"; "") | split(" OR ") | any(split(" AND ") | all(. as $l | $allow | index($l)));
+      to_entries[] | .key as $licence | .value[]
+      | select(($licence | allowed) or $exceptions[0][.name] == $licence | not)
+      | "\($licence): \(.name)@\(.versions | join(","))"' {{ quote(report) }})"
+    [[ -z "$refused" ]] && exit 0
+    echo "licences cargo deny does not allow:" >&2
+    echo "$refused" >&2
     exit 1
 
 # Each advisory or yanked release a cargo deny `report` flags, and whether `main_lock` already holds that version.
@@ -396,7 +425,7 @@ promote tag chart_version: release-test (release-images tag) (web-check REGISTRY
 # Every gate, in three parts CI runs side by side on separate runners.
 ci: ci-static ci-test ci-system
 
-ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test hooks-test prune-test empty-outbox-test advisory-summary-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check release-test check-sql api-check && (disk "after ci-static")
+ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test hooks-test prune-test empty-outbox-test advisory-summary-test web-licences-test (secret-check "origin/main..HEAD") licence-check web-licence-check crate-rules chart-check release-test check-sql api-check && (disk "after ci-static")
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 

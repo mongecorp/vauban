@@ -1,0 +1,11 @@
+{
+  "@isaacs/nonrecursive-glob-match": "BlueOak-1.0.0",
+  "@ng-icons/remixicon": "Apache",
+  "argparse": "Python-2.0",
+  "caniuse-lite": "CC-BY-4.0",
+  "lru-cache": "BlueOak-1.0.0",
+  "minimatch": "BlueOak-1.0.0",
+  "sax": "BlueOak-1.0.0",
+  "tslib": "0BSD",
+  "union": "Unknown"
+}
