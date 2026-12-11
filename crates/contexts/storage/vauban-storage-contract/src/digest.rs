@@ -23,7 +23,8 @@ pub struct DigestMismatch {
 }
 
 impl Digest {
-    pub(crate) fn from_sha256(bytes: &[u8]) -> Self {
+    /// The digest of content whose SHA-256 hash is `bytes`.
+    pub fn from_sha256(bytes: &[u8]) -> Self {
         let encoded = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
         Self { encoded }
     }

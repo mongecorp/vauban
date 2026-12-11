@@ -2,9 +2,12 @@
 mod support;
 #[macro_use]
 mod upload_support;
+mod cache_signals_api;
 mod custody;
 mod filesystem_store;
 mod garbage_collection;
+mod operations_api_support;
+mod outbound_destinations_api;
 mod read_cache;
 mod read_cache_signal_log;
 mod read_cache_signals;

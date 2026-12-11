@@ -12,8 +12,8 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use vauban_identity_contract::Sessions;
 
+use crate::administration::{InstallAdministration, Problem, caller, problem};
 use crate::frame::{FrameState, GettingStartedSteps};
-use crate::outbound_destinations::{InstallAdministration, Problem, caller, problem};
 
 pub const GETTING_STARTED: &str = "/api/getting-started";
 
@@ -125,8 +125,8 @@ mod tests {
     use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 
     use super::*;
+    use crate::administration::AdministrationUndecidable;
     use crate::frame::{Attention, FrameStateUnavailable};
-    use crate::outbound_destinations::AdministrationUndecidable;
 
     const SESSION: &str = "vauban_session=a-live-session";
 

@@ -1516,10 +1516,7 @@ export interface components {
             /** @example no-critical */
             rule: string;
         };
-        /**
-         * @description What every replica's read cache did over the last [`SIGNALLED_OVER_HOURS`]; how full it is
-         *     is not a signal.
-         */
+        /** @description What every replica's read cache did over the last `hours`; how full it is is not a signal. */
         CacheSignalsView: {
             /**
              * Format: int64
