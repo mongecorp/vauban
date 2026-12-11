@@ -221,6 +221,17 @@ crate-rules:
       | select($ok[$fb] | index($tb) | not)
       | "FORBIDDEN: \($fb)/\($from) -> \($tb)/\($to)"')
     if [[ -n "$found" ]]; then echo "$found"; exit 1; fi
+    # A contract depends on no context: only on another contract or on shared.
+    found=$(cargo metadata --format-version 1 --no-deps | jq -r '
+      ([.packages[] | {key: .name,
+                       value: (.manifest_path | capture("crates/(?<b>[^/]+)/").b)}]
+        | from_entries) as $bucket
+      | .packages[] | select(.name | endswith("-contract")) | .name as $from
+      | .dependencies[] | select(.kind != "dev") | .name as $to
+      | select($bucket[$to] == "contexts")
+      | select($to | endswith("-contract") | not)
+      | "FORBIDDEN: \($from) -> \($to): a contract depends on no context"')
+    if [[ -n "$found" ]]; then echo "$found"; exit 1; fi
     # No Vauban code holds an RSA private key: rsa is a test dependency only (RUSTSEC-2023-0071).
     found=$(cargo metadata --format-version 1 --no-deps | jq -r '
       .packages[] | .name as $from

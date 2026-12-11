@@ -13,7 +13,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use vauban_identity_contract::Sessions;
 
-use crate::outbound_destinations::{InstallAdministration, Problem, caller, problem};
+use crate::administration::{InstallAdministration, Problem, caller, problem};
 
 pub const FRAME: &str = "/api/frame";
 
@@ -197,7 +197,7 @@ mod tests {
     use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 
     use super::*;
-    use crate::outbound_destinations::AdministrationUndecidable;
+    use crate::administration::AdministrationUndecidable;
 
     const SESSION: &str = "vauban_session=a-live-session";
 

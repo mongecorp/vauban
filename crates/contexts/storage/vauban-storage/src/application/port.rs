@@ -3,6 +3,7 @@ use std::time::SystemTime;
 
 use time::OffsetDateTime;
 use uuid::Uuid;
+use vauban_identity_contract::Caller;
 
 use super::CacheSignals;
 use crate::contract::Digest;
@@ -61,3 +62,34 @@ pub trait CacheSignalActivity: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("the read cache's signals cannot be read: {0}")]
 pub struct CacheSignalsUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// Who may read how the install is operated: whoever administers it.
+pub trait InstallAdministration: Send + Sync {
+    fn is_administering(
+        &self,
+        caller: &Caller,
+    ) -> impl Future<Output = Result<bool, AdministrationUndecidable>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("whether the caller administers the install cannot be decided: {0}")]
+pub struct AdministrationUndecidable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// A setting naming a destination, and where it leads as `host:port`: never credentials, a
+/// path or a query; empty where it is not set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutboundSetting {
+    pub setting: &'static str,
+    pub destinations: Vec<String>,
+}
+
+/// Every setting naming a destination Vauban connects to, and where each leads now.
+pub trait OutboundSettings: Send + Sync {
+    fn settings(
+        &self,
+    ) -> impl Future<Output = Result<Vec<OutboundSetting>, OutboundUnavailable>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("where Vauban connects cannot be read: {0}")]
+pub struct OutboundUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);

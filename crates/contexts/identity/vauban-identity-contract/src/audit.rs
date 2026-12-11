@@ -1,7 +1,7 @@
 use std::future::Future;
 
 use time::OffsetDateTime;
-use vauban_storage::contract::Digest;
+use vauban_storage_contract::Digest;
 
 use crate::{Decision, PrincipalId};
 

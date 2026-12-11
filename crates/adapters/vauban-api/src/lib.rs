@@ -11,16 +11,11 @@ use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 use vauban_telemetry::Sample;
 
-mod cache_signals;
+mod administration;
 mod frame;
 mod getting_started;
-mod outbound_destinations;
 mod overview;
 
-pub use cache_signals::{
-    CACHE_SIGNALS, CacheSignalsOfTheDay, CacheSignalsUnavailable, CacheSignalsView,
-    SIGNALLED_OVER_HOURS, cache_signals_router,
-};
 pub use frame::{
     Attention, FRAME, FrameMode, FrameState, FrameStateUnavailable, FrameView, GettingStarted,
     GettingStartedSteps, frame_router,
@@ -31,20 +26,16 @@ pub use overview::{
     PlatformChanges, PlatformHealth, overview_router,
 };
 
-pub use outbound_destinations::{
+pub use administration::{
     AdministrationUndecidable, AuthorisedAdministration, InstallAdministration,
-    OUTBOUND_DESTINATIONS, OutboundDestinationsView, OutboundSetting, OutboundSettings,
-    OutboundUnavailable, outbound_destinations_router,
 };
 
 #[derive(OpenApi)]
 #[openapi(
     paths(
         home,
-        cache_signals::read,
         frame::read,
         getting_started::read,
-        outbound_destinations::read,
         overview::read
     ),
     info(
