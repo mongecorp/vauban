@@ -1,4 +1,5 @@
-//! What other contexts take from composition: which artefacts' composition is undetermined.
+//! What a context composition depends on may ask of it: which artefacts' composition is
+//! undetermined.
 
 mod undetermined;
 
