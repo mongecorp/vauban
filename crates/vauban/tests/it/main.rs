@@ -4,6 +4,7 @@ mod audited_registry;
 mod composition;
 mod declaration;
 mod denial_access;
+mod draft_preview;
 mod feeds_access;
 mod findings_rebuild;
 mod garbage_collection_is_safe;
