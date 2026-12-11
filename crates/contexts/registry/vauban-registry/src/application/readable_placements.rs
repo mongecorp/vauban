@@ -3,13 +3,14 @@
 
 use std::collections::HashSet;
 
+use vauban_composition_contract::{ReadModelError, UndeterminedCompositions};
 use vauban_identity_contract::Caller;
 use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
 use vauban_storage::contract::Digest;
 
 use super::port::{
-    ArtefactQuery, CompositionsUnavailable, ListCursor, ListedPlacement, Placements, Repositories,
-    RepositoriesError, RepositoryReading, UndeterminedCompositions,
+    ArtefactQuery, ListCursor, ListedPlacement, Placements, Repositories, RepositoriesError,
+    RepositoryReading,
 };
 use crate::contract::{ArtefactPlacements, Placement, PlacementsError};
 use crate::domain::{RepositoryKind, RepositoryName, ResolutionOrder};
@@ -57,7 +58,7 @@ pub enum ListError {
     #[error(transparent)]
     Verdicts(#[from] VerdictStatesUnavailable),
     #[error(transparent)]
-    Compositions(#[from] CompositionsUnavailable),
+    Compositions(#[from] ReadModelError),
 }
 
 /// Whether each placement read has an undetermined composition, asked only of a list narrowed so.
@@ -65,7 +66,7 @@ async fn undetermined_of(
     read: &[ListedPlacement],
     wanted: Narrowing,
     compositions: &impl UndeterminedCompositions,
-) -> Result<Vec<bool>, CompositionsUnavailable> {
+) -> Result<Vec<bool>, ReadModelError> {
     if !wanted.is_composition_undetermined {
         return Ok(vec![false; read.len()]);
     }

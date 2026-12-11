@@ -11,13 +11,14 @@ use serde_json::{Value, json};
 use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
+use vauban_composition_contract::{ReadModelError, UndeterminedCompositions};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
 use vauban_registry::application::ReadablePlacements;
 use vauban_registry::application::port::{
-    ArtefactQuery, CompositionsUnavailable, ListCursor, ListedPlacement, Placements, ReadingError,
-    Repositories, RepositoriesError, RepositoryReading, UndeterminedCompositions,
+    ArtefactQuery, ListCursor, ListedPlacement, Placements, ReadingError, Repositories,
+    RepositoriesError, RepositoryReading,
 };
 use vauban_registry::contract::{Placement, PlacementsError};
 use vauban_registry::domain::Upstream;
@@ -62,10 +63,7 @@ struct Composed {
 }
 
 impl UndeterminedCompositions for Composed {
-    async fn undetermined_among(
-        &self,
-        digests: &[String],
-    ) -> Result<Vec<bool>, CompositionsUnavailable> {
+    async fn undetermined_among(&self, digests: &[String]) -> Result<Vec<bool>, ReadModelError> {
         self.asked
             .lock()
             .expect("the record is not poisoned")

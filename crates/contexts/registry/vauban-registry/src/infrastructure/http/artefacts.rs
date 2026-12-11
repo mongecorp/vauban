@@ -20,12 +20,11 @@ use super::repositories::{Affordance, Problem, caller, problem, unavailable};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use time::OffsetDateTime;
+use vauban_composition_contract::UndeterminedCompositions;
 use vauban_ecosystem::contract::Ecosystem;
 
 use crate::application::port::{ArtefactQuery, ListCursor};
-use crate::application::port::{
-    Placements, Repositories, RepositoryReading, UndeterminedCompositions,
-};
+use crate::application::port::{Placements, Repositories, RepositoryReading};
 use crate::application::{ArtefactsPage, JudgedPlacement, Narrowing, ReadablePlacements};
 use crate::contract::{ArtefactPlacements, Placement};
 
