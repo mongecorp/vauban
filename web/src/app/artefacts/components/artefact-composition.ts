@@ -3,34 +3,12 @@ import { components } from '@contract';
 
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
 
-/** What the artefact is made of, and, when it cannot be told whole, why. */
+/** What the artefact is made of. */
 @Component({
   selector: 'vb-artefact-composition',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let view = composition();
-    @switch (view.quality) {
-      @case ('pending') {
-        <p class="text-sm" i18n>Its composition is not recorded yet.</p>
-      }
-      @case ('unknown') {
-        <p class="rounded-md border p-3 text-sm" i18n>
-          Its composition is unknown: {{ view.unknown?.explanation }}
-        </p>
-      }
-      @case ('partial') {
-        <div class="flex flex-col gap-1 rounded-md border p-3 text-sm">
-          <p i18n>Its composition was only partly read. These records could not be read:</p>
-          <ul class="list-disc pl-5">
-            @for (unread of view.partial ?? []; track unread.path) {
-              <li>
-                <span class="font-mono text-xs">{{ unread.path }}</span>: {{ unread.detail }}
-              </li>
-            }
-          </ul>
-        </div>
-      }
-    }
     @if (view.components.length > 0) {
       <table class="w-full table-fixed text-left text-sm">
         <caption class="sr-only" i18n>

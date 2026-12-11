@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { inject, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { expanded } from '@core/api-home/uri-template';
@@ -44,6 +44,25 @@ export class ArtefactPage {
   readonly promotionRefusal = signal<PromotionRefusal | undefined>(undefined);
   /** The tag each promotion made took, by its source, then its target. */
   readonly promoted = signal<Readonly<Record<string, Record<string, string>>>>({});
+
+  /** The first tag where it is held, as the repository's last segment and the tag. */
+  readonly title = computed(() => {
+    const held = this.artefact()?.placements[0];
+    if (!held) {
+      return undefined;
+    }
+    const name = held.repository.split('/').at(-1) ?? held.repository;
+    const tag = held.tags[0];
+    return tag ? `${name}:${tag}` : name;
+  });
+
+  /** Each repository holding it, with the verdict a pull from it would meet once read. */
+  readonly holdings = computed(() =>
+    (this.artefact()?.placements ?? []).map((placement) => ({
+      placement,
+      verdict: this.verdicts()?.find((verdict) => verdict.repository === placement.repository),
+    })),
+  );
 
   /** Reads the artefact at the address the home's template gives for `digest`. */
   async load(digest: string): Promise<void> {
