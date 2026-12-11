@@ -133,6 +133,15 @@ describe('LoginForm', () => {
     expect(element(fixture).textContent).not.toMatch(/log ?in/i);
   });
 
+  it('offers no link that leads back to the screen it is on', async () => {
+    const fixture = await openedWith({ signIn: SIGN_IN, signUp: SIGN_UP });
+    const here = new URL(TestBed.inject(Router).url, document.baseURI).href;
+
+    const links = Array.from(element(fixture).querySelectorAll<HTMLAnchorElement>('a'));
+
+    expect(links.filter((link) => !link.href || link.href === here)).toEqual([]);
+  });
+
   it('offers the identity provider when the signed-out view does', async () => {
     const fixture = await openedWith({ signIn: SIGN_IN, signInWithProvider: WITH_PROVIDER });
 
