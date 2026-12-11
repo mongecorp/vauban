@@ -31,6 +31,28 @@ const ADMINISTERING = {
   },
 };
 
+const QUIET = {
+  health: HEALTHY,
+  sinceYesterday: {
+    ingested: 847,
+    compositionUndetermined: 0,
+    waiversExpiring: 0,
+    becameNonCompliant: 0,
+    promotionsRefused: 0,
+  },
+};
+
+const NOTHING_CHANGED = {
+  health: HEALTHY,
+  sinceYesterday: { ...QUIET.sinceYesterday, ingested: 0 },
+};
+
+const FRESH_FRAME: FrameView = {
+  mode: 'standalone',
+  advisorySet: 0,
+  gettingStarted: { done: 0, of: 5 },
+};
+
 const UNAVAILABLE = { status: 503, statusText: 'Service Unavailable' };
 
 describe('Overview', () => {
@@ -51,7 +73,10 @@ describe('Overview', () => {
     await loading;
   }
 
-  afterEach(() => server.verify());
+  afterEach(() => {
+    server.verify();
+    sessionStorage.clear();
+  });
 
   async function opened(answer: object, refusal?: object) {
     const fixture = TestBed.createComponent(Overview);
@@ -84,6 +109,25 @@ describe('Overview', () => {
       ?.getAttribute('href');
   }
 
+  function banners(fixture: ComponentFixture<Overview>) {
+    const element = fixture.nativeElement as HTMLElement;
+    return Array.from(element.querySelectorAll('vb-banner'), (banner) =>
+      Array.from(banner.querySelectorAll('p'), (line) =>
+        (line.textContent ?? '').replace(/\s+/g, ' ').trim(),
+      ),
+    );
+  }
+
+  async function putOff(fixture: ComponentFixture<Overview>, index: number) {
+    const element = fixture.nativeElement as HTMLElement;
+    const banner = element.querySelectorAll('vb-banner')[index];
+    Array.from(banner.querySelectorAll('button'))
+      .find((button) => button.textContent?.trim() === 'Not now')
+      ?.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
   function text(fixture: ComponentFixture<Overview>) {
     return ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
   }
@@ -94,9 +138,9 @@ describe('Overview', () => {
     const fixture = await opened({ health: HEALTHY });
 
     expect(signals(fixture)).toEqual([
-      '✓ Feed 14 min old Check the feeds',
+      '✓ Feed 14 min old',
       '✓ Outbox 3 s behind',
-      '✓ No pull served without a verdict since yesterday See pending',
+      '✓ No pull served without a verdict since yesterday',
     ]);
   });
 
@@ -112,8 +156,8 @@ describe('Overview', () => {
 
     expect(signals(fixture)).toEqual([
       '⚠ Outbox 25 min behind, past its 15 min threshold: check that work is running and keeping up',
-      '✓ Feed 14 min old Check the feeds',
-      '✓ No pull served without a verdict since yesterday See pending',
+      '✓ Feed 14 min old',
+      '✓ No pull served without a verdict since yesterday',
     ]);
   });
 
@@ -145,17 +189,17 @@ describe('Overview', () => {
     expect(signals(fixture)[0]).toBe('⚠ No advisory feed has synced yet Check the feeds');
   });
 
-  it('lists what changed since yesterday, each with where it is resolved', async () => {
+  it('lists what changed since yesterday, verdict changes first, each with its sign and where it is resolved', async () => {
     await served({ overview: OVERVIEW });
 
     const fixture = await opened(ADMINISTERING);
 
     expect(changes(fixture)).toEqual([
-      '847 artefacts ingested See them',
-      '31 ingested with composition undetermined Why?',
-      '4 released artefacts became non-compliant See which',
-      '3 promotions refused See promotions',
-      '2 waivers expiring soon Review',
+      '✕ 4 released artefacts became non-compliant, under advisory set 42 See which',
+      '✕ 3 promotions refused See promotions',
+      '⚠ 2 waivers expiring soon Review',
+      '✓ 847 artefacts ingested See them',
+      '⚠ 31 ingested with composition undetermined Why?',
     ]);
     expect(link(fixture, 'Review')).toBe('/supply/waivers');
     expect(link(fixture, 'See them')).toBe('/supply/artefacts');
@@ -164,12 +208,66 @@ describe('Overview', () => {
     expect(link(fixture, 'Why?')).toBe('/supply/artefacts?composition=undetermined');
   });
 
-  it('leads the feed signal to the feeds that resolve it', async () => {
+  it('says only what was ingested on a quiet day', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened(QUIET);
+
+    expect(changes(fixture)).toEqual(['✓ 847 artefacts ingested See them']);
+  });
+
+  it('says nothing changed since yesterday, pointing at Get started while it is offered', async () => {
+    await served({ overview: OVERVIEW }, FRESH_FRAME);
+
+    const fixture = await opened(NOTHING_CHANGED);
+
+    expect(changes(fixture)).toEqual([]);
+    expect(text(fixture)).toContain('Nothing changed since yesterday.');
+    expect(link(fixture, 'Get started')).toBe('/supply/start');
+  });
+
+  it('says nothing changed since yesterday without Get started once it is done', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened(NOTHING_CHANGED);
+
+    expect(text(fixture)).toContain('Nothing changed since yesterday.');
+    expect(link(fixture, 'Get started')).toBeUndefined();
+  });
+
+  it('leads the feed signal to the feeds that resolve it while it breaches', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      health: {
+        ...HEALTHY,
+        feed: { ageSeconds: 100000, thresholdSeconds: 86400, isBreaching: true },
+      },
+    });
+
+    expect(link(fixture, 'Check the feeds')).toBe('/supply/settings/feeds');
+  });
+
+  it('offers no resolution while there is nothing behind it', async () => {
     await served({ overview: OVERVIEW });
 
     const fixture = await opened({ health: HEALTHY });
 
-    expect(link(fixture, 'Check the feeds')).toBe('/supply/settings/feeds');
+    expect(link(fixture, 'Check the feeds')).toBeUndefined();
+    expect(link(fixture, 'See pending')).toBeUndefined();
+  });
+
+  it('leads to the pending artefacts whenever a pull was served without a verdict', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      health: {
+        ...HEALTHY,
+        unevaluatedPulls: { count: 2, threshold: 5, isBreaching: false },
+      },
+    });
+
+    expect(link(fixture, 'See pending')).toBe('/supply/artefacts?verdict=pending');
   });
 
   it('leads the artefacts that became non-compliant to the non-compliant ones when no advisory set is named', async () => {
@@ -186,7 +284,12 @@ describe('Overview', () => {
   it('leads the pulls served without a verdict to the artefacts pending one', async () => {
     await served({ overview: OVERVIEW });
 
-    const fixture = await opened({ health: HEALTHY });
+    const fixture = await opened({
+      health: {
+        ...HEALTHY,
+        unevaluatedPulls: { count: 3, threshold: 0, isBreaching: true },
+      },
+    });
 
     expect(link(fixture, 'See pending')).toBe('/supply/artefacts?verdict=pending');
   });
@@ -199,19 +302,12 @@ describe('Overview', () => {
     expect(changes(fixture)).toEqual([]);
   });
 
-  it('points a fresh install at Get started', async () => {
-    await served(
-      { overview: OVERVIEW },
-      {
-        mode: 'standalone',
-        advisorySet: 0,
-        gettingStarted: { done: 0, of: 5 },
-      },
-    );
+  it('points at Get started only once nothing changed', async () => {
+    await served({ overview: OVERVIEW }, FRESH_FRAME);
 
     const fixture = await opened(ADMINISTERING);
 
-    expect(link(fixture, 'Get started')).toBe('/supply/start');
+    expect(link(fixture, 'Get started')).toBeUndefined();
   });
 
   it('says no layer is degraded when every signal holds', async () => {
@@ -222,7 +318,7 @@ describe('Overview', () => {
     expect(text(fixture)).not.toContain('Degraded');
   });
 
-  it('announces politely which layer is degraded, for how long, and what still works', async () => {
+  it('announces politely, in a banner, which layer is degraded, for how long, and what still works', async () => {
     await served({ overview: OVERVIEW });
 
     const fixture = await opened({
@@ -235,9 +331,69 @@ describe('Overview', () => {
 
     const status = (fixture.nativeElement as HTMLElement).querySelector('[role="status"]');
     expect(status?.getAttribute('aria-live')).toBe('polite');
-    expect(status?.textContent?.replace(/\s+/g, ' ')).toContain(
-      'Degraded: pull enforcement, for 1 h. Pulls were served without a verdict. Being unevaluable is not a refusal: those pulls were served, and their artefacts will be judged.',
-    );
+    expect(banners(fixture)).toEqual([
+      [
+        'Degraded: pull enforcement, for 1 h',
+        'Pulls were served without a verdict. Being unevaluable is not a refusal: those pulls were served, and their artefacts will be judged.',
+      ],
+    ]);
+  });
+
+  it("puts a degraded layer's banner off for this visit when the person says not now", async () => {
+    await served({ overview: OVERVIEW });
+    const fixture = await opened({
+      health: { ...HEALTHY, degraded: [{ layer: 'eventDelivery', forSeconds: 600 }] },
+    });
+
+    await putOff(fixture, 0);
+
+    expect(banners(fixture)).toEqual([]);
+  });
+
+  it('keeps a put-off banner away on the next visit within the session', async () => {
+    await served({ overview: OVERVIEW });
+    const degraded = {
+      health: { ...HEALTHY, degraded: [{ layer: 'eventDelivery', forSeconds: 600 }] },
+    };
+    await putOff(await opened(degraded), 0);
+
+    const visitedAgain = await opened(degraded);
+
+    expect(banners(visitedAgain)).toEqual([]);
+  });
+
+  it('shows a put-off banner again once its layer recovered and degrades anew', async () => {
+    await served({ overview: OVERVIEW });
+    const degraded = {
+      health: { ...HEALTHY, degraded: [{ layer: 'eventDelivery', forSeconds: 600 }] },
+    };
+    await putOff(await opened(degraded), 0);
+    await opened({ health: HEALTHY });
+
+    const degradedAnew = await opened(degraded);
+
+    expect(banners(degradedAnew).map(([title]) => title)).toEqual([
+      'Degraded: event delivery, for 10 min',
+    ]);
+  });
+
+  it('keeps the other degraded layers in view when one is put off', async () => {
+    await served({ overview: OVERVIEW });
+    const fixture = await opened({
+      health: {
+        ...HEALTHY,
+        degraded: [
+          { layer: 'advisoryFeeds', forSeconds: null },
+          { layer: 'eventDelivery', forSeconds: 600 },
+        ],
+      },
+    });
+
+    await putOff(fixture, 0);
+
+    expect(banners(fixture).map(([title]) => title)).toEqual([
+      'Degraded: event delivery, for 10 min',
+    ]);
   });
 
   it('says what still works while the advisory feeds or the event delivery are degraded', async () => {
@@ -253,27 +409,33 @@ describe('Overview', () => {
       },
     });
 
-    const status = (
-      (fixture.nativeElement as HTMLElement).querySelector('[role="status"]')?.textContent ?? ''
-    ).replace(/\s+/g, ' ');
-    expect(status).toContain(
-      'Degraded: advisory feeds. Pulls and pushes are served, and artefacts are judged against the advisory set last synced.',
-    );
-    expect(status).toContain(
-      'Degraded: event delivery, for 2 min. Pulls and pushes are served. What is pushed is composed and judged once delivery catches up; until then, a pull of it is served without a verdict.',
-    );
+    expect(banners(fixture)).toEqual([
+      [
+        'Degraded: advisory feeds',
+        'Pulls and pushes are served, and artefacts are judged against the advisory set last synced.',
+      ],
+      [
+        'Degraded: event delivery, for 2 min',
+        'Pulls and pushes are served. What is pushed is composed and judged once delivery catches up; until then, a pull of it is served without a verdict.',
+      ],
+    ]);
   });
 
-  it('announces politely when the overview cannot be read', async () => {
+  it("shows an unreadable overview in the server's words, with its problem type to copy", async () => {
     await served({ overview: OVERVIEW });
 
     const fixture = await opened(
-      { type: 'urn:vauban:problem:overview-unavailable', detail: 'x', status: 503 },
+      {
+        type: 'urn:vauban:problem:overview-unavailable',
+        detail: 'How the platform is working cannot be read for now.',
+        status: 503,
+      },
       UNAVAILABLE,
     );
 
-    const status = (fixture.nativeElement as HTMLElement).querySelector('[role="status"]');
-    expect(status?.textContent).toContain('How the platform is working cannot be read for now.');
+    const alert = (fixture.nativeElement as HTMLElement).querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('How the platform is working cannot be read for now.');
+    expect(alert?.textContent).toContain('urn:vauban:problem:overview-unavailable');
     expect(text(fixture)).not.toContain('Since yesterday');
   });
 });

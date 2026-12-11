@@ -18,6 +18,12 @@ const FRESH = {
     isEnforcementTurnedOn: false,
   },
   registry: 'vauban.example',
+  outbox: { ageSeconds: 30, thresholdSeconds: 900, isBreaching: false },
+};
+
+const DELIVERY_BACKED_UP = {
+  ...FRESH,
+  outbox: { ageSeconds: 1500, thresholdSeconds: 900, isBreaching: true },
 };
 
 const PART_WAY = {
@@ -71,7 +77,20 @@ describe('GetStarted', () => {
     const found = Array.from(element.querySelectorAll('li')).find((item) =>
       item.querySelector('h2')?.textContent?.includes(title),
     );
-    return (found?.textContent ?? '').replace(/\s+/g, ' ');
+    return (found?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  }
+
+  function heading(fixture: ComponentFixture<GetStarted>, title: string) {
+    const element = fixture.nativeElement as HTMLElement;
+    const found = Array.from(element.querySelectorAll('h2')).find((item) =>
+      item.textContent?.includes(title),
+    );
+    return (found?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  }
+
+  function alert(fixture: ComponentFixture<GetStarted>) {
+    const element = fixture.nativeElement as HTMLElement;
+    return (element.querySelector('[role="alert"]')?.textContent ?? '').replace(/\s+/g, ' ');
   }
 
   function link(fixture: ComponentFixture<GetStarted>, name: string) {
@@ -96,6 +115,41 @@ describe('GetStarted', () => {
 
     expect(step(fixture, 'Create a repository')).toContain('Done');
     expect(step(fixture, 'Review its composition')).not.toContain('Done');
+  });
+
+  it('opens each step with a sign of whether it is done', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened(PART_WAY);
+
+    expect(heading(fixture, 'Create a repository')).toBe('✓ 1 · Create a repository');
+    expect(heading(fixture, 'Review its composition')).toBe('○ 3 · Review its composition');
+  });
+
+  it('collapses a done step to its heading and the word done', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened(PART_WAY);
+
+    expect(step(fixture, 'Create a repository')).toBe('✓ 1 · Create a repository Done');
+  });
+
+  it('says composition is behind while event delivery is past its threshold', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened(DELIVERY_BACKED_UP);
+
+    expect(step(fixture, 'Review its composition')).toContain(
+      'Composition is behind: the outbox is 25 min behind, past its 15 min threshold. This step ticks once delivery catches up.',
+    );
+  });
+
+  it('says nothing of delivery while it keeps up', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened();
+
+    expect(step(fixture, 'Review its composition')).not.toContain('behind');
   });
 
   it('names a declaration that grants the read a push checks its layers with', async () => {
@@ -160,15 +214,21 @@ describe('GetStarted', () => {
     expect(link(fixture, 'Repositories')).toBe('/supply/repositories');
   });
 
-  it('tells someone who does not administer the install there is nothing to set up', async () => {
+  it("shows a refused read in the server's words, with its problem type to copy", async () => {
     await served({ gettingStarted: GETTING_STARTED });
 
     const fixture = await opened(
-      { type: 'urn:vauban:problem:not-install-administrator' },
+      {
+        type: 'urn:vauban:problem:not-install-administrator',
+        detail: 'Only an install administrator may do this.',
+        status: 403,
+      },
       FORBIDDEN,
     );
 
-    expect(text(fixture)).toContain('There is nothing for you to set up.');
+    expect(alert(fixture)).toContain('Only an install administrator may do this.');
+    expect(alert(fixture)).toContain('urn:vauban:problem:not-install-administrator');
+    expect(text(fixture)).not.toContain('There is nothing for you to set up.');
   });
 
   it('says there is nothing to set up when the home offers no Get started', async () => {
