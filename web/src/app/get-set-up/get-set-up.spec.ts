@@ -141,6 +141,18 @@ describe('GetSetUp', () => {
     expect(text(fixture)).toContain('This token is shown once and never again.');
   });
 
+  it('states the rule a token’s name follows, as the name field’s description', async () => {
+    const fixture = await opened();
+    const name = fixture.nativeElement.querySelector('#token-name') as HTMLInputElement;
+    const described = fixture.nativeElement.querySelector(
+      `#${name.getAttribute('aria-describedby')}`,
+    ) as HTMLElement | null;
+
+    expect(described?.textContent).toContain(
+      'Lowercase letters, digits, ., _ or -, starting with a letter or a digit.',
+    );
+  });
+
   it('mints a token as offered, with its name and the expiry it must have', async () => {
     const fixture = await opened();
     choose('Expires (required)', '30');
