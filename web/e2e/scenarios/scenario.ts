@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { expect, Page, test as base } from '@playwright/test';
 import { accessibilityViolations } from '../a11y/axe';
 
@@ -55,14 +54,4 @@ export { expect };
 export async function expectAccessible(page: Page, state: string): Promise<void> {
   await page.mouse.move(0, 0);
   expect(await accessibilityViolations(page), `AXE violations on ${state}`).toEqual([]);
-}
-
-/** Lets more than five minutes pass since the principal last proved it is them. */
-export function letFiveMinutesPass(principal: string): void {
-  execFileSync('psql', [
-    process.env['DATABASE_URL'] ?? '',
-    '-qc',
-    `UPDATE session SET second_step_at = now() - interval '6 minutes'
-       WHERE principal_id = (SELECT id FROM principal WHERE name = '${principal}')`,
-  ]);
 }
