@@ -20,6 +20,7 @@ publish      = false
 [workspace.dependencies]
 vauban-registry           = { path = "crates/contexts/registry/vauban-registry" }
 vauban-storage            = { path = "crates/contexts/storage/vauban-storage" }
+vauban-storage-contract   = { path = "crates/contexts/storage/vauban-storage-contract" }
 vauban-composition        = { path = "crates/contexts/composition/vauban-composition" }
 vauban-intel              = { path = "crates/contexts/intel/vauban-intel" }
 vauban-policy             = { path = "crates/contexts/policy/vauban-policy" }

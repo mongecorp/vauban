@@ -2,7 +2,7 @@ use std::future::Future;
 
 use time::OffsetDateTime;
 use uuid::Uuid;
-use vauban_storage::contract::Digest;
+use vauban_storage_contract::Digest;
 
 /// Policy as the registry asks it, at the points where an artefact may be refused.
 pub trait Enforcement: Send + Sync {
