@@ -47,7 +47,7 @@ pub use unevaluated_pulls::{
 };
 pub use verdict_keys::CurrentVerdictKeys;
 pub use waiver_register::{
-    RegisterError, VisibleWaiver, authority_named, readable_waivers, suppressed_findings,
-    waivable_repositories,
+    RegisterError, VisibleWaiver, authority_named, readable_waiver, readable_waivers,
+    suppressed_findings, waivable_repositories,
 };
 pub use waivers::{WaiverError, expiring_waivers, grant_waiver, lapse_waivers, revoke_waiver};

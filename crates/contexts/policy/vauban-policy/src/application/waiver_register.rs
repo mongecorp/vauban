@@ -41,28 +41,54 @@ pub async fn readable_waivers(
     caller: &Caller,
 ) -> Result<Vec<VisibleWaiver>, RegisterError> {
     let declared = names.declared().await.map_err(unavailable)?;
-    let mut visible = Vec::new();
+    let mut readable = Vec::new();
     for registered in register.register().await.map_err(unavailable)? {
-        let authority = registered.waiver.authority;
-        if !access
-            .may_read(caller, authority)
-            .await
-            .map_err(unavailable)?
-        {
-            continue;
+        if let Some(visible) = visible(access, &declared, caller, registered).await? {
+            readable.push(visible);
         }
-        let may_revoke = registered.ended.is_none()
-            && access
-                .may_waive(caller, authority)
-                .await
-                .map_err(unavailable)?;
-        visible.push(VisibleWaiver {
-            repository: name_of(&declared, authority),
-            registered,
-            may_revoke,
-        });
     }
-    Ok(visible)
+    Ok(readable)
+}
+
+/// The registered waiver `id`, if `caller` may read its repository.
+pub async fn readable_waiver(
+    register: &impl WaiverRegister,
+    access: &impl WaiverAccess,
+    names: &impl RepositoryNames,
+    caller: &Caller,
+    id: Uuid,
+) -> Result<Option<VisibleWaiver>, RegisterError> {
+    let Some(registered) = register.registered(id).await.map_err(unavailable)? else {
+        return Ok(None);
+    };
+    let declared = names.declared().await.map_err(unavailable)?;
+    visible(access, &declared, caller, registered).await
+}
+
+async fn visible(
+    access: &impl WaiverAccess,
+    declared: &[(Uuid, String)],
+    caller: &Caller,
+    registered: RegisteredWaiver,
+) -> Result<Option<VisibleWaiver>, RegisterError> {
+    let authority = registered.waiver.authority;
+    if !access
+        .may_read(caller, authority)
+        .await
+        .map_err(unavailable)?
+    {
+        return Ok(None);
+    }
+    let may_revoke = registered.ended.is_none()
+        && access
+            .may_waive(caller, authority)
+            .await
+            .map_err(unavailable)?;
+    Ok(Some(VisibleWaiver {
+        repository: name_of(declared, authority),
+        registered,
+        may_revoke,
+    }))
 }
 
 /// The declared repositories the caller may waive in, by name.
