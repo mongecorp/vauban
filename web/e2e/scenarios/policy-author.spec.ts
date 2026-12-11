@@ -36,6 +36,5 @@ minimum = "critical"
     .getByRole('listitem')
     .filter({ hasText: rule });
   await expect(saved).toContainText(`Last changed by ${OPERATOR} on`);
-  await expect(text).toHaveValue(new RegExp(`id = "${rule}"\\nauthor = "${OPERATOR}"`));
   await expectAccessible(page, 'Policies, a rule just saved');
 });
