@@ -1,4 +1,7 @@
 import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, Page, test as base } from '@playwright/test';
 import { accessibilityViolations } from '../a11y/axe';
 
@@ -98,6 +101,26 @@ export function applyDeclaration(declaration: string): void {
     'maintain',
     '--apply-declaration',
   ]);
+}
+
+/** Where the scenarios' docker client keeps its logins, apart from the machine's own. */
+const DOCKER_CONFIG = mkdtempSync(join(tmpdir(), 'scenarios-docker-'));
+
+/** Runs a command a page told the person to run, its arguments as the page spells them. */
+export function run(command: string, input?: string | Buffer): void {
+  const [program, ...args] = command.split(' ');
+  execFileSync(program, args, {
+    input,
+    stdio: ['pipe', 'inherit', 'inherit'],
+    env: { ...process.env, DOCKER_CONFIG },
+  });
+}
+
+/** Builds a one-file image under the name given, as a person builds the image they push. */
+export function buildImage(image: string): void {
+  const context = mkdtempSync(join(tmpdir(), 'scenarios-image-'));
+  writeFileSync(join(context, 'hello'), image);
+  run(`docker import - ${image}`, execFileSync('tar', ['-c', '-C', context, 'hello']));
 }
 
 /** Lets more than five minutes pass since the principal last proved it is them. */
