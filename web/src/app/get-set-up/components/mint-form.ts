@@ -24,7 +24,16 @@ const EXPIRIES = [30, 90, 180, 365] as const;
     <form [formRoot]="mintForm" class="flex flex-col gap-4">
       <hlm-field>
         <label hlmFieldLabel for="token-name" i18n>Name (required)</label>
-        <input hlmInput type="text" id="token-name" [formField]="mintForm.name" />
+        <input
+          hlmInput
+          type="text"
+          id="token-name"
+          [aria-describedby]="'token-name-rule'"
+          [formField]="mintForm.name"
+        />
+        <p hlmFieldDescription id="token-name-rule" i18n>
+          Lowercase letters, digits, ., _ or -, starting with a letter or a digit.
+        </p>
         @if (mintForm.name().touched()) {
           @for (error of mintForm.name().errors(); track error) {
             <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
