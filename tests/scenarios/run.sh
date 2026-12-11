@@ -15,7 +15,7 @@ export VAUBAN_PUBLIC_URL="${VAUBAN_URL}"
 export VAUBAN_BOOTSTRAP_PRINCIPAL="operator"
 export VAUBAN_BOOTSTRAP_PASSWORD="journeys-walk-the-supply-frame"
 export VAUBAN_OCI_ENABLED=true
-# The bootstrap principal and test keys of tests/e2e/run.sh, so `just e2e` runs on the install left behind.
+# Local test keys, 32 zero bytes each.
 export VAUBAN_TOTP_KEYS="journeys=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 export VAUBAN_TOKEN_SIGNING_KEYS="journeys=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
@@ -27,15 +27,24 @@ settings=()
 for name in "${SETTINGS[@]}"; do settings+=(--env "${name}"); done
 
 containers=(scenarios-serve scenarios-work scenarios-web scenarios-edge)
-down() { docker rm -f "${containers[@]}" >/dev/null 2>&1 || true; }
+# The scenarios' own PostgreSQL and Garage, apart from `just up`'s: a fresh install each run, as a
+# person first meets one, removed with its volumes when the run ends.
+export COMPOSE_PROJECT_NAME=vauban-scenarios
+compose=(docker compose -f deploy/local/compose.yaml)
+down() {
+  docker rm -f "${containers[@]}" >/dev/null 2>&1 || true
+  "${compose[@]}" down -v >/dev/null 2>&1 || true
+}
 trap down EXIT
 down
+if docker ps --format '{{.Ports}}' | grep -qE ':(5432|9000)->'; then
+  echo "run.sh: another stack holds 5432 or 9000; stop it first (docker compose -f deploy/local/compose.yaml stop keeps its data)" >&2
+  exit 1
+fi
 
 backend() { docker run --network host "${settings[@]}" "$@"; }
 
-# Every run starts from a fresh install, as a person first meets one: the `just up` database goes.
-docker compose -f deploy/local/compose.yaml down -v
-docker compose -f deploy/local/compose.yaml up -d --wait postgres garage
+"${compose[@]}" up -d --wait postgres garage
 ./deploy/local/garage-bootstrap.sh
 backend --rm "${backend_image}" migrate
 backend -d --name scenarios-serve --env VAUBAN_LISTEN=127.0.0.1:8090 "${backend_image}" serve >/dev/null
