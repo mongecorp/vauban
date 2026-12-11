@@ -95,6 +95,32 @@ describe('Affected', () => {
     return ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
   }
 
+  function figures(fixture: ComponentFixture<unknown>): string[] {
+    return Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll(
+        '[aria-label="What it affects"] > div',
+      ),
+      (figure) => wordsOf(figure),
+    );
+  }
+
+  /** Each piece of text in `element`, apart as a person reads it however it is laid out. */
+  function wordsOf(element: Element): string {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const pieces: string[] = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      pieces.push(node.textContent ?? '');
+    }
+    return pieces.join(' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function records(fixture: ComponentFixture<unknown>): string[] {
+    return Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('[aria-label="Records"] li'),
+      (record) => (record.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    );
+  }
+
   function button(fixture: ComponentFixture<unknown>, within: string): HTMLButtonElement | null {
     return (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
       `[aria-labelledby="${within}"] button`,
@@ -107,19 +133,75 @@ describe('Affected', () => {
     expect(text(fixture)).toContain('CVE-2026-1234');
   });
 
-  it('answers how many artefacts are affected, undetermined and unaffected', async () => {
+  it('answers how many artefacts are affected, undetermined and unaffected, side by side', async () => {
     const fixture = await opened();
 
-    expect(section(fixture, 'affected')).toContain('Affected: 2');
-    expect(section(fixture, 'undetermined')).toContain('Undetermined: 3');
-    expect(section(fixture, 'unaffected')).toContain('Unaffected: 40');
+    expect(figures(fixture)).toEqual([
+      '✕ Affected 2',
+      '⚠ Undetermined — cannot tell 3 2 Not yet analysed 1 Partial composition',
+      '✓ Unaffected 40 Held, of complete composition, and not found affected.',
+    ]);
   });
 
-  it('names each record the id resolves to, and says which its feed withdrew', async () => {
+  it('names each record the id resolves to on one line, and says which its feed withdrew', async () => {
     const fixture = await opened();
 
-    expect(section(fixture, 'records')).toMatch(/GHSA-7fh5-64p2-3v2j.*GHSA/);
-    expect(section(fixture, 'records')).toMatch(/DSA-5000-1.*Debian.*withdrawn/);
+    expect(records(fixture)).toEqual([
+      'GHSA-7fh5-64p2-3v2j GHSA',
+      'DSA-5000-1 Debian withdrawn by its feed',
+    ]);
+  });
+
+  it('keeps the question on the answer, holding the id asked', async () => {
+    const fixture = await opened();
+
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('#affected-id')?.value,
+    ).toBe('CVE-2026-1234');
+  });
+
+  it('asks again about another id from the answer', async () => {
+    const navigated = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const fixture = await opened();
+    const element = fixture.nativeElement as HTMLElement;
+    const input = element.querySelector<HTMLInputElement>('#affected-id');
+    input!.value = 'CVE-2026-9999';
+    input!.dispatchEvent(new Event('input'));
+    element.querySelector('form')!.dispatchEvent(new Event('submit'));
+
+    expect(navigated).toHaveBeenCalledWith(['/supply/affected', 'CVE-2026-9999']);
+  });
+
+  it('names how old the advisory feeds are, before the answer, while they are stale', async () => {
+    const homeLoaded = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({
+      affordances: { affected: TEMPLATE, overview: { method: 'GET', href: '/api/overview' } },
+    });
+    await homeLoaded;
+    const fixture = TestBed.createComponent(Affected);
+    fixture.componentRef.setInput('id', 'CVE-2026-1234');
+    fixture.detectChanges();
+    server.expectOne({ method: 'GET', url: ADDRESS }).flush(answer(), OK);
+    server.expectOne('/api/overview').flush({
+      health: {
+        feed: { ageSeconds: 345600, thresholdSeconds: 86400, isBreaching: true },
+        outbox: { ageSeconds: 3, thresholdSeconds: 900, isBreaching: false },
+        unevaluatedPulls: { count: 0, threshold: 0, isBreaching: false },
+        degraded: [{ layer: 'advisoryFeeds', forSeconds: 259200 }],
+      },
+    });
+    await settled(fixture);
+
+    const element = fixture.nativeElement as HTMLElement;
+    const banner = element.querySelector('vb-banner');
+    expect(banner?.textContent?.replace(/\s+/g, ' ')).toContain(
+      'Degraded: advisory feeds, for 3 d',
+    );
+    expect(
+      banner!.compareDocumentPosition(element.querySelector('h1')!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    sessionStorage.clear();
   });
 
   it('lists each affected artefact, says it is released in words, and leads to it', async () => {
@@ -151,7 +233,7 @@ describe('Affected', () => {
   it('breaks the undetermined down by cause, those not yet analysed included', async () => {
     const fixture = await opened();
 
-    expect(section(fixture, 'undetermined')).toMatch(/Not yet analysed: 2.*Partial composition: 1/);
+    expect(figures(fixture)[1]).toContain('2 Not yet analysed 1 Partial composition');
   });
 
   it('lists each undetermined artefact with why it is undetermined', async () => {
@@ -188,6 +270,16 @@ describe('Affected', () => {
 });
 
 describe('FindAffected', () => {
+  it('shows the forms an advisory id may take', () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+    const fixture = TestBed.createComponent(FindAffected);
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).textContent?.replace(/\s+/g, ' ')).toContain(
+      'For example CVE-2026-1234, GHSA-7fh5-64p2-3v2j, or a feed’s own id.',
+    );
+  });
+
   it('asks about the id typed in', async () => {
     TestBed.configureTestingModule({ providers: [provideRouter([])] });
     const router = TestBed.inject(Router);

@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
+import { PutOffLayers } from '@core/put-off-layers/put-off-layers';
 import { expanded } from '@core/api-home/uri-template';
 import { firstValueFrom } from 'rxjs';
 import { AffectedService } from './affected.service';
@@ -10,6 +11,7 @@ type Affordance = components['schemas']['Affordance'];
 type AffectedView = components['schemas']['AffectedView'];
 type AffectedArtefactView = components['schemas']['AffectedArtefactView'];
 type UndeterminedArtefactView = components['schemas']['UndeterminedArtefactView'];
+type OverviewDegradation = components['schemas']['OverviewDegradation'];
 type Problem = components['schemas']['Problem'];
 
 const UNAVAILABLE: Problem = {
@@ -39,6 +41,7 @@ export function causeSaid(cause: string): string {
 export class AffectedAnswer {
   private readonly server = inject(AffectedService);
   private readonly home = inject(ApiHome);
+  private readonly putOff = inject(PutOffLayers);
 
   readonly answer = signal<AffectedView | undefined>(undefined);
   readonly affected = signal<AffectedArtefactView[]>([]);
@@ -46,12 +49,15 @@ export class AffectedAnswer {
   readonly moreAffected = signal<Affordance | undefined>(undefined);
   readonly moreUndetermined = signal<Affordance | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
+  /** The advisory feeds, while they are stale: the answer is only as fresh as they are. */
+  readonly staleFeeds = signal<readonly OverviewDegradation[]>([]);
 
   async load(id: string): Promise<void> {
     const template = this.home.affordances().affected;
     if (!template) {
       return;
     }
+    void this.readFreshness();
     const answer = await this.read(template.method, expanded(template.href, { id }));
     if (answer) {
       this.answer.set(answer);
@@ -59,6 +65,21 @@ export class AffectedAnswer {
       this.undetermined.set(answer.undetermined.artefacts);
       this.moreAffected.set(answer.affected.links.next ?? undefined);
       this.moreUndetermined.set(answer.undetermined.links.next ?? undefined);
+    }
+  }
+
+  private async readFreshness(): Promise<void> {
+    const offered = this.home.affordances().overview;
+    if (!offered) {
+      return;
+    }
+    try {
+      const overview = await firstValueFrom(this.server.overview(offered.method, offered.href));
+      const degraded = overview.health.degraded;
+      this.putOff.keepOnly(degraded.map((each) => each.layer));
+      this.staleFeeds.set(degraded.filter((each) => each.layer === 'advisoryFeeds'));
+    } catch {
+      this.staleFeeds.set([]);
     }
   }
 

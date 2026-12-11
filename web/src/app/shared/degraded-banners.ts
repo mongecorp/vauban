@@ -1,0 +1,76 @@
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { components } from '@contract';
+import { PutOffLayers } from '@core/put-off-layers/put-off-layers';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideTriangleAlert } from '@ng-icons/lucide';
+import { Banner } from './banner';
+import { spoken } from './spoken';
+
+type DegradedLayer = components['schemas']['DegradedLayer'];
+type OverviewDegradation = components['schemas']['OverviewDegradation'];
+
+/** A layer degraded because its signal breaches: since how long, and what still works. */
+interface Degradation {
+  readonly layer: DegradedLayer;
+  readonly title: string;
+  readonly stillWorks: string;
+}
+
+function degradation(degraded: OverviewDegradation): Degradation {
+  const span = degraded.forSeconds == null ? undefined : spoken(degraded.forSeconds);
+  switch (degraded.layer) {
+    case 'advisoryFeeds':
+      return {
+        layer: degraded.layer,
+        title: span
+          ? $localize`Degraded: advisory feeds, for ${span}:for:`
+          : $localize`Degraded: advisory feeds`,
+        stillWorks: $localize`Pulls and pushes are served, and artefacts are judged against the advisory set last synced.`,
+      };
+    case 'eventDelivery':
+      return {
+        layer: degraded.layer,
+        title: span
+          ? $localize`Degraded: event delivery, for ${span}:for:`
+          : $localize`Degraded: event delivery`,
+        stillWorks: $localize`Pulls and pushes are served. What is pushed is composed and judged once delivery catches up; until then, a pull of it is served without a verdict.`,
+      };
+    case 'pullEnforcement':
+      return {
+        layer: degraded.layer,
+        title: span
+          ? $localize`Degraded: pull enforcement, for ${span}:for:`
+          : $localize`Degraded: pull enforcement`,
+        stillWorks: $localize`Pulls were served without a verdict. Being unevaluable is not a refusal: those pulls were served, and their artefacts will be judged.`,
+      };
+  }
+}
+
+/** A banner over the page for each degraded layer not put off, announced politely. */
+@Component({
+  selector: 'vb-degraded-banners',
+  imports: [Banner, NgIcon],
+  providers: [provideIcons({ lucideTriangleAlert })],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div role="status" aria-live="polite">
+      @for (degraded of shown(); track degraded.layer) {
+        <vb-banner [title]="degraded.title" (putOff)="putOff.putOff(degraded.layer)">
+          <ng-icon bannerSign name="lucideTriangleAlert" class="mt-0.5" aria-hidden="true" />
+          <p class="max-w-[72ch]">{{ degraded.stillWorks }}</p>
+        </vb-banner>
+      }
+    </div>
+  `,
+})
+export class DegradedBanners {
+  protected readonly putOff = inject(PutOffLayers);
+
+  public readonly degraded = input.required<readonly OverviewDegradation[]>();
+
+  protected readonly shown = computed(() =>
+    this.degraded()
+      .filter((degraded) => !this.putOff.layers().includes(degraded.layer))
+      .map(degradation),
+  );
+}

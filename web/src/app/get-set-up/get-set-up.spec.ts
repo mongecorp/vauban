@@ -7,6 +7,7 @@ import { GetSetUp } from './get-set-up';
 
 const TOKENS = { method: 'GET', href: '/api/tokens/offered' };
 const MINT = { method: 'POST', href: '/api/tokens/offered/mint' };
+const PROVE_WITH_PASSWORD = { method: 'POST', href: '/api/session/proof' };
 
 const SIGNED_IN = {
   principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'jordan' },
@@ -225,7 +226,7 @@ describe('GetSetUp', () => {
     expect(text(fixture)).toContain('revoked 2026-12-06 · kept for audit');
   });
 
-  it('shows a refused mint in place, with the server’s detail', async () => {
+  it('asks for a fresh proof when the server holds a mint for one, then mints', async () => {
     const fixture = await opened();
     type('Name (required)', 'build-box');
 
@@ -234,16 +235,47 @@ describe('GetSetUp', () => {
     server.expectOne({ method: 'POST', url: MINT.href }).flush(
       {
         type: 'urn:vauban:problem:second-factor-proof-required',
-        detail: 'Confirm your password to change your credentials.',
+        detail: 'Prove it is you again to do this.',
         status: 403,
-        affordances: {},
+        affordances: { proveWithPassword: PROVE_WITH_PASSWORD },
       },
       FORBIDDEN,
     );
     await settled(fixture);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('To create a token.');
+    type('Your password (required)', 'correct horse battery staple');
+    control('Confirm')!.click();
+    await settled(fixture);
+    const proof = server.expectOne({ method: 'POST', url: PROVE_WITH_PASSWORD.href });
+    expect(proof.request.body).toEqual({ password: 'correct horse battery staple' });
+    proof.flush(null, NO_CONTENT);
+    await settled(fixture);
+    server.expectOne({ method: 'POST', url: MINT.href }).flush(MINTED, CREATED);
+    await settled(fixture);
+    server.expectOne(TOKENS.href).flush(tokens(), OK);
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('build-box — shown once, here, now');
+  });
+
+  it('shows a refused mint in place, with the server’s detail', async () => {
+    const fixture = await opened();
+    type('Name (required)', 'build-box');
+
+    control('Create token')!.click();
+    await settled(fixture);
+    server.expectOne({ method: 'POST', url: MINT.href }).flush(
+      {
+        type: 'urn:vauban:problem:token-expiry-too-long',
+        detail: 'A token expires within a year.',
+        status: 422,
+      },
+      { status: 422, statusText: 'Unprocessable Entity' },
+    );
+    await settled(fixture);
 
     expect(document.querySelector('[role="alert"]')?.textContent).toContain(
-      'Confirm your password to change your credentials.',
+      'A token expires within a year.',
     );
     expect(text(fixture)).not.toContain('vbt_');
   });
