@@ -1,0 +1,70 @@
+import { pushedImage } from '../fixtures/registry';
+import { signInAsOperator } from '../principal';
+import { applyDeclaration, expect, expectAccessible, test } from './scenario';
+
+const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
+const REPOSITORY = 'scenarios/waivers';
+/** The CVE tests/scenarios/advisories gives the scenarios, its record, and the package it affects. */
+const CVE = 'CVE-2099-20001';
+const RECORD = 'SCENARIOS-POLICIES-1';
+const VULNERABLE = { name: 'scenarios-policies-lib', version: '2.0' };
+const PURL = 'pkg:deb/debian/scenarios-policies-lib@2.0?distro=debian-12';
+
+test('a person waives a finding of an artefact once shown what it suppresses, then revokes it, kept for audit', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await page.goto('/login');
+  await signInAsOperator(page);
+  await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
+  applyDeclaration(`${REPOSITORY};read=${OPERATOR};write=${OPERATOR};waive=${OPERATOR}`);
+  const digest = await pushedImage(page.request, OPERATOR, REPOSITORY, `waivers-${Date.now()}`, [
+    VULNERABLE,
+  ]);
+  await expect
+    .poll(
+      async () => {
+        const answer = await page.request.get(`/api/advisories/${CVE}/affected`);
+        const body = (await answer.json()) as { affected: { artefacts: { digest: string }[] } };
+        return body.affected.artefacts.map((artefact) => artefact.digest);
+      },
+      { timeout: 120_000 },
+    )
+    .toContain(digest);
+
+  await page.goto(`/supply/artefacts/${digest}`);
+  await expect(page.getByText(RECORD)).toBeVisible();
+  await expect(page.getByText('No waiver covers it.')).toBeVisible();
+
+  await page
+    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('link', { name: /^Waivers/ })
+    .click();
+  await page.getByLabel('Repository (required)').selectOption(REPOSITORY);
+  await page.getByLabel('Advisory (required)').fill(RECORD);
+  await page.getByLabel('Artefact digest (required)').fill(digest);
+  await page.getByLabel('Component purl (required)').fill(PURL);
+  await page.getByLabel('Justification (required)').fill('The service never loads the library.');
+  await page.getByRole('button', { name: 'Review' }).click();
+  await expect(page.getByText('It would suppress 1 finding.')).toBeVisible();
+  await expectAccessible(page, 'the review of a waiver');
+  await page.getByRole('button', { name: 'Grant waiver' }).click();
+
+  const inForce = page.locator('[aria-labelledby="in-force"]');
+  await expect(inForce.getByText(RECORD)).toBeVisible();
+  await expectAccessible(page, 'Waivers, one in force');
+  await page.goto(`/supply/artefacts/${digest}`);
+  await expect(page.getByText('No waiver covers it.')).toBeHidden();
+
+  await page
+    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('link', { name: /^Waivers/ })
+    .click();
+  await page.getByRole('button', { name: `Revoke the waiver of ${RECORD}` }).click();
+  const ended = page.locator('[aria-labelledby="ended"]');
+  await expect(ended.getByText(RECORD)).toBeVisible();
+  await expect(ended.getByText(/revoked .* · kept for audit/).first()).toBeVisible();
+  await expectAccessible(page, 'Waivers, one revoked');
+  await page.goto(`/supply/artefacts/${digest}`);
+  await expect(page.getByText('No waiver covers it.')).toBeVisible();
+});
