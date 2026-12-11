@@ -9,6 +9,9 @@ use super::impact_tally::{Tally, count};
 use super::port::{DecideUnderDraft, Policies, PreviewDraft, RepositoryNames};
 use crate::domain::{AuthoredRule, InvalidPolicy};
 
+/// How many holdings a preview decides at once, each input read once for them all.
+pub const PREVIEW_PAGE: usize = 500;
+
 /// What a draft policy would do to everything the declared repositories hold, judged as a pull
 /// would be, keeping neither the draft nor a verdict.
 pub struct DraftPreview<Z, N, H, P, J, A, Q> {
@@ -83,20 +86,15 @@ where
         let mut refused_by_repository = Vec::new();
         for (repository, holdings) in &held {
             let refused_before = tally.refused();
-            for holding in holdings {
-                let decision = self
+            for page in holdings.chunks(PREVIEW_PAGE) {
+                let decisions = self
                     .judging
-                    .decide_under(
-                        &draft,
-                        &holding.repository,
-                        holding.authority,
-                        &holding.digest,
-                        holding.pushed_at,
-                        at,
-                    )
+                    .decide_among(&draft, page, at)
                     .await
                     .map_err(unavailable)?;
-                tally.count(holding, decision);
+                for (holding, decision) in page.iter().zip(decisions) {
+                    tally.count(holding, decision);
+                }
             }
             let refused = tally.refused() - refused_before;
             if refused > 0 {

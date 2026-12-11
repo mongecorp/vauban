@@ -88,6 +88,12 @@ impl ArtefactFindings for Found {
     async fn of(&self, _: &str) -> Result<Vec<PublishedFinding>, FindingsUnavailable> {
         Ok(self.0.clone())
     }
+    async fn of_among(
+        &self,
+        _: &[String],
+    ) -> Result<std::collections::HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
+        unreachable!("a page of artefacts is not judged here")
+    }
 }
 
 /// The waivers in force, as the test says.
