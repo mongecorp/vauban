@@ -72,6 +72,40 @@ impl<A: Authorisation> Authorisation for CachedAuthorisation<A> {
         self.keep(key, &decision);
         Ok(decision)
     }
+
+    /// What is kept is answered from the cache; the rest is asked about together, then kept.
+    async fn check_among(
+        &self,
+        actor: PrincipalId,
+        action: Action,
+        resources: &[Resource],
+    ) -> Result<Vec<Decision>, AuthorisationError> {
+        let mut decisions: Vec<Option<Decision>> = resources
+            .iter()
+            .map(|resource| self.kept(&(actor, action, *resource)))
+            .collect();
+        let unkept: Vec<Resource> = resources
+            .iter()
+            .zip(&decisions)
+            .filter(|(_, kept)| kept.is_none())
+            .map(|(resource, _)| *resource)
+            .collect();
+        let mut decided = self
+            .authorisation
+            .check_among(actor, action, &unkept)
+            .await?
+            .into_iter();
+        for (resource, slot) in resources.iter().zip(&mut decisions) {
+            if slot.is_none() {
+                let decision = decided
+                    .next()
+                    .expect("one decision is reached per resource asked about");
+                self.keep((actor, action, *resource), &decision);
+                *slot = Some(decision);
+            }
+        }
+        Ok(decisions.into_iter().flatten().collect())
+    }
 }
 
 /// Reach is never kept: it decides nothing, and is asked once per listing.
@@ -150,6 +184,36 @@ mod tests {
         for _ in 0..20 {
             cache.check(actor, Action::Read, resource).await.unwrap();
         }
+
+        assert_eq!(adapter.asked(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_check_among_many_asks_only_about_what_is_not_kept() {
+        let adapter = Counted::permitting(true);
+        let cache = CachedAuthorisation::new(&adapter, DEFAULT_LIFETIME);
+        let (actor, kept, new) = (someone(), repository(), repository());
+        cache.check(actor, Action::Read, kept).await.unwrap();
+
+        cache
+            .check_among(actor, Action::Read, &[kept, new])
+            .await
+            .unwrap();
+
+        assert_eq!(adapter.asked(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_check_among_many_keeps_what_it_decided() {
+        let adapter = Counted::permitting(true);
+        let cache = CachedAuthorisation::new(&adapter, DEFAULT_LIFETIME);
+        let (actor, resource) = (someone(), repository());
+        cache
+            .check_among(actor, Action::Read, &[resource])
+            .await
+            .unwrap();
+
+        cache.check(actor, Action::Read, resource).await.unwrap();
 
         assert_eq!(adapter.asked(), 1);
     }

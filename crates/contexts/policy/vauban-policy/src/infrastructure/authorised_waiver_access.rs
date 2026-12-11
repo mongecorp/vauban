@@ -1,5 +1,7 @@
 //! Who may read or waive in a repository, from the authorisation port, on its authority.
 
+use std::collections::HashSet;
+
 use uuid::Uuid;
 use vauban_identity_contract::{Action, Authorisation, Caller, Outcome, Reach, Resource};
 
@@ -34,6 +36,30 @@ impl<A: Authorisation> AuthorisedWaiverAccess<A> {
             .map_err(|error| WaiverAccessError(Box::new(error)))?;
         Ok(decision.outcome() == Outcome::Permitted)
     }
+
+    /// Decided together, within what the caller's credential reaches.
+    async fn may_among(
+        &self,
+        caller: &Caller,
+        action: Action,
+        authorities: &[Uuid],
+    ) -> Result<HashSet<Uuid>, WaiverAccessError> {
+        let reached: Vec<Resource> = authorities
+            .iter()
+            .map(|authority| Resource::repository(*authority))
+            .filter(|resource| caller.reaches(action, *resource))
+            .collect();
+        let decisions = self
+            .authorisation
+            .check_among(caller.principal(), action, &reached)
+            .await
+            .map_err(|error| WaiverAccessError(Box::new(error)))?;
+        Ok(decisions
+            .iter()
+            .filter(|decision| decision.outcome() == Outcome::Permitted)
+            .filter_map(|decision| decision.resource().repository_id())
+            .collect())
+    }
 }
 
 impl<A: Authorisation + Reach> WaiverAccess for AuthorisedWaiverAccess<A> {
@@ -43,6 +69,22 @@ impl<A: Authorisation + Reach> WaiverAccess for AuthorisedWaiverAccess<A> {
 
     async fn may_waive(&self, caller: &Caller, authority: Uuid) -> Result<bool, WaiverAccessError> {
         self.may(caller, Action::Waive, authority).await
+    }
+
+    async fn readable_among(
+        &self,
+        caller: &Caller,
+        authorities: &[Uuid],
+    ) -> Result<HashSet<Uuid>, WaiverAccessError> {
+        self.may_among(caller, Action::Read, authorities).await
+    }
+
+    async fn waivable_among(
+        &self,
+        caller: &Caller,
+        authorities: &[Uuid],
+    ) -> Result<HashSet<Uuid>, WaiverAccessError> {
+        self.may_among(caller, Action::Waive, authorities).await
     }
 
     /// Reached within what the caller's credential reaches.
