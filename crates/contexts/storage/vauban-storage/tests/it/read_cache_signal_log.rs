@@ -4,7 +4,7 @@ use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_storage::application::CacheSignals;
-use vauban_storage::application::port::CacheSignalLog;
+use vauban_storage::application::port::{CacheSignalActivity, CacheSignalLog};
 use vauban_storage::infrastructure::PostgresCacheSignals;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -93,4 +93,32 @@ async fn forgets_the_hours_older_than_a_moment_and_keeps_the_rest() {
         .expect("the old hours are forgotten");
 
     assert_eq!(written(&pool, replica).await, vec![(recent, 1, 0, 0)]);
+}
+
+#[tokio::test]
+async fn adds_up_the_hours_every_replica_wrote_since_a_moment() {
+    let pool = pool().await;
+    let log = PostgresCacheSignals::new(pool.clone());
+    let hour = an_hour() + Duration::days(400 + i64::from(Uuid::now_v7().as_u128() as u16));
+    log.keep(Uuid::now_v7(), &[(hour, signals(2, 1, 0))])
+        .await
+        .expect("kept");
+    log.keep(Uuid::now_v7(), &[(hour, signals(3, 0, 1))])
+        .await
+        .expect("kept");
+
+    let since = log.signals_since(hour).await.expect("readable");
+    let after = log
+        .signals_since(hour + Duration::hours(1))
+        .await
+        .expect("readable");
+
+    assert_eq!(
+        (
+            since.hits - after.hits,
+            since.evictions - after.evictions,
+            since.bypasses - after.bypasses
+        ),
+        (5, 1, 1)
+    );
 }

@@ -149,6 +149,7 @@ const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
 /// How often serve writes the pulls it held.
 const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
 
+mod cache_signals;
 mod frame;
 mod home;
 mod migration_timings;
@@ -1342,6 +1343,11 @@ async fn web_session(
         ))
         .merge(vauban_api::outbound_destinations_router(
             outbound::InstallDestinations::new(PostgresRepositories::new(pool.clone())),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            AuthorisedAdministration::new(authorisation()),
+        ))
+        .merge(vauban_api::cache_signals_router(
+            cache_signals::DaysCacheSignals(PostgresCacheSignals::new(pool.clone())),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             AuthorisedAdministration::new(authorisation()),
         ))
