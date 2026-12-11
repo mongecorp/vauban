@@ -16,6 +16,7 @@ sidebar-accent-foreground     sidebar-accent     4.5
 destructive                   background         4.5
 refused                       refused-surface    4.5
 compliant                     compliant-surface  4.5
+compliant                     background         4.5
 undetermined                  undetermined-surface 4.5
 ring                          background         3
 input                         background         3

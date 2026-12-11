@@ -8,11 +8,12 @@ const VULNERABLE = { name: 'journeys-robin-lib', version: '1.3' };
 
 test('Robin: a named CVE, from question to defensible answer', async ({ page }) => {
   test.setTimeout(150_000);
+  const tag = `robin-${Date.now()}`;
   const digest = await pushedImage(
     page.request,
     process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '',
     'journeys/robin',
-    `robin-${Date.now()}`,
+    tag,
     [VULNERABLE],
   );
   const affectedArtefact = page.locator(`a[href="/supply/artefacts/${digest}"]`);
@@ -31,17 +32,21 @@ test('Robin: a named CVE, from question to defensible answer', async ({ page }) 
     await page.reload();
     await expect(affectedArtefact).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 120_000 });
-  const records = page.locator('[aria-labelledby="records"]');
-  await expect(records).toContainText('JOURNEYS-ROBIN-1');
-  await expect(page.getByRole('heading', { level: 2, name: /^Affected: \d+$/ })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: /^Undetermined: \d+$/ })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: /^Unaffected: \d+$/ })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Records' })).toContainText('JOURNEYS-ROBIN-1');
+  const figures = page.getByRole('region', { name: 'What it affects' });
+  await expect(figures).toContainText(/Affected\s*[1-9]\d*/);
+  await expect(figures).toContainText(/Undetermined — cannot tell\s*\d+/);
+  await expect(figures).toContainText(/Unaffected\s*\d+/);
+  await expect(page.getByLabel('Advisory id')).toHaveValue(CVE.toLowerCase());
   expect(await accessibilityViolations(page), 'AXE violations on what a CVE affects').toEqual([]);
 
   await affectedArtefact.click();
 
   await expect(page).toHaveURL(`/supply/artefacts/${digest}`);
-  await expect(page.getByRole('heading', { level: 1, name: 'Artefact' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(`robin:${tag}`);
+  await expect(
+    page.getByRole('navigation', { name: 'Breadcrumb' }).getByText(`robin:${tag}`),
+  ).toHaveAttribute('aria-current', 'page');
   await expect(page.getByText('JOURNEYS-ROBIN-1').first()).toBeVisible();
   expect(await accessibilityViolations(page), 'AXE violations on the affected artefact').toEqual(
     [],
