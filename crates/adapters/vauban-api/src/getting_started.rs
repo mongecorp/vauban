@@ -14,6 +14,7 @@ use vauban_identity_contract::Sessions;
 
 use crate::administration::{InstallAdministration, Problem, caller, problem};
 use crate::frame::{FrameState, GettingStartedSteps};
+use crate::overview::{OUTBOX_AGE_THRESHOLD, OverviewSignal, OverviewState};
 
 pub const GETTING_STARTED: &str = "/api/getting-started";
 
@@ -25,10 +26,13 @@ pub struct GettingStartedView {
     /// names none.
     #[schema(example = "vauban.example")]
     pub registry: Option<String>,
+    /// How far behind event delivery is, which composes what is pushed: the overview's signal.
+    pub outbox: OverviewSignal,
 }
 
-pub(crate) struct GettingStartedApi<F, S, A> {
+pub(crate) struct GettingStartedApi<F, O, S, A> {
     state: F,
+    delivery: O,
     registry: Option<String>,
     sessions: S,
     administration: A,
@@ -50,8 +54,8 @@ pub(crate) struct GettingStartedApi<F, S, A> {
          content_type = "application/problem+json")
     )
 )]
-pub(crate) async fn read<F: FrameState, S: Sessions, A: InstallAdministration>(
-    State(api): State<Arc<GettingStartedApi<F, S, A>>>,
+pub(crate) async fn read<F: FrameState, O: OverviewState, S: Sessions, A: InstallAdministration>(
+    State(api): State<Arc<GettingStartedApi<F, O, S, A>>>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match caller(&api.sessions, &headers).await {
@@ -76,14 +80,18 @@ pub(crate) async fn read<F: FrameState, S: Sessions, A: InstallAdministration>(
         }
         Err(_) => return unavailable(),
     }
-    match api.state.attention().await {
-        Ok(attention) => Json(GettingStartedView {
-            steps: attention.steps,
-            registry: api.registry.clone(),
-        })
-        .into_response(),
-        Err(_) => unavailable(),
-    }
+    let Ok(attention) = api.state.attention().await else {
+        return unavailable();
+    };
+    let Ok(health) = api.delivery.health().await else {
+        return unavailable();
+    };
+    Json(GettingStartedView {
+        steps: attention.steps,
+        registry: api.registry.clone(),
+        outbox: OverviewSignal::against(Some(health.outbox_age), OUTBOX_AGE_THRESHOLD),
+    })
+    .into_response()
 }
 
 fn unavailable() -> Response {
@@ -95,21 +103,24 @@ fn unavailable() -> Response {
 }
 
 /// The route Get started is read by, answering what the composition root was given.
-pub fn getting_started_router<F, S, A>(
+pub fn getting_started_router<F, O, S, A>(
     state: F,
+    delivery: O,
     registry: Option<String>,
     sessions: S,
     administration: A,
 ) -> Router
 where
     F: FrameState + 'static,
+    O: OverviewState + 'static,
     S: Sessions + 'static,
     A: InstallAdministration + 'static,
 {
     Router::new()
-        .route(GETTING_STARTED, get(read::<F, S, A>))
+        .route(GETTING_STARTED, get(read::<F, O, S, A>))
         .with_state(Arc::new(GettingStartedApi {
             state,
+            delivery,
             registry,
             sessions,
             administration,
@@ -125,8 +136,13 @@ mod tests {
     use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 
     use super::*;
+    use std::time::Duration;
+
     use crate::administration::AdministrationUndecidable;
     use crate::frame::{Attention, FrameStateUnavailable};
+    use crate::overview::{
+        OverviewState, OverviewStateUnavailable, PlatformChanges, PlatformHealth,
+    };
 
     const SESSION: &str = "vauban_session=a-live-session";
 
@@ -166,6 +182,28 @@ mod tests {
         }
     }
 
+    struct Delivery(Duration);
+
+    impl OverviewState for Delivery {
+        async fn health(&self) -> Result<PlatformHealth, OverviewStateUnavailable> {
+            Ok(PlatformHealth {
+                feed_age: None,
+                outbox_age: self.0,
+                unevaluated_pulls: 0,
+                first_unevaluated_pull_age: None,
+            })
+        }
+
+        async fn changes_within(
+            &self,
+            _: Duration,
+        ) -> Result<PlatformChanges, OverviewStateUnavailable> {
+            unreachable!("Get started reads no changes")
+        }
+    }
+
+    const KEEPING_UP: Duration = Duration::from_secs(30);
+
     const PART_WAY: GettingStartedSteps = GettingStartedSteps {
         is_repository_created: true,
         is_artefact_pushed: true,
@@ -179,8 +217,18 @@ mod tests {
         is_administering: bool,
         cookie: Option<&str>,
     ) -> (StatusCode, Value) {
+        get_while(state, Delivery(KEEPING_UP), is_administering, cookie).await
+    }
+
+    async fn get_while(
+        state: Install,
+        delivery: Delivery,
+        is_administering: bool,
+        cookie: Option<&str>,
+    ) -> (StatusCode, Value) {
         let app = getting_started_router(
             state,
+            delivery,
             Some("vauban.example".to_owned()),
             Session,
             Administering(is_administering),
@@ -217,7 +265,29 @@ mod tests {
                     "isEnforcementTurnedOn": false,
                 },
                 "registry": "vauban.example",
+                "outbox": {
+                    "ageSeconds": 30,
+                    "thresholdSeconds": 900,
+                    "isBreaching": false,
+                },
             })
+        );
+    }
+
+    #[tokio::test]
+    async fn names_how_far_behind_event_delivery_is_past_its_threshold() {
+        let (status, body) = get_while(
+            Install(Some(PART_WAY)),
+            Delivery(Duration::from_secs(25 * 60)),
+            true,
+            Some(SESSION),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body["outbox"],
+            json!({ "ageSeconds": 1500, "thresholdSeconds": 900, "isBreaching": true })
         );
     }
 
