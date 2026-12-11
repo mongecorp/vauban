@@ -132,6 +132,12 @@ pub trait Waivers: Send + Sync {
 pub trait WaiverRegister: Send + Sync {
     /// The ended ones kept with how they ended, newest first.
     fn register(&self) -> impl Future<Output = Result<Vec<RegisteredWaiver>, WaiversError>> + Send;
+
+    /// The one waiver `id`, as the register keeps it.
+    fn registered(
+        &self,
+        id: Uuid,
+    ) -> impl Future<Output = Result<Option<RegisteredWaiver>, WaiversError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]

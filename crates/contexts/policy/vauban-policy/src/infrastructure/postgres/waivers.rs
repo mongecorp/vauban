@@ -157,7 +157,8 @@ impl Waivers for PostgresWaivers {
 
 impl WaiverRegister for PostgresWaivers {
     async fn register(&self) -> Result<Vec<RegisteredWaiver>, WaiversError> {
-        let rows = sqlx::query!(
+        let rows = sqlx::query_as!(
+            RegisteredRow,
             "SELECT id, advisory, scope, artefact, repository, component, authority, justification,
                     granted_at, expires_at, revoked_at, lapsed_at
              FROM waiver
@@ -166,29 +167,59 @@ impl WaiverRegister for PostgresWaivers {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter()
-            .map(|row| {
-                let ended = match (row.revoked_at, row.lapsed_at) {
-                    (Some(at), _) => Some(WaiverEnd::Revoked { at }),
-                    (None, Some(at)) => Some(WaiverEnd::Lapsed { at }),
-                    (None, None) => None,
-                };
-                let waiver = waiver_of(WaiverRow {
-                    id: row.id,
-                    advisory: row.advisory,
-                    scope: row.scope,
-                    artefact: row.artefact,
-                    repository: row.repository,
-                    component: row.component,
-                    authority: row.authority,
-                    justification: row.justification,
-                    granted_at: row.granted_at,
-                    expires_at: row.expires_at,
-                })?;
-                Ok(RegisteredWaiver { waiver, ended })
-            })
-            .collect()
+        rows.into_iter().map(registered_of).collect()
     }
+
+    async fn registered(&self, id: Uuid) -> Result<Option<RegisteredWaiver>, WaiversError> {
+        let row = sqlx::query_as!(
+            RegisteredRow,
+            "SELECT id, advisory, scope, artefact, repository, component, authority, justification,
+                    granted_at, expires_at, revoked_at, lapsed_at
+             FROM waiver
+             WHERE id = $1",
+            id,
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        row.map(registered_of).transpose()
+    }
+}
+
+struct RegisteredRow {
+    id: Uuid,
+    advisory: String,
+    scope: String,
+    artefact: Option<String>,
+    repository: Option<String>,
+    component: Option<String>,
+    authority: Uuid,
+    justification: String,
+    granted_at: OffsetDateTime,
+    expires_at: OffsetDateTime,
+    revoked_at: Option<OffsetDateTime>,
+    lapsed_at: Option<OffsetDateTime>,
+}
+
+fn registered_of(row: RegisteredRow) -> Result<RegisteredWaiver, WaiversError> {
+    let ended = match (row.revoked_at, row.lapsed_at) {
+        (Some(at), _) => Some(WaiverEnd::Revoked { at }),
+        (None, Some(at)) => Some(WaiverEnd::Lapsed { at }),
+        (None, None) => None,
+    };
+    let waiver = waiver_of(WaiverRow {
+        id: row.id,
+        advisory: row.advisory,
+        scope: row.scope,
+        artefact: row.artefact,
+        repository: row.repository,
+        component: row.component,
+        authority: row.authority,
+        justification: row.justification,
+        granted_at: row.granted_at,
+        expires_at: row.expires_at,
+    })?;
+    Ok(RegisteredWaiver { waiver, ended })
 }
 
 /// Changes to the register take turns, so each takes the next version.
