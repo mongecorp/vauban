@@ -12,6 +12,7 @@ use crate::contract::{
     CompositionActivity, CompositionProgress, CompositionQuality, CompositionRecorded,
     CompositionSource, CompositionUndetermined, FactsVersions, IncompleteComposition, Licence,
     Occurrence, PackageName, PackageOccurrences, ReadModelError, SuppliedSbom, SuppliedSboms,
+    UndeterminedCompositions,
 };
 use crate::domain::{self, Composition, SuppliedClaims};
 
@@ -494,6 +495,23 @@ impl CompositionActivity for PostgresCompositionRecords {
         .await
         .map_err(unreadable)?;
         Ok(u64::try_from(undetermined).expect("a count is never negative"))
+    }
+}
+
+impl UndeterminedCompositions for PostgresCompositionRecords {
+    async fn undetermined_among(&self, digests: &[String]) -> Result<Vec<bool>, ReadModelError> {
+        let undetermined: Vec<String> = sqlx::query_scalar!(
+            "SELECT artefact_digest FROM artefact_composition
+              WHERE artefact_digest = ANY($1) AND quality <> 'complete'",
+            digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        Ok(digests
+            .iter()
+            .map(|digest| undetermined.contains(digest))
+            .collect())
     }
 }
 
