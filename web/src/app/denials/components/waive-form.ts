@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, input, output, signal } from '@angu
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmInputImports } from '@spartan-ng/helm/input';
+import { WHY_MANDATORY } from '@shared/why-mandatory';
 
 type Problem = components['schemas']['Problem'];
 
@@ -13,16 +14,20 @@ type Problem = components['schemas']['Problem'];
   template: `
     <form class="flex flex-col gap-3" (submit)="submitted($event)">
       <label for="waiver-justification" class="text-sm font-medium" i18n>Why (required)</label>
+      <p id="waiver-justification-hint" class="text-muted-foreground text-sm">{{ whyMandatory }}</p>
       <textarea
         id="waiver-justification"
+        [aria-describedby]="'waiver-justification-hint'"
         class="border-input bg-background min-h-24 rounded-md border p-2 text-sm"
         required
         (input)="justification.set($any($event.target).value)"
       ></textarea>
       <label for="waiver-expires" class="text-sm font-medium" i18n>Expires on (required)</label>
+      <p id="waiver-expires-hint" class="text-muted-foreground text-sm">{{ whyMandatory }}</p>
       <input
         hlmInput
         id="waiver-expires"
+        [aria-describedby]="'waiver-expires-hint'"
         type="date"
         required
         (input)="expiresOn.set($any($event.target).value)"
@@ -38,6 +43,7 @@ export class WaiveForm {
   readonly refusal = input<Problem | undefined>();
   readonly granted = output<{ justification: string; expiresOn: string }>();
 
+  protected readonly whyMandatory = WHY_MANDATORY;
   protected readonly justification = signal('');
   protected readonly expiresOn = signal('');
 
