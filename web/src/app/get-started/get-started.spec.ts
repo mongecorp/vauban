@@ -98,23 +98,23 @@ describe('GetStarted', () => {
     expect(step(fixture, 'Review its composition')).not.toContain('Done');
   });
 
-  it('names the declaration that creates a repository', async () => {
+  it('names a declaration that grants the read a push checks its layers with', async () => {
     await served({ gettingStarted: GETTING_STARTED });
 
     const fixture = await opened();
 
     expect(step(fixture, 'Create a repository')).toContain('registry.repositories');
-    expect(step(fixture, 'Create a repository')).toContain('released;write=alex');
+    expect(step(fixture, 'Create a repository')).toContain('released;read=alex;write=alex');
   });
 
-  it('names the login and the push to this registry', async () => {
+  it('names the login and a push to the declared repository itself', async () => {
     await served({ gettingStarted: GETTING_STARTED });
 
     const fixture = await opened();
 
     expect(step(fixture, 'Push an artefact')).toContain('docker login vauban.example -u alex');
     expect(step(fixture, 'Push an artefact')).toContain(
-      'docker push vauban.example/released/<image>:<tag>',
+      'docker push vauban.example/released:<tag>',
     );
   });
 
