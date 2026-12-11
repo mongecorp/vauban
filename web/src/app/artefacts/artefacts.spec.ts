@@ -366,7 +366,7 @@ describe('Artefacts', () => {
     await settled(fixture);
 
     expect(text(fixture)).toContain('docker login vauban.example');
-    expect(text(fixture)).toContain('docker push vauban.example/<repository>/<image>:<tag>');
+    expect(text(fixture)).toContain('docker push vauban.example/<repository>:<tag>');
   });
 
   it('names a placeholder registry when Get started is not offered', async () => {
