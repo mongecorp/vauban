@@ -15,6 +15,9 @@ type OverviewChanges = components['schemas']['OverviewChanges'];
 type DegradedLayer = components['schemas']['DegradedLayer'];
 type Problem = components['schemas']['Problem'];
 
+/** Where the layers put off for this browser session are kept. */
+const PUT_OFF_KEY = 'vauban.overview.put-off';
+
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
   detail: $localize`How the platform is working cannot be read for now.`,
@@ -182,7 +185,7 @@ export class PlatformToday {
   private readonly frame = inject(FrameState);
   private readonly read = signal<OverviewView | undefined>(undefined);
 
-  private readonly putOff = signal<readonly DegradedLayer[]>([]);
+  private readonly putOff = signal<readonly DegradedLayer[]>(rememberedPutOff());
 
   readonly refusal = signal<Problem | undefined>(undefined);
 
@@ -221,13 +224,14 @@ export class PlatformToday {
       {
         sentence: unevaluated(health.unevaluatedPulls),
         isBreaching: health.unevaluatedPulls.isBreaching,
-        resolution: health.unevaluatedPulls.isBreaching
-          ? {
-              route: '/supply/artefacts',
-              query: { verdict: 'pending' },
-              label: $localize`See pending`,
-            }
-          : undefined,
+        resolution:
+          health.unevaluatedPulls.count > 0
+            ? {
+                route: '/supply/artefacts',
+                query: { verdict: 'pending' },
+                label: $localize`See pending`,
+              }
+            : undefined,
       },
     ];
     return [...signals.filter((s) => s.isBreaching), ...signals.filter((s) => !s.isBreaching)];
@@ -239,19 +243,40 @@ export class PlatformToday {
       return;
     }
     try {
-      this.read.set(await firstValueFrom(this.server.read(offered)));
+      const view = await firstValueFrom(this.server.read(offered));
+      this.read.set(view);
+      const degraded = view.health.degraded.map((each) => each.layer);
+      this.remember(this.putOff().filter((layer) => degraded.includes(layer)));
     } catch (refusal) {
       this.refusal.set(problemOf(refusal));
     }
   }
 
-  /** Leaves a degraded layer's banner out until the overview is next opened. */
+  /** Leaves a degraded layer's banner out for the browser session, while the layer stays so. */
   putOffBanner(layer: DegradedLayer): void {
-    this.putOff.update((layers) => [...layers, layer]);
+    this.remember([...this.putOff(), layer]);
+  }
+
+  private remember(layers: readonly DegradedLayer[]): void {
+    this.putOff.set(layers);
+    try {
+      sessionStorage.setItem(PUT_OFF_KEY, JSON.stringify(layers));
+    } catch {
+      return;
+    }
   }
 }
 
 function problemOf(refusal: unknown): Problem {
   const problem = refusal instanceof HttpErrorResponse ? (refusal.error as Problem | null) : null;
   return problem?.detail ? problem : UNAVAILABLE;
+}
+
+function rememberedPutOff(): readonly DegradedLayer[] {
+  try {
+    const kept: unknown = JSON.parse(sessionStorage.getItem(PUT_OFF_KEY) ?? '[]');
+    return Array.isArray(kept) ? (kept as DegradedLayer[]) : [];
+  } catch {
+    return [];
+  }
 }

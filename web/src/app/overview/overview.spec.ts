@@ -73,7 +73,10 @@ describe('Overview', () => {
     await loading;
   }
 
-  afterEach(() => server.verify());
+  afterEach(() => {
+    server.verify();
+    sessionStorage.clear();
+  });
 
   async function opened(answer: object, refusal?: object) {
     const fixture = TestBed.createComponent(Overview);
@@ -245,13 +248,26 @@ describe('Overview', () => {
     expect(link(fixture, 'Check the feeds')).toBe('/supply/settings/feeds');
   });
 
-  it('offers no resolution for a signal that holds', async () => {
+  it('offers no resolution while there is nothing behind it', async () => {
     await served({ overview: OVERVIEW });
 
     const fixture = await opened({ health: HEALTHY });
 
     expect(link(fixture, 'Check the feeds')).toBeUndefined();
     expect(link(fixture, 'See pending')).toBeUndefined();
+  });
+
+  it('leads to the pending artefacts whenever a pull was served without a verdict', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      health: {
+        ...HEALTHY,
+        unevaluatedPulls: { count: 2, threshold: 5, isBreaching: false },
+      },
+    });
+
+    expect(link(fixture, 'See pending')).toBe('/supply/artefacts?verdict=pending');
   });
 
   it('leads the artefacts that became non-compliant to the non-compliant ones when no advisory set is named', async () => {
@@ -332,6 +348,33 @@ describe('Overview', () => {
     await putOff(fixture, 0);
 
     expect(banners(fixture)).toEqual([]);
+  });
+
+  it('keeps a put-off banner away on the next visit within the session', async () => {
+    await served({ overview: OVERVIEW });
+    const degraded = {
+      health: { ...HEALTHY, degraded: [{ layer: 'eventDelivery', forSeconds: 600 }] },
+    };
+    await putOff(await opened(degraded), 0);
+
+    const visitedAgain = await opened(degraded);
+
+    expect(banners(visitedAgain)).toEqual([]);
+  });
+
+  it('shows a put-off banner again once its layer recovered and degrades anew', async () => {
+    await served({ overview: OVERVIEW });
+    const degraded = {
+      health: { ...HEALTHY, degraded: [{ layer: 'eventDelivery', forSeconds: 600 }] },
+    };
+    await putOff(await opened(degraded), 0);
+    await opened({ health: HEALTHY });
+
+    const degradedAnew = await opened(degraded);
+
+    expect(banners(degradedAnew).map(([title]) => title)).toEqual([
+      'Degraded: event delivery, for 10 min',
+    ]);
   });
 
   it('keeps the other degraded layers in view when one is put off', async () => {
