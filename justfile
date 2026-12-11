@@ -369,6 +369,7 @@ candidates:
         --cache-from "$cache" --cache-to "$cache,mode=max" "${image#*:}"
     done
     {{ just_executable() }} web-check "{{ REGISTRY }}/vauban-web-ci:$tree"
+    {{ just_executable() }} scenarios "{{ REGISTRY }}/vauban-web-ci:$tree" "{{ REGISTRY }}/vauban-ci:$tree"
 
 # Deletes candidate images nobody has pushed to for `days`; released images live in other packages.
 prune-candidates days="14":
