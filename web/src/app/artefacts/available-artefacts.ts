@@ -69,9 +69,11 @@ export class AvailableArtefacts {
   readonly login = computed(() => `docker login ${this.registry()}`);
   readonly push = computed(() => `docker push ${this.registry()}/<repository>/<image>:<tag>`);
 
-  async load(): Promise<void> {
+  /** Reads the list narrowed to `chosen`, the filters the address names. */
+  async load(chosen: ArtefactFilters = NO_FILTERS): Promise<void> {
+    this.filters.set(chosen);
     await this.home.load();
-    await this.filter(NO_FILTERS);
+    await this.filter(chosen);
     if (this.artefacts()?.length === 0 && !this.more()) {
       await this.readRegistry();
     }
