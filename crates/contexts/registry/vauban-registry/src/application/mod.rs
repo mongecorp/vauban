@@ -23,7 +23,7 @@ pub use read_repositories::{
     ReadRepositoriesError, RepositorySettings, readable_repositories, readable_repository,
 };
 pub use readable_placements::{
-    ARTEFACTS_PAGE, ArtefactsPage, JudgedPlacement, ListError, ReadablePlacements,
+    ARTEFACTS_PAGE, ArtefactsPage, JudgedPlacement, ListError, Narrowing, ReadablePlacements,
     VERDICT_SCAN_PAGES,
 };
 pub use retire_undeclared_repositories::retire_undeclared_repositories;

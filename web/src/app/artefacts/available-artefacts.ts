@@ -14,7 +14,13 @@ type ArtefactsQuery = NonNullable<operations['list_artefacts']['parameters']['qu
 /** What narrows the list, as the person chose it; an empty value narrows nothing. */
 export type ArtefactFilters = Readonly<Record<Exclude<keyof ArtefactsQuery, 'after'>, string>>;
 
-export const NO_FILTERS: ArtefactFilters = { q: '', repository: '', ecosystem: '', verdict: '' };
+export const NO_FILTERS: ArtefactFilters = {
+  q: '',
+  repository: '',
+  ecosystem: '',
+  verdict: '',
+  composition: '',
+};
 
 const REGISTRY_PLACEHOLDER = '<registry>';
 
@@ -59,6 +65,7 @@ export class AvailableArtefacts {
       filters.repository && $localize`in ${filters.repository}:repository:`,
       filters.ecosystem && filters.ecosystem.toUpperCase(),
       filters.verdict && verdictFiltered(filters.verdict),
+      filters.composition && $localize`of undetermined composition`,
     ].filter(Boolean);
     const narrowing = said.join(', ');
     return said.length === 0

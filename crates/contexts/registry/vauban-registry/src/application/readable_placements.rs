@@ -8,8 +8,8 @@ use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictS
 use vauban_storage::contract::Digest;
 
 use super::port::{
-    ArtefactQuery, ListCursor, ListedPlacement, Placements, Repositories, RepositoriesError,
-    RepositoryReading,
+    ArtefactQuery, CompositionsUnavailable, ListCursor, ListedPlacement, Placements, Repositories,
+    RepositoriesError, RepositoryReading, UndeterminedCompositions,
 };
 use crate::contract::{ArtefactPlacements, Placement, PlacementsError};
 use crate::domain::{RepositoryKind, RepositoryName, ResolutionOrder};
@@ -17,8 +17,23 @@ use crate::domain::{RepositoryKind, RepositoryName, ResolutionOrder};
 /// How many placements a page of the artefacts list holds.
 pub const ARTEFACTS_PAGE: u32 = 50;
 
-/// How many pages of placements a list narrowed by verdict reads before it answers.
+/// How many pages of placements a list narrowed by verdict or composition reads before it
+/// answers.
 pub const VERDICT_SCAN_PAGES: u32 = 4;
+
+/// What a list is narrowed to beyond its query: a verdict, and artefacts of undetermined
+/// composition.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Narrowing {
+    pub verdict: Option<VerdictState>,
+    pub is_composition_undetermined: bool,
+}
+
+impl Narrowing {
+    fn is_narrowed(self) -> bool {
+        self.verdict.is_some() || self.is_composition_undetermined
+    }
+}
 
 /// A placement, and where its verdict stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +56,24 @@ pub enum ListError {
     Placements(#[from] PlacementsError),
     #[error(transparent)]
     Verdicts(#[from] VerdictStatesUnavailable),
+    #[error(transparent)]
+    Compositions(#[from] CompositionsUnavailable),
+}
+
+/// Whether each placement read has an undetermined composition, asked only of a list narrowed so.
+async fn undetermined_of(
+    read: &[ListedPlacement],
+    wanted: Narrowing,
+    compositions: &impl UndeterminedCompositions,
+) -> Result<Vec<bool>, CompositionsUnavailable> {
+    if !wanted.is_composition_undetermined {
+        return Ok(vec![false; read.len()]);
+    }
+    let digests: Vec<String> = read
+        .iter()
+        .map(|listed| listed.digest.to_string())
+        .collect();
+    compositions.undetermined_among(&digests).await
 }
 
 fn held(read: &[ListedPlacement]) -> Vec<HeldArtefact> {
@@ -105,22 +138,23 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
     }
 
     /// A page of what the repositories the caller may read hold, newest push first, each with
-    /// its verdict state; with `wanted`, only those in that state, read across at most
+    /// its verdict state; narrowed by `wanted`, only those it names, read across at most
     /// [`VERDICT_SCAN_PAGES`] pages, so a page may hold fewer rows and still name a next.
     pub async fn list(
         &self,
         caller: &Caller,
         query: &ArtefactQuery,
-        wanted: Option<VerdictState>,
+        wanted: Narrowing,
         after: Option<&ListCursor>,
         verdicts: &impl VerdictStates,
+        compositions: &impl UndeterminedCompositions,
     ) -> Result<ArtefactsPage, ListError> {
         let readable: Vec<uuid::Uuid> = self
             .readable_authorities(caller)
             .await?
             .into_iter()
             .collect();
-        let pages = if wanted.is_some() {
+        let pages = if wanted.is_narrowed() {
             VERDICT_SCAN_PAGES
         } else {
             1
@@ -130,9 +164,14 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         for _ in 0..pages {
             let (read, has_more) = self.read_page(&readable, query, after.as_ref()).await?;
             let states = verdicts.of(&held(&read)).await?;
+            let undetermined = undetermined_of(&read, wanted, compositions).await?;
             let last = read.last().map(ListCursor::after);
-            for (listed, verdict) in read.into_iter().zip(states) {
-                if wanted.is_some_and(|wanted| wanted != verdict) {
+            for ((listed, verdict), is_undetermined) in
+                read.into_iter().zip(states).zip(undetermined)
+            {
+                if wanted.verdict.is_some_and(|wanted| wanted != verdict)
+                    || (wanted.is_composition_undetermined && !is_undetermined)
+                {
                     continue;
                 }
                 let cursor = ListCursor::after(&listed);
