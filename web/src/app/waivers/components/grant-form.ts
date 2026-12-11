@@ -99,8 +99,11 @@ const WHY_MANDATORY = $localize`Recorded in the audit trail and shown to whoever
           id="waiver-justification"
           rows="3"
           [formField]="grantForm.justification"
+          [aria-describedby]="'waiver-justification-hint'"
         ></textarea>
-        <p class="text-muted-foreground text-sm">{{ whyMandatory }}</p>
+        <p id="waiver-justification-hint" class="text-muted-foreground text-sm">
+          {{ whyMandatory }}
+        </p>
         @if (grantForm.justification().touched()) {
           @for (error of grantForm.justification().errors(); track error) {
             <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>

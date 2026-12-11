@@ -184,6 +184,17 @@ describe('Waivers', () => {
     expect(text(fixture)).toContain('Recorded in the audit trail and shown to whoever is refused.');
   });
 
+  it('announces why the justification is mandatory with the field itself', async () => {
+    await opened();
+
+    const hint = document.getElementById(
+      field('Justification (required)').getAttribute('aria-describedby') ?? '',
+    );
+    expect(hint?.textContent?.trim()).toBe(
+      'Recorded in the audit trail and shown to whoever is refused.',
+    );
+  });
+
   it('asks nothing until the waiver is justified', async () => {
     const fixture = await opened();
     described(fixture, '');
