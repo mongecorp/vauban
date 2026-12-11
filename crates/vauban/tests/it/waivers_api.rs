@@ -65,6 +65,12 @@ impl ArtefactFindings for Found {
     async fn of(&self, digest: &str) -> Result<Vec<PublishedFinding>, FindingsUnavailable> {
         Ok(self.0.get(digest).cloned().unwrap_or_default())
     }
+    async fn of_among(
+        &self,
+        _: &[String],
+    ) -> Result<std::collections::HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
+        unreachable!("a page of artefacts is not judged here")
+    }
 }
 
 struct Unrecorded;

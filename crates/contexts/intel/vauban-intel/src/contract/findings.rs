@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::future::Future;
 
 /// A finding as other contexts read it: which advisory affects which component, where, how badly
@@ -19,6 +20,13 @@ pub trait ArtefactFindings: Send + Sync {
         &self,
         digest: &str,
     ) -> impl Future<Output = Result<Vec<PublishedFinding>, FindingsUnavailable>> + Send;
+
+    /// The findings of each of a page of digests, each in `of`'s order; a digest absent from
+    /// the answer has none.
+    fn of_among(
+        &self,
+        digests: &[String],
+    ) -> impl Future<Output = Result<HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
