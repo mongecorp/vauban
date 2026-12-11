@@ -94,3 +94,34 @@ async fn forgets_the_hours_older_than_a_moment_and_keeps_the_rest() {
         (0, 1)
     );
 }
+
+#[tokio::test]
+async fn names_the_first_hour_any_replica_served_a_pull_without_a_verdict_since_a_moment() {
+    let _turn = TURN.lock().await;
+    let log = log().await;
+    let hour = an_hour_of_its_own();
+    log.keep(Uuid::now_v7(), &[(hour + Duration::hours(2), 1)])
+        .await
+        .expect("kept");
+    log.keep(Uuid::now_v7(), &[(hour, 3)]).await.expect("kept");
+
+    assert_eq!(
+        log.first_unevaluated_since(hour)
+            .await
+            .expect("the pulls are readable"),
+        Some(hour)
+    );
+}
+
+#[tokio::test]
+async fn names_no_first_hour_when_none_was_served_without_a_verdict_since_a_moment() {
+    let _turn = TURN.lock().await;
+    let log = log().await;
+
+    assert_eq!(
+        log.first_unevaluated_since(an_hour_of_its_own() + Duration::days(100_000))
+            .await
+            .expect("the pulls are readable"),
+        None
+    );
+}

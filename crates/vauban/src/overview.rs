@@ -58,13 +58,19 @@ impl OverviewState for InstallOverview {
             .await
             .map_err(unavailable)?;
         let now = OffsetDateTime::now_utc();
+        let pulls = PostgresUnevaluatedPulls::new(self.pool.clone());
         Ok(PlatformHealth {
             feed_age: refreshed_at.map(|refreshed| (now - refreshed).unsigned_abs()),
             outbox_age: self.outbox_age().await?,
-            unevaluated_pulls: PostgresUnevaluatedPulls::new(self.pool.clone())
+            unevaluated_pulls: pulls
                 .unevaluated_since(now - CHANGES_WINDOW)
                 .await
                 .map_err(unavailable)?,
+            first_unevaluated_pull_age: pulls
+                .first_unevaluated_since(now - CHANGES_WINDOW)
+                .await
+                .map_err(unavailable)?
+                .map(|first| (now - first).unsigned_abs()),
         })
     }
 

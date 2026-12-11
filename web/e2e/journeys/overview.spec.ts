@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { accessibilityViolations } from '../a11y/axe';
+import { pulledManifest, pushedImageOfUnknownComposition } from '../fixtures/registry';
+
+/** The repository tests/e2e/run.sh declares enforcing policy. */
+const ENFORCED = 'journeys/jordan';
+const PRINCIPAL = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 
 test('an administrator sees how the platform is working and what changed since yesterday', async ({
   page,
@@ -19,4 +24,30 @@ test('an administrator sees how the platform is working and what changed since y
   await expect(changes).toContainText(/\d+ ingested with composition undetermined/);
   await expect(changes).toContainText(/\d+ waivers expiring soon/);
   expect(await accessibilityViolations(page), 'AXE violations on Overview').toEqual([]);
+});
+
+test('a pull served without a verdict degrades pull enforcement, said politely', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const tag = `overview-${Date.now()}`;
+  await pushedImageOfUnknownComposition(page.request, PRINCIPAL, ENFORCED, tag);
+  expect((await pulledManifest(page.request, PRINCIPAL, ENFORCED, tag)).status).toBe(200);
+
+  await expect
+    .poll(
+      async () => {
+        const answer = await page.request.get('/api/overview');
+        const body = (await answer.json()) as { health: { degraded: { layer: string }[] } };
+        return body.health.degraded.map((degraded) => degraded.layer);
+      },
+      { timeout: 150_000, intervals: [5_000] },
+    )
+    .toContain('pullEnforcement');
+  await page.goto('/supply');
+  const status = page.getByRole('main').getByRole('status');
+  await expect(status).toContainText('Degraded: pull enforcement');
+  await expect(status).toContainText('Being unevaluable is not a refusal');
+  await expect(status).toHaveAttribute('aria-live', 'polite');
+  expect(await accessibilityViolations(page), 'AXE violations on a degraded Overview').toEqual([]);
 });

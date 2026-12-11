@@ -8,6 +8,7 @@ import { OverviewService } from './overview.service';
 type OverviewView = components['schemas']['OverviewView'];
 type OverviewSignal = components['schemas']['OverviewSignal'];
 type OverviewCount = components['schemas']['OverviewCount'];
+type OverviewDegradation = components['schemas']['OverviewDegradation'];
 
 /** A screen that resolves what a row says, and the words that lead to it. */
 export interface Resolution {
@@ -80,6 +81,25 @@ function unevaluated(pulls: OverviewCount): string {
     : $localize`${count}:count: pulls served without a verdict since yesterday`;
 }
 
+/** A degraded layer, how long it has been so, and what still works, in one statement. */
+function degradation(degraded: OverviewDegradation): string {
+  const span = degraded.forSeconds == null ? undefined : spoken(degraded.forSeconds);
+  switch (degraded.layer) {
+    case 'advisoryFeeds':
+      return span
+        ? $localize`Degraded: advisory feeds, for ${span}:for:. Pulls and pushes are served, and artefacts are judged against the advisory set last synced.`
+        : $localize`Degraded: advisory feeds. Pulls and pushes are served, and artefacts are judged against the advisory set last synced.`;
+    case 'eventDelivery':
+      return span
+        ? $localize`Degraded: event delivery, for ${span}:for:. Pulls and pushes are served. What is pushed is composed and judged once delivery catches up; until then, a pull of it is served without a verdict.`
+        : $localize`Degraded: event delivery. Pulls and pushes are served. What is pushed is composed and judged once delivery catches up; until then, a pull of it is served without a verdict.`;
+    case 'pullEnforcement':
+      return span
+        ? $localize`Degraded: pull enforcement, for ${span}:for:. Pulls were served without a verdict. Being unevaluable is not a refusal: those pulls were served, and their artefacts will be judged.`
+        : $localize`Degraded: pull enforcement. Pulls were served without a verdict. Being unevaluable is not a refusal: those pulls were served, and their artefacts will be judged.`;
+  }
+}
+
 /** How the platform is working today: the health strip and what changed. */
 @Injectable()
 export class PlatformToday {
@@ -91,6 +111,9 @@ export class PlatformToday {
   readonly isUnreadable = signal(false);
 
   readonly changes = computed(() => this.read()?.sinceYesterday);
+
+  /** Each degraded layer, said with what still works, in the strip's order. */
+  readonly degraded = computed(() => (this.read()?.health.degraded ?? []).map(degradation));
 
   /** The advisory set whose changes list the released artefacts it made non-compliant. */
   readonly becameNonCompliantAt = computed(() => {
