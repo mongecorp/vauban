@@ -3,6 +3,7 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { firstValueFrom } from 'rxjs';
+import { PutOffLayers } from '@core/put-off-layers/put-off-layers';
 import { spoken } from '@shared/spoken';
 import { FrameState } from '../shell/frame-state';
 import { OverviewService } from './overview.service';
@@ -10,13 +11,8 @@ import { OverviewService } from './overview.service';
 type OverviewView = components['schemas']['OverviewView'];
 type OverviewSignal = components['schemas']['OverviewSignal'];
 type OverviewCount = components['schemas']['OverviewCount'];
-type OverviewDegradation = components['schemas']['OverviewDegradation'];
 type OverviewChanges = components['schemas']['OverviewChanges'];
-type DegradedLayer = components['schemas']['DegradedLayer'];
 type Problem = components['schemas']['Problem'];
-
-/** Where the layers put off for this browser session are kept. */
-const PUT_OFF_KEY = 'vauban.overview.put-off';
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
@@ -77,49 +73,12 @@ function unevaluated(pulls: OverviewCount): string {
     : $localize`${count}:count: pulls served without a verdict since yesterday`;
 }
 
-/** A layer degraded because its signal breaches: since how long, and what still works. */
-export interface Degradation {
-  readonly layer: DegradedLayer;
-  readonly title: string;
-  readonly stillWorks: string;
-}
-
 /** A change since yesterday: how many, its sign, the sentence, and where it is resolved. */
 export interface Change {
   readonly count: number;
   readonly sign: '✕' | '⚠' | '✓';
   readonly sentence: string;
   readonly resolution: Resolution;
-}
-
-function degradation(degraded: OverviewDegradation): Degradation {
-  const span = degraded.forSeconds == null ? undefined : spoken(degraded.forSeconds);
-  switch (degraded.layer) {
-    case 'advisoryFeeds':
-      return {
-        layer: degraded.layer,
-        title: span
-          ? $localize`Degraded: advisory feeds, for ${span}:for:`
-          : $localize`Degraded: advisory feeds`,
-        stillWorks: $localize`Pulls and pushes are served, and artefacts are judged against the advisory set last synced.`,
-      };
-    case 'eventDelivery':
-      return {
-        layer: degraded.layer,
-        title: span
-          ? $localize`Degraded: event delivery, for ${span}:for:`
-          : $localize`Degraded: event delivery`,
-        stillWorks: $localize`Pulls and pushes are served. What is pushed is composed and judged once delivery catches up; until then, a pull of it is served without a verdict.`,
-      };
-    case 'pullEnforcement':
-      return {
-        layer: degraded.layer,
-        title: span
-          ? $localize`Degraded: pull enforcement, for ${span}:for:`
-          : $localize`Degraded: pull enforcement`,
-        stillWorks: $localize`Pulls were served without a verdict. Being unevaluable is not a refusal: those pulls were served, and their artefacts will be judged.`,
-      };
-  }
 }
 
 function changesFrom(changes: OverviewChanges): Change[] {
@@ -185,7 +144,7 @@ export class PlatformToday {
   private readonly frame = inject(FrameState);
   private readonly read = signal<OverviewView | undefined>(undefined);
 
-  private readonly putOff = signal<readonly DegradedLayer[]>(rememberedPutOff());
+  private readonly putOff = inject(PutOffLayers);
 
   readonly refusal = signal<Problem | undefined>(undefined);
 
@@ -197,12 +156,8 @@ export class PlatformToday {
 
   readonly isGetStartedOffered = computed(() => !!this.frame.view()?.gettingStarted);
 
-  /** Each degraded layer not put off on this visit, in the strip's order. */
-  readonly degraded = computed(() =>
-    (this.read()?.health.degraded ?? [])
-      .filter((degraded) => !this.putOff().includes(degraded.layer))
-      .map(degradation),
-  );
+  /** Each degraded layer, in the strip's order. */
+  readonly degraded = computed(() => this.read()?.health.degraded ?? []);
 
   readonly signals = computed<readonly HealthSignal[]>(() => {
     const health = this.read()?.health;
@@ -245,24 +200,9 @@ export class PlatformToday {
     try {
       const view = await firstValueFrom(this.server.read(offered));
       this.read.set(view);
-      const degraded = view.health.degraded.map((each) => each.layer);
-      this.remember(this.putOff().filter((layer) => degraded.includes(layer)));
+      this.putOff.keepOnly(view.health.degraded.map((each) => each.layer));
     } catch (refusal) {
       this.refusal.set(problemOf(refusal));
-    }
-  }
-
-  /** Leaves a degraded layer's banner out for the browser session, while the layer stays so. */
-  putOffBanner(layer: DegradedLayer): void {
-    this.remember([...this.putOff(), layer]);
-  }
-
-  private remember(layers: readonly DegradedLayer[]): void {
-    this.putOff.set(layers);
-    try {
-      sessionStorage.setItem(PUT_OFF_KEY, JSON.stringify(layers));
-    } catch {
-      return;
     }
   }
 }
@@ -270,13 +210,4 @@ export class PlatformToday {
 function problemOf(refusal: unknown): Problem {
   const problem = refusal instanceof HttpErrorResponse ? (refusal.error as Problem | null) : null;
   return problem?.detail ? problem : UNAVAILABLE;
-}
-
-function rememberedPutOff(): readonly DegradedLayer[] {
-  try {
-    const kept: unknown = JSON.parse(sessionStorage.getItem(PUT_OFF_KEY) ?? '[]');
-    return Array.isArray(kept) ? (kept as DegradedLayer[]) : [];
-  } catch {
-    return [];
-  }
 }
