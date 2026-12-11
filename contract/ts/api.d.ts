@@ -1803,6 +1803,8 @@ export interface components {
         };
         /** @description Each Get started step, and where a registry client pushes to. */
         GettingStartedView: {
+            /** @description How far behind event delivery is, which composes what is pushed: the overview's signal. */
+            outbox: components["schemas"]["OverviewSignal"];
             /**
              * @description Where a registry client logs in and pushes, from the install's public URL; null when it
              *     names none.

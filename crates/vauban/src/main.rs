@@ -1330,6 +1330,11 @@ async fn web_session(
         ))
         .merge(vauban_api::getting_started_router(
             frame::InstallFrame::new(pool.clone()),
+            overview::InstallOverview::new(
+                pool.clone(),
+                PostgresAuditRecords::new(audit_pool.clone()),
+                outbox_subscribers(),
+            ),
             registry_host.map(|host| host.to_string()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             AuthorisedAdministration::new(authorisation()),

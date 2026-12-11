@@ -6923,9 +6923,14 @@
         "type": "object",
         "description": "Each Get started step, and where a registry client pushes to.",
         "required": [
-          "steps"
+          "steps",
+          "outbox"
         ],
         "properties": {
+          "outbox": {
+            "$ref": "#/components/schemas/OverviewSignal",
+            "description": "How far behind event delivery is, which composes what is pushed: the overview's signal."
+          },
           "registry": {
             "type": [
               "string",
