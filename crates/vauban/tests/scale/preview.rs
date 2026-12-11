@@ -1,7 +1,7 @@
 //! A draft policy previewed across everything the declared repository holds in the generated
-//! corpus, within the full rebuild's budget.
+//! corpus, within the bound a preview is answered under.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -18,6 +18,7 @@ use vauban_policy::application::port::{
 use vauban_policy::application::{ArtefactJudging, CurrentVerdictKeys, DraftPreview};
 use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
 use vauban_policy::infrastructure::NothingVerified;
+use vauban_policy::infrastructure::http::PREVIEW_TIME_BOUND;
 use vauban_policy::infrastructure::postgres::{
     PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
 };
@@ -27,7 +28,6 @@ use crate::corpus::generated;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
-const REBUILD_BUDGET: Duration = Duration::from_secs(15 * 60);
 const DECLARED: &str = "scale/released";
 
 fn setting(variable: &str, default: &str) -> String {
@@ -119,8 +119,7 @@ fn draft_preview(app: &PgPool, declared: Declared) -> impl PreviewDraft + use<> 
 }
 
 #[tokio::test]
-async fn a_draft_is_previewed_across_what_the_declared_repository_holds_within_the_rebuild_budget()
-{
+async fn a_draft_is_previewed_across_what_the_declared_repository_holds_within_the_preview_bound() {
     let migration = connected(setting("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION)).await;
     generated(&migration).await;
     let app = connected(setting("DATABASE_URL", APP)).await;
@@ -138,5 +137,5 @@ async fn a_draft_is_previewed_across_what_the_declared_repository_holds_within_t
         "previewed a draft over {} held artefacts ({} refused) in {took:?}",
         previewed.impact.judged, previewed.impact.refused
     );
-    assert!(took < REBUILD_BUDGET, "the preview took {took:?}");
+    assert!(took < PREVIEW_TIME_BOUND, "the preview took {took:?}");
 }
