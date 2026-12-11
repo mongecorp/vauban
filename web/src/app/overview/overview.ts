@@ -1,29 +1,34 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideTriangleAlert } from '@ng-icons/lucide';
+import { Banner } from '@shared/banner';
+import { Refusal } from '@shared/refusal';
 import { PlatformToday } from './platform-today';
 
 /** Overview: how the platform is working today, and what changed since yesterday. */
 @Component({
   selector: 'vb-overview',
-  imports: [RouterLink],
-  providers: [PlatformToday],
+  imports: [Banner, NgIcon, Refusal, RouterLink],
+  providers: [PlatformToday, provideIcons({ lucideTriangleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <div role="status" aria-live="polite">
+      @for (degraded of today.degraded(); track degraded.layer) {
+        <vb-banner [title]="degraded.title" (putOff)="today.putOffBanner(degraded.layer)">
+          <ng-icon bannerSign name="lucideTriangleAlert" class="mt-0.5" aria-hidden="true" />
+          <p class="max-w-[72ch]">{{ degraded.stillWorks }}</p>
+        </vb-banner>
+      }
+    </div>
     <section class="flex max-w-3xl flex-col gap-6 p-6">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>Overview</h1>
         <p class="text-muted-foreground" i18n>How is my platform working today?</p>
       </header>
-      <div role="status" aria-live="polite" class="flex flex-col gap-2">
-        @if (today.isUnreadable()) {
-          <p i18n>How the platform is working cannot be read for now.</p>
-        }
-        @for (degraded of today.degraded(); track degraded) {
-          <p class="rounded-md border p-3 text-sm">
-            <span aria-hidden="true">⚠ </span>{{ degraded }}
-          </p>
-        }
-      </div>
+      @if (today.refusal(); as refusal) {
+        <vb-refusal [problem]="refusal" />
+      }
       @if (today.signals().length) {
         <ul
           aria-label="Health"
@@ -46,12 +51,6 @@ import { PlatformToday } from './platform-today';
           }
         </ul>
       }
-      @if (today.isFreshInstall()) {
-        <p class="text-sm" i18n>
-          A fresh install?
-          <a class="underline" routerLink="/supply/start">Get started</a>
-        </p>
-      }
       @if (today.changes(); as changes) {
         <section aria-labelledby="since-yesterday" class="flex flex-col gap-3">
           <h2
@@ -61,54 +60,31 @@ import { PlatformToday } from './platform-today';
           >
             Since yesterday
           </h2>
-          <ul class="flex flex-col divide-y rounded-md border text-sm">
-            <li class="flex flex-wrap items-baseline justify-between gap-2 p-3">
-              <span i18n>{{ changes.ingested }} artefacts ingested</span>
-              <a class="underline" routerLink="/supply/artefacts" i18n>See them</a>
-            </li>
-            <li class="flex flex-wrap items-baseline justify-between gap-2 p-3">
-              <span i18n
-                >{{ changes.compositionUndetermined }} ingested with composition undetermined</span
-              >
-              <a
-                class="underline"
-                routerLink="/supply/artefacts"
-                [queryParams]="{ composition: 'undetermined' }"
-                i18n
-                >Why?</a
-              >
-            </li>
-            <li class="flex flex-wrap items-baseline justify-between gap-2 p-3">
-              <span i18n
-                >{{ changes.becameNonCompliant }} released artefacts became non-compliant</span
-              >
-              @if (today.becameNonCompliantAt(); as at) {
-                <a class="underline" [routerLink]="at" i18n>See which</a>
-              } @else {
-                <a
-                  class="underline"
-                  routerLink="/supply/artefacts"
-                  [queryParams]="{ verdict: 'non-compliant' }"
-                  i18n
-                  >See which</a
-                >
+          @if (changes.length) {
+            <ul class="flex flex-col divide-y rounded-md border text-sm">
+              @for (change of changes; track change.sentence) {
+                <li class="flex items-baseline gap-2 p-3">
+                  <span class="w-[1.25em] shrink-0 font-bold" aria-hidden="true">{{
+                    change.sign
+                  }}</span>
+                  <span class="flex-1">{{ change.sentence }}</span>
+                  <a
+                    class="underline"
+                    [routerLink]="change.resolution.route"
+                    [queryParams]="change.resolution.query"
+                    >{{ change.resolution.label }}</a
+                  >
+                </li>
               }
-            </li>
-            <li class="flex flex-wrap items-baseline justify-between gap-2 p-3">
-              <span i18n>{{ changes.promotionsRefused }} promotions refused</span>
-              <a
-                class="underline"
-                routerLink="/supply/audit"
-                [queryParams]="{ action: 'promote' }"
-                i18n
-                >See promotions</a
-              >
-            </li>
-            <li class="flex flex-wrap items-baseline justify-between gap-2 p-3">
-              <span i18n>{{ changes.waiversExpiring }} waivers expiring soon</span>
-              <a class="underline" routerLink="/supply/waivers" i18n>Review</a>
-            </li>
-          </ul>
+            </ul>
+          } @else {
+            <p class="flex flex-wrap gap-x-1 rounded-md border p-3 text-sm">
+              <span i18n>Nothing changed since yesterday.</span>
+              @if (today.isGetStartedOffered()) {
+                <a class="underline" routerLink="/supply/start" i18n>Get started</a>
+              }
+            </p>
+          }
         </section>
       }
     </section>
