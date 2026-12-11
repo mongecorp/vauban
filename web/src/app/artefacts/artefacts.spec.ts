@@ -297,6 +297,64 @@ describe('Artefacts', () => {
     expect(text(fixture)).toContain('No artefact matches these filters.');
   });
 
+  it('offers to clear each filter in force on its own when none matches', async () => {
+    const fixture = await opened();
+    type('Search', 'api');
+    type('Repository', 'released/app');
+    type('Verdict', 'non-compliant');
+    await filtered(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(page({ artefacts: [] }), OK);
+    await settled(fixture);
+
+    expect(control('Clear “api”')).toBeDefined();
+    expect(control('Clear released/app')).toBeDefined();
+    expect(control('Clear non-compliant')).toBeDefined();
+  });
+
+  it('clears one filter alone, asking again under the others', async () => {
+    const fixture = await opened();
+    type('Search', 'api');
+    type('Repository', 'released/app');
+    await filtered(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(page({ artefacts: [] }), OK);
+    await settled(fixture);
+
+    control('Clear released/app')!.click();
+    await settled(fixture);
+
+    const asked = server.expectOne((request) => request.url === ARTEFACTS.href);
+    expect(asked.request.params.get('q')).toBe('api');
+    expect(asked.request.params.has('repository')).toBe(false);
+    asked.flush(page(), OK);
+    await settled(fixture);
+    expect(field('Repository').value).toBe('');
+    expect(field('Search').value).toBe('api');
+  });
+
+  it('offers the verdicts in the words the rows use', async () => {
+    await opened();
+
+    expect(Array.from(field('Verdict').options, (option) => option.textContent?.trim())).toEqual([
+      'Any',
+      'Compliant',
+      'Non-compliant',
+      'Not evaluated — served without a policy check',
+      'Pending',
+    ]);
+  });
+
+  it("keeps a verdict's icon on its first line while its words wrap beside it", async () => {
+    await opened();
+
+    const icon = document.querySelector('tbody td:last-child ng-icon');
+    expect(icon?.parentElement?.classList).toContain('items-start');
+    expect(icon?.classList).toContain('shrink-0');
+  });
+
   it('names docker login and docker push, to the registry Get started names, when nothing is pushed', async () => {
     const fixture = await opened(page({ artefacts: [] }), {
       artefacts: ARTEFACTS,
