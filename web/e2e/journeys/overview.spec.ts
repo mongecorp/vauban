@@ -45,7 +45,11 @@ test('a pull served without a verdict degrades pull enforcement, said politely',
   await page.goto('/supply');
   const status = page.getByRole('main').getByRole('status');
   await expect(status).toContainText('Degraded: pull enforcement');
-  await expect(status.getByRole('button', { name: 'Not now' })).toBeVisible();
+  await expect(
+    status
+      .getByRole('region', { name: /^Degraded: pull enforcement/ })
+      .getByRole('button', { name: 'Not now' }),
+  ).toBeVisible();
   await expect(status).toContainText('Being unevaluable is not a refusal');
   await expect(status).toHaveAttribute('aria-live', 'polite');
   expect(await accessibilityViolations(page), 'AXE violations on a degraded Overview').toEqual([]);
