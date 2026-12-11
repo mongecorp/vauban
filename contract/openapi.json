@@ -1075,6 +1075,57 @@
         }
       }
     },
+    "/api/cache-signals": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "What the read cache did over the last day; only an install administrator may read it.",
+        "operationId": "read_cache_signals",
+        "responses": {
+          "200": {
+            "description": "The read cache's hits, evictions and bypasses over the last day",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CacheSignalsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Who administers the install, or the signals, cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/denials/{reference}": {
       "get": {
         "tags": [
@@ -6123,6 +6174,42 @@
           }
         }
       },
+      "CacheSignalsView": {
+        "type": "object",
+        "description": "What every replica's read cache did over the last [`SIGNALLED_OVER_HOURS`]; how full it is\nis not a signal.",
+        "required": [
+          "hours",
+          "hits",
+          "evictions",
+          "bypasses"
+        ],
+        "properties": {
+          "bypasses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Reads served around a cache error.",
+            "minimum": 0
+          },
+          "evictions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Entries evicted to admit others.",
+            "minimum": 0
+          },
+          "hits": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Reads served from the cache.",
+            "minimum": 0
+          },
+          "hours": {
+            "type": "integer",
+            "format": "int32",
+            "example": 24,
+            "minimum": 0
+          }
+        }
+      },
       "CauseCountView": {
         "type": "object",
         "required": [
@@ -6964,6 +7051,17 @@
               {
                 "$ref": "#/components/schemas/Affordance",
                 "description": "The audit record."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cacheSignals": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What the read cache did over the last day."
               },
               {
                 "type": "null"

@@ -11,11 +11,16 @@ use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 use vauban_telemetry::Sample;
 
+mod cache_signals;
 mod frame;
 mod getting_started;
 mod outbound_destinations;
 mod overview;
 
+pub use cache_signals::{
+    CACHE_SIGNALS, CacheSignalsOfTheDay, CacheSignalsUnavailable, CacheSignalsView,
+    SIGNALLED_OVER_HOURS, cache_signals_router,
+};
 pub use frame::{
     Attention, FRAME, FrameMode, FrameState, FrameStateUnavailable, FrameView, GettingStarted,
     GettingStartedSteps, frame_router,
@@ -34,7 +39,14 @@ pub use outbound_destinations::{
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(home, frame::read, getting_started::read, outbound_destinations::read, overview::read),
+    paths(
+        home,
+        cache_signals::read,
+        frame::read,
+        getting_started::read,
+        outbound_destinations::read,
+        overview::read
+    ),
     info(
         title = "Vauban",
         description = "Supply chain and registry. OCI, npm and Maven, with policy enforced \
@@ -115,6 +127,9 @@ pub struct HomeAffordances {
     /// The audit record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audit: Option<Affordance>,
+    /// What the read cache did over the last day.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_signals: Option<Affordance>,
     /// What the frame shows around every screen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<Affordance>,

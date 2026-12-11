@@ -254,6 +254,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cache-signals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the read cache did over the last day; only an install administrator may read it. */
+        get: operations["read_cache_signals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/denials/{reference}": {
         parameters: {
             query?: never;
@@ -1499,6 +1516,32 @@ export interface components {
             /** @example no-critical */
             rule: string;
         };
+        /**
+         * @description What every replica's read cache did over the last [`SIGNALLED_OVER_HOURS`]; how full it is
+         *     is not a signal.
+         */
+        CacheSignalsView: {
+            /**
+             * Format: int64
+             * @description Reads served around a cache error.
+             */
+            bypasses: number;
+            /**
+             * Format: int64
+             * @description Entries evicted to admit others.
+             */
+            evictions: number;
+            /**
+             * Format: int64
+             * @description Reads served from the cache.
+             */
+            hits: number;
+            /**
+             * Format: int32
+             * @example 24
+             */
+            hours: number;
+        };
         CauseCountView: {
             /** @example not-analysed */
             cause: string;
@@ -1802,6 +1845,7 @@ export interface components {
             artefact?: components["schemas"]["AffordanceTemplate"] | null;
             artefacts?: components["schemas"]["Affordance"] | null;
             audit?: components["schemas"]["Affordance"] | null;
+            cacheSignals?: components["schemas"]["Affordance"] | null;
             denial?: components["schemas"]["AffordanceTemplate"] | null;
             frame?: components["schemas"]["Affordance"] | null;
             gettingStarted?: components["schemas"]["Affordance"] | null;
@@ -3466,6 +3510,53 @@ export interface operations {
             };
             /** @description Not an install administrator */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_cache_signals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The read cache's hits, evictions and bypasses over the last day */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheSignalsView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Who administers the install, or the signals, cannot be read for now */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

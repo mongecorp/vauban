@@ -5,7 +5,9 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::application::CacheSignals;
-use crate::application::port::{CacheSignalLog, CacheSignalLogError};
+use crate::application::port::{
+    CacheSignalActivity, CacheSignalLog, CacheSignalLogError, CacheSignalsUnavailable,
+};
 
 #[derive(Clone)]
 pub struct PostgresCacheSignals {
@@ -65,5 +67,30 @@ impl CacheSignalLog for PostgresCacheSignals {
             .await
             .map_err(|error| CacheSignalLogError(Box::new(error)))?;
         Ok(())
+    }
+}
+
+impl CacheSignalActivity for PostgresCacheSignals {
+    async fn signals_since(
+        &self,
+        since: OffsetDateTime,
+    ) -> Result<CacheSignals, CacheSignalsUnavailable> {
+        let summed = sqlx::query!(
+            r#"SELECT coalesce(sum(hits), 0)::bigint AS "hits!",
+                      coalesce(sum(evictions), 0)::bigint AS "evictions!",
+                      coalesce(sum(bypasses), 0)::bigint AS "bypasses!"
+                 FROM read_cache_signal
+                WHERE hour >= date_trunc('hour', $1::timestamptz)"#,
+            since,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| CacheSignalsUnavailable(Box::new(error)))?;
+        let counted = |sum: i64| u64::try_from(sum).expect("a count is never negative");
+        Ok(CacheSignals {
+            hits: counted(summed.hits),
+            evictions: counted(summed.evictions),
+            bypasses: counted(summed.bypasses),
+        })
     }
 }
