@@ -15,7 +15,7 @@ test('Alex, day 0: install to informed decision', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Get started' })).toBeVisible();
   await expect(
     page.getByRole('listitem').filter({ hasText: '1 · Create a repository' }),
-  ).toContainText('✓ Done');
+  ).toHaveText(/^\s*✓ 1 · Create a repository\s*Done\s*$/);
   expect(await accessibilityViolations(page), 'AXE violations on Get started').toEqual([]);
 
   const digest = await pushedImage(
