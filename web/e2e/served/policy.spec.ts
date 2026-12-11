@@ -112,6 +112,25 @@ test('every style the application adds carries the nonce the shell names', async
   expect(styles.nonces.every((nonce) => nonce === styles.named)).toBe(true);
 });
 
+test('a style injected into the shell without its nonce is not applied', async ({ page }) => {
+  const violations = await violationsOf(page);
+  await page.route('**/login', async (route) => {
+    const shell = await route.fetch();
+    const injected = (await shell.text()).replace(
+      '<vb-root',
+      '<style>body { outline: 7px solid rgb(1, 2, 3) }</style><vb-root',
+    );
+    await route.fulfill({ response: shell, body: injected });
+  });
+
+  await page.goto('/login');
+  await page.waitForLoadState('load');
+
+  const outline = await page.evaluate(() => getComputedStyle(document.body).outlineWidth);
+  expect(outline).not.toBe('7px');
+  expect(violations).toContain('style-src-elem');
+});
+
 /** The shell as it is served once its styles are held to a nonce: `style-src` without `'unsafe-inline'`. */
 async function stylesHeldToANonce(page: Page): Promise<void> {
   await page.route('**/supply', async (route) => {
