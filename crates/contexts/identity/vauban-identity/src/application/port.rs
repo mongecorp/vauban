@@ -478,11 +478,11 @@ pub trait SignInThrottle: Send + Sync {
 
 /// Where grants are kept: the repository ACL and the install's administrators.
 pub trait Grants: Send + Sync {
-    /// Whether any of `grants` is held.
-    fn hold_any(
+    /// Whether each of `grants` is held, in the order asked.
+    fn held(
         &self,
         grants: &[Grant],
-    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+    ) -> impl Future<Output = Result<Vec<bool>, IdentityStoreError>> + Send;
 
     fn give(&self, grant: &Grant) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
 

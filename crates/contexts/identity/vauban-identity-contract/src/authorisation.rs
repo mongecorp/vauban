@@ -10,6 +10,22 @@ pub trait Authorisation: Send + Sync {
         action: Action,
         resource: Resource,
     ) -> impl Future<Output = Result<Decision, AuthorisationError>> + Send;
+
+    /// The decision `check` reaches for each of `resources`, in the order asked.
+    fn check_among(
+        &self,
+        actor: PrincipalId,
+        action: Action,
+        resources: &[Resource],
+    ) -> impl Future<Output = Result<Vec<Decision>, AuthorisationError>> + Send {
+        async move {
+            let mut decisions = Vec::with_capacity(resources.len());
+            for resource in resources {
+                decisions.push(self.check(actor, action, *resource).await?);
+            }
+            Ok(decisions)
+        }
+    }
 }
 
 /// The repositories whose grants let the actor take the action: what to show, never what to
