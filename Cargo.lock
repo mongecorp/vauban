@@ -5138,6 +5138,7 @@ dependencies = [
  "tower",
  "utoipa",
  "uuid",
+ "vauban-composition-contract",
  "vauban-ecosystem",
  "vauban-identity-contract",
  "vauban-outbox",
@@ -5146,6 +5147,13 @@ dependencies = [
  "vauban-telemetry",
  "zip",
  "zstd",
+]
+
+[[package]]
+name = "vauban-composition-contract"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -5326,6 +5334,7 @@ dependencies = [
  "tracing",
  "utoipa",
  "uuid",
+ "vauban-composition-contract",
  "vauban-ecosystem",
  "vauban-identity-contract",
  "vauban-outbox",

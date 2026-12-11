@@ -1,5 +1,6 @@
 use std::future::Future;
 use time::OffsetDateTime;
+pub use vauban_composition_contract::{ReadModelError, UndeterminedCompositions};
 
 use super::{CompositionQuality, Occurrence};
 
@@ -62,10 +63,6 @@ pub struct ArtefactOccurrence {
     pub occurrence: Occurrence,
 }
 
-#[derive(Debug, thiserror::Error)]
-#[error("the composition read model is unavailable: {0}")]
-pub struct ReadModelError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
-
 /// How many artefacts had their composition recorded undetermined, partial or unknown, since a
 /// moment.
 pub trait CompositionActivity: Send + Sync {
@@ -73,16 +70,6 @@ pub trait CompositionActivity: Send + Sync {
         &self,
         since: OffsetDateTime,
     ) -> impl Future<Output = Result<u64, ReadModelError>> + Send;
-}
-
-/// Which of many artefacts have their composition recorded undetermined: partial or unknown, as
-/// the overview counts them. One not yet composed is not among them.
-pub trait UndeterminedCompositions: Send + Sync {
-    /// One answer per digest, in the order asked.
-    fn undetermined_among(
-        &self,
-        digests: &[String],
-    ) -> impl Future<Output = Result<Vec<bool>, ReadModelError>> + Send;
 }
 
 /// Which artefacts have a complete composition: every package database read. One of partial or
