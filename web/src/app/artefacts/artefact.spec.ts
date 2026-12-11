@@ -4,6 +4,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Clipboard } from '@angular/cdk/clipboard';
 import { ApiHome } from '@core/api-home/api-home';
+import { signal } from '@angular/core';
+import { FrameState } from '../shell/frame-state';
 import { TrailName } from '../shell/trail-name';
 import { Artefact } from './artefact';
 
@@ -274,12 +276,23 @@ describe('Artefact', () => {
     return fixture;
   }
 
-  function composition(fixture: ComponentFixture<Artefact>): string {
+  function tab(fixture: ComponentFixture<Artefact>, name: string): HTMLButtonElement | undefined {
+    return Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+    ).find((each) => each.textContent?.trim().startsWith(name));
+  }
+
+  function panel(fixture: ComponentFixture<Artefact>, name: string): string {
+    const controlled = tab(fixture, name)?.getAttribute('aria-controls');
     return (
       (fixture.nativeElement as HTMLElement)
-        .querySelector('[aria-labelledby="composition"]')
+        .querySelector(`[id="${controlled}"]`)
         ?.textContent?.replace(/\s+/g, ' ') ?? ''
     );
+  }
+
+  function composition(fixture: ComponentFixture<Artefact>): string {
+    return panel(fixture, 'Composition');
   }
 
   it('states a complete composition with how many components it holds', async () => {
@@ -401,7 +414,7 @@ describe('Artefact', () => {
       ],
     ]);
 
-    expect(section(fixture, 'findings')).toMatch(
+    expect(panel(fixture, 'Findings')).toMatch(
       /CVE-2026-1234.*High.*openssl@3\.0\.9-1.*Fixed in 3\.0\.13-1.*CVE-2026-5678.*No fixed version is known yet/,
     );
   });
@@ -409,7 +422,63 @@ describe('Artefact', () => {
   it('says no known advisory affects it when there is no finding', async () => {
     const fixture = await read({ findings: FINDINGS }, [[FINDINGS.href, { findings: [] }]]);
 
-    expect(section(fixture, 'findings')).toContain('No known advisory affects it.');
+    expect(panel(fixture, 'Findings')).toContain('No known advisory affects it.');
+  });
+
+  const ZLIB = {
+    ...OPENSSL,
+    name: 'zlib',
+    version: '1.2.13',
+    purl: 'pkg:deb/debian/zlib@1.2.13',
+    licence: 'Zlib',
+  };
+
+  async function composedAndFound() {
+    return read({ composition: COMPOSITION, findings: FINDINGS }, [
+      [COMPOSITION.href, { quality: 'complete', components: [OPENSSL, ZLIB] }],
+      [
+        FINDINGS.href,
+        {
+          findings: [
+            {
+              advisory: 'CVE-2026-1234',
+              component: OPENSSL.purl,
+              path: OPENSSL.path,
+              feed: 'osv',
+            },
+          ],
+        },
+      ],
+    ]);
+  }
+
+  it('sets composition, findings and waivers apart as tabs, the findings counted', async () => {
+    const fixture = await composedAndFound();
+
+    expect(
+      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('[role="tab"]'), (each) =>
+        each.textContent?.replace(/\s+/g, ' ').trim(),
+      ),
+    ).toEqual(['Composition', 'Findings 1', 'Waivers']);
+  });
+
+  it('opens its composition on the components with findings, saying how many of all', async () => {
+    const fixture = await composedAndFound();
+
+    expect(composition(fixture)).toContain('Showing 1 component with findings of 2');
+    expect(composition(fixture)).toContain('openssl');
+    expect(composition(fixture)).not.toContain('zlib');
+  });
+
+  it('shows every component once asked', async () => {
+    const fixture = await composedAndFound();
+
+    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+      .find((button) => button.textContent?.trim() === 'Show all 2')
+      ?.click();
+    await settled(fixture);
+
+    expect(composition(fixture)).toContain('zlib');
   });
 
   it('names each waiver that covers it, in the repository that granted it, why and until when', async () => {
@@ -437,7 +506,7 @@ describe('Artefact', () => {
       ],
     ]);
 
-    expect(section(fixture, 'waivers')).toMatch(
+    expect(panel(fixture, 'Waivers')).toMatch(
       /team\/app.*CVE-2026-1234.*Not reachable from the service\..*until 2026-12-31/,
     );
   });
@@ -445,7 +514,7 @@ describe('Artefact', () => {
   it('says no waiver covers it when none does', async () => {
     const fixture = await read({ waivers: WAIVERS }, [[WAIVERS.href, { repositories: [] }]]);
 
-    expect(section(fixture, 'waivers')).toContain('No waiver covers it.');
+    expect(panel(fixture, 'Waivers')).toContain('No waiver covers it.');
   });
 
   const PREVIEW = {
@@ -683,5 +752,51 @@ describe('Artefact', () => {
       'pkg:deb/debian/openssl@3.0.9-1',
       'var/lib/dpkg/status',
     ]);
+  });
+});
+
+describe('Artefact, inside the frame', () => {
+  const FINDINGS = { method: 'GET', href: `${READ}/findings` };
+
+  beforeEach(async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        {
+          provide: FrameState,
+          useValue: { view: signal({ mode: 'standalone', advisorySet: 42 }) },
+        },
+      ],
+    });
+    const loading = TestBed.inject(ApiHome).load();
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api')
+      .flush({ affordances: { artefact: TEMPLATE } });
+    await loading;
+  });
+
+  it('names the advisory set no known advisory affects it as of', async () => {
+    const server = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(Artefact);
+    fixture.componentRef.setInput('digest', DIGEST);
+    fixture.detectChanges();
+    server.expectOne({ method: 'GET', url: READ }).flush(
+      artefact({
+        placements: [],
+        links: { self: { method: 'GET', href: READ }, findings: FINDINGS },
+      }),
+    );
+    await new Promise((answered) => setTimeout(answered));
+    server.expectOne({ method: 'GET', url: FINDINGS.href }).flush({ findings: [] });
+    await new Promise((answered) => setTimeout(answered));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).textContent?.replace(/\s+/g, ' ')).toContain(
+      'No known advisory affects it, as of advisory set 42.',
+    );
+    server.verify();
   });
 });
