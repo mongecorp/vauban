@@ -120,6 +120,10 @@
   --color-undetermined-border: var(--undetermined-border);
 }
 
+[data-slot='tabs-trigger'] {
+  color: var(--foreground);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
