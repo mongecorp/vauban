@@ -37,6 +37,61 @@ expect "the shell's script sinks take only Trusted Types" /login                
 expect "the shell sends no referrer to another origin"    /login                200 referrer-policy same-origin
 expect "the shell shares no window with another origin"   /login                200 cross-origin-opener-policy same-origin
 
+# Styles are held to a nonce nginx draws for each shell it serves, never to 'unsafe-inline'.
+check() {
+  local description=$1; shift
+  if "$@"; then echo "ok   $description"; else echo "FAIL $description"; failures=$((failures + 1)); fi
+}
+header_nonce() { grep -i '^content-security-policy:' <<<"$1" | grep -o "'nonce-[A-Za-z0-9]*'" | head -1 | tr -d "'" | cut -d- -f2; }
+shell_nonce() { grep -io 'ngCspNonce="[^"]*"' <<<"$1" | head -1 | cut -d'"' -f2; }
+first=$(curl -s -D - "$base/login")
+second=$(curl -s -D - "$base/login")
+
+holds_styles_to_a_nonce() {
+  [[ -n $(header_nonce "$first") ]] && ! grep -qi '^content-security-policy: .*unsafe-inline' <<<"$first"
+}
+names_its_own_shell_nonce() {
+  [[ $(header_nonce "$first") == "$(shell_nonce "$first")" && $(header_nonce "$second") == "$(shell_nonce "$second")" ]]
+}
+draws_a_nonce_per_shell() { [[ $(header_nonce "$first") != "$(header_nonce "$second")" ]]; }
+hides_the_placeholder() { ! curl -s "$base$1" | grep -q VAUBAN_CSP_NONCE; }
+hashed_bundles() {
+  local queue seen=() next
+  mapfile -t queue < <(curl -s "$base/" | grep -oE '(main|polyfills|styles|chunk)-[A-Za-z0-9_-]{8}\.(js|css)' | sort -u)
+  while ((${#queue[@]})); do
+    next=${queue[0]}; queue=("${queue[@]:1}")
+    [[ " ${seen[*]} " == *" $next "* ]] && continue
+    seen+=("$next")
+    mapfile -t -O "${#queue[@]}" queue < <(curl -s "$base/$next" | grep -oE 'chunk-[A-Za-z0-9_-]{8}\.js' | sort -u)
+  done
+  printf '%s\n' "${seen[@]}"
+}
+leaves_every_bundle_as_built() {
+  local bundle bundles
+  bundles=$(hashed_bundles)
+  [[ -n $bundles ]] || return 1
+  for bundle in $bundles; do
+    ! curl -s "$base/$bundle" | grep -qE 'VAUBAN_CSP_NONCE|nonce-[A-Za-z0-9]' || return 1
+  done
+}
+serves_a_revalidation_afresh() {
+  local validators=() etag modified
+  etag=$(grep -i '^etag:' <<<"$first" | cut -d' ' -f2- | tr -d '\r')
+  modified=$(grep -i '^last-modified:' <<<"$first" | cut -d' ' -f2- | tr -d '\r')
+  [[ -n $etag ]] && validators+=(-H "If-None-Match: $etag")
+  validators+=(-H "If-Modified-Since: ${modified:-$(date -u -R)}")
+  [[ $(curl -s -o /dev/null -w '%{http_code}' "${validators[@]}" "$base/login") == 200 ]]
+}
+
+check "the shell's styles are held to a nonce, never to 'unsafe-inline'" holds_styles_to_a_nonce
+check "each shell's nonce is the one its header names" names_its_own_shell_nonce
+check "every shell gets a nonce of its own" draws_a_nonce_per_shell
+for path in / /index.html /login; do
+  check "the nonce placeholder never reaches the browser at $path" hides_the_placeholder "$path"
+done
+check "a revalidated shell is served afresh, never as 304" serves_a_revalidation_afresh
+check "no hashed bundle carries the placeholder or a nonce" leaves_every_bundle_as_built
+
 if curl -s -o /dev/null -D - "$base/" | grep -qi '^server: .*/[0-9]'; then
   echo "FAIL the server announces its version"; failures=$((failures + 1))
 else
