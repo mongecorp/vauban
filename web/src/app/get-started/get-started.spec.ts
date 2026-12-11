@@ -126,6 +126,27 @@ describe('GetStarted', () => {
     expect(heading(fixture, 'Review its composition')).toBe('○ 3 · Review its composition');
   });
 
+  it('tints the sign of a done step with the compliant colour, beside the word done', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened(PART_WAY);
+
+    const sign = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('h2 span'),
+    ).find((span) => span.textContent?.trim() === '✓');
+    expect(sign?.classList).toContain('text-compliant');
+  });
+
+  it('shows the steps’ shape while they are read', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = TestBed.createComponent(GetStarted);
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('hlm-skeleton')).toHaveLength(5);
+    server.expectOne(GETTING_STARTED.href).flush(FRESH);
+  });
+
   it('collapses a done step to its heading and the word done', async () => {
     await served({ gettingStarted: GETTING_STARTED });
 

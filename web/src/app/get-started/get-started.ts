@@ -2,13 +2,14 @@ import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/cor
 import { RouterLink } from '@angular/router';
 import { Refusal } from '@shared/refusal';
 import { Snippet } from '@shared/snippet';
+import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { Step } from './step';
 import { InstallProgress } from './install-progress';
 
 /** Get started: five steps from a fresh install, each ticked by the install's state. */
 @Component({
   selector: 'vb-get-started',
-  imports: [RouterLink, Refusal, Snippet, Step],
+  imports: [HlmSkeletonImports, RouterLink, Refusal, Snippet, Step],
   providers: [InstallProgress],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -23,6 +24,13 @@ import { InstallProgress } from './install-progress';
       </header>
       @if (progress.isNothingToSetUp()) {
         <p class="text-muted-foreground" i18n>There is nothing for you to set up.</p>
+      }
+      @if (progress.isReading()) {
+        <div class="flex flex-col gap-5 rounded-md border p-4" aria-hidden="true">
+          @for (width of placeholders; track $index) {
+            <hlm-skeleton class="h-5" [class]="width" />
+          }
+        </div>
       }
       @if (progress.refusal(); as refusal) {
         <vb-refusal [problem]="refusal" />
@@ -106,6 +114,8 @@ import { InstallProgress } from './install-progress';
 })
 export class GetStarted implements OnInit {
   protected readonly progress = inject(InstallProgress);
+
+  protected readonly placeholders = ['w-2/5', 'w-11/20', 'w-9/20', 'w-3/5', 'w-1/2'];
 
   ngOnInit(): void {
     void this.progress.load();
