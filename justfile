@@ -72,6 +72,10 @@ budget-scale artefacts="500000": down up
 e2e:
     ./tests/e2e/run.sh
 
+# What a person does, against the images: the SPA's web server and serve behind the edge, work beside it.
+scenarios web_image backend_image *args:
+    ./tests/scenarios/run.sh "{{ web_image }}" "{{ backend_image }}" {{ args }}
+
 check-sql:
     cargo sqlx prepare --workspace --check -- --all-targets
 
