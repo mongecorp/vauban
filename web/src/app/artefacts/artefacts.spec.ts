@@ -2,7 +2,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { ApiHome } from '@core/api-home/api-home';
 import { Artefacts } from './artefacts';
+import { AvailableArtefacts, NO_FILTERS } from './available-artefacts';
 
 const ARTEFACTS = { method: 'GET', href: '/api/artefacts' };
 const GETTING_STARTED = { method: 'GET', href: '/api/getting-started' };
@@ -212,6 +214,30 @@ describe('Artefacts', () => {
     expect(text(fixture)).toContain(
       'Showing artefacts of undetermined composition, newest push first.',
     );
+  });
+
+  it('keeps a filter chosen while the list was still loading', async () => {
+    const homeLoaded = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await homeLoaded;
+    const fixture = TestBed.createComponent(Artefacts);
+    const available = fixture.debugElement.injector.get(AvailableArtefacts);
+    fixture.detectChanges();
+
+    const filtering = available.filter({ ...NO_FILTERS, verdict: 'pending' });
+    for (let round = 0; round < 3; round += 1) {
+      await new Promise((answered) => setTimeout(answered));
+      for (const home of server.match('/api')) {
+        home.flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+      }
+      for (const asked of server.match((request) => request.url === ARTEFACTS.href)) {
+        asked.flush(page({ artefacts: [PENDING] }), OK);
+      }
+    }
+    await filtering;
+    await settled(fixture);
+
+    expect(available.filters().verdict).toBe('pending');
   });
 
   it('shows more below the artefacts already shown, through the next page the server named', async () => {
