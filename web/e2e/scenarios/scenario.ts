@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { expect, Page, test as base } from '@playwright/test';
 import { accessibilityViolations } from '../a11y/axe';
 
@@ -54,4 +55,17 @@ export { expect };
 export async function expectAccessible(page: Page, state: string): Promise<void> {
   await page.mouse.move(0, 0);
   expect(await accessibilityViolations(page), `AXE violations on ${state}`).toEqual([]);
+}
+
+/** Applies a repository declaration as a deployment does: the chart's value, through serve's image. */
+export function applyDeclaration(declaration: string): void {
+  execFileSync('docker', [
+    'exec',
+    '--env',
+    `VAUBAN_REPOSITORIES=${declaration}`,
+    'scenarios-serve',
+    '/usr/local/bin/vauban',
+    'maintain',
+    '--apply-declaration',
+  ]);
 }
