@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { expect, Page, test as base } from '@playwright/test';
 import { accessibilityViolations } from '../a11y/axe';
 
@@ -5,46 +6,76 @@ import { accessibilityViolations } from '../a11y/axe';
 interface Breaches {
   readonly console: string[];
   readonly content: string[];
+  readonly refusals: string[];
   readonly server: string[];
 }
 
+/** A refusal a scenario expects, as `STATUS METHOD PATH`: `403 POST /api/tokens`. */
+type Refusal = string;
+
+/** Signed out, the shell asks for the session and is refused it. */
+const SIGNED_OUT: Refusal = '401 GET /api/session';
+
 /**
  * A scenario's page, which must end with no console error, no breach of the content security
- * policy and no server error. A refused request is a business outcome the scenario asserts, so
- * the browser's own line for its status is not counted as a console error.
+ * policy, no server error, no refusal the scenario did not expect, and nothing typed into a form
+ * written to the console. The browser's own line for a refused request is not an error: the
+ * refusal itself is judged instead.
  */
-export const test = base.extend<{ page: Page }>({
-  page: async ({ page }, use) => {
-    const breaches: Breaches = { console: [], content: [], server: [] };
+export const test = base.extend<{ page: Page; refusals: Refusal[] }>({
+  refusals: [[], { option: true }],
+  page: async ({ page, refusals }, use) => {
+    const breaches: Breaches = { console: [], content: [], refusals: [], server: [] };
+    const expected = new Set([SIGNED_OUT, ...refusals]);
+    const logged: string[] = [];
+    const typed = new Set<string>();
     page.on('console', (message) => {
+      logged.push(message.text());
       if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) {
         breaches.console.push(message.text());
       }
     });
     page.on('pageerror', (error) => breaches.console.push(error.message));
     page.on('response', (response) => {
+      const answer = `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`;
       if (response.status() >= 500) {
-        breaches.server.push(
-          `${response.status()} ${response.request().method()} ${response.url()}`,
-        );
+        breaches.server.push(answer);
+      } else if (response.status() >= 400 && !expected.has(answer)) {
+        breaches.refusals.push(answer);
       }
     });
     await page.exposeFunction('reportViolation', (directive: string) =>
       breaches.content.push(directive),
     );
-    await page.addInitScript(() =>
+    await page.exposeFunction('reportTyped', (value: string) => typed.add(value));
+    await page.addInitScript(() => {
+      const report = window as unknown as {
+        reportViolation(directive: string): void;
+        reportTyped(value: string): void;
+      };
       document.addEventListener('securitypolicyviolation', (event) =>
-        (window as unknown as { reportViolation(d: string): void }).reportViolation(
-          `${event.violatedDirective} ${event.blockedURI}`,
-        ),
-      ),
-    );
+        report.reportViolation(`${event.violatedDirective} ${event.blockedURI}`),
+      );
+      document.addEventListener(
+        'input',
+        (event) => {
+          const value = (event.target as HTMLInputElement | null)?.value;
+          if (typeof value === 'string' && value.length >= 4) {
+            report.reportTyped(value);
+          }
+        },
+        true,
+      );
+    });
 
     await use(page);
 
     expect(breaches.console, 'console errors').toEqual([]);
     expect(breaches.content, 'content security policy violations').toEqual([]);
     expect(breaches.server, 'server errors').toEqual([]);
+    expect(breaches.refusals, 'refusals the scenario did not expect').toEqual([]);
+    const leaked = logged.filter((text) => [...typed].some((value) => text.includes(value)));
+    expect(leaked, 'console lines holding what was typed into a form').toEqual([]);
   },
 });
 
@@ -54,4 +85,17 @@ export { expect };
 export async function expectAccessible(page: Page, state: string): Promise<void> {
   await page.mouse.move(0, 0);
   expect(await accessibilityViolations(page), `AXE violations on ${state}`).toEqual([]);
+}
+
+/** Applies a repository declaration as a deployment does: the chart's value, through serve's image. */
+export function applyDeclaration(declaration: string): void {
+  execFileSync('docker', [
+    'exec',
+    '--env',
+    `VAUBAN_REPOSITORIES=${declaration}`,
+    'scenarios-serve',
+    '/usr/local/bin/vauban',
+    'maintain',
+    '--apply-declaration',
+  ]);
 }

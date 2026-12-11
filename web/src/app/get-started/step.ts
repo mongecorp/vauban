@@ -13,7 +13,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
   template: `
     <h2 class="flex-1 font-medium">
       @if (isDone()) {
-        <span class="font-bold" aria-hidden="true">✓</span>
+        <span class="text-compliant font-bold" aria-hidden="true">✓</span>
       } @else {
         <span class="text-muted-foreground" aria-hidden="true">○</span>
       }

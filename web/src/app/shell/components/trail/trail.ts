@@ -1,14 +1,22 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRouteSnapshot, NavigationEnd, Router, RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import {
+  ActivatedRouteSnapshot,
+  NavigationEnd,
+  NavigationStart,
+  Router,
+  RouterLink,
+} from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
+import { TrailName } from '../../trail-name';
 
 interface Crumb {
   readonly label: string;
   readonly path: string;
 }
 
-/** The screen's place under its application, from each route's `trail` data. */
+/** The screen's place under its application, from each route's `trail` data, the last crumb as
+ * the screen names itself once it knows. */
 @Component({
   selector: 'vb-trail',
   imports: [RouterLink],
@@ -32,8 +40,9 @@ interface Crumb {
 })
 export class Trail {
   private readonly router = inject(Router);
+  private readonly trailName = inject(TrailName);
 
-  protected readonly crumbs = toSignal(
+  private readonly routed = toSignal(
     this.router.events.pipe(
       filter((event) => event instanceof NavigationEnd),
       startWith(null),
@@ -41,6 +50,22 @@ export class Trail {
     ),
     { initialValue: [] },
   );
+
+  protected readonly crumbs = computed(() => {
+    const crumbs = this.routed();
+    const named = this.trailName.name();
+    const last = crumbs.at(-1);
+    return named && last ? [...crumbs.slice(0, -1), { ...last, label: named }] : crumbs;
+  });
+
+  constructor() {
+    this.router.events
+      .pipe(
+        filter((event) => event instanceof NavigationStart),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => this.trailName.name.set(undefined));
+  }
 }
 
 function crumbsOf(route: ActivatedRouteSnapshot): Crumb[] {
