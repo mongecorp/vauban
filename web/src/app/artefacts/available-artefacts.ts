@@ -79,7 +79,11 @@ export class AvailableArtefacts {
   /** Reads the list narrowed to `chosen`, the filters the address names. */
   async load(chosen: ArtefactFilters = NO_FILTERS): Promise<void> {
     this.filters.set(chosen);
+    const asked = this.timesFiltered;
     await this.home.load();
+    if (this.timesFiltered !== asked) {
+      return;
+    }
     await this.filter(chosen);
     if (this.artefacts()?.length === 0 && !this.more()) {
       await this.readRegistry();
