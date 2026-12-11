@@ -5349,15 +5349,21 @@ name = "vauban-storage"
 version = "0.1.0"
 dependencies = [
  "aws-sdk-s3",
+ "axum",
  "rustix",
+ "serde",
+ "serde_json",
  "sha2 0.11.3",
  "sqlx",
  "tempfile",
  "thiserror 2.0.21",
  "time",
  "tokio",
+ "tower",
  "tracing",
+ "utoipa",
  "uuid",
+ "vauban-identity-contract",
  "vauban-storage-contract",
  "vauban-telemetry",
 ]

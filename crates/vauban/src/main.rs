@@ -108,11 +108,14 @@ use vauban_storage::application::port::CacheSignalLog;
 use vauban_storage::application::{CacheSignals, HourlyCacheSignals, keep_flushing_cache_signals};
 use vauban_storage::contract::Digest;
 use vauban_storage::domain::collect_garbage;
-use vauban_storage::infrastructure::PostgresCacheSignals;
 use vauban_storage::infrastructure::blob_ledger::PostgresBlobLedger;
 use vauban_storage::infrastructure::custody::Custody;
+use vauban_storage::infrastructure::http as storage_http;
 use vauban_storage::infrastructure::read_cache::{ReadCache, ReadCacheSettings};
 use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings, Unreachable};
+use vauban_storage::infrastructure::{
+    AuthorisedAdministration as StorageAdministration, PostgresCacheSignals,
+};
 use vauban_telemetry::Sample;
 
 /// How long a delivery holds its event before another `work` replica may take it.
@@ -149,7 +152,6 @@ const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
 /// How often serve writes the pulls it held.
 const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
 
-mod cache_signals;
 mod frame;
 mod home;
 mod migration_timings;
@@ -1341,15 +1343,15 @@ async fn web_session(
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             AuthorisedAdministration::new(authorisation()),
         ))
-        .merge(vauban_api::outbound_destinations_router(
+        .merge(storage_http::outbound_destinations_router(
             outbound::InstallDestinations::new(PostgresRepositories::new(pool.clone())),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
-            AuthorisedAdministration::new(authorisation()),
+            StorageAdministration::new(authorisation()),
         ))
-        .merge(vauban_api::cache_signals_router(
-            cache_signals::DaysCacheSignals(PostgresCacheSignals::new(pool.clone())),
+        .merge(storage_http::cache_signals_router(
+            PostgresCacheSignals::new(pool.clone()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
-            AuthorisedAdministration::new(authorisation()),
+            StorageAdministration::new(authorisation()),
         ))
         .merge(intel_http::advisory_feeds_router(AdvisoryFeedsApi::new(
             PostgresAdvisorySets::new(pool.clone()),
@@ -1922,6 +1924,7 @@ fn contexts_openapi() -> utoipa::openapi::OpenApi {
         composition_http::openapi(),
         policy_http::openapi(),
         intel_http::openapi(),
+        storage_http::openapi(),
         oci::openapi(),
         repositories_openapi(),
         oci::repository_enforcement_openapi(),

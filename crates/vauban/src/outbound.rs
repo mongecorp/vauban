@@ -2,8 +2,8 @@
 //! one leads.
 
 use url::Url;
-use vauban_api::{OutboundSetting, OutboundSettings, OutboundUnavailable};
 use vauban_registry::application::port::Repositories;
+use vauban_storage::application::port::{OutboundSetting, OutboundSettings, OutboundUnavailable};
 
 /// Settings naming a destination Vauban connects to.
 pub const OUTBOUND: &[&str] = &[

@@ -6176,7 +6176,7 @@
       },
       "CacheSignalsView": {
         "type": "object",
-        "description": "What every replica's read cache did over the last [`SIGNALLED_OVER_HOURS`]; how full it is\nis not a signal.",
+        "description": "What every replica's read cache did over the last `hours`; how full it is is not a signal.",
         "required": [
           "hours",
           "hits",
