@@ -22,6 +22,7 @@ vauban-registry           = { path = "crates/contexts/registry/vauban-registry" 
 vauban-storage            = { path = "crates/contexts/storage/vauban-storage" }
 vauban-storage-contract   = { path = "crates/contexts/storage/vauban-storage-contract" }
 vauban-composition        = { path = "crates/contexts/composition/vauban-composition" }
+vauban-composition-contract = { path = "crates/contexts/composition/vauban-composition-contract" }
 vauban-intel              = { path = "crates/contexts/intel/vauban-intel" }
 vauban-policy             = { path = "crates/contexts/policy/vauban-policy" }
 vauban-policy-contract    = { path = "crates/contexts/policy/vauban-policy-contract" }
