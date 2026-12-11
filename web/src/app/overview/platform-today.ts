@@ -12,6 +12,7 @@ type OverviewCount = components['schemas']['OverviewCount'];
 /** A screen that resolves what a row says, and the words that lead to it. */
 export interface Resolution {
   readonly route: string;
+  readonly query?: Readonly<Record<string, string>>;
   readonly label: string;
 }
 
@@ -117,6 +118,11 @@ export class PlatformToday {
       {
         sentence: unevaluated(health.unevaluatedPulls),
         isBreaching: health.unevaluatedPulls.isBreaching,
+        resolution: {
+          route: '/supply/artefacts',
+          query: { verdict: 'pending' },
+          label: $localize`See pending`,
+        },
       },
     ];
     return [...signals.filter((s) => s.isBreaching), ...signals.filter((s) => !s.isBreaching)];

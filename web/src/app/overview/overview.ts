@@ -30,9 +30,12 @@ import { PlatformToday } from './platform-today';
               <span aria-hidden="true">{{ signal.isBreaching ? '⚠' : '✓' }}</span>
               {{ signal.sentence }}
               @if (signal.resolution; as resolution) {
-                <a class="font-normal underline" [routerLink]="resolution.route">{{
-                  resolution.label
-                }}</a>
+                <a
+                  class="font-normal underline"
+                  [routerLink]="resolution.route"
+                  [queryParams]="resolution.query"
+                  >{{ resolution.label }}</a
+                >
               }
             </li>
           }
@@ -70,6 +73,14 @@ import { PlatformToday } from './platform-today';
               >
               @if (today.becameNonCompliantAt(); as at) {
                 <a class="underline" [routerLink]="at" i18n>See which</a>
+              } @else {
+                <a
+                  class="underline"
+                  routerLink="/supply/artefacts"
+                  [queryParams]="{ verdict: 'non-compliant' }"
+                  i18n
+                  >See which</a
+                >
               }
             </li>
             <li class="flex flex-wrap items-baseline justify-between gap-2 p-3">
