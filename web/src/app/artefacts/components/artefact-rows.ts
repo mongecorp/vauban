@@ -50,9 +50,13 @@ type ListedArtefactView = components['schemas']['ListedArtefactView'];
             </td>
             <td class="p-3 font-mono text-xs">{{ moment(artefact.pushedAt) }}</td>
             <td class="p-3">
-              <div class="flex items-center gap-1">
-                <ng-icon [name]="verdict(artefact).icon" aria-hidden="true" />
-                {{ verdict(artefact).said }}
+              <div class="flex items-start gap-1">
+                <ng-icon
+                  [name]="verdict(artefact).icon"
+                  class="mt-0.5 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>{{ verdict(artefact).said }}</span>
               </div>
             </td>
           </tr>

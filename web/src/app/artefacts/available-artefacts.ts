@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { components, operations } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
+import { Clearing } from '@shared/no-match';
 import { firstValueFrom } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
 
@@ -51,7 +52,7 @@ export class AvailableArtefacts {
   readonly more = signal<Affordance | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
   readonly isServed = signal(true);
-  readonly filters = signal<ArtefactFilters>(NO_FILTERS);
+  readonly filters = signal<ArtefactFilters>(NO_FILTERS, { equal: isSameFilters });
   private readonly registry = signal(REGISTRY_PLACEHOLDER);
   private timesFiltered = 0;
 
@@ -73,8 +74,33 @@ export class AvailableArtefacts {
       : $localize`Showing artefacts ${narrowing}:filters:, newest push first.`;
   });
 
+  /** Each filter in force, with the words of the button that clears it alone. */
+  readonly clearings = computed<readonly Clearing[]>(() => {
+    const filters = this.filters();
+    const clearings: (Clearing | false)[] = [
+      !!filters.q && { filter: 'q', label: $localize`Clear “${filters.q}:query:”` },
+      !!filters.repository && {
+        filter: 'repository',
+        label: $localize`Clear ${filters.repository}:repository:`,
+      },
+      !!filters.ecosystem && {
+        filter: 'ecosystem',
+        label: $localize`Clear ${filters.ecosystem.toUpperCase()}:ecosystem:`,
+      },
+      !!filters.verdict && {
+        filter: 'verdict',
+        label: $localize`Clear ${verdictFiltered(filters.verdict)}:verdict:`,
+      },
+      !!filters.composition && {
+        filter: 'composition',
+        label: $localize`Clear undetermined composition`,
+      },
+    ];
+    return clearings.filter((clearing) => clearing !== false);
+  });
+
   readonly login = computed(() => `docker login ${this.registry()}`);
-  readonly push = computed(() => `docker push ${this.registry()}/<repository>/<image>:<tag>`);
+  readonly push = computed(() => `docker push ${this.registry()}/<repository>:<tag>`);
 
   /** Reads the list narrowed to `chosen`, the filters the address names. */
   async load(chosen: ArtefactFilters = NO_FILTERS): Promise<void> {
@@ -100,6 +126,11 @@ export class AvailableArtefacts {
     this.filters.set(filters);
     this.artefacts.set(undefined);
     await this.read(offered, chosen(filters));
+  }
+
+  /** Drops one filter, keeping the others in force. */
+  clear(filter: string): Promise<void> {
+    return this.filter({ ...this.filters(), [filter]: '' });
   }
 
   async showMore(): Promise<void> {
@@ -143,4 +174,10 @@ export class AvailableArtefacts {
 /** The filters with a value, as the query the server reads. */
 function chosen(filters: ArtefactFilters): Partial<ArtefactFilters> {
   return Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== ''));
+}
+
+function isSameFilters(one: ArtefactFilters, other: ArtefactFilters): boolean {
+  return Object.keys(NO_FILTERS).every(
+    (key) => one[key as keyof ArtefactFilters] === other[key as keyof ArtefactFilters],
+  );
 }

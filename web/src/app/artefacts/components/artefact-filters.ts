@@ -3,7 +3,7 @@ import {
   Component,
   ElementRef,
   inject,
-  signal,
+  linkedSignal,
   viewChild,
 } from '@angular/core';
 import { form, FormField, FormRoot } from '@angular/forms/signals';
@@ -11,6 +11,7 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { AvailableArtefacts, NO_FILTERS } from '../available-artefacts';
+import { verdictSaid } from '../verdicts';
 
 /** The verdicts a list may be narrowed to, as the server names them. */
 const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending'] as const;
@@ -64,7 +65,7 @@ const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending'] as con
         <select hlmInput id="artefacts-verdict" [formField]="filterForm.verdict">
           <option value="" i18n>Any</option>
           @for (verdict of verdicts; track verdict) {
-            <option [value]="verdict">{{ verdict }}</option>
+            <option [value]="verdict">{{ said(verdict) }}</option>
           }
         </select>
       </hlm-field>
@@ -80,11 +81,15 @@ export class ArtefactFilters {
   private readonly search = viewChild.required<ElementRef<HTMLInputElement>>('search');
 
   protected readonly verdicts = VERDICTS;
-  private readonly chosen = signal({ ...this.available.filters() });
+  private readonly chosen = linkedSignal(() => ({ ...this.available.filters() }));
 
   public readonly filterForm = form(this.chosen, () => undefined, {
     submission: { action: async (field) => this.available.filter(field().value()) },
   });
+
+  protected said(verdict: string): string {
+    return verdictSaid(verdict).said;
+  }
 
   protected clear() {
     this.chosen.set({ ...NO_FILTERS });
