@@ -465,3 +465,17 @@ pub trait PullLog: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("the pulls could not be recorded: {0}")]
 pub struct PullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// Which of a page of artefacts, by digest, have their composition recorded undetermined: partial
+/// or unknown. One not yet composed is not among them.
+pub trait UndeterminedCompositions: Send + Sync {
+    /// One answer per digest, in the order asked.
+    fn undetermined_among(
+        &self,
+        digests: &[String],
+    ) -> impl Future<Output = Result<Vec<bool>, CompositionsUnavailable>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the compositions cannot be read: {0}")]
+pub struct CompositionsUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);

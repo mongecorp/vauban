@@ -71,6 +71,7 @@ export class Artefacts implements OnInit {
   readonly q = input<string>();
   readonly repository = input<string>();
   readonly verdict = input<string>();
+  readonly composition = input<string>();
 
   ngOnInit(): Promise<void> {
     return this.available.load({
@@ -78,6 +79,7 @@ export class Artefacts implements OnInit {
       q: this.q() ?? '',
       repository: this.repository() ?? '',
       verdict: this.verdict() ?? '',
+      composition: this.composition() ?? '',
     });
   }
 }

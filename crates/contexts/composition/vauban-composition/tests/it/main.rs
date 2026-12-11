@@ -17,3 +17,4 @@ mod source_packages;
 mod static_binaries;
 mod supplied_sboms;
 mod support;
+mod undetermined_compositions;

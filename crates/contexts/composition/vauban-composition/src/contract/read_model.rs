@@ -75,6 +75,16 @@ pub trait CompositionActivity: Send + Sync {
     ) -> impl Future<Output = Result<u64, ReadModelError>> + Send;
 }
 
+/// Which of many artefacts have their composition recorded undetermined: partial or unknown, as
+/// the overview counts them. One not yet composed is not among them.
+pub trait UndeterminedCompositions: Send + Sync {
+    /// One answer per digest, in the order asked.
+    fn undetermined_among(
+        &self,
+        digests: &[String],
+    ) -> impl Future<Output = Result<Vec<bool>, ReadModelError>> + Send;
+}
+
 /// Which artefacts have a complete composition: every package database read. One of partial or
 /// unknown composition, or not yet analysed, is not among them.
 pub trait CompleteCompositions: Send + Sync {

@@ -270,6 +270,15 @@
             }
           },
           {
+            "name": "composition",
+            "in": "query",
+            "description": "`undetermined`, for the artefacts whose composition is recorded partial or unknown;\nbounded per request as `verdict` is.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "after",
             "in": "query",
             "description": "The page to read, as a previous answer's `next` names it.",
