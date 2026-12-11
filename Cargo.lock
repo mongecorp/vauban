@@ -5204,7 +5204,7 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "uuid",
- "vauban-storage",
+ "vauban-storage-contract",
 ]
 
 [[package]]
@@ -5294,7 +5294,7 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "uuid",
- "vauban-storage",
+ "vauban-storage-contract",
 ]
 
 [[package]]
@@ -5358,7 +5358,15 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "vauban-storage-contract",
  "vauban-telemetry",
+]
+
+[[package]]
+name = "vauban-storage-contract"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
 ]
 
 [[package]]

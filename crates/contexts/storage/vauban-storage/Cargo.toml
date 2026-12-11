@@ -18,6 +18,7 @@ time = "0.3"
 tracing.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "sync", "time"] }
 uuid.workspace = true
+vauban-storage-contract.workspace = true
 vauban-telemetry.workspace = true
 
 [dev-dependencies]
