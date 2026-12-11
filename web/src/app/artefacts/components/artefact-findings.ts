@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { components } from '@contract';
 import { severitySaid } from '@shared/severity';
 
@@ -7,6 +8,7 @@ type FindingView = components['schemas']['FindingView'];
 /** Each advisory that affects the artefact, where, and how to fix it. */
 @Component({
   selector: 'vb-artefact-findings',
+  imports: [RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (findings().length > 0) {
@@ -31,12 +33,23 @@ type FindingView = components['schemas']['FindingView'];
         }
       </ul>
     } @else {
-      <p class="text-sm" i18n>No known advisory affects it.</p>
+      @if (asOf(); as advisorySet) {
+        <p class="text-sm" i18n>
+          No known advisory affects it, as of
+          <a class="underline" [routerLink]="['/supply/advisories', advisorySet]"
+            >advisory set {{ advisorySet }}</a
+          >.
+        </p>
+      } @else {
+        <p class="text-sm" i18n>No known advisory affects it.</p>
+      }
     }
   `,
 })
 export class ArtefactFindings {
   public readonly findings = input.required<FindingView[]>();
+  /** The advisory set the findings are read under, when the frame names it. */
+  public readonly asOf = input<number>();
 
   protected readonly severitySaid = severitySaid;
 }

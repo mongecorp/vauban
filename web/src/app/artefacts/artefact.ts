@@ -2,6 +2,8 @@ import { Clipboard } from '@angular/cdk/clipboard';
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
 import { Refusal } from '@shared/refusal';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
+import { HlmTabsImports } from '@spartan-ng/helm/tabs';
+import { FrameState } from '../shell/frame-state';
 import { TrailName } from '../shell/trail-name';
 import { ArtefactPage } from './artefact-page';
 import { ArtefactComposition } from './components/artefact-composition';
@@ -23,6 +25,7 @@ import { PromotionDialog } from './components/promotion-dialog';
     ArtefactRepositories,
     ArtefactWaivers,
     HlmButtonImports,
+    HlmTabsImports,
     PromotionDialog,
     Refusal,
   ],
@@ -61,24 +64,37 @@ import { PromotionDialog } from './components/promotion-dialog';
           <vb-artefact-quality [composition]="composition" />
         }
         <vb-artefact-repositories [holdings]="page.holdings()" />
-        @if (page.composition(); as composition) {
-          <section aria-labelledby="composition" class="flex flex-col gap-2">
-            <h2 id="composition" class="text-lg font-semibold" i18n>Composition</h2>
-            <vb-artefact-composition [composition]="composition" />
-          </section>
-        }
-        @if (page.findings(); as findings) {
-          <section aria-labelledby="findings" class="flex flex-col gap-2">
-            <h2 id="findings" class="text-lg font-semibold" i18n>Findings</h2>
-            <vb-artefact-findings [findings]="findings" />
-          </section>
-        }
-        @if (page.waivers(); as waivers) {
-          <section aria-labelledby="waivers" class="flex flex-col gap-2">
-            <h2 id="waivers" class="text-lg font-semibold" i18n>Waivers</h2>
-            <vb-artefact-waivers [repositories]="waivers" />
-          </section>
-        }
+        <hlm-tabs [tab]="'composition'">
+          <hlm-tabs-list aria-label="Facets of this artefact" i18n-aria-label>
+            <button [hlmTabsTrigger]="'composition'" i18n>Composition</button>
+            <button [hlmTabsTrigger]="'findings'">
+              <ng-container i18n>Findings</ng-container>
+              @if (page.findings(); as findings) {
+                {{ findings.length }}
+              }
+            </button>
+            <button [hlmTabsTrigger]="'waivers'" i18n>Waivers</button>
+          </hlm-tabs-list>
+          <div [hlmTabsContent]="'composition'">
+            @if (page.composition(); as composition) {
+              <vb-artefact-composition
+                [composition]="composition"
+                [shown]="page.shownComponents()"
+                (showAll)="page.isShowingAllComponents.set(true)"
+              />
+            }
+          </div>
+          <div [hlmTabsContent]="'findings'">
+            @if (page.findings(); as findings) {
+              <vb-artefact-findings [findings]="findings" [asOf]="frame?.view()?.advisorySet" />
+            }
+          </div>
+          <div [hlmTabsContent]="'waivers'">
+            @if (page.waivers(); as waivers) {
+              <vb-artefact-waivers [repositories]="waivers" />
+            }
+          </div>
+        </hlm-tabs>
         <section aria-labelledby="promotion" class="flex flex-col gap-2">
           <h2 id="promotion" class="text-lg font-semibold" i18n>Promotion</h2>
           @for (placement of artefact.placements; track placement.repository) {
@@ -113,6 +129,7 @@ export class Artefact {
   private readonly trailName = inject(TrailName);
 
   protected readonly page = inject(ArtefactPage);
+  protected readonly frame = inject(FrameState, { optional: true });
   protected readonly hasCopiedDigest = signal(false);
 
   public readonly digest = input.required<string>();

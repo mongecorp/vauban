@@ -8,6 +8,7 @@ primary-foreground            primary            4.5
 secondary-foreground          secondary          4.5
 muted-foreground              background         4.5
 muted-foreground              muted              4.5
+foreground                    muted              4.5
 accent-foreground             accent             4.5
 sidebar-foreground            sidebar            4.5
 sidebar-primary-foreground    sidebar-primary    4.5
