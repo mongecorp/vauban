@@ -35,6 +35,7 @@ export const routes: Routes = [
         path: '',
         title: $localize`Overview`,
         loadComponent: () => import('./overview/overview').then((m) => m.Overview),
+        data: { trail: $localize`Overview` },
       },
       {
         path: 'artefacts',
