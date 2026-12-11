@@ -48,7 +48,9 @@ first=$(curl -s -D - "$base/login")
 second=$(curl -s -D - "$base/login")
 
 holds_styles_to_a_nonce() {
-  [[ -n $(header_nonce "$first") ]] && ! grep -qi '^content-security-policy: .*unsafe-inline' <<<"$first"
+  local styles
+  styles=$(grep -i '^content-security-policy:' <<<"$first" | grep -oi "style-src[^;\"]*" | head -1)
+  [[ $styles == *"'nonce-"* && $styles != *unsafe-inline* ]]
 }
 names_its_own_shell_nonce() {
   [[ $(header_nonce "$first") == "$(shell_nonce "$first")" && $(header_nonce "$second") == "$(shell_nonce "$second")" ]]
