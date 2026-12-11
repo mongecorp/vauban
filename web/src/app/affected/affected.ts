@@ -1,16 +1,19 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { DegradedBanners } from '@shared/degraded-banners';
 import { Refusal } from '@shared/refusal';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { AffectedAnswer, causeSaid } from './affected-answer';
+import { AdvisoryQuestion } from './components/advisory-question';
 
 /** Find affected: what an advisory affects across every held artefact. */
 @Component({
   selector: 'vb-affected',
-  imports: [HlmButtonImports, Refusal, RouterLink],
+  imports: [AdvisoryQuestion, DegradedBanners, HlmButtonImports, Refusal, RouterLink],
   providers: [AffectedAnswer],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <vb-degraded-banners [degraded]="page.staleFeeds()" />
     <section class="flex max-w-4xl flex-col gap-6 p-6">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>What {{ id() }} affects</h1>
@@ -19,6 +22,7 @@ import { AffectedAnswer, causeSaid } from './affected-answer';
           is undetermined, never unaffected.
         </p>
       </header>
+      <vb-advisory-question [asked]="id()" />
       @if (page.refusal(); as refusal) {
         <vb-refusal [problem]="refusal" />
       }
@@ -26,24 +30,57 @@ import { AffectedAnswer, causeSaid } from './affected-answer';
         @if (answer.advisories.length === 0) {
           <p i18n>No feed knows {{ id() }}.</p>
         } @else {
-          <section aria-labelledby="records" class="flex flex-col gap-2">
-            <h2 id="records" class="text-lg font-semibold" i18n>Records</h2>
-            <ul class="flex flex-col divide-y rounded-md border">
-              @for (advisory of answer.advisories; track advisory.feed + advisory.id) {
-                <li class="flex flex-wrap gap-2 p-3 text-sm">
-                  <span class="font-medium">{{ advisory.id }}</span>
-                  <span class="text-muted-foreground">{{ advisory.feed }}</span>
-                  @if (advisory.isWithdrawn) {
-                    <span i18n>withdrawn by its feed</span>
+          <ul aria-label="Records" i18n-aria-label class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            @for (advisory of answer.advisories; track advisory.feed + advisory.id) {
+              <li>
+                <strong>{{ advisory.id }}</strong>
+                <span class="text-muted-foreground"> {{ advisory.feed }}</span>
+                @if (advisory.isWithdrawn) {
+                  <span i18n> withdrawn by its feed</span>
+                }
+              </li>
+            }
+          </ul>
+          <section
+            aria-label="What it affects"
+            i18n-aria-label
+            class="grid grid-cols-3 rounded-md border"
+          >
+            <div class="flex flex-col gap-1 p-4">
+              <p class="flex items-center gap-1 text-sm font-semibold">
+                <span aria-hidden="true">✕</span> <ng-container i18n>Affected</ng-container>
+              </p>
+              <p class="text-3xl font-semibold tabular-nums">{{ answer.affected.count }}</p>
+            </div>
+            <div class="flex flex-col gap-1 border-l p-4">
+              <p class="flex items-center gap-1 text-sm font-semibold">
+                <span aria-hidden="true">⚠</span>
+                <ng-container i18n>Undetermined — cannot tell</ng-container>
+              </p>
+              <p class="text-3xl font-semibold tabular-nums">{{ answer.undetermined.count }}</p>
+              @if (answer.undetermined.causes.length > 0) {
+                <ul aria-label="Why" i18n-aria-label class="flex flex-col gap-0.5 text-sm">
+                  @for (counted of answer.undetermined.causes; track counted.cause) {
+                    <li class="flex gap-2">
+                      <span class="w-[3ch] text-right tabular-nums">{{ counted.count }}</span>
+                      <span>{{ cause(counted.cause) }}</span>
+                    </li>
                   }
-                </li>
+                </ul>
               }
-            </ul>
+            </div>
+            <div class="flex flex-col gap-1 border-l p-4">
+              <p class="flex items-center gap-1 text-sm font-semibold">
+                <span aria-hidden="true">✓</span> <ng-container i18n>Unaffected</ng-container>
+              </p>
+              <p class="text-3xl font-semibold tabular-nums">{{ answer.unaffected.count }}</p>
+              <p class="text-muted-foreground text-sm" i18n>
+                Held, of complete composition, and not found affected.
+              </p>
+            </div>
           </section>
           <section aria-labelledby="affected" class="flex flex-col gap-2">
-            <h2 id="affected" class="text-lg font-semibold" i18n>
-              Affected: {{ answer.affected.count }}
-            </h2>
+            <h2 id="affected" class="text-lg font-semibold" i18n>Affected</h2>
             @if (page.affected().length > 0) {
               <ul class="flex flex-col divide-y rounded-md border">
                 @for (artefact of page.affected(); track artefact.digest) {
@@ -82,16 +119,7 @@ import { AffectedAnswer, causeSaid } from './affected-answer';
             }
           </section>
           <section aria-labelledby="undetermined" class="flex flex-col gap-2">
-            <h2 id="undetermined" class="text-lg font-semibold" i18n>
-              Undetermined: {{ answer.undetermined.count }}
-            </h2>
-            @if (answer.undetermined.causes.length > 0) {
-              <ul class="flex flex-col gap-1 text-sm">
-                @for (counted of answer.undetermined.causes; track counted.cause) {
-                  <li>{{ cause(counted.cause) }}: {{ counted.count }}</li>
-                }
-              </ul>
-            }
+            <h2 id="undetermined" class="text-lg font-semibold" i18n>Undetermined</h2>
             @if (page.undetermined().length > 0) {
               <ul class="flex flex-col divide-y rounded-md border">
                 @for (artefact of page.undetermined(); track artefact.digest) {
@@ -124,14 +152,6 @@ import { AffectedAnswer, causeSaid } from './affected-answer';
                 </button>
               </div>
             }
-          </section>
-          <section aria-labelledby="unaffected" class="flex flex-col gap-2">
-            <h2 id="unaffected" class="text-lg font-semibold" i18n>
-              Unaffected: {{ answer.unaffected.count }}
-            </h2>
-            <p class="text-muted-foreground text-sm" i18n>
-              Held, of complete composition, and not found affected.
-            </p>
           </section>
         }
       }
