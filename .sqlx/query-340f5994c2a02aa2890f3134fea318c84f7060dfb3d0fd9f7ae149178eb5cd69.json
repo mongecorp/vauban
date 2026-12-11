@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                   SELECT 1\n                   FROM permission_grant\n                   WHERE permission_grant.principal_id = asked.principal_id\n                     AND permission_grant.action = asked.action\n                     AND permission_grant.repository IS NOT DISTINCT FROM asked.repository\n               ) AS \"is_held!\"\n               FROM unnest($1::uuid[], $2::text[], $3::uuid[])\n                    WITH ORDINALITY AS asked (principal_id, action, repository, position)\n               ORDER BY asked.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_held!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "340f5994c2a02aa2890f3134fea318c84f7060dfb3d0fd9f7ae149178eb5cd69"
+}

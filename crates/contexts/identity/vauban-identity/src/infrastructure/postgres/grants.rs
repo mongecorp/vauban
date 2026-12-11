@@ -19,7 +19,7 @@ impl PostgresGrants {
 }
 
 impl Grants for PostgresGrants {
-    async fn hold_any(&self, grants: &[Grant]) -> Result<bool, IdentityStoreError> {
+    async fn held(&self, grants: &[Grant]) -> Result<Vec<bool>, IdentityStoreError> {
         let principals: Vec<_> = grants
             .iter()
             .map(|grant| grant.principal().as_uuid())
@@ -33,16 +33,18 @@ impl Grants for PostgresGrants {
             r#"SELECT EXISTS (
                    SELECT 1
                    FROM permission_grant
-                   JOIN unnest($1::uuid[], $2::text[], $3::uuid[]) AS asked (principal_id, action, repository)
-                     ON permission_grant.principal_id = asked.principal_id
-                    AND permission_grant.action = asked.action
-                    AND permission_grant.repository IS NOT DISTINCT FROM asked.repository
-               ) AS "is_held!""#,
+                   WHERE permission_grant.principal_id = asked.principal_id
+                     AND permission_grant.action = asked.action
+                     AND permission_grant.repository IS NOT DISTINCT FROM asked.repository
+               ) AS "is_held!"
+               FROM unnest($1::uuid[], $2::text[], $3::uuid[])
+                    WITH ORDINALITY AS asked (principal_id, action, repository, position)
+               ORDER BY asked.position"#,
             &principals,
             &actions as &[&str],
             &repositories as &[Option<uuid::Uuid>]
         )
-        .fetch_one(&self.pool)
+        .fetch_all(&self.pool)
         .await
         .map_err(store_error)
     }

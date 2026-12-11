@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::future::Future;
 
 use time::{Duration, OffsetDateTime};
@@ -338,6 +339,20 @@ pub trait WaiverAccess: Send + Sync {
         &self,
         caller: &Caller,
     ) -> impl Future<Output = Result<Vec<Uuid>, WaiverAccessError>> + Send;
+
+    /// Those of `authorities` where `may_read` would answer yes, decided together.
+    fn readable_among(
+        &self,
+        caller: &Caller,
+        authorities: &[Uuid],
+    ) -> impl Future<Output = Result<HashSet<Uuid>, WaiverAccessError>> + Send;
+
+    /// Those of `authorities` where `may_waive` would answer yes, decided together.
+    fn waivable_among(
+        &self,
+        caller: &Caller,
+        authorities: &[Uuid],
+    ) -> impl Future<Output = Result<HashSet<Uuid>, WaiverAccessError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]

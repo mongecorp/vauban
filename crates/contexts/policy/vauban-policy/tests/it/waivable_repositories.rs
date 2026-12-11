@@ -1,6 +1,7 @@
 //! Where a caller may grant a waiver, listed from one reach however many repositories the
 //! registry declares.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use uuid::Uuid;
@@ -61,6 +62,26 @@ impl WaiverAccess for Waiving {
     async fn waivable(&self, _: &Caller) -> Result<Vec<Uuid>, WaiverAccessError> {
         self.asked_for_all.fetch_add(1, Ordering::SeqCst);
         Ok(self.authorities.clone())
+    }
+
+    async fn readable_among(
+        &self,
+        _: &Caller,
+        authorities: &[Uuid],
+    ) -> Result<HashSet<Uuid>, WaiverAccessError> {
+        Ok(authorities.iter().copied().collect())
+    }
+
+    async fn waivable_among(
+        &self,
+        _: &Caller,
+        authorities: &[Uuid],
+    ) -> Result<HashSet<Uuid>, WaiverAccessError> {
+        Ok(authorities
+            .iter()
+            .filter(|authority| self.authorities.contains(authority))
+            .copied()
+            .collect())
     }
 }
 

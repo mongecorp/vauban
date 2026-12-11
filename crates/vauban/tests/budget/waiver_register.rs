@@ -1,7 +1,7 @@
-//! Granting a waiver over the real store and authorisation, within an interactive write's budget
-//! beside a register of 3,000 waivers, each in a repository of its own.
+//! The waiver register over the real store and authorisation, beside 3,000 waivers each in a
+//! repository of its own: granting a waiver within an interactive write's budget, and listing the
+//! register within the same budget.
 
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use axum::Router;
@@ -30,6 +30,7 @@ use vauban_policy::infrastructure::postgres::PostgresWaivers;
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 const GRANT_BUDGET: Duration = Duration::from_secs(1);
+const LIST_BUDGET: Duration = Duration::from_secs(1);
 const REGISTERED: i64 = 3_000;
 const MARK: &str = "budget: a register of its own";
 
@@ -154,6 +155,17 @@ fn a_grant(author: PrincipalId, repository: &str, component: usize) -> Request<B
         .expect("a request")
 }
 
+fn a_listing(caller: PrincipalId) -> Request<Body> {
+    Request::builder()
+        .uri("/api/waivers")
+        .header(
+            header::COOKIE,
+            format!("vauban_session={}", caller.as_uuid()),
+        )
+        .body(Body::empty())
+        .expect("a request")
+}
+
 #[tokio::test]
 async fn a_waiver_is_granted_within_the_interactive_write_budget_beside_a_large_register() {
     let pool = connected("DATABASE_URL", APP).await;
@@ -181,4 +193,31 @@ async fn a_waiver_is_granted_within_the_interactive_write_budget_beside_a_large_
         "{granted:?}"
     );
     assert!(p95 < GRANT_BUDGET, "p95 {p95:?}");
+}
+
+#[tokio::test]
+async fn the_register_is_listed_within_the_interactive_budget_beside_a_large_register() {
+    let pool = connected("DATABASE_URL", APP).await;
+    let migration = connected("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
+    let authority = Uuid::now_v7();
+    a_large_register(&migration).await;
+    let (app, author, _) = waivers_api(&pool, authority).await;
+    let mut listed = Vec::new();
+    for _ in 0..20 {
+        let started = Instant::now();
+        let response = app
+            .clone()
+            .oneshot(a_listing(author))
+            .await
+            .expect("a response");
+        listed.push((started.elapsed(), response.status()));
+    }
+    taken_out(&migration, authority).await;
+    listed.sort();
+    let p95 = listed[listed.len() * 95 / 100].0;
+    assert!(
+        listed.iter().all(|(_, status)| *status == StatusCode::OK),
+        "{listed:?}"
+    );
+    assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
 }

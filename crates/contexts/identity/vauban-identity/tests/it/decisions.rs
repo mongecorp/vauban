@@ -96,6 +96,44 @@ async fn the_local_adapter_reaches_every_decision_the_table_expects() {
 }
 
 #[tokio::test]
+async fn the_local_adapter_reaches_every_decision_the_table_expects_asked_together() {
+    let grants = PostgresGrants::new(pool().await);
+    let cast = Cast::new();
+    for grant in GRANTS {
+        grants.give(&cast.grant(grant)).await.unwrap();
+    }
+    for grant in REVOKED {
+        grants.take_back(&cast.grant(grant)).await.unwrap();
+    }
+    let authorisation = LocalAuthorisation::new(grants);
+
+    let mut wrong = Vec::new();
+    for case in CASES {
+        let together: Vec<_> = CASES
+            .iter()
+            .filter(|other| (other.actor, other.action) == (case.actor, case.action))
+            .collect();
+        let resources: Vec<_> = together
+            .iter()
+            .map(|other| cast.resources[&other.resource])
+            .collect();
+        let decisions = authorisation
+            .check_among(cast.actors[&case.actor], case.action, &resources)
+            .await
+            .unwrap();
+        let at = together
+            .iter()
+            .position(|other| other.name == case.name)
+            .expect("a case is among its own");
+        if decisions[at].outcome() != case.expected {
+            wrong.push(format!("{}: {:?}", case.name, decisions[at].outcome()));
+        }
+    }
+
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[tokio::test]
 async fn reach_names_every_repository_the_table_permits_by_grant_and_no_other() {
     let grants = PostgresGrants::new(pool().await);
     let cast = Cast::new();
