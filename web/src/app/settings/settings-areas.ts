@@ -35,6 +35,13 @@ export class SettingsAreas {
         purpose: $localize`Where advisories come from, and every destination Vauban connects to.`,
       });
     }
+    if (offered.cacheSignals) {
+      areas.push({
+        name: $localize`Storage and cache`,
+        path: '/supply/settings/storage',
+        purpose: $localize`What the read cache did for the pulls it served.`,
+      });
+    }
     return areas;
   });
 }

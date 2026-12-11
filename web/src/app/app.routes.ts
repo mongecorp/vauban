@@ -142,6 +142,13 @@ export const routes: Routes = [
             data: { trail: $localize`Second factors` },
           },
           {
+            path: 'storage',
+            title: $localize`Storage and cache`,
+            loadComponent: () =>
+              import('./storage-and-cache/storage-and-cache').then((m) => m.StorageAndCache),
+            data: { trail: $localize`Storage and cache` },
+          },
+          {
             path: 'tokens',
             title: $localize`Get set up`,
             loadComponent: () => import('./get-set-up/get-set-up').then((m) => m.GetSetUp),

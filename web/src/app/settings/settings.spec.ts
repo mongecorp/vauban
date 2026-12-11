@@ -46,6 +46,12 @@ describe('Settings', () => {
     expect(areas(element)).toEqual([['Feeds', '/supply/settings/feeds']]);
   });
 
+  it('leads to the storage and cache when the home offers what the read cache did', async () => {
+    const element = await opened({ cacheSignals: GET('/api/cache-signals') });
+
+    expect(areas(element)).toEqual([['Storage and cache', '/supply/settings/storage']]);
+  });
+
   it('says so when the home offers nothing to set', async () => {
     const element = await opened({});
 
