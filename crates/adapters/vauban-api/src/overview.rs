@@ -26,7 +26,7 @@ pub const CHANGES_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
 const FEED_AGE_THRESHOLD: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The outbox age the chart alerts on.
-const OUTBOX_AGE_THRESHOLD: Duration = Duration::from_secs(15 * 60);
+pub(crate) const OUTBOX_AGE_THRESHOLD: Duration = Duration::from_secs(15 * 60);
 
 /// The pulls served without a verdict since yesterday tolerated before the signal breaches.
 const UNEVALUATED_PULLS_THRESHOLD: u64 = 0;
@@ -248,7 +248,7 @@ fn past(age: Option<Duration>, threshold: Duration) -> Option<u64> {
 
 impl OverviewSignal {
     /// An age against its threshold: breaching past it, and where there is no age to measure.
-    fn against(age: Option<Duration>, threshold: Duration) -> Self {
+    pub(crate) fn against(age: Option<Duration>, threshold: Duration) -> Self {
         Self {
             age_seconds: age.map(|age| age.as_secs()),
             threshold_seconds: threshold.as_secs(),
