@@ -33,6 +33,8 @@ export class InstallProgress {
 
   readonly isNothingToSetUp = computed(() => !this.home.affordances().gettingStarted);
 
+  readonly isReading = computed(() => !this.isNothingToSetUp() && !this.read() && !this.refusal());
+
   /** How far behind event delivery is, said only while it is past its threshold. */
   readonly deliveryBehind = computed(() => {
     const outbox = this.read()?.outbox;
@@ -58,13 +60,13 @@ export class InstallProgress {
     return state.status === 'authenticated' && !!state.view.affordances.tokens;
   });
 
-  readonly declaration = computed(() => `${FIRST_REPOSITORY};write=${this.principal()}`);
+  readonly declaration = computed(
+    () => `${FIRST_REPOSITORY};read=${this.principal()};write=${this.principal()}`,
+  );
 
   readonly login = computed(() => `docker login ${this.registry()} -u ${this.principal()}`);
 
-  readonly push = computed(
-    () => `docker push ${this.registry()}/${FIRST_REPOSITORY}/<image>:<tag>`,
-  );
+  readonly push = computed(() => `docker push ${this.registry()}/${FIRST_REPOSITORY}:<tag>`);
 
   async load(): Promise<void> {
     const offered = this.home.affordances().gettingStarted;

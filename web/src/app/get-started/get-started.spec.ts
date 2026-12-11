@@ -126,6 +126,27 @@ describe('GetStarted', () => {
     expect(heading(fixture, 'Review its composition')).toBe('○ 3 · Review its composition');
   });
 
+  it('tints the sign of a done step with the compliant colour, beside the word done', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened(PART_WAY);
+
+    const sign = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('h2 span'),
+    ).find((span) => span.textContent?.trim() === '✓');
+    expect(sign?.classList).toContain('text-compliant');
+  });
+
+  it('shows the steps’ shape while they are read', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = TestBed.createComponent(GetStarted);
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('hlm-skeleton')).toHaveLength(5);
+    server.expectOne(GETTING_STARTED.href).flush(FRESH);
+  });
+
   it('collapses a done step to its heading and the word done', async () => {
     await served({ gettingStarted: GETTING_STARTED });
 
@@ -152,23 +173,23 @@ describe('GetStarted', () => {
     expect(step(fixture, 'Review its composition')).not.toContain('behind');
   });
 
-  it('names the declaration that creates a repository', async () => {
+  it('names a declaration that grants the read a push checks its layers with', async () => {
     await served({ gettingStarted: GETTING_STARTED });
 
     const fixture = await opened();
 
     expect(step(fixture, 'Create a repository')).toContain('registry.repositories');
-    expect(step(fixture, 'Create a repository')).toContain('released;write=alex');
+    expect(step(fixture, 'Create a repository')).toContain('released;read=alex;write=alex');
   });
 
-  it('names the login and the push to this registry', async () => {
+  it('names the login and a push to the declared repository itself', async () => {
     await served({ gettingStarted: GETTING_STARTED });
 
     const fixture = await opened();
 
     expect(step(fixture, 'Push an artefact')).toContain('docker login vauban.example -u alex');
     expect(step(fixture, 'Push an artefact')).toContain(
-      'docker push vauban.example/released/<image>:<tag>',
+      'docker push vauban.example/released:<tag>',
     );
   });
 

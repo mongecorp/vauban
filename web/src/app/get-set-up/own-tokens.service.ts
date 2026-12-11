@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
+import { FreshProof, Send, Sent } from '@core/fresh-proof/fresh-proof';
 import { Session } from '@core/session/session';
 import { firstValueFrom } from 'rxjs';
 import { GetSetUpService } from './get-set-up.service';
@@ -11,9 +12,6 @@ type MintedTokenView = components['schemas']['MintedTokenView'];
 type PersonalTokensView = components['schemas']['PersonalTokensView'];
 type Problem = components['schemas']['Problem'];
 type TokenView = components['schemas']['TokenView'];
-
-/** What the server answered a request: its payload, or the problem it refused it with. */
-type Sent<T> = { readonly answer: T } | { readonly problem: Problem };
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
@@ -26,6 +24,8 @@ const UNAVAILABLE: Problem = {
 export class OwnTokens {
   private readonly server = inject(GetSetUpService);
   private readonly session = inject(Session);
+  /** The mint held while the server asks the second factor to be proven again. */
+  readonly proof = inject(FreshProof);
 
   readonly tokens = signal<PersonalTokensView | undefined>(undefined);
   /** The token just minted, with its secret: held here only, never stored or logged. */
@@ -53,11 +53,19 @@ export class OwnTokens {
   }
 
   async mint(offered: Affordance, request: MintToken): Promise<Problem | undefined> {
-    const sent = await this.send<MintedTokenView>(offered, request);
-    if ('problem' in sent) {
-      return sent.problem;
+    const changed = await this.proof.change<MintedTokenView>(
+      this.send,
+      offered,
+      $localize`To create a token.`,
+      request,
+    );
+    if ('isCancelled' in changed) {
+      return undefined;
     }
-    this.minted.set(sent.answer);
+    if ('problem' in changed) {
+      return changed.problem;
+    }
+    this.minted.set(changed.answer);
     await this.load();
     return undefined;
   }
@@ -75,7 +83,7 @@ export class OwnTokens {
     return undefined;
   }
 
-  private async send<T>(offered: Affordance, body?: object): Promise<Sent<T>> {
+  private readonly send: Send = async <T>(offered: Affordance, body?: object): Promise<Sent<T>> => {
     try {
       return { answer: await firstValueFrom(this.server.follow<T>(offered, body)) };
     } catch (refusal) {
@@ -83,5 +91,5 @@ export class OwnTokens {
         refusal instanceof HttpErrorResponse ? (refusal.error as Problem | null) : null;
       return { problem: problem?.detail ? problem : UNAVAILABLE };
     }
-  }
+  };
 }

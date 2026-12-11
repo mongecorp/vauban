@@ -1,26 +1,17 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideTriangleAlert } from '@ng-icons/lucide';
-import { Banner } from '@shared/banner';
+import { DegradedBanners } from '@shared/degraded-banners';
 import { Refusal } from '@shared/refusal';
 import { PlatformToday } from './platform-today';
 
 /** Overview: how the platform is working today, and what changed since yesterday. */
 @Component({
   selector: 'vb-overview',
-  imports: [Banner, NgIcon, Refusal, RouterLink],
-  providers: [PlatformToday, provideIcons({ lucideTriangleAlert })],
+  imports: [DegradedBanners, Refusal, RouterLink],
+  providers: [PlatformToday],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div role="status" aria-live="polite">
-      @for (degraded of today.degraded(); track degraded.layer) {
-        <vb-banner [title]="degraded.title" (putOff)="today.putOffBanner(degraded.layer)">
-          <ng-icon bannerSign name="lucideTriangleAlert" class="mt-0.5" aria-hidden="true" />
-          <p class="max-w-[72ch]">{{ degraded.stillWorks }}</p>
-        </vb-banner>
-      }
-    </div>
+    <vb-degraded-banners [degraded]="today.degraded()" />
     <section class="flex max-w-3xl flex-col gap-6 p-6">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>Overview</h1>
