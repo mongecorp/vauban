@@ -16,6 +16,7 @@ const HEALTHY = {
   feed: { ageSeconds: 840, thresholdSeconds: 86400, isBreaching: false },
   outbox: { ageSeconds: 3, thresholdSeconds: 900, isBreaching: false },
   unevaluatedPulls: { count: 0, threshold: 0, isBreaching: false },
+  degraded: [],
 };
 
 const ADMINISTERING = {
@@ -211,6 +212,56 @@ describe('Overview', () => {
     const fixture = await opened(ADMINISTERING);
 
     expect(link(fixture, 'Get started')).toBe('/supply/start');
+  });
+
+  it('says no layer is degraded when every signal holds', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({ health: HEALTHY });
+
+    expect(text(fixture)).not.toContain('Degraded');
+  });
+
+  it('announces politely which layer is degraded, for how long, and what still works', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      health: {
+        ...HEALTHY,
+        unevaluatedPulls: { count: 2, threshold: 0, isBreaching: true },
+        degraded: [{ layer: 'pullEnforcement', forSeconds: 3600 }],
+      },
+    });
+
+    const status = (fixture.nativeElement as HTMLElement).querySelector('[role="status"]');
+    expect(status?.getAttribute('aria-live')).toBe('polite');
+    expect(status?.textContent?.replace(/\s+/g, ' ')).toContain(
+      'Degraded: pull enforcement, for 1 h. Pulls were served without a verdict. Being unevaluable is not a refusal: those pulls were served, and their artefacts will be judged.',
+    );
+  });
+
+  it('says what still works while the advisory feeds or the event delivery are degraded', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      health: {
+        ...HEALTHY,
+        degraded: [
+          { layer: 'advisoryFeeds', forSeconds: null },
+          { layer: 'eventDelivery', forSeconds: 120 },
+        ],
+      },
+    });
+
+    const status = (
+      (fixture.nativeElement as HTMLElement).querySelector('[role="status"]')?.textContent ?? ''
+    ).replace(/\s+/g, ' ');
+    expect(status).toContain(
+      'Degraded: advisory feeds. Pulls and pushes are served, and artefacts are judged against the advisory set last synced.',
+    );
+    expect(status).toContain(
+      'Degraded: event delivery, for 2 min. Pulls and pushes are served. What is pushed is composed and judged once delivery catches up; until then, a pull of it is served without a verdict.',
+    );
   });
 
   it('announces politely when the overview cannot be read', async () => {

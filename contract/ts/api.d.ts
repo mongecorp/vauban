@@ -1604,6 +1604,11 @@ export interface components {
             /** @example ci-releases */
             name: string;
         };
+        /**
+         * @description The layer of the platform a breaching signal measures.
+         * @enum {string}
+         */
+        DegradedLayer: "advisoryFeeds" | "eventDelivery" | "pullEnforcement";
         /** @enum {string} */
         DenialCurrentOutcomeView: "compliant" | "non-compliant" | "unevaluable";
         /** @description The artefact's verdict in the same repository as it stands now. */
@@ -2008,7 +2013,19 @@ export interface components {
             /** Format: int64 */
             threshold: number;
         };
+        /** @description A layer degraded because its signal breaches, and for how long. */
+        OverviewDegradation: {
+            /**
+             * Format: int64
+             * @description Null where it cannot be told, such as a feed that never synced.
+             * @example 3600
+             */
+            forSeconds?: number | null;
+            layer: components["schemas"]["DegradedLayer"];
+        };
         OverviewHealth: {
+            /** @description Each layer whose signal breaches, in the strip's order. */
+            degraded: components["schemas"]["OverviewDegradation"][];
             feed: components["schemas"]["OverviewSignal"];
             outbox: components["schemas"]["OverviewSignal"];
             /** @description Pulls served without a verdict since yesterday, which bypassed enforcement. */
