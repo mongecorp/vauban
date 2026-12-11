@@ -55,3 +55,16 @@ test('an administrator signed in more than five minutes ago requires a second fa
   await page.getByRole('button', { name: 'Leave to each' }).click();
   await expect(page.getByText('Left to each.')).toBeVisible();
 });
+
+test('an administrator signed in more than five minutes ago opens sign-up once they prove it is them', async ({
+  page,
+}) => {
+  await onPrincipalsFiveMinutesLater(page);
+
+  await page.getByRole('button', { name: 'Open sign-up' }).click();
+  await proveItIsThem(page);
+
+  await expect(page.getByText('Sign-up is open.')).toBeVisible();
+  await page.getByRole('button', { name: 'Close sign-up' }).click();
+  await expect(page.getByText('Sign-up is closed.')).toBeVisible();
+});
