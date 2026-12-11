@@ -99,3 +99,13 @@ export function applyDeclaration(declaration: string): void {
     '--apply-declaration',
   ]);
 }
+
+/** Lets more than five minutes pass since the principal last proved it is them. */
+export function letFiveMinutesPass(principal: string): void {
+  execFileSync('psql', [
+    process.env['DATABASE_URL'] ?? '',
+    '-qc',
+    `UPDATE session SET second_step_at = now() - interval '6 minutes'
+       WHERE principal_id = (SELECT id FROM principal WHERE name = '${principal}')`,
+  ]);
+}

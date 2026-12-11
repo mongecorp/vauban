@@ -3,6 +3,8 @@ import { expect, expectAccessible, letFiveMinutesPass, test } from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 
+test.use({ refusals: ['403 POST /api/tokens'] });
+
 test('an operator signed in more than five minutes ago creates a token from Get started, once they prove it is them', async ({
   page,
 }) => {
