@@ -30,6 +30,7 @@
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.2671 0.0196 98.939);
   --primary: oklch(0.575 0.1375 39.0427);
+  --primary-hover: oklch(0.52 0.13 39);
   --primary-foreground: oklch(1 0 0);
   --secondary: oklch(0.9245 0.0138 92.9892);
   --secondary-foreground: oklch(0.4334 0.0177 98.6048);
@@ -74,6 +75,7 @@
   --popover: oklch(0.3085 0.0035 106.6039);
   --popover-foreground: oklch(0.9211 0.004 106.4781);
   --primary: oklch(0.6724 0.1308 38.7559);
+  --primary-hover: oklch(0.56 0.13 39);
   --primary-foreground: oklch(1 0 0);
   --secondary: oklch(0.9818 0.0054 95.0986);
   --secondary-foreground: oklch(0.3085 0.0035 106.6039);
@@ -106,6 +108,10 @@
   --undetermined: oklch(0.84 0.09 78); /* #ebc487 */
   --undetermined-surface: oklch(0.31 0.045 75); /* #3e2d15 */
   --undetermined-border: oklch(0.47 0.07 78); /* #70562a */
+}
+
+.hover\:bg-primary\/80:hover {
+  background-color: var(--primary-hover);
 }
 
 @layer base {
