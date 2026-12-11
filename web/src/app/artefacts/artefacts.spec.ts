@@ -176,6 +176,28 @@ describe('Artefacts', () => {
     );
   });
 
+  it('opens narrowed to the search, repository and verdict the address names', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.componentRef.setInput('q', 'app');
+    fixture.componentRef.setInput('verdict', 'pending');
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await settled(fixture);
+
+    const asked = server.expectOne((request) => request.url === ARTEFACTS.href);
+    expect(asked.request.params.get('q')).toBe('app');
+    expect(asked.request.params.get('verdict')).toBe('pending');
+    expect(asked.request.params.has('repository')).toBe(false);
+    asked.flush(page({ artefacts: [PENDING] }), OK);
+    await settled(fixture);
+    expect(text(fixture)).toContain(
+      'Showing artefacts matching “app”, pending, newest push first.',
+    );
+    expect((document.getElementById('artefacts-verdict') as HTMLSelectElement | null)?.value).toBe(
+      'pending',
+    );
+  });
+
   it('shows more below the artefacts already shown, through the next page the server named', async () => {
     const fixture = await opened(page({ next: NEXT }));
     control('Show more')!.click();

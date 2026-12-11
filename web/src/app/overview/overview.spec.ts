@@ -95,7 +95,7 @@ describe('Overview', () => {
     expect(signals(fixture)).toEqual([
       '✓ Feed 14 min old Check the feeds',
       '✓ Outbox 3 s behind',
-      '✓ No pull served without a verdict since yesterday',
+      '✓ No pull served without a verdict since yesterday See pending',
     ]);
   });
 
@@ -112,7 +112,7 @@ describe('Overview', () => {
     expect(signals(fixture)).toEqual([
       '⚠ Outbox 25 min behind, past its 15 min threshold: check that work is running and keeping up',
       '✓ Feed 14 min old Check the feeds',
-      '✓ No pull served without a verdict since yesterday',
+      '✓ No pull served without a verdict since yesterday See pending',
     ]);
   });
 
@@ -127,7 +127,7 @@ describe('Overview', () => {
     });
 
     expect(signals(fixture)[0]).toBe(
-      '⚠ 3 pulls served without a verdict since yesterday, which enforcement did not judge',
+      '⚠ 3 pulls served without a verdict since yesterday, which enforcement did not judge See pending',
     );
   });
 
@@ -170,20 +170,23 @@ describe('Overview', () => {
     expect(link(fixture, 'Check the feeds')).toBe('/supply/settings/feeds');
   });
 
-  it('says no released artefact became non-compliant without leading anywhere', async () => {
+  it('leads the artefacts that became non-compliant to the non-compliant ones when no advisory set is named', async () => {
     await served({ overview: OVERVIEW });
 
     const fixture = await opened({
       ...ADMINISTERING,
-      sinceYesterday: {
-        ...ADMINISTERING.sinceYesterday,
-        becameNonCompliant: 0,
-        becameNonCompliantUnder: undefined,
-      },
+      sinceYesterday: { ...ADMINISTERING.sinceYesterday, becameNonCompliantUnder: undefined },
     });
 
-    expect(changes(fixture)).toContain('0 released artefacts became non-compliant');
-    expect(link(fixture, 'See which')).toBeUndefined();
+    expect(link(fixture, 'See which')).toBe('/supply/artefacts?verdict=non-compliant');
+  });
+
+  it('leads the pulls served without a verdict to the artefacts pending one', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({ health: HEALTHY });
+
+    expect(link(fixture, 'See pending')).toBe('/supply/artefacts?verdict=pending');
   });
 
   it('shows no change feed to someone who is not shown one', async () => {

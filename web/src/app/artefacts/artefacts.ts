@@ -1,9 +1,9 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, OnInit } from '@angular/core';
 import { Refusal } from '@shared/refusal';
 import { Snippet } from '@shared/snippet';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
-import { AvailableArtefacts } from './available-artefacts';
+import { AvailableArtefacts, NO_FILTERS } from './available-artefacts';
 import { ArtefactFilters } from './components/artefact-filters';
 import { ArtefactRows } from './components/artefact-rows';
 
@@ -67,7 +67,17 @@ export class Artefacts implements OnInit {
 
   protected readonly placeholders = [1, 2, 3, 4, 5];
 
+  /** The filters the address names, so a link can open the list narrowed. */
+  readonly q = input<string>();
+  readonly repository = input<string>();
+  readonly verdict = input<string>();
+
   ngOnInit(): Promise<void> {
-    return this.available.load();
+    return this.available.load({
+      ...NO_FILTERS,
+      q: this.q() ?? '',
+      repository: this.repository() ?? '',
+      verdict: this.verdict() ?? '',
+    });
   }
 }

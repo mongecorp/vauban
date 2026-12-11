@@ -80,7 +80,7 @@ export class ArtefactFilters {
   private readonly search = viewChild.required<ElementRef<HTMLInputElement>>('search');
 
   protected readonly verdicts = VERDICTS;
-  private readonly chosen = signal({ ...NO_FILTERS });
+  private readonly chosen = signal({ ...this.available.filters() });
 
   public readonly filterForm = form(this.chosen, () => undefined, {
     submission: { action: async (field) => this.available.filter(field().value()) },
