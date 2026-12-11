@@ -33,7 +33,7 @@ test('a person waives a finding of an artefact once shown what it suppresses, th
     .toContain(digest);
 
   await page.goto(`/supply/artefacts/${digest}`);
-  await expect(page.getByText(RECORD)).toBeVisible();
+  await expect(page.getByText(RECORD, { exact: true })).toBeVisible();
   await expect(page.getByText('No waiver covers it.')).toBeVisible();
 
   await page
