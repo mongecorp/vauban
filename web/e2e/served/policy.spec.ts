@@ -130,3 +130,35 @@ test('a style injected into the shell without its nonce is not applied', async (
   expect(outline).not.toBe('7px');
   expect(violations).toContain('style-src-elem');
 });
+
+/** The shell as it is served once its styles are held to a nonce: `style-src` without `'unsafe-inline'`. */
+async function stylesHeldToANonce(page: Page): Promise<void> {
+  await page.route('**/supply', async (route) => {
+    const shell = await route.fetch();
+    const policy = shell
+      .headers()
+      ['content-security-policy'].replace(
+        "style-src 'self' 'unsafe-inline'",
+        "style-src 'self' 'nonce-served'",
+      );
+    const body = (await shell.text()).replaceAll('VAUBAN_CSP_NONCE', 'served');
+    await route.fulfill({
+      response: shell,
+      body,
+      headers: { ...shell.headers(), 'content-security-policy': policy },
+    });
+  });
+}
+
+test('a signed-in screen renders without breaching a policy that holds styles to the nonce', async ({
+  page,
+}) => {
+  const violations = await violationsOf(page);
+  await signedIn(page);
+  await stylesHeldToANonce(page);
+
+  await page.goto('/supply');
+
+  await expect(page.getByRole('button', { name: 'Signed in as alex' })).toBeVisible();
+  expect(violations).toEqual([]);
+});
