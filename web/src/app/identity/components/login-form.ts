@@ -58,17 +58,7 @@ import { SecondStepForm } from './second-step-form';
             }
           </hlm-field>
           <hlm-field>
-            <div class="flex items-center">
-              <label hlmFieldLabel for="password" i18n>Password (required)</label>
-              <a
-                hlmFieldDescription
-                class="ml-auto text-sm underline-offset-4 hover:underline"
-                routerLink="."
-                i18n
-              >
-                Forgot password?
-              </a>
-            </div>
+            <label hlmFieldLabel for="password" i18n>Password (required)</label>
             <input
               hlmInput
               type="password"
