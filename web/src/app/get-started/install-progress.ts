@@ -33,6 +33,8 @@ export class InstallProgress {
 
   readonly isNothingToSetUp = computed(() => !this.home.affordances().gettingStarted);
 
+  readonly isReading = computed(() => !this.isNothingToSetUp() && !this.read() && !this.refusal());
+
   /** How far behind event delivery is, said only while it is past its threshold. */
   readonly deliveryBehind = computed(() => {
     const outbox = this.read()?.outbox;
