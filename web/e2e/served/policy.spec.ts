@@ -1,4 +1,39 @@
-import { expect, test } from '@playwright/test';
+import { expect, Page, test } from '@playwright/test';
+import type { components } from '../../../contract/ts/api';
+
+/** Every directive the page breaches from here on, as the browser reports it. */
+async function violationsOf(page: Page): Promise<string[]> {
+  const violations: string[] = [];
+  await page.exposeFunction('reportViolation', (directive: string) => violations.push(directive));
+  await page.addInitScript(() =>
+    document.addEventListener('securitypolicyviolation', (event) =>
+      (window as unknown as { reportViolation(d: string): void }).reportViolation(
+        event.violatedDirective,
+      ),
+    ),
+  );
+  return violations;
+}
+
+const SESSION: components['schemas']['SessionView'] = {
+  principal: { id: '01936f6e-0000-7000-8000-000000000001', name: 'alex' },
+  affordances: {
+    secondFactors: { href: '/api/session/second-factors', method: 'GET' },
+    signOut: { href: '/api/session', method: 'DELETE' },
+    tokens: { href: '/api/tokens', method: 'GET' },
+  },
+};
+
+const HOME: components['schemas']['ApiHome'] = { affordances: {} };
+
+/** The image has no API behind it: a session and an API home that offers nothing else. */
+async function signedIn(page: Page): Promise<void> {
+  await page.route('**/api/**', (route) =>
+    route.fulfill({ status: 404, contentType: 'application/problem+json', body: '{}' }),
+  );
+  await page.route('**/api', (route) => route.fulfill({ json: HOME }));
+  await page.route('**/api/session', (route) => route.fulfill({ json: SESSION }));
+}
 
 test('the shell starts without breaching its own content security policy', async ({ page }) => {
   const violations: string[] = [];
@@ -47,4 +82,32 @@ test('a script cannot write a string into the page as markup', async ({ page }) 
   });
 
   expect(isRefused).toBe(true);
+});
+
+test('a signed-in screen renders without breaching the content security policy', async ({
+  page,
+}) => {
+  const violations = await violationsOf(page);
+  await signedIn(page);
+
+  await page.goto('/supply');
+
+  await expect(page.getByRole('navigation', { name: 'Supply' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Signed in as alex' })).toBeVisible();
+  expect(violations).toEqual([]);
+});
+
+test('every style the application adds carries the nonce the shell names', async ({ page }) => {
+  await page.goto('/login');
+  await expect(page.locator('vb-root > *').first()).toBeAttached();
+
+  const styles = await page.evaluate(() => {
+    const named = document.querySelector('vb-root')?.getAttribute('ngCspNonce') ?? null;
+    const nonces = [...document.querySelectorAll('style')].map((style) => style.nonce);
+    return { named, nonces };
+  });
+
+  expect(styles.named).not.toBeNull();
+  expect(styles.nonces.length).toBeGreaterThan(0);
+  expect(styles.nonces.every((nonce) => nonce === styles.named)).toBe(true);
 });
