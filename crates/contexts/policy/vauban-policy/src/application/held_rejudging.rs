@@ -38,26 +38,7 @@ impl<H: EnforcedHoldings, J: JudgeArtefact, P: RejudgingPages> RejudgeHeld
             .enforced_after(after.as_ref(), HOLDINGS_AT_A_TIME)
             .await
             .map_err(|error| RejudgingError(Box::new(error)))?;
-        let mut rejudged = Rejudged {
-            judged: 0,
-            unjudged: 0,
-        };
-        for holding in &page {
-            let judged = self
-                .judging
-                .judge(
-                    &holding.repository,
-                    holding.authority,
-                    &holding.digest,
-                    holding.pushed_at,
-                    now,
-                )
-                .await;
-            match judged {
-                Ok(_) => rejudged.judged += 1,
-                Err(_) => rejudged.unjudged += 1,
-            }
-        }
+        let rejudged = judge_page(&self.judging, &page, now).await;
         if let (HOLDINGS_AT_A_TIME, Some(last)) = (page.len(), page.last()) {
             self.pages
                 .continue_after(&next_after(changed, last))
@@ -67,7 +48,35 @@ impl<H: EnforcedHoldings, J: JudgeArtefact, P: RejudgingPages> RejudgeHeld
     }
 }
 
-fn cursor_at(judged: &JudgedUpTo) -> HoldingCursor {
+/// Judges each holding of `page`, counting those that could not be.
+pub(super) async fn judge_page(
+    judging: &impl JudgeArtefact,
+    page: &[Holding],
+    now: OffsetDateTime,
+) -> Rejudged {
+    let mut rejudged = Rejudged {
+        judged: 0,
+        unjudged: 0,
+    };
+    for holding in page {
+        let judged = judging
+            .judge(
+                &holding.repository,
+                holding.authority,
+                &holding.digest,
+                holding.pushed_at,
+                now,
+            )
+            .await;
+        match judged {
+            Ok(_) => rejudged.judged += 1,
+            Err(_) => rejudged.unjudged += 1,
+        }
+    }
+    rejudged
+}
+
+pub(super) fn cursor_at(judged: &JudgedUpTo) -> HoldingCursor {
     HoldingCursor {
         repository: judged.repository.clone(),
         digest: judged.digest.clone(),

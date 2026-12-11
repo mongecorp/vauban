@@ -1,6 +1,7 @@
 use sqlx::PgPool;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_registry::application::port::{Repositories, RepositoriesError};
+use vauban_registry::contract::ENFORCEMENT_ENABLED;
 use vauban_registry::domain::{Repository, RepositoryName, RepositoryRules};
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
 
@@ -141,6 +142,67 @@ async fn a_repository_enforces_policy_once_enforcement_is_enabled() {
 
     let found = repositories.find(repository.name()).await.unwrap();
     assert!(found.expect("kept").is_enforcement_enabled());
+}
+
+/// How many times the outbox says `repository` began enforcing policy.
+async fn published_enforcing(pool: &PgPool, repository: &RepositoryName) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'repository' = $2",
+    )
+    .bind(ENFORCEMENT_ENABLED)
+    .bind(repository.to_string())
+    .fetch_one(pool)
+    .await
+    .expect("the outbox is readable")
+}
+
+#[tokio::test]
+async fn enabling_enforcement_publishes_that_the_repository_enforces_policy() {
+    let pool = pool().await;
+    let repositories = PostgresRepositories::new(pool.clone());
+    let repository = Repository::local(unique_name(), Ecosystem::Oci);
+    repositories.create(&repository).await.unwrap();
+
+    repositories
+        .enable_enforcement(repository.name())
+        .await
+        .unwrap();
+
+    assert_eq!(published_enforcing(&pool, repository.name()).await, 1);
+}
+
+#[tokio::test]
+async fn enabling_enforcement_again_publishes_nothing_more() {
+    let pool = pool().await;
+    let repositories = PostgresRepositories::new(pool.clone());
+    let repository = Repository::local(unique_name(), Ecosystem::Oci);
+    repositories.create(&repository).await.unwrap();
+    repositories
+        .enable_enforcement(repository.name())
+        .await
+        .unwrap();
+
+    repositories
+        .enable_enforcement(repository.name())
+        .await
+        .unwrap();
+
+    assert_eq!(published_enforcing(&pool, repository.name()).await, 1);
+}
+
+#[tokio::test]
+async fn disabling_enforcement_publishes_nothing() {
+    let pool = pool().await;
+    let repositories = PostgresRepositories::new(pool.clone());
+    let repository = Repository::local(unique_name(), Ecosystem::Oci);
+    repositories.create(&repository).await.unwrap();
+
+    repositories
+        .disable_enforcement(repository.name())
+        .await
+        .unwrap();
+
+    assert_eq!(published_enforcing(&pool, repository.name()).await, 0);
 }
 
 #[tokio::test]

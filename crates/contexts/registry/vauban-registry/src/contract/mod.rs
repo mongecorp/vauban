@@ -18,6 +18,15 @@ pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable};
 pub use ingest_activity::{IngestActivity, IngestActivityUnavailable};
 pub use registry_progress::{Progress, ProgressUnavailable, RegistryProgress};
 
+/// The outbox topic of [`EnforcementEnabled`].
+pub const ENFORCEMENT_ENABLED: &str = "repository.enforcement_enabled";
+
+/// A declared repository began enforcing policy on every pull.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnforcementEnabled {
+    pub repository: String,
+}
+
 /// The outbox topic of [`ArtefactIngested`].
 pub const ARTEFACT_INGESTED: &str = "artefact.ingested";
 

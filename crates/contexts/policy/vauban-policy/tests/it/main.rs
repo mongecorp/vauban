@@ -6,6 +6,7 @@ mod changed_findings;
 mod denial_reading;
 mod denials_api;
 mod draft_preview;
+mod enforced_repository_judging;
 mod enforcement_preview;
 mod held_rejudging;
 mod judging;

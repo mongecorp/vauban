@@ -99,3 +99,20 @@ export function applyDeclaration(declaration: string): void {
     '--apply-declaration',
   ]);
 }
+
+/** Waits until work has delivered every event serve has published so far. */
+export async function untilWorkCatchesUp(): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        execFileSync('psql', [
+          process.env['DATABASE_URL'] ?? '',
+          '-tAc',
+          'SELECT count(*) FROM outbox WHERE parked_at IS NULL',
+        ])
+          .toString()
+          .trim(),
+      { timeout: 60_000 },
+    )
+    .toBe('0');
+}

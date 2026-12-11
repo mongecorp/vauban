@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE repository SET is_enforcement_enabled = $2\n              WHERE name = $1 AND is_enforcement_enabled <> $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b9ada839e4bddef452ec70d44a72e96ee07243c3b76a55fbb0898c3cbcdc687b"
+}

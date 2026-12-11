@@ -127,6 +127,51 @@ impl EnforcedHoldings for PostgresArtefactHoldings {
             .collect()
     }
 
+    async fn enforced_in(
+        &self,
+        repository: &str,
+        after: Option<&HoldingCursor>,
+        limit: usize,
+    ) -> Result<Vec<Holding>, HoldingsError> {
+        let (after_repository, after_digest) = after.map_or((None, None), |cursor| {
+            (
+                Some(cursor.repository.as_str()),
+                Some(cursor.digest.as_str()),
+            )
+        });
+        let rows = sqlx::query!(
+            r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
+                    m.pushed_at
+               FROM repository declared
+               JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
+               JOIN manifest m ON m.repository_id = r.id
+               JOIN artefact a ON a.id = m.artefact_id
+              WHERE declared.name = $1 AND declared.declared_by IS NULL
+                AND declared.is_enforcement_enabled
+                AND ($2::text IS NULL OR (r.name, a.digest) > ($2, $3))
+              ORDER BY r.name, a.digest
+              LIMIT $4"#,
+            repository,
+            after_repository,
+            after_digest,
+            i64::try_from(limit).expect("a page fits in a bigint"),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(Holding {
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    repository: row.repository,
+                    authority: row.authority,
+                    is_released: row.is_immutable,
+                    pushed_at: row.pushed_at,
+                })
+            })
+            .collect()
+    }
+
     async fn enforced_holding(&self, digest: &str) -> Result<Vec<Holding>, HoldingsError> {
         let rows = sqlx::query!(
             r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
