@@ -161,6 +161,7 @@ describe('Overview', () => {
     expect(link(fixture, 'See them')).toBe('/supply/artefacts');
     expect(link(fixture, 'See which')).toBe('/supply/advisories/42');
     expect(link(fixture, 'See promotions')).toBe('/supply/audit?action=promote');
+    expect(link(fixture, 'Why?')).toBe('/supply/artefacts?composition=undetermined');
   });
 
   it('leads the feed signal to the feeds that resolve it', async () => {

@@ -16,8 +16,8 @@ use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
 use vauban_registry::application::ReadablePlacements;
 use vauban_registry::application::port::{
-    ArtefactQuery, ListCursor, ListedPlacement, Placements, ReadingError, Repositories,
-    RepositoriesError, RepositoryReading,
+    ArtefactQuery, CompositionsUnavailable, ListCursor, ListedPlacement, Placements, ReadingError,
+    Repositories, RepositoriesError, RepositoryReading, UndeterminedCompositions,
 };
 use vauban_registry::contract::{Placement, PlacementsError};
 use vauban_registry::domain::Upstream;
@@ -52,6 +52,29 @@ fn placement(n: u128, repository: &str, tags: &[&str]) -> Placement {
 struct Judging {
     non_compliant: Vec<String>,
     asked: Arc<Mutex<Vec<usize>>>,
+}
+
+/// Says which artefacts' composition is undetermined, and how many it was asked about each time.
+#[derive(Clone, Default)]
+struct Composed {
+    undetermined: Vec<String>,
+    asked: Arc<Mutex<Vec<usize>>>,
+}
+
+impl UndeterminedCompositions for Composed {
+    async fn undetermined_among(
+        &self,
+        digests: &[String],
+    ) -> Result<Vec<bool>, CompositionsUnavailable> {
+        self.asked
+            .lock()
+            .expect("the record is not poisoned")
+            .push(digests.len());
+        Ok(digests
+            .iter()
+            .map(|digest| self.undetermined.contains(digest))
+            .collect())
+    }
 }
 
 impl VerdictStates for Judging {
@@ -314,6 +337,31 @@ async fn get_held(
     get_judged(held, repositories, readable, Judging::default(), uri).await
 }
 
+/// As [`get_held`], with each artefact's composition as `composed` says.
+async fn list_composed(composed: Composed, uri: &str) -> Value {
+    let router = artefacts_router(ArtefactsApi::new(
+        ReadablePlacements::new(
+            Held(pushed_one_a_minute(250)),
+            Declared(Vec::new()),
+            Readable::of(vec![authority(1)]),
+        ),
+        Judging::default(),
+        composed,
+        composition_of,
+        findings_of,
+        Session,
+    ));
+    let request = Request::get(uri)
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+    let response = router.oneshot(request).await.expect("a response");
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    serde_json::from_slice(&body).unwrap_or(Value::Null)
+}
+
 /// As [`get_held`], with each artefact's verdict as `judging` says.
 async fn get_judged(
     held: HashMap<String, Vec<Placement>>,
@@ -325,6 +373,7 @@ async fn get_judged(
     let router = artefacts_router(ArtefactsApi::new(
         ReadablePlacements::new(Held(held), Declared(repositories), readable),
         judging,
+        Composed::default(),
         composition_of,
         findings_of,
         Session,
@@ -536,6 +585,7 @@ async fn resolves_a_tag_under_a_virtual_repository_through_its_members_locals_fi
     let router = artefacts_router(ArtefactsApi::new(
         ReadablePlacements::new(held, Declared(grouped()), Readable::of(vec![authority(9)])),
         Judging::default(),
+        Composed::default(),
         composition_of,
         findings_of,
         Session,
@@ -760,4 +810,56 @@ async fn refuses_a_verdict_it_does_not_know() {
     .await;
 
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn lists_only_the_artefacts_whose_composition_is_undetermined() {
+    let composed = Composed {
+        undetermined: vec![digest_pushed(249)],
+        ..Composed::default()
+    };
+
+    let listed = list_composed(composed, "/api/artefacts?composition=undetermined").await;
+
+    assert_eq!(
+        (
+            listed["artefacts"].as_array().map(Vec::len),
+            &listed["artefacts"][0]["digest"]
+        ),
+        (Some(1), &json!(digest_pushed(249)))
+    );
+}
+
+#[tokio::test]
+async fn asks_the_compositions_once_for_each_page_read_and_at_most_four() {
+    let composed = Composed::default();
+
+    list_composed(composed.clone(), "/api/artefacts?composition=undetermined").await;
+
+    assert_eq!(
+        *composed.asked.lock().expect("the record is not poisoned"),
+        vec![50; 4]
+    );
+}
+
+#[tokio::test]
+async fn asks_no_composition_of_a_list_not_narrowed_by_it() {
+    let composed = Composed::default();
+
+    list_composed(composed.clone(), "/api/artefacts").await;
+
+    assert!(
+        composed
+            .asked
+            .lock()
+            .expect("the record is not poisoned")
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_composition_it_does_not_narrow_by() {
+    let listed = list_composed(Composed::default(), "/api/artefacts?composition=complete").await;
+
+    assert_eq!(listed["type"], "urn:vauban:problem:artefacts-query-invalid");
 }

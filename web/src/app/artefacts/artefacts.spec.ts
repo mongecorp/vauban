@@ -198,6 +198,22 @@ describe('Artefacts', () => {
     );
   });
 
+  it('opens narrowed to the artefacts of undetermined composition when the address names them', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.componentRef.setInput('composition', 'undetermined');
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await settled(fixture);
+
+    const asked = server.expectOne((request) => request.url === ARTEFACTS.href);
+    expect(asked.request.params.get('composition')).toBe('undetermined');
+    asked.flush(page({ artefacts: [PENDING] }), OK);
+    await settled(fixture);
+    expect(text(fixture)).toContain(
+      'Showing artefacts of undetermined composition, newest push first.',
+    );
+  });
+
   it('shows more below the artefacts already shown, through the next page the server named', async () => {
     const fixture = await opened(page({ next: NEXT }));
     control('Show more')!.click();

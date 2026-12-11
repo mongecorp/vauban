@@ -2985,6 +2985,11 @@ export interface operations {
                  *     request: a page may hold fewer rows than a full one, or none, and still name a `next`.
                  */
                 verdict?: string;
+                /**
+                 * @description `undetermined`, for the artefacts whose composition is recorded partial or unknown;
+                 *     bounded per request as `verdict` is.
+                 */
+                composition?: string;
                 /** @description The page to read, as a previous answer's `next` names it. */
                 after?: string;
             };

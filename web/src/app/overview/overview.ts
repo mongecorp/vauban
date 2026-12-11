@@ -70,7 +70,13 @@ import { PlatformToday } from './platform-today';
               <span i18n
                 >{{ changes.compositionUndetermined }} ingested with composition undetermined</span
               >
-              <a class="underline" routerLink="/supply/artefacts" i18n>Why?</a>
+              <a
+                class="underline"
+                routerLink="/supply/artefacts"
+                [queryParams]="{ composition: 'undetermined' }"
+                i18n
+                >Why?</a
+              >
             </li>
             <li class="flex flex-wrap items-baseline justify-between gap-2 p-3">
               <span i18n
