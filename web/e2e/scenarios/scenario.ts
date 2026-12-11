@@ -87,6 +87,19 @@ export async function expectAccessible(page: Page, state: string): Promise<void>
   expect(await accessibilityViolations(page), `AXE violations on ${state}`).toEqual([]);
 }
 
+/** Applies a repository declaration as a deployment does: the chart's value, through serve's image. */
+export function applyDeclaration(declaration: string): void {
+  execFileSync('docker', [
+    'exec',
+    '--env',
+    `VAUBAN_REPOSITORIES=${declaration}`,
+    'scenarios-serve',
+    '/usr/local/bin/vauban',
+    'maintain',
+    '--apply-declaration',
+  ]);
+}
+
 /** Lets more than five minutes pass since the principal last proved it is them. */
 export function letFiveMinutesPass(principal: string): void {
   execFileSync('psql', [

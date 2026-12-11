@@ -108,6 +108,18 @@
   --undetermined-border: oklch(0.47 0.07 78); /* #70562a */
 }
 
+@theme inline {
+  --color-refused: var(--refused);
+  --color-refused-surface: var(--refused-surface);
+  --color-refused-border: var(--refused-border);
+  --color-compliant: var(--compliant);
+  --color-compliant-surface: var(--compliant-surface);
+  --color-compliant-border: var(--compliant-border);
+  --color-undetermined: var(--undetermined);
+  --color-undetermined-surface: var(--undetermined-surface);
+  --color-undetermined-border: var(--undetermined-border);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
