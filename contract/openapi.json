@@ -6398,6 +6398,15 @@
           }
         }
       },
+      "DegradedLayer": {
+        "type": "string",
+        "description": "The layer of the platform a breaching signal measures.",
+        "enum": [
+          "advisoryFeeds",
+          "eventDelivery",
+          "pullEnforcement"
+        ]
+      },
       "DenialCurrentOutcomeView": {
         "type": "string",
         "enum": [
@@ -7620,14 +7629,44 @@
           }
         }
       },
+      "OverviewDegradation": {
+        "type": "object",
+        "description": "A layer degraded because its signal breaches, and for how long.",
+        "required": [
+          "layer"
+        ],
+        "properties": {
+          "forSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Null where it cannot be told, such as a feed that never synced.",
+            "example": 3600,
+            "minimum": 0
+          },
+          "layer": {
+            "$ref": "#/components/schemas/DegradedLayer"
+          }
+        }
+      },
       "OverviewHealth": {
         "type": "object",
         "required": [
           "feed",
           "outbox",
-          "unevaluatedPulls"
+          "unevaluatedPulls",
+          "degraded"
         ],
         "properties": {
+          "degraded": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewDegradation"
+            },
+            "description": "Each layer whose signal breaches, in the strip's order."
+          },
           "feed": {
             "$ref": "#/components/schemas/OverviewSignal"
           },

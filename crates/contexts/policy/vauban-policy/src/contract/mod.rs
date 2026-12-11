@@ -23,6 +23,12 @@ pub trait UnevaluatedPullActivity: Send + Sync {
         &self,
         since: OffsetDateTime,
     ) -> impl Future<Output = Result<u64, PolicyStateUnavailable>> + Send;
+
+    /// The first hour since a moment in which any replica served a pull without a verdict.
+    fn first_unevaluated_since(
+        &self,
+        since: OffsetDateTime,
+    ) -> impl Future<Output = Result<Option<OffsetDateTime>, PolicyStateUnavailable>> + Send;
 }
 
 /// The released artefacts an advisory set made non-compliant since a moment.

@@ -14,9 +14,14 @@ import { PlatformToday } from './platform-today';
         <h1 class="text-2xl font-semibold" i18n>Overview</h1>
         <p class="text-muted-foreground" i18n>How is my platform working today?</p>
       </header>
-      <div role="status" aria-live="polite">
+      <div role="status" aria-live="polite" class="flex flex-col gap-2">
         @if (today.isUnreadable()) {
           <p i18n>How the platform is working cannot be read for now.</p>
+        }
+        @for (degraded of today.degraded(); track degraded) {
+          <p class="rounded-md border p-3 text-sm">
+            <span aria-hidden="true">⚠ </span>{{ degraded }}
+          </p>
         }
       </div>
       @if (today.signals().length) {
