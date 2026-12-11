@@ -1,0 +1,12 @@
+{
+  "id": "SCENARIOS-POLICIES-1",
+  "modified": "2026-12-11T00:00:00Z",
+  "aliases": ["CVE-2099-20001"],
+  "summary": "A flaw in scenarios-policies-lib, the package the policies scenario pushes.",
+  "affected": [
+    {
+      "package": { "ecosystem": "Debian:12", "name": "scenarios-policies-lib" },
+      "ranges": [{ "type": "ECOSYSTEM", "events": [{ "introduced": "0" }, { "fixed": "2.0.1" }] }]
+    }
+  ]
+}

@@ -11,6 +11,8 @@ shift 2
 cd "$(dirname "$0")/../.."
 
 export VAUBAN_URL="http://localhost:8000"
+# Where the scenarios push through the registry API: the edge, as a client reaches it.
+export VAUBAN_REGISTRY_URL="${VAUBAN_URL}"
 export VAUBAN_PUBLIC_URL="${VAUBAN_URL}"
 export VAUBAN_BOOTSTRAP_PRINCIPAL="operator"
 export VAUBAN_BOOTSTRAP_PASSWORD="journeys-walk-the-supply-frame"
@@ -27,6 +29,7 @@ settings=()
 for name in "${SETTINGS[@]}"; do settings+=(--env "${name}"); done
 
 containers=(scenarios-serve scenarios-work scenarios-web scenarios-edge)
+mirror=$(mktemp -d)
 # The scenarios' own PostgreSQL and Garage, apart from `just up`'s: a fresh install each run, as a
 # person first meets one, removed with its volumes when the run ends.
 export COMPOSE_PROJECT_NAME=vauban-scenarios
@@ -35,7 +38,7 @@ down() {
   docker rm -f "${containers[@]}" >/dev/null 2>&1 || true
   "${compose[@]}" down -v >/dev/null 2>&1 || true
 }
-trap down EXIT
+trap 'down; rm -rf "${mirror}"' EXIT
 down
 if docker ps --format '{{.Ports}}' | grep -qE ':(5432|9000)->'; then
   echo "run.sh: another stack holds 5432 or 9000; stop it first (docker compose -f deploy/local/compose.yaml stop keeps its data)" >&2
@@ -47,6 +50,15 @@ backend() { docker run --network host "${settings[@]}" "$@"; }
 "${compose[@]}" up -d --wait postgres garage
 ./deploy/local/garage-bootstrap.sh
 backend --rm "${backend_image}" migrate
+
+# The advisories scenarios ask about, as a feed's mirror bundle holds them: a scenario that needs
+# another adds its OSV record to tests/scenarios/advisories.
+mkdir "${mirror}/scenarios"
+(cd tests/scenarios/advisories && zip -qj "${mirror}/scenarios/all.zip" ./*.json)
+chmod -R a+rX "${mirror}"
+backend --rm -v "${mirror}:/mirror:ro" --env VAUBAN_ADVISORY_FEEDS=scenarios \
+  --env VAUBAN_ADVISORY_MIRROR=/mirror "${backend_image}" maintain >/dev/null
+
 backend -d --name scenarios-serve --env VAUBAN_LISTEN=127.0.0.1:8090 "${backend_image}" serve >/dev/null
 backend -d --name scenarios-work "${backend_image}" work --listen 127.0.0.1:0 >/dev/null
 docker run -d --name scenarios-web --network host "${web_image}" >/dev/null
