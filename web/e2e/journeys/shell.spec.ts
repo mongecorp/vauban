@@ -127,11 +127,12 @@ test('the trail names the screen under its application', async ({ page }) => {
   await expect(trail.getByText('Artefacts')).toHaveAttribute('aria-current', 'page');
 });
 
-test('on the overview the trail is the application alone', async ({ page }) => {
+test('on the overview the trail names the overview under its application', async ({ page }) => {
   await page.goto('/supply');
 
   const trail = page.getByRole('navigation', { name: 'Breadcrumb' });
-  await expect(trail.getByRole('listitem')).toHaveText(['Supply']);
+  await expect(trail.getByRole('link', { name: 'Supply' })).toHaveAttribute('href', '/supply');
+  await expect(trail.getByText('Overview')).toHaveAttribute('aria-current', 'page');
 });
 
 test('the application switcher names the current application', async ({ page }) => {
