@@ -2,7 +2,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
+import { ApiHome } from '@core/api-home/api-home';
 import { Audit } from './audit';
+import { AuditRecords, NO_FILTERS } from './audit-record.service';
 
 const AUDIT = { method: 'GET', href: '/api/audit' };
 
@@ -190,6 +192,35 @@ describe('Audit', () => {
     first.flush(page(), OK);
     await settled(fixture);
 
+    expect(rows()).toEqual([expect.stringContaining('tag_move_refused')]);
+  });
+
+  it('keeps a filter chosen while the record was still loading, whatever order the answers arrive in', async () => {
+    const homeLoaded = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({ affordances: { audit: AUDIT } }, OK);
+    await homeLoaded;
+    const fixture = TestBed.createComponent(Audit);
+    const records = fixture.debugElement.injector.get(AuditRecords);
+    fixture.detectChanges();
+
+    const filtering = records.filter({ ...NO_FILTERS, actor: 'sam' });
+    for (let round = 0; round < 3; round += 1) {
+      await new Promise((answered) => setTimeout(answered));
+      for (const home of server.match('/api')) {
+        home.flush({ affordances: { audit: AUDIT } }, OK);
+      }
+      for (const filtered of server.match((request) => request.params.get('actor') === 'sam')) {
+        filtered.flush(page({ records: [REFUSED] }), OK);
+      }
+      await new Promise((answered) => setTimeout(answered));
+      for (const whole of server.match((request) => request.url === AUDIT.href)) {
+        whole.flush(page(), OK);
+      }
+    }
+    await filtering;
+    await settled(fixture);
+
+    expect(records.filters().actor).toBe('sam');
     expect(rows()).toEqual([expect.stringContaining('tag_move_refused')]);
   });
 

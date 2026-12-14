@@ -69,7 +69,11 @@ export class AuditRecords {
       filters[name] = asked.get(name) ?? '';
     }
     this.filters.set(filters);
+    const filteredBefore = this.timesFiltered;
     await this.home.load();
+    if (this.timesFiltered !== filteredBefore) {
+      return;
+    }
     await this.filter(filters);
   }
 
