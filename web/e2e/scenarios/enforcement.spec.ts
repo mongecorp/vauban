@@ -68,4 +68,11 @@ minimum = "critical"
     })
     .toBe(403);
   await expectAccessible(page, 'a repository enforcing policy');
+
+  await page.getByRole('button', { name: 'Stop enforcing…' }).click();
+  await page
+    .getByRole('dialog', { name: `Stop enforcing policy on ${REPOSITORY}?` })
+    .getByRole('button', { name: 'Stop enforcing' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Enforce policy…' })).toBeVisible();
 });
