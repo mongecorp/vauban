@@ -6,7 +6,7 @@ import { ApiHome } from '@core/api-home/api-home';
 import { Clearing } from '@shared/no-match';
 import { firstValueFrom } from 'rxjs';
 import { AuditService } from './audit.service';
-import { outcomeSaid } from './outcomes';
+import { outcomeFiltered } from './outcomes';
 
 type Affordance = components['schemas']['Affordance'];
 type AuditRecordView = components['schemas']['AuditRecordView'];
@@ -54,7 +54,7 @@ export class AuditRecords {
     const said = [
       filters.actor && $localize`by ${filters.actor}:actor:`,
       filters.action && $localize`action ${filters.action}:action:`,
-      filters.outcome && outcomeSaid(filters.outcome),
+      filters.outcome && outcomeFiltered(filters.outcome),
       filters.target && $localize`on ${filters.target}:target:`,
       filters.from && $localize`from ${filters.from}:from:`,
       filters.to && $localize`before ${filters.to}:to:`,
@@ -73,7 +73,7 @@ export class AuditRecords {
       !!filters.action && { filter: 'action', label: $localize`Clear ${filters.action}:action:` },
       !!filters.outcome && {
         filter: 'outcome',
-        label: $localize`Clear ${outcomeSaid(filters.outcome)}:outcome:`,
+        label: $localize`Clear ${outcomeFiltered(filters.outcome)}:outcome:`,
       },
       !!filters.target && { filter: 'target', label: $localize`Clear ${filters.target}:target:` },
       !!filters.from && { filter: 'from', label: $localize`Clear from ${filters.from}:from:` },

@@ -219,7 +219,7 @@ describe('Audit', () => {
     expect(asked.request.params.has('target')).toBe(false);
     asked.flush(page({ records: [REFUSED] }), OK);
     await settled(fixture);
-    expect(text(fixture)).toContain('Showing records by sam, Denied, newest first.');
+    expect(text(fixture)).toContain('Showing records by sam, denied, newest first.');
   });
 
   it('shows only the filtered records when the first read answers after the filter', async () => {
@@ -280,7 +280,7 @@ describe('Audit', () => {
     server.expectOne((request) => request.url === AUDIT.href).flush(page({ records: [] }), OK);
     await settled(fixture);
 
-    control('Clear Denied')!.click();
+    control('Clear denied')!.click();
     await settled(fixture);
 
     const asked = server.expectOne((request) => request.url === AUDIT.href);
