@@ -84,9 +84,8 @@ export const test = base.extend<{ page: Page; refusals: Refusal[] }>({
 
 export { expect };
 
-/** Asserts the state the page is in meets WCAG 2.1 AA, at rest: the pointer hovers nothing. */
+/** Asserts the state the page is in meets WCAG 2.1 AA, the pointer left where the person left it. */
 export async function expectAccessible(page: Page, state: string): Promise<void> {
-  await page.mouse.move(0, 0);
   expect(await accessibilityViolations(page), `AXE violations on ${state}`).toEqual([]);
 }
 
@@ -131,4 +130,21 @@ export function letFiveMinutesPass(principal: string): void {
     `UPDATE session SET second_step_at = now() - interval '6 minutes'
        WHERE principal_id = (SELECT id FROM principal WHERE name = '${principal}')`,
   ]);
+}
+
+/** Waits until work has judged again after every policy or waiver change published so far. */
+export async function untilVerdictInputChangesAreJudged(): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        execFileSync('psql', [
+          process.env['DATABASE_URL'] ?? '',
+          '-tAc',
+          "SELECT count(*) FROM outbox WHERE topic = 'verdict_inputs.changed'",
+        ])
+          .toString()
+          .trim(),
+      { timeout: 60_000 },
+    )
+    .toBe('0');
 }

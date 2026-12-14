@@ -390,3 +390,64 @@ async fn an_artefact_held_where_no_repository_enforces_policy_is_not_read() {
 
     assert!(enforced_holdings_of(&registry, &digest).await.is_empty());
 }
+
+async fn enforced_in(
+    registry: &Registry,
+    repository: &str,
+    after: Option<&HoldingCursor>,
+    limit: usize,
+) -> Vec<(String, String)> {
+    registry
+        .holdings()
+        .enforced_in(repository, after, limit)
+        .await
+        .expect("the enforced holdings are readable")
+        .into_iter()
+        .map(|holding: Holding| (holding.repository, holding.digest.to_string()))
+        .collect()
+}
+
+#[tokio::test]
+async fn what_one_enforcing_repository_holds_is_read_a_page_at_a_time_in_order() {
+    let registry = Registry::start().await;
+    let mut pushed = Vec::new();
+    for tag in ["1.0", "2.0", "3.0"] {
+        pushed.push(registry.pushed_manifest(tag).await.1);
+    }
+    pushed.sort();
+    enforcing(&registry).await;
+
+    let first = enforced_in(&registry, &registry.name, None, 2).await;
+    let (repository, digest) = first.last().expect("a full page").clone();
+    let after = HoldingCursor { repository, digest };
+    let next = enforced_in(&registry, &registry.name, Some(&after), 2).await;
+
+    let name = registry.name.clone();
+    assert_eq!(
+        [first, next].concat(),
+        [
+            (name.clone(), pushed[0].clone()),
+            (name.clone(), pushed[1].clone()),
+            (name, pushed[2].clone())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn what_another_enforcing_repository_holds_is_not_read_with_it() {
+    let registry = Registry::start().await;
+    let other = Registry::start().await;
+    other.pushed_manifest("1.0").await;
+    enforcing(&registry).await;
+    enforcing(&other).await;
+
+    assert_eq!(enforced_in(&registry, &registry.name, None, 10).await, []);
+}
+
+#[tokio::test]
+async fn what_a_repository_holds_is_not_read_while_it_does_not_enforce_policy() {
+    let registry = Registry::start().await;
+    registry.pushed_manifest("1.0").await;
+
+    assert_eq!(enforced_in(&registry, &registry.name, None, 10).await, []);
+}
