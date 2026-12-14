@@ -32,7 +32,10 @@ const EXPIRIES = [30, 90, 180, 365] as const;
           [formField]="mintForm.name"
         />
         <p hlmFieldDescription id="token-name-rule" i18n>
-          Lowercase letters, digits, ., _ or -, starting with a letter or a digit.
+          Lowercase letters, digits and <code class="font-mono">.</code>&ngsp;<code
+            class="font-mono"
+            >_</code
+          >&ngsp;<code class="font-mono">-</code>, starting with a letter or a digit.
         </p>
         @if (mintForm.name().touched()) {
           @for (error of mintForm.name().errors(); track error) {

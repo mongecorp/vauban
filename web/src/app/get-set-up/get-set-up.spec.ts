@@ -147,9 +147,12 @@ describe('GetSetUp', () => {
       `#${name.getAttribute('aria-describedby')}`,
     ) as HTMLElement | null;
 
-    expect(described?.textContent).toContain(
-      'Lowercase letters, digits, ., _ or -, starting with a letter or a digit.',
+    expect(described?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Lowercase letters, digits and . _ -, starting with a letter or a digit.',
     );
+    expect(
+      Array.from(described?.querySelectorAll('code') ?? [], (code) => code.textContent),
+    ).toEqual(['.', '_', '-']);
   });
 
   it('mints a token as offered, with its name and the expiry it must have', async () => {
