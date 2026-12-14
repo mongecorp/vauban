@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleCheck, lucideCircleX } from '@ng-icons/lucide';
+import { outcomeSaid } from '../outcomes';
 
 type AuditRecordReference = components['schemas']['AuditRecordReference'];
 type AuditRecordView = components['schemas']['AuditRecordView'];
@@ -9,7 +11,7 @@ type AuditRecordView = components['schemas']['AuditRecordView'];
 /** The record as a table, each reference by the name it carries now. */
 @Component({
   selector: 'vb-audit-table',
-  imports: [NgIcon],
+  imports: [NgIcon, RouterLink],
   providers: [provideIcons({ lucideCircleCheck, lucideCircleX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -55,7 +57,14 @@ type AuditRecordView = components['schemas']['AuditRecordView'];
                 <div>{{ named(repository) }}</div>
               }
               @if (record.artefact; as artefact) {
-                <div class="font-mono text-xs break-all">{{ artefact }}</div>
+                <div>
+                  <a
+                    class="font-mono text-xs underline"
+                    [title]="artefact"
+                    [routerLink]="['/supply/artefacts', artefact]"
+                    >{{ short(artefact) }}</a
+                  >
+                </div>
               }
               @if (record.principal; as principal) {
                 <div i18n>principal {{ named(principal) }}</div>
@@ -70,10 +79,16 @@ type AuditRecordView = components['schemas']['AuditRecordView'];
                   [name]="record.outcome === 'denied' ? 'lucideCircleX' : 'lucideCircleCheck'"
                   aria-hidden="true"
                 />
-                {{ record.outcome === 'denied' ? 'Denied' : 'Permitted' }}
+                {{ outcome(record.outcome) }}
               </div>
               @if (record.decisionReference; as reference) {
-                <div class="text-muted-foreground font-mono text-xs break-all">{{ reference }}</div>
+                <div>
+                  <a
+                    class="text-muted-foreground font-mono text-xs break-all underline"
+                    [routerLink]="['/supply/denials', reference]"
+                    >{{ reference }}</a
+                  >
+                </div>
               }
             </td>
           </tr>
@@ -91,7 +106,15 @@ export class AuditTable {
   }
 
   protected named(reference: AuditRecordReference): string {
-    return reference.name ?? `no longer named · ${reference.id}`;
+    return reference.name ?? $localize`no longer named · ${reference.id}:id:`;
+  }
+
+  protected outcome(outcome: string): string {
+    return outcomeSaid(outcome);
+  }
+
+  protected short(digest: string): string {
+    return digest.slice(0, 'sha256:'.length + 12);
   }
 
   protected delegation(references: AuditRecordReference[]): string {
