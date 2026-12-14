@@ -84,6 +84,20 @@ describe('Feeds', () => {
     expect(text(fixture)).toContain('Advisory set 7, committed 2026-12-07 12:00 UTC');
   });
 
+  it('lays both tables out in the table look every list shares', async () => {
+    await served({ advisoryFeeds: ADVISORY_FEEDS, outboundDestinations: OUTBOUND });
+
+    const fixture = await opened();
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(Array.from(element.querySelectorAll('thead'), (head) => head.className)).toEqual(
+      Array(2).fill(expect.stringContaining('border-b')),
+    );
+    expect(Array.from(element.querySelectorAll('th'), (cell) => cell.className)).toEqual(
+      Array(4).fill(expect.stringContaining('p-3 font-semibold')),
+    );
+  });
+
   it('sets an outbound setting that is not set in muted text', async () => {
     await served({ advisoryFeeds: ADVISORY_FEEDS, outboundDestinations: OUTBOUND });
 
