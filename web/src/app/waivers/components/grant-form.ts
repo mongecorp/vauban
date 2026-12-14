@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angu
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
-import { WHY_MANDATORY } from '@shared/why-mandatory';
+import { WHY_IT_EXPIRES, WHY_MANDATORY } from '@shared/why-mandatory';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -99,8 +99,11 @@ const DAYS_BEFORE_EXPIRY = 30;
           id="waiver-justification"
           rows="3"
           [formField]="grantForm.justification"
+          [aria-describedby]="'waiver-justification-hint'"
         ></textarea>
-        <p class="text-muted-foreground text-sm">{{ whyMandatory }}</p>
+        <p id="waiver-justification-hint" class="text-muted-foreground text-sm">
+          {{ whyMandatory }}
+        </p>
         @if (grantForm.justification().touched()) {
           @for (error of grantForm.justification().errors(); track error) {
             <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
@@ -109,8 +112,14 @@ const DAYS_BEFORE_EXPIRY = 30;
       </hlm-field>
       <hlm-field>
         <label hlmFieldLabel for="waiver-expiry" i18n>Expires on (required)</label>
-        <input hlmInput type="date" id="waiver-expiry" [formField]="grantForm.expiresOn" />
-        <p class="text-muted-foreground text-sm">{{ whyMandatory }}</p>
+        <input
+          hlmInput
+          type="date"
+          id="waiver-expiry"
+          [formField]="grantForm.expiresOn"
+          [aria-describedby]="'waiver-expiry-hint'"
+        />
+        <p id="waiver-expiry-hint" class="text-muted-foreground text-sm">{{ whyItExpires }}</p>
         @if (grantForm.expiresOn().touched()) {
           @for (error of grantForm.expiresOn().errors(); track error) {
             <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
@@ -162,6 +171,7 @@ export class GrantForm {
   public readonly grantable = input.required<string[]>();
 
   protected readonly whyMandatory = WHY_MANDATORY;
+  protected readonly whyItExpires = WHY_IT_EXPIRES;
   protected readonly breadth = signal<Breadth>('finding');
   protected readonly consequence = signal<Consequence | undefined>(undefined);
   protected readonly isGranting = signal(false);
