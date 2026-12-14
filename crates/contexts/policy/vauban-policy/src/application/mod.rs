@@ -8,6 +8,7 @@ mod draft_preview;
 mod enforcement_preview;
 mod held_rejudging;
 mod impact_tally;
+mod newly_enforced_judging;
 mod page_verdicts;
 mod policy_change;
 mod policy_text;
@@ -35,6 +36,7 @@ pub use denial_reading::{
 pub use draft_preview::{DraftImpact, DraftPreview, DraftPreviewError, RepositoryCount};
 pub use enforcement_preview::EnforcementPreview;
 pub use held_rejudging::{HOLDINGS_AT_A_TIME, HeldRejudging, Rejudged, RejudgingError};
+pub use newly_enforced_judging::NewlyEnforcedJudging;
 pub use page_verdicts::PageVerdicts;
 pub use policy_change::{
     PolicyChangeError, PolicyInForce, change_policy, policy_in_force, rules_inherited_by,

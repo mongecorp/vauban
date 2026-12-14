@@ -1,5 +1,6 @@
-//! After a waiver or policy change, or a change to an artefact's findings, `vauban work` judges
-//! again what repositories that enforce policy hold, and judging it again changes nothing.
+//! After a waiver or policy change, a change to an artefact's findings, or a repository beginning
+//! to enforce policy, `vauban work` judges again what repositories that enforce policy hold, and
+//! judging it again changes nothing.
 
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
@@ -109,6 +110,22 @@ async fn findings_changed_of(pool: &PgPool, digest: &str) -> Uuid {
     id
 }
 
+/// That `repository` began enforcing policy, due before any other test's event; answers its id.
+async fn enforcement_enabled_on(pool: &PgPool, repository: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'repository.enforcement_enabled', jsonb_build_object('repository', $2::text),
+                 '-infinity')",
+    )
+    .bind(id)
+    .bind(repository)
+    .execute(pool)
+    .await
+    .expect("the event is enqueued");
+    id
+}
+
 /// A verdict kept: the versions of its key, and its state.
 type Kept = (i64, i64, i64, i64, String);
 
@@ -209,6 +226,39 @@ async fn a_change_to_findings_delivered_twice_leaves_the_verdicts_as_they_were()
     let first = verdicts_once_judged(&pool, &repository, &digest).await[0].clone();
 
     let replayed = findings_changed_of(&pool, &digest).await;
+
+    assert!(is_delivered(&pool, replayed).await);
+    assert!(
+        verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .contains(&first)
+    );
+}
+
+#[tokio::test]
+async fn work_judges_what_a_repository_already_holds_once_it_enforces_policy() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let enabled = enforcement_enabled_on(&pool, &repository).await;
+    let _work = start_work();
+
+    assert!(is_delivered(&pool, enabled).await);
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn enforcement_enabled_delivered_twice_leaves_the_verdicts_as_they_were() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    enforcement_enabled_on(&pool, &repository).await;
+    let _work = start_work();
+    let first = verdicts_once_judged(&pool, &repository, &digest).await[0].clone();
+
+    let replayed = enforcement_enabled_on(&pool, &repository).await;
 
     assert!(is_delivered(&pool, replayed).await);
     assert!(

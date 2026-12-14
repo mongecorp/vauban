@@ -4,6 +4,7 @@ use crate::oci::{Accounted, RecordingTrail};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_registry::application::port::Repositories;
 use vauban_registry::application::{DeclarationError, declare_repositories};
+use vauban_registry::contract::ENFORCEMENT_ENABLED;
 use vauban_registry::domain::{
     DeclaredKind, RepositoryDeclaration, RepositoryKind, RepositoryName, RepositoryRules,
 };
@@ -11,13 +12,15 @@ use vauban_registry::infrastructure::postgres::PostgresRepositories;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
-async fn repositories() -> PostgresRepositories {
+async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
-    PostgresRepositories::new(
-        PgPool::connect(&url)
-            .await
-            .expect("the migrated database `just up` starts"),
-    )
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+async fn repositories() -> PostgresRepositories {
+    PostgresRepositories::new(pool().await)
 }
 
 fn unique_name() -> RepositoryName {
@@ -193,6 +196,33 @@ async fn declaring_enforce_makes_a_kept_repository_enforce_policy_on_the_declara
             }]
         )
     );
+}
+
+#[tokio::test]
+async fn declaring_enforce_on_a_kept_repository_publishes_that_it_enforces_policy() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    declare_repositories(&repositories, &RecordingTrail::default(), &[local(&name)])
+        .await
+        .unwrap();
+
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        &[declared(&format!("{name};enforce"))],
+    )
+    .await
+    .unwrap();
+
+    let published: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'repository' = $2",
+    )
+    .bind(ENFORCEMENT_ENABLED)
+    .bind(name.to_string())
+    .fetch_one(&pool().await)
+    .await
+    .expect("the outbox is readable");
+    assert_eq!(published, 1);
 }
 
 #[tokio::test]
