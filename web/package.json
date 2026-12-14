@@ -27,7 +27,7 @@
     "@ng-icons/core": "^36.2.0",
     "@ng-icons/lucide": "^36.2.0",
     "@ng-icons/remixicon": "^36.2.0",
-    "@spartan-ng/brain": "^1.11.2",
+    "@spartan-ng/brain": "^1.11.3",
     "class-variance-authority": "^0.7.0",
     "cn": "^0.5.2",
     "rxjs": "~7.8.2",
