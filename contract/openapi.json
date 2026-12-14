@@ -3842,7 +3842,7 @@
             }
           },
           "422": {
-            "description": "No expiry within a year, or a scope naming no declared repository",
+            "description": "A name outside the naming rule, no expiry within a year, or a scope naming no declared repository",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5227,7 +5227,7 @@
             }
           },
           "422": {
-            "description": "No expiry within a year, or a scope naming no declared repository",
+            "description": "A name outside the naming rule, no expiry within a year, or a scope naming no declared repository",
             "content": {
               "application/problem+json": {
                 "schema": {
