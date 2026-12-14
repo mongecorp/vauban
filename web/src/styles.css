@@ -130,6 +130,10 @@
   color: var(--foreground);
 }
 
+input[type='checkbox'] {
+  accent-color: var(--primary);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
