@@ -45,11 +45,19 @@ const EXPIRIES = [30, 90, 180, 365] as const;
       </hlm-field>
       <hlm-field>
         <label hlmFieldLabel for="token-expiry" i18n>Expires (required)</label>
-        <select hlmInput id="token-expiry" [formField]="mintForm.expiresInDays">
+        <select
+          hlmInput
+          id="token-expiry"
+          [formField]="mintForm.expiresInDays"
+          [aria-describedby]="'token-expiry-hint'"
+        >
           @for (days of expiries; track days) {
             <option [value]="days" i18n>{{ days }} days</option>
           }
         </select>
+        <p id="token-expiry-hint" class="text-muted-foreground text-sm" i18n>
+          Tokens without expiry cannot be safely inherited.
+        </p>
       </hlm-field>
       @if (reachable().length > 0) {
         <fieldset class="flex flex-col gap-2">
@@ -75,7 +83,11 @@ const EXPIRIES = [30, 90, 180, 365] as const;
       <p class="font-medium" i18n>This token is shown once and never again.</p>
       <div>
         <button hlmBtn type="submit" [disabled]="mintForm().submitting()">
-          {{ mintForm().submitting() ? 'Creating…' : 'Create token' }}
+          @if (mintForm().submitting()) {
+            <ng-container i18n>Creating…</ng-container>
+          } @else {
+            <ng-container i18n>Create token</ng-container>
+          }
         </button>
       </div>
       @if (refusal(); as refusal) {

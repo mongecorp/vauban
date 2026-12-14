@@ -135,6 +135,55 @@ describe('GetSetUp', () => {
     return sent.request.body;
   }
 
+  it('says leaving loses the minted secret, and that the page asks before', async () => {
+    const fixture = await opened();
+
+    await minted(fixture);
+
+    expect(text(fixture)).toContain(
+      'Leaving this page loses it, and the page asks before you leave.',
+    );
+  });
+
+  it('asks before the tab closes while the minted secret is on screen', async () => {
+    const fixture = await opened();
+    await minted(fixture);
+
+    const closing = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(closing);
+
+    expect(closing.defaultPrevented).toBe(true);
+  });
+
+  it('lets the tab close when no secret is on screen', async () => {
+    await opened();
+
+    const closing = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(closing);
+
+    expect(closing.defaultPrevented).toBe(false);
+  });
+
+  it('marks a token that expires within seven days, in words', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-02-26T09:30:00Z'));
+    const fixture = await opened(tokens({ tokens: [LAPTOP] }));
+    vi.useRealTimers();
+
+    expect(text(fixture).replace(/\s+/g, ' ')).toContain(
+      '⚠ expires 2027-03-01, within 7 days · everything you may do',
+    );
+  });
+
+  it('says why a token must expire, as the expiry field’s description', async () => {
+    await opened();
+
+    const hint = document.getElementById(
+      field('Expires (required)').getAttribute('aria-describedby') ?? '',
+    );
+    expect(hint?.textContent?.trim()).toBe('Tokens without expiry cannot be safely inherited.');
+  });
+
   it('says the token is shown once before it is created', async () => {
     const fixture = await opened();
 

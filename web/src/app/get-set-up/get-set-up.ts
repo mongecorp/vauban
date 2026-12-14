@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit } from '@angular/core';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
+import { KeepsSecret, ShowsASecret } from '@shared/leave-guard';
 import { Refusal } from '@shared/refusal';
 import { MintForm } from './components/mint-form';
 import { Snippet } from '@shared/snippet';
@@ -10,7 +11,7 @@ import { OwnTokens } from './own-tokens.service';
 /** Get set up: mint a token, copy the login that uses it, see what it reaches. */
 @Component({
   selector: 'vb-get-set-up',
-  imports: [FreshProofDialog, MintForm, Refusal, Snippet, TokenRow],
+  imports: [FreshProofDialog, KeepsSecret, MintForm, Refusal, Snippet, TokenRow],
   providers: [FreshProof, OwnTokens],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -31,10 +32,12 @@ import { OwnTokens } from './own-tokens.service';
           </h2>
           <vb-mint-form [offered]="tokens.affordances.mint" [reachable]="tokens.reachable" />
           @if (own.minted(); as minted) {
-            <div class="flex flex-col gap-2 rounded-md border p-4">
+            <div class="flex flex-col gap-2 rounded-md border p-4" [vbKeepsSecret]="shownSecret()">
               <p class="font-medium" i18n>{{ minted.token.name }} — shown once, here, now</p>
               <vb-snippet [text]="minted.secret" [names]="'the token ' + minted.token.name" />
-              <p class="text-muted-foreground text-sm" i18n>Leaving this page loses it.</p>
+              <p class="text-muted-foreground text-sm" i18n>
+                Leaving this page loses it, and the page asks before you leave.
+              </p>
             </div>
           }
         </section>
@@ -91,8 +94,14 @@ import { OwnTokens } from './own-tokens.service';
     </section>
   `,
 })
-export class GetSetUp implements OnInit {
+export class GetSetUp implements OnInit, ShowsASecret {
   protected readonly own = inject(OwnTokens);
+
+  /** The token whose secret is on screen, said as leaving would lose it. */
+  readonly shownSecret = computed(() => {
+    const minted = this.own.minted();
+    return minted ? $localize`the token ${minted.token.name}:name:` : undefined;
+  });
 
   protected readonly login = computed(
     () => `docker login ${this.own.tokens()?.registry ?? '<registry>'} -u ${this.own.principal()}`,

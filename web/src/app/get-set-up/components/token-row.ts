@@ -7,6 +7,9 @@ import { OwnTokens } from '../own-tokens.service';
 type Problem = components['schemas']['Problem'];
 type TokenView = components['schemas']['TokenView'];
 
+/** How soon before its expiry a live token is marked as about to expire. */
+const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
+
 /** One of the caller's tokens: live with its revocation, or revoked and kept for audit. */
 @Component({
   selector: 'vb-token-row',
@@ -20,6 +23,8 @@ type TokenView = components['schemas']['TokenView'];
           <span class="text-muted-foreground text-sm" i18n>
             @if (token().revokedAt; as revokedAt) {
               revoked {{ day(revokedAt) }} · kept for audit
+            } @else if (isExpiringSoon()) {
+              <span aria-hidden="true">⚠</span> expires {{ day(token().expiresAt) }}, within 7 days
             } @else {
               expires {{ day(token().expiresAt) }}
             }
@@ -32,7 +37,7 @@ type TokenView = components['schemas']['TokenView'];
             variant="outline"
             size="sm"
             type="button"
-            [attr.aria-label]="'Revoke ' + token().name"
+            [attr.aria-label]="revokeLabel()"
             (click)="revoke()"
             i18n
           >
@@ -52,6 +57,15 @@ export class TokenRow {
   public readonly token = input.required<TokenView>();
 
   protected readonly refusal = signal<Problem | undefined>(undefined);
+
+  protected isExpiringSoon(): boolean {
+    const left = Date.parse(this.token().expiresAt) - Date.now();
+    return left <= EXPIRY_NOTICE_MS;
+  }
+
+  protected revokeLabel(): string {
+    return $localize`Revoke ${this.token().name}:name:`;
+  }
 
   protected day(instant: string): string {
     return instant.slice(0, 10);
