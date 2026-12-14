@@ -24,6 +24,8 @@ const LONGEST_RETRY_WAIT: Duration = Duration::from_secs(60 * 60);
 const IDLE_POLL: Duration = Duration::from_secs(1);
 const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 const LONGEST_BACKOFF: Duration = Duration::from_secs(30);
+/// How long an event waits for a subscriber before it is parked: longer than any rollout.
+pub const PARKED_UNSUBSCRIBED_AFTER: Duration = Duration::from_secs(60 * 60);
 
 pub type Handling<'a> = Pin<Box<dyn Future<Output = Result<(), Failure>> + Send + 'a>>;
 
@@ -69,6 +71,7 @@ pub enum Delivered {
 pub struct Worker {
     pool: PgPool,
     lease: Duration,
+    unsubscribed_grace: Duration,
     handlers: HashMap<(String, &'static str), Arc<dyn Handler>>,
     unreachable: AtomicU64,
 }
@@ -87,9 +90,16 @@ impl Worker {
         Self {
             pool,
             lease,
+            unsubscribed_grace: PARKED_UNSUBSCRIBED_AFTER,
             handlers: HashMap::new(),
             unreachable: AtomicU64::new(0),
         }
+    }
+
+    /// Parks an event no subscriber of this worker takes once it has waited `grace`.
+    pub fn parking_unsubscribed_after(mut self, grace: Duration) -> Self {
+        self.unsubscribed_grace = grace;
+        self
     }
 
     /// A subscriber takes one handler per topic: registering a second is a wiring mistake, refused
@@ -189,6 +199,7 @@ impl Worker {
 
     async fn claim_next(&self) -> Result<Option<Claimed>, OutboxError> {
         self.open_deliveries().await?;
+        self.park_unsubscribed().await?;
         self.claim().await
     }
 
@@ -297,6 +308,24 @@ impl Worker {
             Err(sqlx::Error::Database(error)) if error.is_foreign_key_violation() => Ok(()),
             opened => opened.map(|_| ()).map_err(OutboxError::from),
         }
+    }
+
+    /// Parks the events that waited past the grace on a topic none of this worker's subscribers
+    /// takes: kept, never pending, and found parked by a subscriber added later.
+    async fn park_unsubscribed(&self) -> Result<(), OutboxError> {
+        let (topics, _) = self.subscriptions();
+        sqlx::query!(
+            "UPDATE outbox o SET parked_at = now(), failure = 'no subscriber takes its topic'
+             WHERE o.parked_at IS NULL
+               AND o.enqueued_at < now() - make_interval(secs => $2)
+               AND NOT (o.topic = ANY($1))
+               AND NOT EXISTS (SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.id)",
+            &topics,
+            self.unsubscribed_grace.as_secs_f64(),
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     async fn claim(&self) -> Result<Option<Claimed>, OutboxError> {
