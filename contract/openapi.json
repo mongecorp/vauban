@@ -4904,11 +4904,11 @@
             }
           },
           "403": {
-            "description": "Not an install administrator, or sent from another origin",
+            "description": "Not an install administrator, sent from another origin, or the session must be proven afresh",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ChangeRefusedView"
                 }
               }
             }

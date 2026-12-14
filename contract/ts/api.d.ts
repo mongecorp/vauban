@@ -6635,13 +6635,13 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Not an install administrator, or sent from another origin */
+            /** @description Not an install administrator, sent from another origin, or the session must be proven afresh */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
                 };
             };
         };
