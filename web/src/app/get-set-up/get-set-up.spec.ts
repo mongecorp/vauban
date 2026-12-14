@@ -176,6 +176,17 @@ describe('GetSetUp', () => {
     );
   });
 
+  it('says a token that has expired, unrevoked, expired, rather than that it soon will', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-03-02T09:30:00Z'));
+    const fixture = await opened(tokens({ tokens: [LAPTOP] }));
+    vi.useRealTimers();
+
+    const said = text(fixture).replace(/\s+/g, ' ');
+    expect(said).toContain('expired 2027-03-01 · everything you may do');
+    expect(said).not.toContain('within 7 days');
+  });
+
   it('says why a token must expire, as the expiry field’s description', async () => {
     await opened();
 

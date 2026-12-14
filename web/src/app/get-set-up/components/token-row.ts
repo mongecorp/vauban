@@ -23,6 +23,8 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
           <span class="text-muted-foreground text-sm" i18n>
             @if (token().revokedAt; as revokedAt) {
               revoked {{ day(revokedAt) }} · kept for audit
+            } @else if (hasExpired()) {
+              expired {{ day(token().expiresAt) }}
             } @else if (isExpiringSoon()) {
               <span aria-hidden="true">⚠</span> expires {{ day(token().expiresAt) }}, within 7 days
             } @else {
@@ -58,9 +60,17 @@ export class TokenRow {
 
   protected readonly refusal = signal<Problem | undefined>(undefined);
 
+  protected hasExpired(): boolean {
+    return this.timeLeft() <= 0;
+  }
+
   protected isExpiringSoon(): boolean {
-    const left = Date.parse(this.token().expiresAt) - Date.now();
-    return left <= EXPIRY_NOTICE_MS;
+    const left = this.timeLeft();
+    return left > 0 && left <= EXPIRY_NOTICE_MS;
+  }
+
+  private timeLeft(): number {
+    return Date.parse(this.token().expiresAt) - Date.now();
   }
 
   protected revokeLabel(): string {
