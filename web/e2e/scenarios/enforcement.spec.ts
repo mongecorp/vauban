@@ -1,6 +1,12 @@
 import { pulledManifest, pushedImage } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
-import { applyDeclaration, expect, expectAccessible, test, untilWorkCatchesUp } from './scenario';
+import {
+  applyDeclaration,
+  expect,
+  expectAccessible,
+  test,
+  untilVerdictInputChangesAreJudged,
+} from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const REPOSITORY = 'scenarios/held';
@@ -51,7 +57,7 @@ minimum = "critical"
 `,
   });
   expect(saved.status(), await saved.text()).toBe(204);
-  await untilWorkCatchesUp();
+  await untilVerdictInputChangesAreJudged();
 
   await page.goto(`/supply/repositories/${REPOSITORY}`);
   await page.getByRole('button', { name: 'Enforce policy…' }).click();
