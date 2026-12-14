@@ -70,8 +70,9 @@ use vauban_outbox::Worker;
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError, UnevaluatedPullLog};
 use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
-    PageVerdicts, PullEnforcement, ReleasedArtefact, UnevaluatedPulls, WhereEnforcedJudging,
-    expiring_waivers, keep_flushing_unevaluated_pulls, lapse_waivers, reevaluate_released,
+    NewlyEnforcedJudging, PageVerdicts, PullEnforcement, ReleasedArtefact, UnevaluatedPulls,
+    WhereEnforcedJudging, expiring_waivers, keep_flushing_unevaluated_pulls, lapse_waivers,
+    reevaluate_released,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, AdvisorySetChangesApi, DenialsApi, PREVIEW_TIME_BOUND, PolicyApi,
@@ -79,21 +80,22 @@ use vauban_policy::infrastructure::http::{
     policy_previews_router, policy_router, waivers_router,
 };
 use vauban_policy::infrastructure::postgres::{
-    PostgresDenials, PostgresPolicies, PostgresReevaluations, PostgresRejudgingPages,
-    PostgresUnevaluatedPulls, PostgresVerdictCache, PostgresWaivers,
+    PostgresDenials, PostgresEnforcedRepositoryPages, PostgresPolicies, PostgresReevaluations,
+    PostgresRejudgingPages, PostgresUnevaluatedPulls, PostgresVerdictCache, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     AuthorisedDenialAccess, AuthorisedWaiverAccess, CompositionUndeterminedHandler,
-    FindingsChangedHandler, FindingsMatchedHandler, NothingVerified, VerdictInputsChangedHandler,
+    EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler, FindingsChangedHandler,
+    FindingsMatchedHandler, NothingVerified, VerdictInputsChangedHandler,
 };
-use vauban_policy_contract::VERDICT_INPUTS_CHANGED;
+use vauban_policy_contract::{ENFORCED_REPOSITORY_JUDGING, VERDICT_INPUTS_CHANGED};
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
     PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
     keep_flushing, retire_undeclared_repositories,
 };
-use vauban_registry::contract::{ARTEFACT_INGESTED, ArtefactHoldings};
+use vauban_registry::contract::{ARTEFACT_INGESTED, ArtefactHoldings, ENFORCEMENT_ENABLED};
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
@@ -143,8 +145,10 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
             POLICY,
             vec![
                 COMPOSITION_UNDETERMINED.to_owned(),
+                ENFORCED_REPOSITORY_JUDGING.to_owned(),
                 FINDINGS_CHANGED.to_owned(),
                 FINDINGS_MATCHED.to_owned(),
+                ENFORCEMENT_ENABLED.to_owned(),
                 VERDICT_INPUTS_CHANGED.to_owned(),
             ],
         ),
@@ -772,6 +776,16 @@ async fn work(
                 judging: artefact_judging(pool.clone()),
                 pages: PostgresRejudgingPages::new(pool.clone()),
             }),
+        )
+        .subscribe(
+            ENFORCEMENT_ENABLED,
+            POLICY,
+            EnforcementEnabledHandler::new(newly_enforced_judging(pool.clone())),
+        )
+        .subscribe(
+            ENFORCED_REPOSITORY_JUDGING,
+            POLICY,
+            EnforcedRepositoryJudgingHandler::new(newly_enforced_judging(pool.clone())),
         );
     let worker = Arc::new(worker);
     let subscribers = worker.subscribers();
@@ -998,6 +1012,18 @@ fn where_enforced_judging(pool: PgPool) -> WhereEnforcedJudging<PostgresArtefact
     WhereEnforcedJudging {
         holdings: PostgresArtefactHoldings::new(pool.clone()),
         judging: artefact_judging(pool),
+    }
+}
+
+type NewlyEnforced =
+    NewlyEnforcedJudging<PostgresArtefactHoldings, Judging, PostgresEnforcedRepositoryPages>;
+
+/// What a repository that began enforcing policy already holds, judged a page at a time.
+fn newly_enforced_judging(pool: PgPool) -> NewlyEnforced {
+    NewlyEnforcedJudging {
+        holdings: PostgresArtefactHoldings::new(pool.clone()),
+        judging: artefact_judging(pool.clone()),
+        pages: PostgresEnforcedRepositoryPages::new(pool),
     }
 }
 

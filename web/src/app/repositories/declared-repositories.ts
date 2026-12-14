@@ -4,6 +4,7 @@ import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { firstValueFrom } from 'rxjs';
 import { RepositoriesService, RepositoryFilter } from './repositories.service';
+import { ecosystemSaid, kindSaid } from './words';
 
 type Problem = components['schemas']['Problem'];
 type RepositorySummaryView = components['schemas']['RepositorySummaryView'];
@@ -24,6 +25,24 @@ export class DeclaredRepositories {
   readonly repositories = signal<RepositorySummaryView[] | undefined>(undefined);
   readonly filter = signal<RepositoryFilter>({});
   readonly refusal = signal<Problem | undefined>(undefined);
+
+  readonly isReading = computed(() => !this.repositories() && !this.refusal());
+
+  /** The filters in force, said in words, so a narrowed list never looks whole. */
+  readonly statement = computed(() => {
+    const filter = this.filter();
+    const said = [
+      filter.prefix && $localize`whose name starts with “${filter.prefix}:prefix:”`,
+      filter.kind && kindSaid(filter.kind),
+      filter.ecosystem && ecosystemSaid(filter.ecosystem),
+      filter.enforcement === 'enabled' && $localize`enforced`,
+      filter.enforcement === 'disabled' && $localize`not enforced`,
+    ].filter(Boolean);
+    const narrowing = said.join(', ');
+    return said.length === 0
+      ? $localize`Showing every repository you may read.`
+      : $localize`Showing repositories ${narrowing}:filters:.`;
+  });
 
   load(): Promise<void> {
     return this.narrow({});

@@ -130,6 +130,24 @@ describe('Repository', () => {
     expect(setting(fixture, 'Quota')).toBe('2.0 GiB of 10.0 GiB held');
   });
 
+  it('names the kind and the ecosystem in words', async () => {
+    const { fixture } = await opened('released/app', settings());
+
+    expect(setting(fixture, 'Kind')).toBe('Local');
+    expect(setting(fixture, 'Ecosystem')).toBe('OCI');
+  });
+
+  it('warns that pushes are refused at the limit once nine tenths of the quota is held', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ quota: { limitBytes: 10_737_418_240, usedBytes: 9_663_676_416 } }),
+    );
+
+    expect(setting(fixture, 'Quota')).toBe(
+      '⚠ 9.0 GiB of 10.0 GiB held — pushes are refused at the limit',
+    );
+  });
+
   it('says a repository without a quota or retention has neither', async () => {
     const { fixture } = await opened(
       'released/app',

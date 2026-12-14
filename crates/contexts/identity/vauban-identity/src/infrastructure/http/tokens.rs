@@ -247,6 +247,14 @@ fn invalid() -> Problem {
     )
 }
 
+fn name_invalid() -> Problem {
+    Problem::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "token-name-invalid",
+        "A token's name is 1 to 64 lowercase letters, digits, `.`, `_` or `-`, starting with a letter or a digit.",
+    )
+}
+
 impl<S, P, K, Z, A, D> TokensApi<S, P, K, Z, A, D>
 where
     S: Sessions,
@@ -270,7 +278,7 @@ where
     }
 
     async fn request(&self, asked: MintToken) -> Result<TokenRequest, Problem> {
-        let name = asked.name.parse().map_err(|_| invalid())?;
+        let name = asked.name.parse().map_err(|_| name_invalid())?;
         let scope = match asked.scope {
             None => TokenScope::Everything,
             Some(entries) => {
@@ -404,7 +412,7 @@ pub async fn list<S: Sessions, P, K: Tokens, Z: Reach, A, D: RepositoryDirectory
         (status = 403, description = "Sent from another origin, or the session must be proven afresh",
          body = ChangeRefusedView, content_type = "application/problem+json"),
         (status = 409, description = "A token of that name is held, or was", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "No expiry within a year, or a scope naming no declared repository", body = Problem, content_type = "application/problem+json")
+        (status = 422, description = "A name outside the naming rule, no expiry within a year, or a scope naming no declared repository", body = Problem, content_type = "application/problem+json")
     )
 )]
 pub async fn mint<S: Sessions, P, K: Tokens, Z: Authorisation, A: Audit, D: RepositoryDirectory>(
@@ -606,7 +614,7 @@ pub async fn create_service_account<
          body = ChangeRefusedView, content_type = "application/problem+json"),
         (status = 404, description = "No such service account", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "A token of that name is held, or was", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "No expiry within a year, or a scope naming no declared repository", body = Problem, content_type = "application/problem+json")
+        (status = 422, description = "A name outside the naming rule, no expiry within a year, or a scope naming no declared repository", body = Problem, content_type = "application/problem+json")
     )
 )]
 pub async fn mint_service_token<

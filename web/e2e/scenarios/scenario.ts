@@ -1,4 +1,7 @@
 import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, Page, test as base } from '@playwright/test';
 import { accessibilityViolations } from '../a11y/axe';
 
@@ -81,9 +84,8 @@ export const test = base.extend<{ page: Page; refusals: Refusal[] }>({
 
 export { expect };
 
-/** Asserts the state the page is in meets WCAG 2.1 AA, at rest: the pointer hovers nothing. */
+/** Asserts the state the page is in meets WCAG 2.1 AA, the pointer left where the person left it. */
 export async function expectAccessible(page: Page, state: string): Promise<void> {
-  await page.mouse.move(0, 0);
   expect(await accessibilityViolations(page), `AXE violations on ${state}`).toEqual([]);
 }
 
@@ -100,6 +102,26 @@ export function applyDeclaration(declaration: string): void {
   ]);
 }
 
+/** Where the scenarios' docker client keeps its logins, apart from the machine's own. */
+const DOCKER_CONFIG = mkdtempSync(join(tmpdir(), 'scenarios-docker-'));
+
+/** Runs a command a page told the person to run, its arguments as the page spells them. */
+export function run(command: string, input?: string | Buffer): void {
+  const [program, ...args] = command.split(' ');
+  execFileSync(program, args, {
+    input,
+    stdio: ['pipe', 'inherit', 'inherit'],
+    env: { ...process.env, DOCKER_CONFIG },
+  });
+}
+
+/** Builds a one-file image under the name given, as a person builds the image they push. */
+export function buildImage(image: string): void {
+  const context = mkdtempSync(join(tmpdir(), 'scenarios-image-'));
+  writeFileSync(join(context, 'hello'), image);
+  run(`docker import - ${image}`, execFileSync('tar', ['-c', '-C', context, 'hello']));
+}
+
 /** Lets more than five minutes pass since the principal last proved it is them. */
 export function letFiveMinutesPass(principal: string): void {
   execFileSync('psql', [
@@ -108,4 +130,21 @@ export function letFiveMinutesPass(principal: string): void {
     `UPDATE session SET second_step_at = now() - interval '6 minutes'
        WHERE principal_id = (SELECT id FROM principal WHERE name = '${principal}')`,
   ]);
+}
+
+/** Waits until work has judged again after every policy or waiver change published so far. */
+export async function untilVerdictInputChangesAreJudged(): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        execFileSync('psql', [
+          process.env['DATABASE_URL'] ?? '',
+          '-tAc',
+          "SELECT count(*) FROM outbox WHERE topic = 'verdict_inputs.changed'",
+        ])
+          .toString()
+          .trim(),
+      { timeout: 60_000 },
+    )
+    .toBe('0');
 }

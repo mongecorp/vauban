@@ -8,7 +8,7 @@ use vauban_policy_contract::VerdictState;
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
-use vauban_policy_contract::VerdictInputsChanged;
+use vauban_policy_contract::{EnforcedRepositoryJudging, VerdictInputsChanged};
 
 use super::{DraftImpact, DraftPreviewError, JudgingError, Rejudged, RejudgingError};
 use crate::domain::{
@@ -230,6 +230,23 @@ pub trait RejudgingPages: Send + Sync {
     fn continue_after(
         &self,
         next: &VerdictInputsChanged,
+    ) -> impl Future<Output = Result<(), RejudgingError>> + Send;
+}
+
+/// Judges one page of what a repository that began enforcing policy already holds.
+pub trait JudgeEnforcedRepository: Send + Sync {
+    fn judge_enforced(
+        &self,
+        judging: &EnforcedRepositoryJudging,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
+/// Where the next page of judging a repository that began enforcing policy is asked for.
+pub trait EnforcedRepositoryPages: Send + Sync {
+    fn continue_after(
+        &self,
+        next: &EnforcedRepositoryJudging,
     ) -> impl Future<Output = Result<(), RejudgingError>> + Send;
 }
 

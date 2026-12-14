@@ -34,6 +34,18 @@ export class ArtefactPage {
   readonly verdicts = signal<RepositoryVerdictView[] | undefined>(undefined);
   readonly composition = signal<ArtefactCompositionView | undefined>(undefined);
   readonly findings = signal<FindingView[] | undefined>(undefined);
+  readonly isShowingAllComponents = signal(false);
+
+  /** The components with findings, which composition opens on, or every one once asked. */
+  readonly shownComponents = computed(() => {
+    const all = this.composition()?.components ?? [];
+    const found = this.findings() ?? [];
+    if (this.isShowingAllComponents() || found.length === 0) {
+      return all;
+    }
+    const withFindings = new Set(found.map((finding) => finding.component));
+    return all.filter((component) => withFindings.has(component.purl));
+  });
   readonly waivers = signal<RepositoryWaiversView[] | undefined>(undefined);
   /** Where it could be promoted, by the repository it would be promoted from. */
   readonly targets = signal<Readonly<Record<string, PromotionTargetView[]>>>({});
