@@ -73,7 +73,7 @@ test('a filter that matches nothing says so, and clearing it shows every record'
   await page.getByRole('button', { name: 'Filter' }).click();
 
   await expect(page.getByText('No record matches these filters.')).toBeVisible();
-  await page.getByRole('button', { name: 'Clear' }).click();
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
   await expect(page.getByText('Showing every record, newest first.')).toBeVisible();
   await expect(page.getByLabel('Actor')).toHaveValue('');
 });
