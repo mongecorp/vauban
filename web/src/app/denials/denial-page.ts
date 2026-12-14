@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { inject, Injectable, signal } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { computed, inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { expanded } from '@core/api-home/uri-template';
@@ -20,11 +21,31 @@ const UNAVAILABLE: Problem = {
 export class DenialPage {
   private readonly server = inject(DenialsService);
   private readonly home = inject(ApiHome);
+  private readonly document = inject(DOCUMENT);
 
   readonly denial = signal<DenialView | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
   readonly waiverRefusal = signal<Problem | undefined>(undefined);
   readonly isWaived = signal(false);
+
+  /** What to send whoever may waive: the reference, this page, and the refusal's facts. */
+  readonly summary = computed(() => {
+    const denial = this.denial();
+    if (!denial) {
+      return '';
+    }
+    const page = `${this.document.location.origin}/supply/denials/${denial.reference}`;
+    return [
+      denial.reference,
+      page,
+      denial.rule,
+      denial.advisory,
+      denial.component,
+      denial.repository,
+    ]
+      .filter((line) => !!line)
+      .join('\n');
+  });
 
   /** Reads the denial at the address the home's template gives for `reference`. */
   async load(reference: string): Promise<void> {
