@@ -49,7 +49,7 @@ import { DenialPage } from './denial-page';
           }
         }
         @let isSuperseded = denial.standing?.state === 'superseded';
-        @let hasFix = !!denial.advisory && !!denial.fixedVersion;
+        @let hasRemedy = !denial.advisory || !!denial.fixedVersion;
         <section aria-labelledby="can-do" class="flex flex-col gap-2">
           <h2 id="can-do" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             What you can do
@@ -100,11 +100,16 @@ import { DenialPage } from './denial-page';
                 >
                   Copy the path
                 </button>
+                <span role="status" class="text-muted-foreground">
+                  @if (hasCopiedPath()) {
+                    <ng-container i18n>Copied the path.</ng-container>
+                  }
+                </span>
               </p>
             }
           </div>
         </section>
-        @if (!hasFix && !isSuperseded) {
+        @if (!hasRemedy && !isSuperseded) {
           <ng-container *ngTemplateOutlet="waiverRoute" />
         }
         <section aria-labelledby="why" class="flex flex-col gap-2">
@@ -159,13 +164,15 @@ import { DenialPage } from './denial-page';
             {{ denial.ruleModifiedAt | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC
           </p>
         </section>
-        @if (hasFix && !isSuperseded) {
+        @if (hasRemedy && !isSuperseded) {
           <ng-container *ngTemplateOutlet="waiverRoute" />
         }
         <ng-template #waiverRoute>
-          <details class="flex flex-col gap-3 text-sm" [open]="!hasFix">
+          <details class="flex flex-col gap-3 text-sm" [open]="!hasRemedy">
             <summary class="cursor-pointer font-medium">
-              @if (hasFix) {
+              @if (!denial.advisory) {
+                <ng-container i18n>If you cannot rebuild</ng-container>
+              } @else if (denial.fixedVersion) {
                 <ng-container i18n>If you cannot upgrade</ng-container>
               } @else {
                 <ng-container i18n>Ask for a waiver</ng-container>
@@ -215,6 +222,7 @@ export class Denial {
 
   protected readonly page = inject(DenialPage);
   protected readonly hasCopiedSummary = signal(false);
+  protected readonly hasCopiedPath = signal(false);
   protected readonly severitySaid = severitySaid;
 
   /** The denial's reference, from the route. */
@@ -225,7 +233,7 @@ export class Denial {
   }
 
   protected copyPath(path: string) {
-    this.clipboard.copy(path);
+    this.hasCopiedPath.set(this.clipboard.copy(path));
   }
 
   protected copySummary() {

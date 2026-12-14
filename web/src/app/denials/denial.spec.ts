@@ -140,13 +140,15 @@ describe('Denial', () => {
     expect(headings).toEqual(['What you can do', 'Why', 'Who set this rule']);
   });
 
-  it('copies where the component was found', async () => {
+  it('copies where the component was found, and says so', async () => {
     const fixture = await opened();
     const copy = vi.spyOn(TestBed.inject(Clipboard), 'copy').mockReturnValue(true);
 
     button(fixture, 'Copy the path')?.click();
+    await settled(fixture);
 
     expect(copy).toHaveBeenCalledWith('/var/lib/dpkg/status');
+    expect(page(fixture)).toContain('Copied the path.');
   });
 
   it('says no fixed version is known and moves the waiver route up, open, to ask for a waiver', async () => {
@@ -170,6 +172,27 @@ describe('Denial', () => {
     const route = waiverRoute(fixture);
     expect(route?.open).toBe(false);
     expect(route?.querySelector('summary')?.textContent?.trim()).toBe('If you cannot upgrade');
+  });
+
+  it('keeps the waiver route last and closed when rebuilding clears a refusal without an advisory', async () => {
+    const fixture = await opened(
+      denial({
+        rule: 'known-composition',
+        advisory: null,
+        severity: null,
+        component: null,
+        path: null,
+        fixedVersion: null,
+      }),
+    );
+
+    const route = waiverRoute(fixture);
+    expect(route?.open).toBe(false);
+    expect(route?.querySelector('summary')?.textContent?.trim()).toBe('If you cannot rebuild');
+    const who = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('h2')).find(
+      (heading) => heading.textContent?.trim() === 'Who set this rule',
+    );
+    expect(who!.compareDocumentPosition(route!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('leads from the artefact to its page', async () => {
