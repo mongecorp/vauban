@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angu
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
+import { WHY_MANDATORY } from '@shared/why-mandatory';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -21,7 +22,6 @@ interface Consequence {
 }
 
 const DAYS_BEFORE_EXPIRY = 30;
-const WHY_MANDATORY = $localize`Recorded in the audit trail and shown to whoever is refused.`;
 
 /** Grants a waiver: justified, expiring, and shown what it would suppress before it is granted. */
 @Component({
