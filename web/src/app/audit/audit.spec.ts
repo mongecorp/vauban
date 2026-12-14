@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Audit } from './audit';
 import { AuditRecords, NO_FILTERS } from './audit-record.service';
@@ -43,6 +43,16 @@ const REFUSED = {
   decisionReference: 'vd_7Kq2',
 };
 
+const DIGEST = `sha256:${'4f2a9c0e'.repeat(8)}`;
+
+const PROMOTED = {
+  ...DELETED,
+  id: '0190c8f0-0000-7000-8000-0000000000a3',
+  action: 'promote',
+  event: 'artefact_promoted',
+  artefact: DIGEST,
+};
+
 const EXPORT = { method: 'GET', href: '/api/audit/export' };
 const NEXT = { method: 'GET', href: '/api/audit?after=eyJh' };
 
@@ -58,6 +68,7 @@ describe('Audit', () => {
     route = { snapshot: { queryParamMap: convertToParamMap({}) } };
     TestBed.configureTestingModule({
       providers: [
+        provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: ActivatedRoute, useValue: route },
@@ -137,6 +148,46 @@ describe('Audit', () => {
 
     expect(rows()[0]).toContain('Denied');
     expect(rows()[0]).toContain('vd_7Kq2');
+  });
+
+  function link(name: string) {
+    return Array.from(document.querySelectorAll('tbody a')).find(
+      (anchor) => anchor.textContent?.trim() === name,
+    );
+  }
+
+  it('leads from the decision behind a refusal to its denial page', async () => {
+    await opened(page({ records: [REFUSED] }));
+
+    expect(link('vd_7Kq2')?.getAttribute('href')).toBe('/supply/denials/vd_7Kq2');
+  });
+
+  it('shows the artefact by its short digest, the whole one as its title, leading to its page', async () => {
+    await opened(page({ records: [PROMOTED] }));
+
+    const artefact = link('sha256:4f2a9c0e4f2a');
+    expect(artefact?.getAttribute('title')).toBe(DIGEST);
+    expect(artefact?.getAttribute('href')).toBe(`/supply/artefacts/${DIGEST}`);
+  });
+
+  it('lays the record out in the table look every list shares', async () => {
+    await opened();
+
+    expect(document.querySelector('thead')?.classList).toContain('border-b');
+    expect(Array.from(document.querySelectorAll('th'), (cell) => cell.className)).toEqual(
+      Array(5).fill(expect.stringContaining('p-3 font-semibold')),
+    );
+    expect(document.querySelector('td')?.classList).toContain('p-3');
+  });
+
+  it('offers each outcome by the word the record uses', async () => {
+    await opened();
+
+    expect(Array.from(field('Outcome').options, (option) => option.textContent?.trim())).toEqual([
+      'Any',
+      'Permitted',
+      'Denied',
+    ]);
   });
 
   it('opens narrowed to the filters a link carries', async () => {
@@ -249,6 +300,28 @@ describe('Audit', () => {
 
     expect(rows()).toEqual([]);
     expect(text(fixture)).toContain('No record matches these filters.');
+  });
+
+  it('offers to clear each filter in force on its own when no record matches', async () => {
+    route.snapshot.queryParamMap = convertToParamMap({ actor: 'sam', outcome: 'denied' });
+    const fixture = TestBed.createComponent(Audit);
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: { audit: AUDIT } }, OK);
+    await settled(fixture);
+    server.expectOne((request) => request.url === AUDIT.href).flush(page({ records: [] }), OK);
+    await settled(fixture);
+
+    control('Clear denied')!.click();
+    await settled(fixture);
+
+    const asked = server.expectOne((request) => request.url === AUDIT.href);
+    expect(asked.request.params.get('actor')).toBe('sam');
+    expect(asked.request.params.has('outcome')).toBe(false);
+    asked.flush(page(), OK);
+    await settled(fixture);
+    expect(control('Clear sam')).toBeUndefined();
+    expect(field('Outcome').value).toBe('');
+    expect(field('Actor').value).toBe('sam');
   });
 
   it('shows the server’s refusal in place when the caller may not read the record', async () => {
