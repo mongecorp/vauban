@@ -22,6 +22,7 @@ interface Consequence {
 
 const DAYS_BEFORE_EXPIRY = 30;
 const WHY_MANDATORY = $localize`Recorded in the audit trail and shown to whoever is refused.`;
+const WHY_IT_EXPIRES = $localize`A waiver always ends: it lapses at 00:00 UTC that day, and the refusal returns if the finding is still there.`;
 
 /** Grants a waiver: justified, expiring, and shown what it would suppress before it is granted. */
 @Component({
@@ -112,8 +113,14 @@ const WHY_MANDATORY = $localize`Recorded in the audit trail and shown to whoever
       </hlm-field>
       <hlm-field>
         <label hlmFieldLabel for="waiver-expiry" i18n>Expires on (required)</label>
-        <input hlmInput type="date" id="waiver-expiry" [formField]="grantForm.expiresOn" />
-        <p class="text-muted-foreground text-sm">{{ whyMandatory }}</p>
+        <input
+          hlmInput
+          type="date"
+          id="waiver-expiry"
+          [formField]="grantForm.expiresOn"
+          [aria-describedby]="'waiver-expiry-hint'"
+        />
+        <p id="waiver-expiry-hint" class="text-muted-foreground text-sm">{{ whyItExpires }}</p>
         @if (grantForm.expiresOn().touched()) {
           @for (error of grantForm.expiresOn().errors(); track error) {
             <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
@@ -165,6 +172,7 @@ export class GrantForm {
   public readonly grantable = input.required<string[]>();
 
   protected readonly whyMandatory = WHY_MANDATORY;
+  protected readonly whyItExpires = WHY_IT_EXPIRES;
   protected readonly breadth = signal<Breadth>('finding');
   protected readonly consequence = signal<Consequence | undefined>(undefined);
   protected readonly isGranting = signal(false);
