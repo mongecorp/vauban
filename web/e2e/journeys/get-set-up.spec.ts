@@ -57,3 +57,14 @@ test('a ticked box is drawn in the primary colour, not the browser’s own', asy
   });
   expect(await box.evaluate((input) => getComputedStyle(input).accentColor)).toBe(primary);
 });
+
+test('a box to tick is as large as the text beside it, 16 pixels square', async ({ page }) => {
+  await page.goto('/login');
+  await signInAsOperator(page);
+  await page.getByRole('button', { name: `Signed in as ${OPERATOR}` }).click();
+  await page.getByRole('menuitem', { name: 'Get set up' }).click();
+
+  const size = await page.getByLabel('read on journeys/waivers').boundingBox();
+
+  expect([size?.width, size?.height]).toEqual([16, 16]);
+});
