@@ -40,7 +40,9 @@ test('an operator follows Get started from a fresh install to an image pushed an
     .getByRole('navigation', { name: 'Supply' })
     .getByRole('link', { name: /^Get started/ })
     .click();
-  await expect(page.getByRole('main').getByText('2 of 5')).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Push an artefact' })).toContainText(
+    'Done',
+  );
   await expectAccessible(page, 'Get started, an artefact pushed');
 });
 
