@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { Clipboard } from '@angular/cdk/clipboard';
 import { ApiHome } from '@core/api-home/api-home';
 import { Policies } from './policies';
 
@@ -246,5 +247,79 @@ describe('Policies', () => {
     await settled(fixture);
 
     expect(page(fixture)).toContain('The draft is not a policy Vauban can read.');
+  });
+
+  async function refusedDraft(fixture: ComponentFixture<Policies>) {
+    const pane = textPane(fixture);
+    pane.value = 'rules = 3';
+    pane.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    button('Save…')?.click();
+    server.expectOne({ method: 'POST', url: PREVIEW.href }).flush(
+      {
+        type: 'urn:vauban:problem:policy-unreadable',
+        detail: 'The draft is not a policy Vauban can read.',
+        status: 422,
+      },
+      { status: 422, statusText: 'Unprocessable Entity' },
+    );
+    await settled(fixture);
+  }
+
+  it('says why a draft cannot be read right under its text, keeping the text as typed', async () => {
+    const fixture = await opened();
+
+    await refusedDraft(fixture);
+
+    const pane = textPane(fixture);
+    const refusal = (fixture.nativeElement as HTMLElement).querySelector('[role="alert"]');
+    expect(pane.compareDocumentPosition(refusal!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pane.parentElement?.contains(refusal)).toBe(true);
+    expect(pane.value).toBe('rules = 3');
+  });
+
+  it('says the rules shown are the version in force while the draft cannot be read', async () => {
+    const fixture = await opened();
+
+    await refusedDraft(fixture);
+
+    expect(page(fixture)).toContain(
+      'The rules shown are the version in force. Your text is kept as typed.',
+    );
+  });
+
+  it('says changing the policy needs the set-policy permission when it may not be set', async () => {
+    const fixture = await opened(policy({ affordances: {} }));
+
+    expect(page(fixture)).toContain(
+      'Read-only: changing the policy needs the set-policy permission.',
+    );
+  });
+
+  it('fills a read-only text pane as read-only, not only by a missing button', async () => {
+    const fixture = await opened(policy({ affordances: {} }));
+
+    expect(textPane(fixture).classList).toContain('bg-muted');
+  });
+
+  it('copies the text pane as it reads, and says so', async () => {
+    const fixture = await opened();
+    const copy = vi.spyOn(TestBed.inject(Clipboard), 'copy').mockReturnValue(true);
+    const pane = textPane(fixture);
+    pane.value = DRAFT;
+    pane.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    button('Copy the policy')?.click();
+    await settled(fixture);
+
+    expect(copy).toHaveBeenCalledWith(DRAFT);
+    expect(page(fixture)).toContain('Copied the policy.');
+  });
+
+  it('offers to copy the policy to a person who may not set it', async () => {
+    await opened(policy({ affordances: {} }));
+
+    expect(button('Copy the policy')).toBeDefined();
   });
 });

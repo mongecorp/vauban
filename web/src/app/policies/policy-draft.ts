@@ -26,6 +26,8 @@ export class PolicyDraft {
   readonly impact = signal<PolicyPreviewView | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
   readonly saveRefusal = signal<Problem | undefined>(undefined);
+  /** Why the draft could not be read, while the rules shown stay the version in force. */
+  readonly draftRefusal = signal<Problem | undefined>(undefined);
 
   /** The draft's rules once the server has read them, else the rules in force. */
   readonly rules = computed(() => this.impact()?.rules ?? this.inForce()?.rules ?? []);
@@ -56,11 +58,11 @@ export class PolicyDraft {
     if (!offered) {
       return;
     }
-    this.refusal.set(undefined);
+    this.draftRefusal.set(undefined);
     try {
       this.impact.set(await firstValueFrom(this.server.preview(offered, this.draft())));
     } catch (refusal) {
-      this.refusal.set(problemOf(refusal));
+      this.draftRefusal.set(problemOf(refusal));
     }
   }
 
