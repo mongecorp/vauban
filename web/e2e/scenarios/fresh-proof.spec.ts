@@ -6,7 +6,11 @@ const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const PASSWORD = process.env['VAUBAN_BOOTSTRAP_PASSWORD'] ?? '';
 
 test.use({
-  refusals: ['403 POST /api/invitations', '403 PUT /api/second-factor-policy'],
+  refusals: [
+    '403 POST /api/invitations',
+    '403 PUT /api/second-factor-policy',
+    '403 PUT /api/sign-up',
+  ],
 });
 
 /** Signs in, opens Principals, and lets five minutes pass, as an administrator coming back to it. */
