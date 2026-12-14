@@ -641,6 +641,61 @@ async fn refuses_to_approve_a_sign_up_from_a_stale_session() {
 }
 
 #[tokio::test]
+async fn refuses_to_open_sign_up_from_a_stale_session() {
+    let install = install().await;
+    let cookie = stale_administrator(&install).await;
+
+    let refused = install
+        .send(
+            "PUT",
+            "/api/sign-up",
+            Some(&cookie),
+            Some(json!({ "isOpen": true })),
+        )
+        .await;
+
+    assert!(is_proof_required(&refused), "{}", refused.body);
+}
+
+#[tokio::test]
+async fn refuses_to_close_sign_up_from_a_stale_session() {
+    let install = install().await;
+    let cookie = stale_administrator(&install).await;
+
+    let refused = install
+        .send(
+            "PUT",
+            "/api/sign-up",
+            Some(&cookie),
+            Some(json!({ "isOpen": false })),
+        )
+        .await;
+
+    assert!(is_proof_required(&refused), "{}", refused.body);
+}
+
+#[tokio::test]
+async fn a_stale_administrator_opens_sign_up_once_they_prove_it_is_them() {
+    let install = install().await;
+    let cookie = stale_administrator(&install).await;
+
+    let proven = install
+        .prove(&cookie, json!({ "password": PASSWORD }))
+        .await;
+    let opened = install
+        .send(
+            "PUT",
+            "/api/sign-up",
+            Some(&cookie),
+            Some(json!({ "isOpen": true })),
+        )
+        .await;
+
+    assert_eq!(proven.status, StatusCode::NO_CONTENT, "{}", proven.body);
+    assert_eq!(opened.status, StatusCode::NO_CONTENT, "{}", opened.body);
+}
+
+#[tokio::test]
 async fn refuses_to_reset_another_principals_factors_from_a_stale_session() {
     let install = install().await;
     let cookie = stale_administrator(&install).await;
