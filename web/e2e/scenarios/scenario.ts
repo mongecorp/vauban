@@ -84,9 +84,8 @@ export const test = base.extend<{ page: Page; refusals: Refusal[] }>({
 
 export { expect };
 
-/** Asserts the state the page is in meets WCAG 2.1 AA, at rest: the pointer hovers nothing. */
+/** Asserts the state the page is in meets WCAG 2.1 AA, the pointer left where the person left it. */
 export async function expectAccessible(page: Page, state: string): Promise<void> {
-  await page.mouse.move(0, 0);
   expect(await accessibilityViolations(page), `AXE violations on ${state}`).toEqual([]);
 }
 
