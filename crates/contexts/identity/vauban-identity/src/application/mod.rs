@@ -97,7 +97,7 @@ pub use sign_up::{
 pub use tokens::{
     MintedToken, Reachable, TokenError, TokenRequest, create_service_account, mint_personal_token,
     mint_service_token, reachable_repositories, revoke_service_token, revoke_token,
-    service_accounts, service_tokens, tokens_of,
+    service_accounts, service_tokens, token_reach, tokens_of,
 };
 pub use totp_enrolment::{
     Resealing, TotpEnrolment, TotpEnrolmentError, begin_totp_enrolment, confirm_totp_enrolment,
