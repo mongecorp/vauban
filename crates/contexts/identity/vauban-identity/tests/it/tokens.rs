@@ -267,6 +267,24 @@ async fn a_token_must_expire_within_a_year() {
 }
 
 #[tokio::test]
+async fn a_token_name_outside_the_naming_rule_is_refused_as_such() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+
+    let minted = install
+        .send(
+            Method::POST,
+            "/api/tokens",
+            &cookie,
+            Some(token("Dogfood laptop")),
+        )
+        .await;
+
+    assert_eq!(minted.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(minted.body["type"], "urn:vauban:problem:token-name-invalid");
+}
+
+#[tokio::test]
 async fn a_token_name_is_never_used_twice_by_one_owner_even_once_revoked() {
     let install = install().await;
     let (_, cookie) = install.signed_in().await;
