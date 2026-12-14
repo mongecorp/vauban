@@ -36,6 +36,7 @@ export class OwnTokens {
   readonly refusal = signal<Problem | undefined>(undefined);
   /** What the token being created would reach, as the server last answered for its scope. */
   readonly reach = signal<ReachableView[] | undefined>(undefined);
+  private latestPreview = 0;
 
   /** The principal a registry client logs in as. */
   readonly principal = computed(() => {
@@ -81,7 +82,11 @@ export class OwnTokens {
     if (!offered) {
       return;
     }
+    const asked = ++this.latestPreview;
     const previewed = await this.send<TokenReachView>(offered, scope.length > 0 ? { scope } : {});
+    if (asked !== this.latestPreview) {
+      return;
+    }
     if ('answer' in previewed) {
       this.reach.set(previewed.answer.reachable);
     }
