@@ -622,3 +622,138 @@ async fn stopping_interrupts_the_back_off_from_an_unreachable_outbox() {
         .expect("stopping cuts the back-off short")
         .expect("the worker stops");
 }
+
+async fn enqueued_ago(pool: &PgPool, topic: &str, ago: Duration) {
+    sqlx::query(
+        "UPDATE outbox SET enqueued_at = now() - make_interval(secs => $2) WHERE topic = $1",
+    )
+    .bind(topic)
+    .bind(ago.as_secs_f64())
+    .execute(pool)
+    .await
+    .expect("the outbox is writable");
+}
+
+async fn is_parked(pool: &PgPool, topic: &str) -> bool {
+    sqlx::query_scalar("SELECT parked_at IS NOT NULL FROM outbox WHERE topic = $1")
+        .bind(topic)
+        .fetch_one(pool)
+        .await
+        .expect("the event is still kept")
+}
+
+async fn delivery_is_parked(pool: &PgPool, topic: &str, subscriber: &str) -> bool {
+    sqlx::query_scalar(
+        "SELECT d.parked_at IS NOT NULL FROM outbox_delivery d JOIN outbox o ON o.id = d.event_id
+         WHERE o.topic = $1 AND d.subscriber = $2",
+    )
+    .bind(topic)
+    .bind(subscriber)
+    .fetch_one(pool)
+    .await
+    .expect("the subscriber has a delivery of the event")
+}
+
+const LONGER_THAN_THE_GRACE: Duration = Duration::from_secs(2 * 60 * 60);
+const WITHIN_THE_GRACE: Duration = Duration::from_secs(59 * 60);
+
+#[tokio::test]
+async fn parks_an_event_nobody_subscribes_to_once_its_grace_has_passed() {
+    let pool = pool().await;
+    let worker = Worker::new(pool.clone(), LEASE).subscribe(
+        &unique_topic(),
+        SUBSCRIBER,
+        Recording::default(),
+    );
+    let unsubscribed = unique_topic();
+    enqueue(&pool, &unsubscribed, json!({})).await;
+    enqueued_ago(&pool, &unsubscribed, LONGER_THAN_THE_GRACE).await;
+
+    worker.deliver_next().await.unwrap();
+
+    assert!(is_parked(&pool, &unsubscribed).await);
+}
+
+#[tokio::test]
+async fn leaves_an_event_nobody_subscribes_to_pending_within_its_grace() {
+    let pool = pool().await;
+    let worker = Worker::new(pool.clone(), LEASE).subscribe(
+        &unique_topic(),
+        SUBSCRIBER,
+        Recording::default(),
+    );
+    let unsubscribed = unique_topic();
+    enqueue(&pool, &unsubscribed, json!({})).await;
+    enqueued_ago(&pool, &unsubscribed, WITHIN_THE_GRACE).await;
+
+    worker.deliver_next().await.unwrap();
+
+    assert!(!is_parked(&pool, &unsubscribed).await);
+}
+
+#[tokio::test]
+async fn never_parks_an_event_its_worker_subscribes_to_however_long_it_waited() {
+    let pool = pool().await;
+    let topic = unique_topic();
+    let recording = Recording::default();
+    let worker = Worker::new(pool.clone(), LEASE)
+        .parking_unsubscribed_after(Duration::from_secs(1))
+        .subscribe(&topic, SUBSCRIBER, recording.clone());
+    enqueue(&pool, &topic, json!({ "digest": "sha256:old" })).await;
+    enqueued_ago(&pool, &topic, Duration::from_secs(2)).await;
+
+    assert_eq!(
+        worker.deliver_next().await.unwrap(),
+        Some(Delivered::Handled)
+    );
+    assert_eq!(
+        recording.received(),
+        vec![json!({ "digest": "sha256:old" })]
+    );
+}
+
+#[tokio::test]
+async fn a_subscriber_added_after_an_event_was_parked_finds_it_parked_rather_than_lost() {
+    let pool = pool().await;
+    let topic = unique_topic();
+    let before = Worker::new(pool.clone(), LEASE).subscribe(
+        &unique_topic(),
+        SUBSCRIBER,
+        Recording::default(),
+    );
+    enqueue(&pool, &topic, json!({})).await;
+    enqueued_ago(&pool, &topic, LONGER_THAN_THE_GRACE).await;
+    before.deliver_next().await.unwrap();
+    let after =
+        Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Recording::default());
+
+    assert_eq!(after.deliver_next().await.unwrap(), None);
+    assert!(delivery_is_parked(&pool, &topic, SUBSCRIBER).await);
+    assert_eq!(waiting(&pool, &topic).await, 1);
+}
+
+#[tokio::test]
+async fn an_event_on_a_topic_only_the_next_release_subscribes_to_is_delivered_once_it_runs() {
+    let pool = pool().await;
+    let new_topic = unique_topic();
+    let previous_release = Worker::new(pool.clone(), LEASE).subscribe(
+        &unique_topic(),
+        SUBSCRIBER,
+        Recording::default(),
+    );
+    let recording = Recording::default();
+    let next_release =
+        Worker::new(pool.clone(), LEASE).subscribe(&new_topic, SUBSCRIBER, recording.clone());
+    enqueue(&pool, &new_topic, json!({ "digest": "sha256:new" })).await;
+
+    previous_release.deliver_next().await.unwrap();
+
+    assert_eq!(
+        next_release.deliver_next().await.unwrap(),
+        Some(Delivered::Handled)
+    );
+    assert_eq!(
+        recording.received(),
+        vec![json!({ "digest": "sha256:new" })]
+    );
+}
