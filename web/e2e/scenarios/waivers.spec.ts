@@ -33,8 +33,10 @@ test('a person waives a finding of an artefact once shown what it suppresses, th
     .toContain(digest);
 
   await page.goto(`/supply/artefacts/${digest}`);
-  await expect(page.getByText(RECORD, { exact: true })).toBeVisible();
-  await expect(page.getByText('No waiver covers it.')).toBeVisible();
+  await page.getByRole('tab', { name: /^Findings/ }).click();
+  await expect(page.getByRole('tabpanel').getByText(RECORD, { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Waivers' }).click();
+  await expect(page.getByRole('tabpanel').getByText('No waiver covers it.')).toBeVisible();
 
   await page
     .getByRole('navigation', { name: 'Supply' })
@@ -54,7 +56,9 @@ test('a person waives a finding of an artefact once shown what it suppresses, th
   await expect(inForce.getByText(RECORD)).toBeVisible();
   await expectAccessible(page, 'Waivers, one in force');
   await page.goto(`/supply/artefacts/${digest}`);
-  await expect(page.getByText('No waiver covers it.')).toBeHidden();
+  await page.getByRole('tab', { name: 'Waivers' }).click();
+  await expect(page.getByRole('tabpanel').getByText(RECORD)).toBeVisible();
+  await expect(page.getByRole('tabpanel').getByText('No waiver covers it.')).toBeHidden();
 
   await page
     .getByRole('navigation', { name: 'Supply' })
@@ -66,5 +70,6 @@ test('a person waives a finding of an artefact once shown what it suppresses, th
   await expect(ended.getByText(/revoked .* · kept for audit/).first()).toBeVisible();
   await expectAccessible(page, 'Waivers, one revoked');
   await page.goto(`/supply/artefacts/${digest}`);
-  await expect(page.getByText('No waiver covers it.')).toBeVisible();
+  await page.getByRole('tab', { name: 'Waivers' }).click();
+  await expect(page.getByRole('tabpanel').getByText('No waiver covers it.')).toBeVisible();
 });

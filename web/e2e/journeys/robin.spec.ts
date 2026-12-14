@@ -47,7 +47,8 @@ test('Robin: a named CVE, from question to defensible answer', async ({ page }) 
   await expect(
     page.getByRole('navigation', { name: 'Breadcrumb' }).getByText(`robin:${tag}`),
   ).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByText('JOURNEYS-ROBIN-1').first()).toBeVisible();
+  await page.getByRole('tab', { name: /^Findings/ }).click();
+  await expect(page.getByRole('tabpanel').getByText('JOURNEYS-ROBIN-1').first()).toBeVisible();
   expect(await accessibilityViolations(page), 'AXE violations on the affected artefact').toEqual(
     [],
   );
