@@ -139,6 +139,38 @@ async fn an_artefacts_findings_are_published_as_matching_kept_them() {
 }
 
 #[tokio::test]
+async fn many_artefacts_findings_are_published_as_each_is_alone() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let findings = PostgresFindings::new(pool);
+    let (one, other, none) = (
+        unique("sha256:one"),
+        unique("sha256:other"),
+        unique("sha256:none"),
+    );
+    findings
+        .replace(&one, 1, &[finding(&one, "B"), finding(&one, "A")])
+        .await
+        .unwrap();
+    findings
+        .replace(&other, 1, &[finding(&other, "C")])
+        .await
+        .unwrap();
+    let asked = [one.clone(), other.clone(), none.clone()];
+
+    let together = findings.of_among(&asked).await.unwrap();
+
+    let mut alone = std::collections::HashMap::new();
+    for digest in [&one, &other] {
+        alone.insert(
+            digest.clone(),
+            ArtefactFindings::of(&findings, digest).await.unwrap(),
+        );
+    }
+    assert_eq!(together, alone);
+}
+
+#[tokio::test]
 async fn counts_each_advisory_found_once_however_many_artefacts_it_is_found_in() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let findings = PostgresFindings::new(pool().await);
