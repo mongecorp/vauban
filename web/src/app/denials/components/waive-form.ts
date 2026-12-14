@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, input, output, signal } from '@angu
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmInputImports } from '@spartan-ng/helm/input';
-import { WHY_MANDATORY } from '@shared/why-mandatory';
+import { WHY_IT_EXPIRES, WHY_MANDATORY } from '@shared/why-mandatory';
 
 type Problem = components['schemas']['Problem'];
 
@@ -23,7 +23,7 @@ type Problem = components['schemas']['Problem'];
         (input)="justification.set($any($event.target).value)"
       ></textarea>
       <label for="waiver-expires" class="text-sm font-medium" i18n>Expires on (required)</label>
-      <p id="waiver-expires-hint" class="text-muted-foreground text-sm">{{ whyMandatory }}</p>
+      <p id="waiver-expires-hint" class="text-muted-foreground text-sm">{{ whyItExpires }}</p>
       <input
         hlmInput
         id="waiver-expires"
@@ -44,6 +44,7 @@ export class WaiveForm {
   readonly granted = output<{ justification: string; expiresOn: string }>();
 
   protected readonly whyMandatory = WHY_MANDATORY;
+  protected readonly whyItExpires = WHY_IT_EXPIRES;
   protected readonly justification = signal('');
   protected readonly expiresOn = signal('');
 

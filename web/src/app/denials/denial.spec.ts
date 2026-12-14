@@ -272,7 +272,7 @@ describe('Denial', () => {
     expect(waiverRoute(fixture)).toBeNull();
   });
 
-  it('says under each mandatory waiver field why it is mandatory', async () => {
+  it('says under each mandatory waiver field why it is mandatory, the expiry saying what it ends', async () => {
     const fixture = await opened(
       denial({
         links: { self: { method: 'GET', href: `/api/denials/${REFERENCE}` }, waive: WAIVE },
@@ -288,7 +288,7 @@ describe('Denial', () => {
       'Recorded in the audit trail and shown to whoever is refused.',
     );
     expect(hintOf('waiver-expires')).toBe(
-      'Recorded in the audit trail and shown to whoever is refused.',
+      'A waiver always ends: it lapses at 00:00 UTC that day, and the refusal returns if the finding is still there.',
     );
   });
 
