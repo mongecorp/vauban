@@ -1,12 +1,10 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { Router } from '@angular/router';
-import { HlmButtonImports } from '@spartan-ng/helm/button';
-import { HlmInputImports } from '@spartan-ng/helm/input';
+import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { AdvisoryQuestion } from './components/advisory-question';
 
 /** Find affected: the question, asked by an advisory id. */
 @Component({
   selector: 'vb-find-affected',
-  imports: [HlmButtonImports, HlmInputImports],
+  imports: [AdvisoryQuestion],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="flex max-w-2xl flex-col gap-6 p-6">
@@ -16,32 +14,14 @@ import { HlmInputImports } from '@spartan-ng/helm/input';
           What is affected? Ask by a CVE, a GHSA or a feed's id.
         </p>
       </header>
-      <form class="flex gap-2" (submit)="find($event)">
-        <label class="sr-only" for="affected-id" i18n>Advisory id</label>
-        <input
-          hlmInput
-          id="affected-id"
-          class="flex-1"
-          placeholder="CVE-2026-1234"
-          i18n-placeholder
-          [value]="id()"
-          (input)="id.set($any($event.target).value)"
-        />
-        <button hlmBtn type="submit" i18n>Find</button>
-      </form>
+      <div class="flex flex-col gap-2">
+        <vb-advisory-question />
+        <p class="text-muted-foreground text-sm" i18n>
+          For example <code class="text-foreground">CVE-2026-1234</code>,
+          <code class="text-foreground">GHSA-7fh5-64p2-3v2j</code>, or a feed’s own id.
+        </p>
+      </div>
     </section>
   `,
 })
-export class FindAffected {
-  private readonly router = inject(Router);
-
-  protected readonly id = signal('');
-
-  protected find(event: Event): void {
-    event.preventDefault();
-    const id = this.id().trim();
-    if (id) {
-      void this.router.navigate(['/supply/affected', id]);
-    }
-  }
-}
+export class FindAffected {}
