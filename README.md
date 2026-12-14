@@ -46,7 +46,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `up` · `down` · `migrate` | the local services, their volumes, and the schema |
 | `serve` | `cargo watch` on the `serve` entry point |
 | `lint` | `cargo fmt --check`, clippy denying warnings, prettier over `web/src` |
-| `test` | `cargo test --workspace`, then the web unit suite |
+| `test` | `cargo test --workspace`, then the web unit suite, from an emptied `just up` outbox so no test waits behind what an earlier run left |
 | `budget` · `empty-outbox` | the latency budgets alone, one test at a time, after the `just up` database's outbox is emptied; any other database is refused. Run by `ci` |
 | `ci-static` · `ci-test` · `ci-system` | the three parts `ci` is made of: the gates that check the tree, the test suites and budgets, and the system suites. CI runs each on its own runner, and its `gate` check passes only when all three do |
 | `e2e` | Playwright: journeys and AXE. Starts its own dev server |
@@ -73,7 +73,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `advisory-summary <report> <main-lock>` · `advisory-summary-test` | each advisory or yanked release a cargo deny report flags, and whether `main`'s lock already holds that version: the advisory database's news, not the diff's. `licence-check` writes it to the job summary when it fails. Run by `ci` |
 | `web-licences <report> <exceptions>` · `web-licences-test` | each package of a `pnpm licenses list --json` report under a licence `deny.toml` does not allow, unless `exceptions` names it under exactly that licence; `web-licence-check` runs it on `web/` with `web/licence-exceptions.json`. Run by `ci` |
 | `hooks-test` | the pre-commit hook refuses a commit when gitleaks is missing, passes a clean one, and `VAUBAN_SKIP_HOOKS` still bypasses it. Run by `ci` |
-| `empty-outbox-test` | `empty-outbox` refuses any database but the `just up` one before psql runs, and empties that one's outbox. Run by `ci` |
+| `empty-outbox-test` | `empty-outbox` refuses any database but the `just up` one before psql runs, and empties that one's outbox, which `test` starts from. Run by `ci` |
 | `pg-floor` | the oldest PostgreSQL major supported; CI runs the gates against it |
 
 `web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm e2e` — see [web/README.md](./web/README.md).

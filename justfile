@@ -55,7 +55,8 @@ theme-check:
     ./tests/theme/contrast.test.sh
     node tests/theme/contrast.mjs web/src/styles.css tests/theme/pairs tests/theme/deviations
 
-test:
+# From an empty outbox, so no test waits behind events an earlier run left undelivered.
+test: empty-outbox
     cargo test --workspace --locked
     cd web && pnpm test --no-watch
 
