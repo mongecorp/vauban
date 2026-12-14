@@ -11,7 +11,9 @@ use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use tokio::signal::unix::{SignalKind, signal};
 use vauban_api::{ApiHome, AuthorisedAdministration, HomeAffordances};
-use vauban_composition::contract::{COMPONENTS_EXTRACTED, COMPOSITION_RECORDED};
+use vauban_composition::contract::{
+    COMPONENTS_EXTRACTED, COMPOSITION_RECORDED, COMPOSITION_UNDETERMINED,
+};
 use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
 use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
 use vauban_composition::infrastructure::{
@@ -54,7 +56,7 @@ use vauban_identity_contract::{Action, Resource};
 use vauban_intel::application::{
     AffectedBy, ArtefactMatching, feed_age, rebuild_findings, rematch_advisories, sync_advisories,
 };
-use vauban_intel::contract::FINDINGS_CHANGED;
+use vauban_intel::contract::{FINDINGS_CHANGED, FINDINGS_MATCHED};
 use vauban_intel::infrastructure::authorised_feeds_access::AuthorisedFeedsAccess;
 use vauban_intel::infrastructure::components_extracted::ComponentsExtractedHandler;
 use vauban_intel::infrastructure::http::{self as intel_http, AdvisoryFeedsApi};
@@ -67,8 +69,8 @@ use vauban_intel::infrastructure::postgres::{
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError, UnevaluatedPullLog};
 use vauban_policy::application::{
-    ArtefactJudging, ChangedFindingsJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview,
-    HeldRejudging, PageVerdicts, PullEnforcement, ReleasedArtefact, UnevaluatedPulls,
+    ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
+    PageVerdicts, PullEnforcement, ReleasedArtefact, UnevaluatedPulls, WhereEnforcedJudging,
     expiring_waivers, keep_flushing_unevaluated_pulls, lapse_waivers, reevaluate_released,
 };
 use vauban_policy::infrastructure::http::{
@@ -81,8 +83,8 @@ use vauban_policy::infrastructure::postgres::{
     PostgresUnevaluatedPulls, PostgresVerdictCache, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
-    AuthorisedDenialAccess, AuthorisedWaiverAccess, FindingsChangedHandler, NothingVerified,
-    VerdictInputsChangedHandler,
+    AuthorisedDenialAccess, AuthorisedWaiverAccess, CompositionUndeterminedHandler,
+    FindingsChangedHandler, FindingsMatchedHandler, NothingVerified, VerdictInputsChangedHandler,
 };
 use vauban_policy_contract::VERDICT_INPUTS_CHANGED;
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
@@ -140,7 +142,9 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
         (
             POLICY,
             vec![
+                COMPOSITION_UNDETERMINED.to_owned(),
                 FINDINGS_CHANGED.to_owned(),
+                FINDINGS_MATCHED.to_owned(),
                 VERDICT_INPUTS_CHANGED.to_owned(),
             ],
         ),
@@ -748,10 +752,17 @@ async fn work(
         .subscribe(
             FINDINGS_CHANGED,
             POLICY,
-            FindingsChangedHandler::new(ChangedFindingsJudging {
-                holdings: PostgresArtefactHoldings::new(pool.clone()),
-                judging: artefact_judging(pool.clone()),
-            }),
+            FindingsChangedHandler::new(where_enforced_judging(pool.clone())),
+        )
+        .subscribe(
+            FINDINGS_MATCHED,
+            POLICY,
+            FindingsMatchedHandler::new(where_enforced_judging(pool.clone())),
+        )
+        .subscribe(
+            COMPOSITION_UNDETERMINED,
+            POLICY,
+            CompositionUndeterminedHandler::new(where_enforced_judging(pool.clone())),
         )
         .subscribe(
             VERDICT_INPUTS_CHANGED,
@@ -981,6 +992,14 @@ type Judging = ArtefactJudging<
     PostgresWaivers,
     NothingVerified,
 >;
+
+/// Artefacts judged again in each repository that enforces policy and holds them.
+fn where_enforced_judging(pool: PgPool) -> WhereEnforcedJudging<PostgresArtefactHoldings, Judging> {
+    WhereEnforcedJudging {
+        holdings: PostgresArtefactHoldings::new(pool.clone()),
+        judging: artefact_judging(pool),
+    }
+}
 
 /// An artefact judged against its repository's policy as every input stands now, verifying no
 /// signature or provenance until E2's 2.9 does.

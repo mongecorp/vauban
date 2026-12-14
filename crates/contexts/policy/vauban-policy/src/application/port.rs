@@ -206,11 +206,11 @@ pub enum DenialAccessError {
     Undecidable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
-/// Judges again, where policy is enforced, the artefacts whose findings changed.
-pub trait JudgeChangedFindings: Send + Sync {
-    fn judge_changed(
+/// Judges again the artefacts, in each repository that enforces policy and holds them.
+pub trait JudgeWhereEnforced: Send + Sync {
+    fn judge_where_enforced(
         &self,
-        changed: &vauban_intel::contract::FindingsChanged,
+        artefacts: &[String],
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
 }
