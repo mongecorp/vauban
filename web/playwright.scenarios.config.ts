@@ -1,6 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 import base from './playwright.config';
 
+const DESKTOP = { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } };
+const FRESH_INSTALL = /(get-started|push-and-pull)\.spec\.ts$/;
+
 /** What a person does, against the images: run by `just scenarios`, signed in for real. */
 export default defineConfig({
   ...base,
@@ -9,9 +12,14 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   projects: [
+    // Get started shows a step's instructions only until it is done: what walks it runs first,
+    // on the install as it was installed.
+    { name: 'fresh install', testMatch: FRESH_INSTALL, use: DESKTOP },
     {
       name: 'desktop',
-      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } },
+      dependencies: ['fresh install'],
+      testIgnore: FRESH_INSTALL,
+      use: DESKTOP,
     },
   ],
   webServer: undefined,
