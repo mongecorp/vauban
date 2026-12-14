@@ -11,6 +11,9 @@ type MintToken = components['schemas']['MintToken'];
 type MintedTokenView = components['schemas']['MintedTokenView'];
 type PersonalTokensView = components['schemas']['PersonalTokensView'];
 type Problem = components['schemas']['Problem'];
+type ReachableView = components['schemas']['ReachableView'];
+type ScopeEntry = components['schemas']['ScopeEntry'];
+type TokenReachView = components['schemas']['TokenReachView'];
 type TokenView = components['schemas']['TokenView'];
 
 const UNAVAILABLE: Problem = {
@@ -31,6 +34,8 @@ export class OwnTokens {
   /** The token just minted, with its secret: held here only, never stored or logged. */
   readonly minted = signal<MintedTokenView | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
+  /** What the token being created would reach, as the server last answered for its scope. */
+  readonly reach = signal<ReachableView[] | undefined>(undefined);
 
   /** The principal a registry client logs in as. */
   readonly principal = computed(() => {
@@ -68,6 +73,18 @@ export class OwnTokens {
     this.minted.set(changed.answer);
     await this.load();
     return undefined;
+  }
+
+  /** Asks the server what a token narrowed to `scope` would reach, where it offers to say. */
+  async previewReach(scope: ScopeEntry[]): Promise<void> {
+    const offered = this.tokens()?.affordances.previewReach;
+    if (!offered) {
+      return;
+    }
+    const previewed = await this.send<TokenReachView>(offered, scope.length > 0 ? { scope } : {});
+    if ('answer' in previewed) {
+      this.reach.set(previewed.answer.reachable);
+    }
   }
 
   async revoke(token: TokenView): Promise<Problem | undefined> {

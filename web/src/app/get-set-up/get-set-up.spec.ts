@@ -8,6 +8,7 @@ import { GetSetUp } from './get-set-up';
 const TOKENS = { method: 'GET', href: '/api/tokens/offered' };
 const MINT = { method: 'POST', href: '/api/tokens/offered/mint' };
 const PROVE_WITH_PASSWORD = { method: 'POST', href: '/api/session/proof' };
+const PREVIEW_REACH = { method: 'POST', href: '/api/tokens/offered/reach' };
 
 const SIGNED_IN = {
   principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'jordan' },
@@ -193,6 +194,47 @@ describe('GetSetUp', () => {
     const reach = document.querySelector('[aria-labelledby="reach"]')?.textContent ?? '';
     expect(reach).toContain('team-a/api');
     expect(reach).toContain('read');
+    expect(reach).toContain('write');
+  });
+
+  it('shows what the token would reach as the person ticks, as the server answers', async () => {
+    const fixture = await opened(
+      tokens({ affordances: { mint: MINT, previewReach: PREVIEW_REACH } }),
+    );
+    field('read on team-a/api').click();
+    await settled(fixture);
+
+    const previewed = server.expectOne({ method: 'POST', url: PREVIEW_REACH.href });
+    previewed.flush({ reachable: [{ repository: 'team-a/api', actions: ['read'] }] }, OK);
+    await settled(fixture);
+
+    expect(previewed.request.body).toEqual({
+      scope: [{ repository: 'team-a/api', action: 'read' }],
+    });
+    const reach = document.querySelector('[aria-labelledby="reach"]')?.textContent ?? '';
+    expect(reach).toContain('read');
+    expect(reach).not.toContain('write');
+  });
+
+  it('asks again with no scope once the last tick is cleared', async () => {
+    const fixture = await opened(
+      tokens({ affordances: { mint: MINT, previewReach: PREVIEW_REACH } }),
+    );
+    field('read on team-a/api').click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'POST', url: PREVIEW_REACH.href })
+      .flush({ reachable: [{ repository: 'team-a/api', actions: ['read'] }] }, OK);
+    await settled(fixture);
+    field('read on team-a/api').click();
+    await settled(fixture);
+
+    const previewed = server.expectOne({ method: 'POST', url: PREVIEW_REACH.href });
+    previewed.flush({ reachable: [{ repository: 'team-a/api', actions: ['read', 'write'] }] }, OK);
+    await settled(fixture);
+
+    expect(previewed.request.body).toEqual({});
+    const reach = document.querySelector('[aria-labelledby="reach"]')?.textContent ?? '';
     expect(reach).toContain('write');
   });
 

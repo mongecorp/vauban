@@ -57,7 +57,7 @@ import { OwnTokens } from './own-tokens.service';
             3 · What you can reach
           </h2>
           <ul class="divide-y rounded-md border">
-            @for (reachable of tokens.reachable; track reachable.repository) {
+            @for (reachable of own.reach() ?? tokens.reachable; track reachable.repository) {
               <li class="flex justify-between gap-3 p-3 text-sm">
                 <span>{{ reachable.repository }}</span>
                 <span class="text-muted-foreground">{{ reachable.actions.join(' ') }}</span>

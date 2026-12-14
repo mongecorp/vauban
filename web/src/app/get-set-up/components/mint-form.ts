@@ -117,6 +117,7 @@ export class MintForm {
     this.chosen.update((chosen) =>
       this.isChosen(entry) ? chosen.filter((kept) => !isSame(kept, entry)) : [...chosen, entry],
     );
+    void this.own.previewReach(this.chosen());
   }
 }
 
