@@ -168,6 +168,16 @@ describe('Audit', () => {
     expect(artefact?.getAttribute('href')).toBe(`/supply/artefacts/${DIGEST}`);
   });
 
+  it('lays the record out in the table look every list shares', async () => {
+    await opened();
+
+    expect(document.querySelector('thead')?.classList).toContain('border-b');
+    expect(Array.from(document.querySelectorAll('th'), (cell) => cell.className)).toEqual(
+      Array(5).fill(expect.stringContaining('p-3 font-semibold')),
+    );
+    expect(document.querySelector('td')?.classList).toContain('p-3');
+  });
+
   it('offers each outcome by the word the record uses', async () => {
     await opened();
 
