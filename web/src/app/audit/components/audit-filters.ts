@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, linkedSignal } from '@angular/core';
 import { form, FormField, FormRoot } from '@angular/forms/signals';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { AuditRecords, NO_FILTERS } from '../audit-record.service';
+import { outcomeSaid } from '../outcomes';
 
 /** The enumerated actions a decision is taken on. */
 const ACTIONS = ['read', 'write', 'promote', 'administer', 'waive', 'set_policy'] as const;
@@ -37,8 +38,8 @@ const ACTIONS = ['read', 'write', 'promote', 'administer', 'waive', 'set_policy'
         <label hlmFieldLabel for="audit-outcome" i18n>Outcome</label>
         <select hlmInput id="audit-outcome" [formField]="filterForm.outcome">
           <option value="" i18n>Any</option>
-          <option value="permitted" i18n>permitted</option>
-          <option value="denied" i18n>denied</option>
+          <option value="permitted">{{ said('permitted') }}</option>
+          <option value="denied">{{ said('denied') }}</option>
         </select>
       </hlm-field>
       <hlm-field>
@@ -64,7 +65,8 @@ export class AuditFilters {
   private readonly record = inject(AuditRecords);
 
   protected readonly actions = ACTIONS;
-  private readonly chosen = signal({ ...this.record.filters() });
+  private readonly chosen = linkedSignal(() => ({ ...this.record.filters() }));
+  protected readonly said = outcomeSaid;
 
   public readonly filterForm = form(this.chosen, () => undefined, {
     submission: { action: async (field) => this.record.filter(field().value()) },
