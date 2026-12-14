@@ -24,6 +24,18 @@ impl ArtefactCompositions for Composition {
     async fn facts_version(&self, _: &str) -> Result<i64, ReadModelError> {
         Ok(1)
     }
+    async fn quality_among(
+        &self,
+        _: &[String],
+    ) -> Result<std::collections::HashMap<String, CompositionQuality>, ReadModelError> {
+        unreachable!("a page of artefacts is not composed here")
+    }
+    async fn occurrences_among(
+        &self,
+        _: &[String],
+    ) -> Result<std::collections::HashMap<String, Vec<Occurrence>>, ReadModelError> {
+        unreachable!("a page of artefacts is not composed here")
+    }
 }
 
 struct Ranges(Vec<FiledRange>);
