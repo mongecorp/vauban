@@ -93,11 +93,11 @@ const INSTANT = 'yyyy-MM-dd HH:mm';
               @for (outbound of outbound.settings; track outbound.setting) {
                 <tr>
                   <td class="p-2 font-mono text-xs break-all">{{ outbound.setting }}</td>
-                  <td class="p-2">
-                    {{
-                      outbound.destinations.length ? outbound.destinations.join(', ') : 'Not set'
-                    }}
-                  </td>
+                  @if (outbound.destinations.length) {
+                    <td class="p-2">{{ outbound.destinations.join(', ') }}</td>
+                  } @else {
+                    <td class="text-muted-foreground p-2" i18n>Not set</td>
+                  }
                 </tr>
               }
             </tbody>

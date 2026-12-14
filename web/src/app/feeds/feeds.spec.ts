@@ -84,6 +84,17 @@ describe('Feeds', () => {
     expect(text(fixture)).toContain('Advisory set 7, committed 2026-12-07 12:00 UTC');
   });
 
+  it('sets an outbound setting that is not set in muted text', async () => {
+    await served({ advisoryFeeds: ADVISORY_FEEDS, outboundDestinations: OUTBOUND });
+
+    const fixture = await opened();
+
+    const unset = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('td')).find(
+      (cell) => cell.textContent?.trim() === 'Not set',
+    );
+    expect(unset?.classList).toContain('text-muted-foreground');
+  });
+
   it('says no feed has synced yet before the first sync', async () => {
     await served({ advisoryFeeds: ADVISORY_FEEDS, outboundDestinations: OUTBOUND });
 
