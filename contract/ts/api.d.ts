@@ -5838,7 +5838,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No expiry within a year, or a scope naming no declared repository */
+            /** @description A name outside the naming rule, no expiry within a year, or a scope naming no declared repository */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6918,7 +6918,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No expiry within a year, or a scope naming no declared repository */
+            /** @description A name outside the naming rule, no expiry within a year, or a scope naming no declared repository */
             422: {
                 headers: {
                     [name: string]: unknown;
