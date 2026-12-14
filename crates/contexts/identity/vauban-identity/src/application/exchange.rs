@@ -22,32 +22,38 @@ pub enum ExchangeError {
     Store(#[from] IdentityStoreError),
 }
 
-/// The live token a client presented, throttled per name and per client address as sign-in is
-///: a token is a guessable secret too.
+/// The live token a client presented. Only a refusal is throttled, per name and per client
+/// address as sign-in is: a token is a guessable secret too.
 pub async fn exchange_token(
     tokens: &impl Tokens,
     throttle: &impl SignInThrottle,
     attempt: ExchangeAttempt<'_>,
 ) -> Result<LiveToken, ExchangeError> {
+    if let Some(token) = presented_token(tokens, &attempt).await? {
+        return Ok(token);
+    }
     let name_key = ThrottleKey::for_name(attempt.name);
-    let address_key = ThrottleKey::for_address(attempt.address);
     if let Some(wait) = throttle.attempt(&name_key, &NAME_POLICY).await? {
         return Err(ExchangeError::Throttled(wait));
     }
+    let address_key = ThrottleKey::for_address(attempt.address);
     if let Some(wait) = throttle.attempt(&address_key, &ADDRESS_POLICY).await? {
         throttle.refund(&name_key).await?;
         return Err(ExchangeError::Throttled(wait));
     }
+    Err(ExchangeError::Refused)
+}
+
+/// The live token the attempt names, if its secret is one and its owner has the name given.
+async fn presented_token(
+    tokens: &impl Tokens,
+    attempt: &ExchangeAttempt<'_>,
+) -> Result<Option<LiveToken>, IdentityStoreError> {
     let Some(secret) = TokenSecret::from_text(attempt.secret) else {
-        return Err(ExchangeError::Refused);
+        return Ok(None);
     };
     let Some(token) = tokens.live_by_secret(&secret.hash()).await? else {
-        return Err(ExchangeError::Refused);
+        return Ok(None);
     };
-    if token.owner_name.to_string() != attempt.name {
-        return Err(ExchangeError::Refused);
-    }
-    throttle.forgive(&name_key).await?;
-    throttle.refund(&address_key).await?;
-    Ok(token)
+    Ok((token.owner_name.to_string() == attempt.name).then_some(token))
 }
