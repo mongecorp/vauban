@@ -57,18 +57,20 @@ import { OwnTokens } from './own-tokens.service';
         </section>
         <section aria-labelledby="reach" class="flex flex-col gap-3">
           <h2 id="reach" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
-            3 · What you can reach
+            3 · What this token will reach
           </h2>
-          <ul class="divide-y rounded-md border">
-            @for (reachable of tokens.reachable; track reachable.repository) {
-              <li class="flex justify-between gap-3 p-3 text-sm">
-                <span>{{ reachable.repository }}</span>
-                <span class="text-muted-foreground">{{ reachable.actions.join(' ') }}</span>
-              </li>
-            } @empty {
-              <li class="text-muted-foreground p-3 text-sm" i18n>No repository yet.</li>
-            }
-          </ul>
+          <div aria-live="polite">
+            <ul class="divide-y rounded-md border">
+              @for (reachable of own.reach() ?? tokens.reachable; track reachable.repository) {
+                <li class="flex justify-between gap-3 p-3 text-sm">
+                  <span>{{ reachable.repository }}</span>
+                  <span class="text-muted-foreground">{{ reachable.actions.join(' ') }}</span>
+                </li>
+              } @empty {
+                <li class="text-muted-foreground p-3 text-sm" i18n>No repository yet.</li>
+              }
+            </ul>
+          </div>
         </section>
         <section aria-labelledby="your-tokens" class="flex flex-col gap-3">
           <h2 id="your-tokens" class="text-muted-foreground text-xs font-semibold uppercase" i18n>

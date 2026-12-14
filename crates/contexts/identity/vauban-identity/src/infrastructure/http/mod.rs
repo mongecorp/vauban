@@ -825,6 +825,10 @@ where
         )
         .route(tokens::TOKEN, delete(tokens::revoke::<S, P, K, Z, A, D>))
         .route(
+            tokens::TOKEN_REACH,
+            post(tokens::preview_reach::<S, P, K, Z, A, D>),
+        )
+        .route(
             tokens::SERVICE_ACCOUNTS,
             get(tokens::list_service_accounts::<S, P, K, Z, A, D>)
                 .post(tokens::create_service_account::<S, P, K, Z, A, D>),
@@ -1326,6 +1330,7 @@ where
         second_factor_policy::change,
         tokens::list,
         tokens::mint,
+        tokens::preview_reach,
         tokens::revoke,
         tokens::list_service_accounts,
         tokens::create_service_account,

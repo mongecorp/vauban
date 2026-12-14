@@ -60,6 +60,15 @@ impl EnforcedHoldings for Held {
             .collect())
     }
 
+    async fn enforced_in(
+        &self,
+        _: &str,
+        _: Option<&HoldingCursor>,
+        _: usize,
+    ) -> Result<Vec<Holding>, HoldingsError> {
+        Ok(Vec::new())
+    }
+
     async fn enforced_holding(&self, digest: &str) -> Result<Vec<Holding>, HoldingsError> {
         Ok(self
             .0

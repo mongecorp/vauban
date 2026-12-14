@@ -70,3 +70,33 @@ test('a person narrows a token to a repository they may read', async ({ page }) 
 
   await expect(page.getByLabel('read on journeys/waivers')).toBeVisible();
 });
+
+test('a ticked box is drawn in the primary colour, not the browser’s own', async ({ page }) => {
+  await page.goto('/login');
+  await signInAsOperator(page);
+  await page.getByRole('button', { name: `Signed in as ${OPERATOR}` }).click();
+  await page.getByRole('menuitem', { name: 'Get set up' }).click();
+  const box = page.getByLabel('read on journeys/waivers');
+  await box.check();
+
+  const primary = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--primary)';
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  expect(await box.evaluate((input) => getComputedStyle(input).accentColor)).toBe(primary);
+});
+
+test('a box to tick is as large as the text beside it, 16 pixels square', async ({ page }) => {
+  await page.goto('/login');
+  await signInAsOperator(page);
+  await page.getByRole('button', { name: `Signed in as ${OPERATOR}` }).click();
+  await page.getByRole('menuitem', { name: 'Get set up' }).click();
+
+  const size = await page.getByLabel('read on journeys/waivers').boundingBox();
+
+  expect([size?.width, size?.height]).toEqual([16, 16]);
+});

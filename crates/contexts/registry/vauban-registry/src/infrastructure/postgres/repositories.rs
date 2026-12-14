@@ -4,6 +4,7 @@ use sqlx::PgPool;
 use vauban_ecosystem::contract::Ecosystem;
 
 use crate::application::port::{Repositories, RepositoriesError};
+use crate::contract::{ENFORCEMENT_ENABLED, EnforcementEnabled};
 use crate::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, Upstream,
     UpstreamOutcome, UpstreamStanding,
@@ -57,15 +58,26 @@ impl PostgresRepositories {
         name: &RepositoryName,
         is_enforced: bool,
     ) -> Result<(), RepositoriesError> {
-        sqlx::query!(
-            "UPDATE repository SET is_enforcement_enabled = $2 WHERE name = $1",
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let changed = sqlx::query!(
+            "UPDATE repository SET is_enforcement_enabled = $2
+              WHERE name = $1 AND is_enforcement_enabled <> $2",
             name.to_string(),
             is_enforced,
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await
-        .map(|_| ())
-        .map_err(unavailable)
+        .map_err(unavailable)?
+        .rows_affected();
+        if is_enforced && changed > 0 {
+            let enabled = EnforcementEnabled {
+                repository: name.to_string(),
+            };
+            vauban_outbox::enqueue(&mut transaction, ENFORCEMENT_ENABLED, &enabled)
+                .await
+                .map_err(unavailable)?;
+        }
+        transaction.commit().await.map_err(unavailable)
     }
 
     async fn set_retirement(

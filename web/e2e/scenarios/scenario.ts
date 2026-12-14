@@ -131,3 +131,20 @@ export function letFiveMinutesPass(principal: string): void {
        WHERE principal_id = (SELECT id FROM principal WHERE name = '${principal}')`,
   ]);
 }
+
+/** Waits until work has judged again after every policy or waiver change published so far. */
+export async function untilVerdictInputChangesAreJudged(): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        execFileSync('psql', [
+          process.env['DATABASE_URL'] ?? '',
+          '-tAc',
+          "SELECT count(*) FROM outbox WHERE topic = 'verdict_inputs.changed'",
+        ])
+          .toString()
+          .trim(),
+      { timeout: 60_000 },
+    )
+    .toBe('0');
+}
