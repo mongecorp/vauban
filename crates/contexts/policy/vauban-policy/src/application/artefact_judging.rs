@@ -1,7 +1,10 @@
+use std::collections::HashSet;
+
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_composition::contract::ArtefactCompositions;
 use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, PublishedFinding};
+use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
 use super::port::{
@@ -212,23 +215,93 @@ where
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
     ) -> Result<Decision, JudgingError> {
-        let key = self
-            .keys
-            .current(repository, digest)
+        let holding = Holding {
+            digest: digest.clone(),
+            repository: repository.to_owned(),
+            authority,
+            is_released: false,
+            pushed_at,
+        };
+        let decided = self
+            .decide_among(draft, std::slice::from_ref(&holding), now)
+            .await?;
+        Ok(decided
+            .into_iter()
+            .next()
+            .expect("one decision is reached per holding"))
+    }
+
+    /// What every holding shares is read once; each artefact's facts in one read per input.
+    async fn decide_among(
+        &self,
+        draft: &Policy,
+        holdings: &[Holding],
+        now: OffsetDateTime,
+    ) -> Result<Vec<Decision>, JudgingError> {
+        let digests: Vec<String> = holdings
+            .iter()
+            .map(|holding| holding.digest.to_string())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let advisory_set = self.advisory_set.version().await.map_err(failed)?;
+        let advisories_refreshed_at = self
+            .advisory_set
+            .refreshed_at()
+            .await
+            .map_err(failed)?
+            .unwrap_or(OffsetDateTime::UNIX_EPOCH);
+        let waivers = self.waivers.live(now).await.map_err(failed)?;
+        let qualities = self
+            .compositions
+            .quality_among(&digests)
             .await
             .map_err(failed)?;
-        let Some(facts) = self
-            .facts(repository, authority, digest, pushed_at, now)
-            .await?
-        else {
-            return Ok(Decision::Unevaluable(UnevaluableReason::CompositionUnknown));
-        };
-        let judged = Judged {
-            repository: key.repository,
-            artefact: key.artefact_digest,
-            advisory_set: key.advisory_set_version,
-        };
-        Ok(draft.for_repository(repository).decide(&facts, judged, now))
+        let occurrences = self
+            .compositions
+            .occurrences_among(&digests)
+            .await
+            .map_err(failed)?;
+        let findings = self.findings.of_among(&digests).await.map_err(failed)?;
+        let mut decided = Vec::with_capacity(holdings.len());
+        for holding in holdings {
+            let artefact = holding.digest.to_string();
+            let Some(composition) = qualities.get(&artefact) else {
+                decided.push(Decision::Unevaluable(UnevaluableReason::CompositionUnknown));
+                continue;
+            };
+            let evidence = self.provenance.of(&holding.digest).await.map_err(failed)?;
+            let facts = ArtefactFacts {
+                repository: holding.repository.clone(),
+                authority: holding.authority,
+                waivers: waivers.clone(),
+                composition: composition.clone(),
+                findings: findings
+                    .get(&artefact)
+                    .into_iter()
+                    .flatten()
+                    .cloned()
+                    .map(judged_finding)
+                    .collect(),
+                occurrences: occurrences.get(&artefact).cloned().unwrap_or_default(),
+                is_signature_verified: evidence.is_signature_verified,
+                provenance: evidence.provenance,
+                pushed_at: holding.pushed_at,
+                advisories_refreshed_at,
+                artefact: artefact.clone(),
+            };
+            let judged = Judged {
+                repository: holding.repository.clone(),
+                artefact,
+                advisory_set,
+            };
+            decided.push(
+                draft
+                    .for_repository(&holding.repository)
+                    .decide(&facts, judged, now),
+            );
+        }
+        Ok(decided)
     }
 }
 

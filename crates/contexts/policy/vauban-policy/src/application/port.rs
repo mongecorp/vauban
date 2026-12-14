@@ -5,6 +5,7 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_policy_contract::VerdictState;
+use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
 use vauban_policy_contract::VerdictInputsChanged;
@@ -268,6 +269,32 @@ pub trait DecideUnderDraft: Send + Sync {
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Decision, JudgingError>> + Send;
+
+    /// What `draft` decides of each of `holdings`, in the order given, as `decide_under` would.
+    fn decide_among(
+        &self,
+        draft: &Policy,
+        holdings: &[Holding],
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Vec<Decision>, JudgingError>> + Send {
+        async move {
+            let mut decided = Vec::with_capacity(holdings.len());
+            for holding in holdings {
+                decided.push(
+                    self.decide_under(
+                        draft,
+                        &holding.repository,
+                        holding.authority,
+                        &holding.digest,
+                        holding.pushed_at,
+                        now,
+                    )
+                    .await?,
+                );
+            }
+            Ok(decided)
+        }
+    }
 }
 
 /// What a draft policy would refuse across every declared repository, asked by `caller` `at`.

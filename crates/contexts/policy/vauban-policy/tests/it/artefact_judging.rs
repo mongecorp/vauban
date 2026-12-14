@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use time::macros::datetime;
@@ -88,6 +89,22 @@ impl ArtefactCompositions for Compositions {
     async fn facts_version(&self, _: &str) -> Result<i64, ReadModelError> {
         unreachable!("the verdict key reads the facts version")
     }
+    async fn quality_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, CompositionQuality>, ReadModelError> {
+        Ok(self
+            .0
+            .iter()
+            .flat_map(|quality| digests.iter().map(|d| (d.clone(), quality.clone())))
+            .collect())
+    }
+    async fn occurrences_among(
+        &self,
+        _: &[String],
+    ) -> Result<HashMap<String, Vec<Occurrence>>, ReadModelError> {
+        Ok(HashMap::new())
+    }
 }
 
 /// Matching's findings for the artefact, or unreadable.
@@ -99,6 +116,20 @@ impl ArtefactFindings for Findings {
             .clone()
             .map_err(|()| FindingsUnavailable("down".into()))
     }
+    async fn of_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
+        let found = self
+            .0
+            .clone()
+            .map_err(|()| FindingsUnavailable("down".into()))?;
+        Ok(digests
+            .iter()
+            .filter(|_| !found.is_empty())
+            .map(|d| (d.clone(), found.clone()))
+            .collect())
+    }
 }
 
 /// Advisories last refreshed at the instant it holds, or never.
@@ -106,7 +137,7 @@ struct AdvisorySet(Option<OffsetDateTime>);
 
 impl CurrentAdvisorySet for AdvisorySet {
     async fn version(&self) -> Result<i64, AdvisorySetUnavailable> {
-        unreachable!("the verdict key reads the advisory set's version")
+        Ok(key().advisory_set_version)
     }
     async fn refreshed_at(&self) -> Result<Option<OffsetDateTime>, AdvisorySetUnavailable> {
         Ok(self.0)

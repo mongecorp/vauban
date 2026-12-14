@@ -1,6 +1,8 @@
 //! Compositions in PostgreSQL: components interned by purl, their occurrences per artefact, the
 //! quality, `artefact_facts_version` and the outcome's event, in one transaction.
 
+use std::collections::HashMap;
+
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
@@ -410,6 +412,67 @@ impl ArtefactCompositions for PostgresCompositionRecords {
         .await
         .map_err(unreadable)?;
         Ok(facts_version.unwrap_or(0))
+    }
+
+    async fn quality_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, CompositionQuality>, ReadModelError> {
+        let rows = sqlx::query!(
+            "SELECT artefact_digest, quality, reasons FROM artefact_composition
+             WHERE artefact_digest = ANY($1)",
+            digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok((
+                    row.artefact_digest,
+                    read_quality(&row.quality, row.reasons)?,
+                ))
+            })
+            .collect::<Result<_, serde_json::Error>>()
+            .map_err(unreadable)
+    }
+
+    async fn occurrences_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, Vec<Occurrence>>, ReadModelError> {
+        let rows = sqlx::query!(
+            "SELECT ac.artefact_digest, c.purl, c.purl_type, c.namespace, c.name, c.version,
+                    c.licence, c.source, ac.path, ac.layer_digest
+             FROM artefact_component ac JOIN component c ON c.id = ac.component_id
+             WHERE ac.artefact_digest = ANY($1)
+             ORDER BY ac.artefact_digest, c.purl, ac.path",
+            digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        let mut occurrences: HashMap<String, Vec<Occurrence>> = HashMap::new();
+        for row in rows {
+            let licence: Licence = serde_json::from_value(row.licence).map_err(unreadable)?;
+            occurrences
+                .entry(row.artefact_digest)
+                .or_default()
+                .push(Occurrence {
+                    component: Component {
+                        purl: row.purl,
+                        purl_type: row.purl_type,
+                        namespace: row.namespace,
+                        name: row.name,
+                        version: row.version,
+                        licence,
+                        source: row.source,
+                    },
+                    path: row.path,
+                    layer: row.layer_digest,
+                });
+        }
+        Ok(occurrences)
     }
 }
 

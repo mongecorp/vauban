@@ -1,0 +1,443 @@
+//! A page of holdings decided under a draft at once: each decided as it would be alone, from
+//! inputs read once for the page.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use time::macros::datetime;
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
+use vauban_composition::contract::{
+    ArtefactCompositions, CompositionQuality, Occurrence, PartialReason, ReadModelError,
+};
+use vauban_identity_contract::PrincipalId;
+use vauban_intel::contract::{
+    AdvisorySetUnavailable, ArtefactFindings, CurrentAdvisorySet, FindingsUnavailable,
+    PublishedFinding,
+};
+use vauban_policy::application::ArtefactJudging;
+use vauban_policy::application::port::{
+    DecideUnderDraft, Evidence, Policies, PoliciesError, ProvenanceEvidence,
+    ProvenanceEvidenceError, VerdictCache, VerdictCacheError, VerdictKeys, VerdictKeysError,
+    Waivers, WaiversError,
+};
+use vauban_policy::domain::{
+    AuthoredRule, Decision, DenialRef, Policy, Rule, Severity, Verdict, VerdictKey, Waiver,
+    WaiverRequest, WaiverScope,
+};
+use vauban_registry::contract::Holding;
+use vauban_storage::contract::Digest;
+
+const NOW: OffsetDateTime = datetime!(2026-12-06 12:00 UTC);
+const PUSHED_AT: OffsetDateTime = datetime!(2026-12-05 12:00 UTC);
+const ADVISORY_SET: i64 = 7;
+const OPENSSL: &str = "pkg:deb/debian/openssl@3.0.9-1?distro=debian-12";
+const TEAM: Uuid = Uuid::from_u128(42);
+const OTHERS: Uuid = Uuid::from_u128(43);
+const NEVER: &str = "deciding under a draft reads its inputs, never writes them";
+
+fn digest(name: char) -> Digest {
+    format!("sha256:{}", name.to_string().repeat(64))
+        .parse()
+        .expect("a well-formed digest")
+}
+
+fn held(name: char, repository: &str, authority: Uuid) -> Holding {
+    Holding {
+        digest: digest(name),
+        repository: repository.to_owned(),
+        authority,
+        is_released: false,
+        pushed_at: PUSHED_AT,
+    }
+}
+
+fn critical() -> PublishedFinding {
+    PublishedFinding {
+        advisory: "CVE-2026-1234".to_owned(),
+        feed: "Debian".to_owned(),
+        component: OPENSSL.to_owned(),
+        path: "/var/lib/dpkg/status".to_owned(),
+        severity: Some("CRITICAL".to_owned()),
+        fixed_version: None,
+    }
+}
+
+/// How often each input was read, by name.
+#[derive(Default)]
+struct Reads(Mutex<HashMap<&'static str, usize>>);
+
+impl Reads {
+    fn count(&self, input: &'static str) {
+        *self
+            .0
+            .lock()
+            .expect("not poisoned")
+            .entry(input)
+            .or_default() += 1;
+    }
+
+    fn of(&self, input: &str) -> usize {
+        self.0
+            .lock()
+            .expect("not poisoned")
+            .get(input)
+            .copied()
+            .unwrap_or(0)
+    }
+}
+
+/// What composition and matching recorded of each artefact, by digest; and every read counted.
+#[derive(Default)]
+struct Corpus {
+    qualities: HashMap<String, CompositionQuality>,
+    findings: HashMap<String, Vec<PublishedFinding>>,
+    reads: Reads,
+}
+
+impl Corpus {
+    fn recorded_among(&self, digests: &[String], kept: impl Fn(&str) -> bool) -> Vec<String> {
+        digests.iter().filter(|d| kept(d)).cloned().collect()
+    }
+}
+
+impl ArtefactCompositions for &Corpus {
+    async fn quality(&self, digest: &str) -> Result<Option<CompositionQuality>, ReadModelError> {
+        self.reads.count("quality");
+        Ok(self.qualities.get(digest).cloned())
+    }
+    async fn occurrences(&self, _: &str) -> Result<Vec<Occurrence>, ReadModelError> {
+        self.reads.count("occurrences");
+        Ok(vec![])
+    }
+    async fn facts_version(&self, _: &str) -> Result<i64, ReadModelError> {
+        unreachable!("a draft is decided without a verdict key")
+    }
+    async fn quality_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, CompositionQuality>, ReadModelError> {
+        self.reads.count("quality_among");
+        Ok(self
+            .recorded_among(digests, |d| self.qualities.contains_key(d))
+            .into_iter()
+            .map(|d| (d.clone(), self.qualities[&d].clone()))
+            .collect())
+    }
+    async fn occurrences_among(
+        &self,
+        _: &[String],
+    ) -> Result<HashMap<String, Vec<Occurrence>>, ReadModelError> {
+        self.reads.count("occurrences_among");
+        Ok(HashMap::new())
+    }
+}
+
+impl ArtefactFindings for &Corpus {
+    async fn of(&self, digest: &str) -> Result<Vec<PublishedFinding>, FindingsUnavailable> {
+        self.reads.count("findings");
+        Ok(self.findings.get(digest).cloned().unwrap_or_default())
+    }
+    async fn of_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
+        self.reads.count("findings_among");
+        Ok(self
+            .recorded_among(digests, |d| self.findings.contains_key(d))
+            .into_iter()
+            .map(|d| (d.clone(), self.findings[&d].clone()))
+            .collect())
+    }
+}
+
+impl CurrentAdvisorySet for &Corpus {
+    async fn version(&self) -> Result<i64, AdvisorySetUnavailable> {
+        self.reads.count("advisory_set");
+        Ok(ADVISORY_SET)
+    }
+    async fn refreshed_at(&self) -> Result<Option<OffsetDateTime>, AdvisorySetUnavailable> {
+        self.reads.count("refreshed_at");
+        Ok(Some(NOW - Duration::hours(1)))
+    }
+}
+
+/// The verdict key a pull would read, of which a draft's decision needs the advisory set alone.
+impl VerdictKeys for &Corpus {
+    async fn current(
+        &self,
+        repository: &str,
+        digest: &Digest,
+    ) -> Result<VerdictKey, VerdictKeysError> {
+        self.reads.count("key");
+        Ok(VerdictKey {
+            repository: repository.to_owned(),
+            artefact_digest: digest.to_string(),
+            artefact_facts_version: 1,
+            matched_facts_version: 0,
+            policy_version: 1,
+            advisory_set_version: ADVISORY_SET,
+            waiver_set_version: 1,
+        })
+    }
+}
+
+struct Untouched;
+
+impl VerdictCache for Untouched {
+    async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
+        unreachable!("a draft's decision is never cached")
+    }
+    async fn keep(&self, _: &Verdict) -> Result<(), VerdictCacheError> {
+        unreachable!("{NEVER}")
+    }
+}
+
+impl Policies for Untouched {
+    async fn current(&self) -> Result<(i64, Policy), PoliciesError> {
+        unreachable!("the draft is the policy decided under")
+    }
+    async fn current_version(&self) -> Result<i64, PoliciesError> {
+        unreachable!("the draft is the policy decided under")
+    }
+    async fn supersede(&self, _: i64, _: &Policy) -> Result<i64, PoliciesError> {
+        unreachable!("{NEVER}")
+    }
+}
+
+/// The waivers in force: one on the team's authority, covering OpenSSL's finding.
+struct InForce<'a>(&'a Reads);
+
+impl Waivers for InForce<'_> {
+    async fn current_version(&self) -> Result<i64, WaiversError> {
+        unreachable!("a draft is decided without a verdict key")
+    }
+    async fn keep(&self, _: &Waiver, _: PrincipalId) -> Result<i64, WaiversError> {
+        unreachable!("{NEVER}")
+    }
+    async fn revoke(
+        &self,
+        _: Uuid,
+        _: PrincipalId,
+        _: OffsetDateTime,
+    ) -> Result<i64, WaiversError> {
+        unreachable!("{NEVER}")
+    }
+    async fn live(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
+        self.0.count("waivers");
+        let waiver = Waiver::grant(
+            WaiverRequest {
+                advisory: "CVE-2026-1234".to_owned(),
+                scope: WaiverScope::Component {
+                    component: OPENSSL.to_owned(),
+                },
+                authority: TEAM,
+                justification: "Not reachable from the service".to_owned(),
+                expires_at: NOW + Duration::days(7),
+            },
+            NOW - Duration::days(1),
+        )
+        .expect("a justified waiver within the cap");
+        Ok(vec![waiver])
+    }
+    async fn lapse(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
+        unreachable!("{NEVER}")
+    }
+    async fn expiring_within(
+        &self,
+        _: OffsetDateTime,
+        _: Duration,
+    ) -> Result<Vec<Waiver>, WaiversError> {
+        unreachable!("{NEVER}")
+    }
+}
+
+struct Unsigned;
+
+impl ProvenanceEvidence for Unsigned {
+    async fn of(&self, _: &Digest) -> Result<Evidence, ProvenanceEvidenceError> {
+        Ok(Evidence {
+            is_signature_verified: false,
+            provenance: None,
+        })
+    }
+}
+
+type Judging<'a> = ArtefactJudging<
+    &'a Corpus,
+    Untouched,
+    &'a Corpus,
+    &'a Corpus,
+    &'a Corpus,
+    Untouched,
+    InForce<'a>,
+    Unsigned,
+>;
+
+fn judging(corpus: &Corpus) -> Judging<'_> {
+    ArtefactJudging {
+        keys: corpus,
+        cache: Untouched,
+        compositions: corpus,
+        findings: corpus,
+        advisory_set: corpus,
+        policies: Untouched,
+        waivers: InForce(&corpus.reads),
+        provenance: Unsigned,
+    }
+}
+
+/// Refuses anything high or worse.
+fn draft() -> Policy {
+    Policy::new(vec![AuthoredRule {
+        id: "no-high".to_owned(),
+        author: "alice".to_owned(),
+        modified_at: datetime!(2026-12-01 09:00 UTC),
+        disabled_for: vec![],
+        rule: Rule::SeverityThreshold {
+            minimum: Severity::High,
+        },
+    }])
+    .expect("one rule")
+}
+
+/// Complete with a critical finding (`a`), partial (`b`), never composed (`c`), complete with
+/// the waived finding (`d`).
+fn a_mixed_corpus() -> Corpus {
+    let complete = CompositionQuality::Complete;
+    Corpus {
+        qualities: HashMap::from([
+            (digest('a').to_string(), complete.clone()),
+            (
+                digest('b').to_string(),
+                CompositionQuality::Partial {
+                    reasons: vec![PartialReason {
+                        path: "/var/lib/rpm/rpmdb.sqlite".to_owned(),
+                        detail: "truncated".to_owned(),
+                    }],
+                },
+            ),
+            (digest('d').to_string(), complete),
+        ]),
+        findings: HashMap::from([
+            (digest('a').to_string(), vec![critical()]),
+            (digest('d').to_string(), vec![critical()]),
+        ]),
+        reads: Reads::default(),
+    }
+}
+
+/// Every kind once, `d` held where its waiver's authority holds and where it does not, and `a`
+/// held twice.
+fn a_mixed_page() -> Vec<Holding> {
+    vec![
+        held('a', "team/app", TEAM),
+        held('b', "team/app", TEAM),
+        held('c', "team/app", TEAM),
+        held('d', "team/app", TEAM),
+        held('d', "others/app", OTHERS),
+        held('a', "others/app", OTHERS),
+    ]
+}
+
+/// A decision with its denial's reference set aside: each refusal mints one of its own.
+fn unreferenced(decisions: Vec<Decision>) -> Vec<Decision> {
+    decisions
+        .into_iter()
+        .map(|decision| match decision {
+            Decision::NonCompliant(mut denial) => {
+                denial.reference = DenialRef::from_kept(String::new());
+                Decision::NonCompliant(denial)
+            }
+            other => other,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn each_holding_of_a_page_is_decided_as_it_would_be_alone() {
+    let corpus = a_mixed_corpus();
+    let judging = judging(&corpus);
+    let page = a_mixed_page();
+    let mut alone = Vec::new();
+    for holding in &page {
+        alone.push(
+            judging
+                .decide_under(
+                    &draft(),
+                    &holding.repository,
+                    holding.authority,
+                    &holding.digest,
+                    holding.pushed_at,
+                    NOW,
+                )
+                .await
+                .expect("every input is readable"),
+        );
+    }
+
+    let together = judging
+        .decide_among(&draft(), &page, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(unreferenced(together), unreferenced(alone));
+}
+
+#[tokio::test]
+async fn the_page_tells_the_waived_finding_from_the_one_waived_under_another_authority() {
+    let corpus = a_mixed_corpus();
+
+    let decided = judging(&corpus)
+        .decide_among(&draft(), &a_mixed_page(), NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(
+        (
+            matches!(decided[3], Decision::Compliant),
+            matches!(decided[4], Decision::NonCompliant(_))
+        ),
+        (true, true)
+    );
+}
+
+#[tokio::test]
+async fn a_page_reads_each_input_once_however_many_holdings_it_has() {
+    let corpus = a_mixed_corpus();
+    let page: Vec<Holding> = a_mixed_page().into_iter().cycle().take(60).collect();
+
+    judging(&corpus)
+        .decide_among(&draft(), &page, NOW)
+        .await
+        .expect("every input is readable");
+
+    let reads = [
+        "key",
+        "quality",
+        "occurrences",
+        "findings",
+        "quality_among",
+        "occurrences_among",
+        "findings_among",
+        "advisory_set",
+        "refreshed_at",
+        "waivers",
+    ]
+    .map(|input| (input, corpus.reads.of(input)));
+    assert_eq!(
+        reads,
+        [
+            ("key", 0),
+            ("quality", 0),
+            ("occurrences", 0),
+            ("findings", 0),
+            ("quality_among", 1),
+            ("occurrences_among", 1),
+            ("findings_among", 1),
+            ("advisory_set", 1),
+            ("refreshed_at", 1),
+            ("waivers", 1),
+        ]
+    );
+}

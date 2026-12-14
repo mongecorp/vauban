@@ -1,6 +1,6 @@
 //! The finding projection kept in PostgreSQL, replaced an artefact at a time.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use sqlx::PgPool;
 
@@ -314,6 +314,37 @@ impl ArtefactFindings for PostgresFindings {
         .fetch_all(&self.pool)
         .await
         .map_err(|error| FindingsUnavailable(Box::new(error)))
+    }
+
+    async fn of_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
+        let rows = sqlx::query!(
+            r#"SELECT artefact_digest, advisory_id AS advisory, feed, component_purl AS component,
+                      path, severity, fixed_version
+               FROM finding WHERE artefact_digest = ANY($1)
+               ORDER BY artefact_digest, component_purl, path, feed, advisory_id"#,
+            digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| FindingsUnavailable(Box::new(error)))?;
+        let mut findings: HashMap<String, Vec<PublishedFinding>> = HashMap::new();
+        for row in rows {
+            findings
+                .entry(row.artefact_digest)
+                .or_default()
+                .push(PublishedFinding {
+                    advisory: row.advisory,
+                    feed: row.feed,
+                    component: row.component,
+                    path: row.path,
+                    severity: row.severity,
+                    fixed_version: row.fixed_version,
+                });
+        }
+        Ok(findings)
     }
 }
 
