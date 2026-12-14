@@ -14,7 +14,8 @@ export default defineConfig({
   projects: [
     // Get started shows a step's instructions only until it is done: what walks it runs first,
     // on the install as it was installed.
-    { name: 'fresh install', testMatch: FRESH_INSTALL, use: DESKTOP },
+    // A retry would meet the install the first attempt changed, never a fresh one.
+    { name: 'fresh install', testMatch: FRESH_INSTALL, retries: 0, use: DESKTOP },
     {
       name: 'desktop',
       dependencies: ['fresh install'],
