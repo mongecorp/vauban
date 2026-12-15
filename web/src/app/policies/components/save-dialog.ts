@@ -39,6 +39,10 @@ type Problem = components['schemas']['Problem'];
                 <ng-container i18n
                   >These counts stopped: a newer draft is being previewed.</ng-container
                 >
+              } @else if (stoppedBy(); as stopped) {
+                <ng-container i18n
+                  >These counts stopped where they are: {{ stopped.detail }}</ng-container
+                >
               } @else if (!impact.isComplete) {
                 <ng-container i18n>
                   Still judging what the repositories hold; the counts refine as it goes.
@@ -108,6 +112,7 @@ type Problem = components['schemas']['Problem'];
 export class SaveDialog {
   readonly impact = input<PolicyPreviewView | undefined>();
   readonly refusal = input<Problem | undefined>();
+  readonly stoppedBy = input<Problem | undefined>();
 
   readonly confirmed = output();
   readonly cancelled = output();

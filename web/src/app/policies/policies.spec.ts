@@ -424,9 +424,10 @@ describe('Policies', () => {
       server.expectNone({ method: 'GET', url: PREVIEWED.href });
     });
 
-    it('says why the preview could not be read again', async () => {
+    it('keeps the counts so far and says they stopped when the preview cannot be read again', async () => {
       const fixture = await opened();
       await drafted(fixture, JUDGING);
+      await reread(fixture, impact({ judged: 10, refused: 2, isComplete: false }));
 
       await vi.advanceTimersByTimeAsync(1_000);
       server.expectOne({ method: 'GET', url: PREVIEWED.href }).flush(
@@ -439,7 +440,13 @@ describe('Policies', () => {
       );
       await settled(fixture);
 
-      expect(dialog()).toContain('The draft cannot be previewed for now.');
+      const status = document.querySelector('[role="dialog"] [role="status"]')?.textContent ?? '';
+      expect(dialog()).toContain('So far, this draft would refuse 2 of the 10 artefacts judged');
+      expect(status).toContain(
+        'These counts stopped where they are: The draft cannot be previewed for now.',
+      );
+      expect(status).not.toContain('Still judging');
+      expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull();
     });
   });
 });
