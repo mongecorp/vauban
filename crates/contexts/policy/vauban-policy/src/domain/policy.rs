@@ -142,6 +142,7 @@ fn unreadable(text: &str, error: &toml::de::Error) -> InvalidPolicy {
     };
     let before = &text[..span.start];
     let line = before.matches('\n').count() + 1;
-    let column = before.len() - before.rfind('\n').map_or(0, |newline| newline + 1) + 1;
+    let line_start = before.rfind('\n').map_or(0, |newline| newline + 1);
+    let column = before[line_start..].chars().count() + 1;
     InvalidPolicy::Unreadable(format!("line {line}, column {column}: {}", error.message()))
 }

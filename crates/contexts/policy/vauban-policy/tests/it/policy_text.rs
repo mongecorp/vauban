@@ -149,3 +149,13 @@ fn says_on_which_line_and_column_a_text_cannot_be_read_and_why() {
         ))
     );
 }
+
+#[test]
+fn counts_the_column_in_characters_as_an_editor_shows_it() {
+    assert_eq!(
+        Policy::from_kept_text("é = 1 rules = 3").map(|_| ()),
+        Err(InvalidPolicy::Unreadable(
+            "line 1, column 13: unexpected key or value, expected newline, `#`".to_owned()
+        ))
+    );
+}
