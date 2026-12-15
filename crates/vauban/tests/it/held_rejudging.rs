@@ -111,6 +111,20 @@ async fn judged_again_after_upgrade(pool: &PgPool) -> Uuid {
     id
 }
 
+/// That the findings were rebuilt, due before any other test's event; answers its id.
+async fn findings_rebuilt(pool: &PgPool) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'findings.rebuilt', '{}', '-infinity')",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .expect("the event is enqueued");
+    id
+}
+
 /// That the findings of `digest` changed, due before any other test's event; answers its id.
 async fn findings_changed_of(pool: &PgPool, digest: &str) -> Uuid {
     let id = Uuid::now_v7();
@@ -362,6 +376,21 @@ async fn work_judges_what_a_repository_already_enforcing_holds_once_the_upgrade_
     let _work = start_work();
 
     assert!(is_delivered(&pool, asked).await);
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn work_judges_what_an_enforcing_repository_holds_once_the_findings_are_rebuilt() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let rebuilt = findings_rebuilt(&pool).await;
+    let _work = start_work();
+
+    assert!(is_delivered(&pool, rebuilt).await);
     assert!(
         !verdicts_once_judged(&pool, &repository, &digest)
             .await
