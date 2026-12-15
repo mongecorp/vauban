@@ -16,7 +16,7 @@ pub struct ReleasedArtefact {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reevaluated {
-    /// Those whose inputs could not be read: judged on demand later, and not in the set.
+    /// Those whose inputs could not be read: left unjudged, and not in the set.
     pub unjudged: Vec<ReleasedArtefact>,
 }
 

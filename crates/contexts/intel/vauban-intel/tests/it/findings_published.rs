@@ -171,3 +171,37 @@ async fn matching_again_what_was_found_publishes_that_it_was_matched() {
 
     assert_eq!(times_matched(&pool, &digest).await, 2);
 }
+
+#[tokio::test]
+async fn re_matching_an_advisory_publishes_that_the_artefacts_whose_findings_changed_were_matched()
+{
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let findings = PostgresFindings::new(pool.clone());
+    let advisory_id = format!("GHSA-rematched-{}", Uuid::now_v7().simple());
+    let (kept, gained) = (unique_digest(), unique_digest());
+    findings
+        .replace(&kept, 1, &[finding(&kept, &advisory_id)])
+        .await
+        .expect("the findings are kept");
+    let advisory = AdvisoryReference {
+        feed: "npm".to_owned(),
+        id: advisory_id.clone(),
+    };
+
+    findings
+        .replace_advisories(
+            &[advisory],
+            &[finding(&kept, &advisory_id), finding(&gained, &advisory_id)],
+        )
+        .await
+        .expect("the findings are kept");
+
+    assert_eq!(
+        (
+            times_matched(&pool, &kept).await,
+            times_matched(&pool, &gained).await
+        ),
+        (1, 1)
+    );
+}

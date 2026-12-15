@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT state, reason, denial_ref FROM verdict\n             WHERE repository = $1 AND artefact_digest = $2 AND artefact_facts_version = $3\n               AND matched_facts_version = $4 AND policy_version = $5\n               AND advisory_set_version = $6 AND waiver_set_version = $7",
+  "query": "SELECT state, reason, denial_ref FROM verdict\n             WHERE repository = $1 AND artefact_digest = $2 AND artefact_facts_version = $3\n               AND matched_facts_version = $4 AND policy_version = $5 AND waiver_set_version = $6",
   "describe": {
     "columns": [
       {
@@ -44,7 +44,6 @@
         "Int8",
         "Int8",
         "Int8",
-        "Int8",
         "Int8"
       ]
     },
@@ -54,5 +53,5 @@
       true
     ]
   },
-  "hash": "422e8d20ada08fdc186306e5db43868a9257fad3680cd915421fbc3dde563dc2"
+  "hash": "4acbfc57a5f2cf1e5458987fa81317ecf2587392b3cd0c7d35bbe15466c9a26d"
 }
