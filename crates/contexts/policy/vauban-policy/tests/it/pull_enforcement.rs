@@ -395,3 +395,24 @@ async fn a_refusal_names_the_finding_behind_it() {
         )
     );
 }
+
+#[tokio::test]
+async fn refuses_a_pull_as_being_evaluated_at_once_when_as_many_are_judged_there_and_then_as_it_allows()
+ {
+    let judge = Judge::new(Judgement::TakesLongerThanTheTimeout);
+    let cache = Cache::default();
+    let enforcement =
+        PullEnforcement::new(Keys::Resolved, &cache, &judge, TIMEOUT).judging_at_most(1);
+
+    let pulled = digest();
+
+    let (_, second) = tokio::join!(
+        enforcement.on_pull(REPOSITORY, AUTHORITY, &pulled, PUSHED_AT),
+        enforcement.on_pull(REPOSITORY, AUTHORITY, &pulled, PUSHED_AT),
+    );
+
+    assert_eq!(
+        (second, judge.asked.load(Ordering::Relaxed)),
+        (PullDecision::RefuseUnjudged, 1)
+    );
+}

@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use time::OffsetDateTime;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 use vauban_storage::contract::Digest;
 use vauban_telemetry::{Kind, Sample};
@@ -12,6 +13,9 @@ use super::port::{JudgeArtefact, VerdictCache, VerdictKeys};
 use crate::domain::{Decision, Denial, Verdict};
 use vauban_policy_contract::{DenialReference, Enforcement, PullDecision, Refusal, RefusalKind};
 
+/// How many pulls without a verdict are judged there and then at once, unless told otherwise.
+pub const PULLS_JUDGED_AT_ONCE: usize = 8;
+
 /// The pull gate: judges by the cached verdict, judging there and then within `timeout` when
 /// there is none, and refuses when policy cannot be asked.
 pub struct PullEnforcement<K, C, J> {
@@ -19,6 +23,7 @@ pub struct PullEnforcement<K, C, J> {
     cache: C,
     judging: J,
     timeout: Duration,
+    judging_room: Semaphore,
     unevaluated: AtomicU64,
     unevaluated_by_hour: Arc<UnevaluatedPulls>,
     judged_inline: AtomicU64,
@@ -39,11 +44,21 @@ impl<K, C, J> PullEnforcement<K, C, J> {
             cache,
             judging,
             timeout,
+            judging_room: Semaphore::new(PULLS_JUDGED_AT_ONCE),
             unevaluated: AtomicU64::new(0),
             unevaluated_by_hour: Arc::default(),
             judged_inline: AtomicU64::new(0),
             refused_unjudged: AtomicU64::new(0),
             refused_unavailable: AtomicU64::new(0),
+        }
+    }
+
+    /// Judges at most `pulls` without a verdict there and then at once; one more is refused as being
+    /// evaluated.
+    pub fn judging_at_most(self, pulls: usize) -> Self {
+        Self {
+            judging_room: Semaphore::new(pulls),
+            ..self
         }
     }
 
@@ -117,6 +132,9 @@ impl<K: VerdictKeys, C: VerdictCache, J: JudgeArtefact> PullEnforcement<K, C, J>
         {
             return Ok(cached);
         }
+        let Ok(_room) = self.judging_room.try_acquire() else {
+            return Err(Undecided::Unjudged);
+        };
         let now = OffsetDateTime::now_utc();
         let judging = self
             .judging
