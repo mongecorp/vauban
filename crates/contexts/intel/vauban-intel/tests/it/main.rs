@@ -1,3 +1,4 @@
+mod advisory_exposure;
 mod advisory_feeds_api;
 mod advisory_resolution;
 mod advisory_sets;
@@ -8,6 +9,7 @@ mod affected_by;
 mod artefact_findings_api;
 mod artefact_matching;
 mod components_extracted;
+mod exposure_events;
 mod feed_age;
 mod findings_published;
 mod findings_rebuild;

@@ -28,6 +28,7 @@ vauban-registry.workspace = true
 vauban-storage.workspace = true
 vauban-telemetry.workspace = true
 vauban-tls.workspace = true
+uuid.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]

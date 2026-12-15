@@ -54,17 +54,21 @@ use vauban_identity::infrastructure::postgres::{
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
 use vauban_intel::application::{
-    AffectedBy, ArtefactMatching, feed_age, rebuild_findings, rematch_advisories, sync_advisories,
+    AffectedBy, ArtefactMatching, ExposureRefresh, feed_age, rebuild_findings, rematch_advisories,
+    sync_advisories,
 };
 use vauban_intel::contract::{FINDINGS_CHANGED, FINDINGS_MATCHED};
 use vauban_intel::infrastructure::authorised_feeds_access::AuthorisedFeedsAccess;
 use vauban_intel::infrastructure::components_extracted::ComponentsExtractedHandler;
+use vauban_intel::infrastructure::exposure_events::{
+    FindingsChangedExposureHandler, HoldingsChangedHandler,
+};
 use vauban_intel::infrastructure::http::{self as intel_http, AdvisoryFeedsApi};
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::{
-    PostgresAdvisoryRanges, PostgresAdvisoryResolution, PostgresAdvisorySets, PostgresFindings,
-    PostgresFindingsRebuilds, PostgresMatchingTurns,
+    PostgresAdvisoryRanges, PostgresAdvisoryResolution, PostgresAdvisorySets, PostgresExposures,
+    PostgresFindings, PostgresFindingsRebuilds, PostgresMatchingTurns,
 };
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{
@@ -100,7 +104,9 @@ use vauban_registry::application::{
     PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
     keep_flushing, retire_undeclared_repositories,
 };
-use vauban_registry::contract::{ARTEFACT_INGESTED, ArtefactHoldings, ENFORCEMENT_ENABLED};
+use vauban_registry::contract::{
+    ARTEFACT_INGESTED, ArtefactHoldings, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED,
+};
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
@@ -139,13 +145,20 @@ const POLICY: &str = "policy";
 fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
     vec![
         (
+            INTEL,
+            vec![
+                HOLDINGS_CHANGED.to_owned(),
+                COMPONENTS_EXTRACTED.to_owned(),
+                FINDINGS_CHANGED.to_owned(),
+            ],
+        ),
+        (
             COMPOSITION,
             vec![
                 ARTEFACT_INGESTED.to_owned(),
                 COMPOSITION_RECORDED.to_owned(),
             ],
         ),
-        (INTEL, vec![COMPONENTS_EXTRACTED.to_owned()]),
         (
             POLICY,
             vec![
@@ -756,6 +769,16 @@ async fn work(
             ComponentsExtractedHandler::new(matching),
         )
         .subscribe(
+            FINDINGS_CHANGED,
+            INTEL,
+            FindingsChangedExposureHandler::new(exposure_refresh(pool.clone())),
+        )
+        .subscribe(
+            HOLDINGS_CHANGED,
+            INTEL,
+            HoldingsChangedHandler::new(exposure_refresh(pool.clone())),
+        )
+        .subscribe(
             COMPOSITION_RECORDED,
             COMPOSITION,
             CompositionRecordedHandler::new(sbom_attachment(custody, pool.clone())),
@@ -1027,6 +1050,13 @@ type Judging = ArtefactJudging<
 >;
 
 /// Artefacts judged again in each repository that enforces policy and holds them.
+fn exposure_refresh(pool: PgPool) -> ExposureRefresh<PostgresArtefactHoldings, PostgresExposures> {
+    ExposureRefresh {
+        holdings: PostgresArtefactHoldings::new(pool.clone()),
+        exposures: PostgresExposures::new(pool),
+    }
+}
+
 fn where_enforced_judging(pool: PgPool) -> WhereEnforcedJudging<PostgresArtefactHoldings, Judging> {
     WhereEnforcedJudging {
         holdings: PostgresArtefactHoldings::new(pool.clone()),

@@ -1,10 +1,11 @@
+use std::collections::BTreeMap;
 use std::future::Future;
 
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 
 use crate::contract::FindingsUnavailable;
-use crate::domain::{Advisory, AdvisoryRange, Finding};
+use crate::domain::{Advisory, AdvisoryRange, Finding, HeldCount};
 
 /// Where advisories are kept, one advisory set after another: each sync commits one.
 pub trait AdvisorySets: Send + Sync {
@@ -220,6 +221,44 @@ impl<M: MatchArtefact> MatchArtefact for &M {
         facts_version: i64,
     ) -> impl Future<Output = Result<(), MatchingError>> + Send {
         (**self).match_artefact(digest, facts_version)
+    }
+}
+
+/// What each advisory reaches, kept an artefact at a time.
+pub trait Exposures: Send + Sync {
+    /// Counts `held`, the artefact's holdings by authority, toward the advisories found in it now,
+    /// in place of what it counted before: refreshing it again changes nothing.
+    fn refresh(
+        &self,
+        digest: &str,
+        held: &BTreeMap<uuid::Uuid, HeldCount>,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ExposureError {
+    #[error("not an artefact digest: {0}")]
+    NotADigest(#[from] vauban_storage::contract::DigestError),
+    #[error(transparent)]
+    Holdings(#[from] vauban_registry::contract::HoldingsError),
+    #[error("what advisories reach is unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// Exposure's in-port: what an artefact counts toward brought up to its findings and holdings.
+pub trait RefreshExposure: Send + Sync {
+    fn refresh_exposure(
+        &self,
+        digest: &str,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send;
+}
+
+impl<R: RefreshExposure> RefreshExposure for &R {
+    fn refresh_exposure(
+        &self,
+        digest: &str,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send {
+        (**self).refresh_exposure(digest)
     }
 }
 

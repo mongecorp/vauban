@@ -3,6 +3,7 @@
 mod advisory_ranges;
 mod advisory_resolution;
 mod advisory_sets;
+mod exposures;
 mod findings;
 mod findings_rebuilds;
 mod matching_turns;
@@ -10,6 +11,7 @@ mod matching_turns;
 pub use advisory_ranges::PostgresAdvisoryRanges;
 pub use advisory_resolution::PostgresAdvisoryResolution;
 pub use advisory_sets::PostgresAdvisorySets;
+pub use exposures::PostgresExposures;
 pub use findings::PostgresFindings;
 pub use findings_rebuilds::PostgresFindingsRebuilds;
 pub use matching_turns::PostgresMatchingTurns;
