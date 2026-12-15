@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
-use time::OffsetDateTime;
 use time::macros::datetime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::{
     Action, Authorisation, AuthorisationError, Caller, Decision as Authorised, PrincipalId,
@@ -831,4 +831,103 @@ async fn the_preview_is_unavailable_when_who_may_set_policy_cannot_be_decided() 
     .await;
 
     assert!(matches!(outcome, Err(DraftPreviewError::Unavailable(_))));
+}
+
+/// A preview of more holdings than its first page, with that first page judged `at`.
+async fn judged_first_page_at(kept: &Kept, at: OffsetDateTime) -> Uuid {
+    let names = named(FIRST_PREVIEW_PAGE + 1);
+    let judging = refusing_everything(&names);
+    let (id, first) = started_with_its_first_page(kept).await;
+    pages(
+        declared(),
+        holdings(names.iter().map(|name| holding(HUB, name, false)).collect()),
+        Pulls(vec![]),
+        &judging,
+        kept,
+    )
+    .judge(&first, at)
+    .await
+    .expect("every input is readable");
+    id
+}
+
+#[tokio::test]
+async fn a_preview_that_has_not_advanced_for_a_minute_reads_as_stalled_with_what_it_counted() {
+    let kept = Kept::default();
+    let advanced_at = AT + Duration::seconds(5);
+    let id = judged_first_page_at(&kept, advanced_at).await;
+
+    let preview = read(&kept, id).await;
+
+    assert_eq!(
+        (
+            preview.is_stalled(advanced_at + Duration::seconds(61)),
+            preview.counted.refused
+        ),
+        (true, FIRST_PREVIEW_PAGE as u64)
+    );
+}
+
+#[tokio::test]
+async fn a_preview_that_advanced_within_the_minute_is_still_judging() {
+    let kept = Kept::default();
+    let advanced_at = AT + Duration::seconds(5);
+    let id = judged_first_page_at(&kept, advanced_at).await;
+
+    let preview = read(&kept, id).await;
+
+    assert!(!preview.is_stalled(advanced_at + Duration::seconds(59)));
+}
+
+#[tokio::test]
+async fn a_complete_preview_never_stalls() {
+    let judging = Decide::of(vec![("a", refused_by("worst-findings"))]);
+    let preview = previewed(vec![holding(HUB, "a", false)], Pulls(vec![]), &judging).await;
+
+    assert!(!preview.is_stalled(AT + Duration::days(1)));
+}
+
+#[tokio::test]
+async fn a_superseded_preview_is_not_stalled() {
+    let kept = Kept::default();
+    let earlier = starting(&kept)
+        .start(&bob(), &draft(), AT)
+        .await
+        .expect("a readable draft");
+    starting(&kept)
+        .start(&bob(), &draft(), AT)
+        .await
+        .expect("a readable draft");
+
+    let earlier = read(&kept, earlier.preview.id).await;
+
+    assert!(!earlier.is_stalled(AT + Duration::days(1)));
+}
+
+#[tokio::test]
+async fn a_preview_whose_next_page_keeps_failing_reads_as_stalled_once_a_minute_passes() {
+    let kept = Kept::default();
+    let advanced_at = AT + Duration::seconds(5);
+    let id = judged_first_page_at(&kept, advanced_at).await;
+    let next = kept.next_page().expect("the second page asked for");
+    let judging = Decide::default();
+    let failing = pages(declared(), Holdings(None), Pulls(vec![]), &judging, &kept);
+
+    let first_attempt = failing
+        .judge(&next, advanced_at + Duration::seconds(10))
+        .await;
+    let last_attempt = failing
+        .judge(&next, advanced_at + Duration::seconds(70))
+        .await;
+    let preview = read(&kept, id).await;
+
+    assert_eq!(
+        (
+            first_attempt.is_err(),
+            last_attempt.is_err(),
+            preview.is_stalled(advanced_at + Duration::seconds(71)),
+            preview.counted.refused
+        ),
+        (true, true, true, FIRST_PREVIEW_PAGE as u64)
+    );
 }

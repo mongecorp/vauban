@@ -8217,6 +8217,7 @@
           "rules",
           "isComplete",
           "isSuperseded",
+          "isStalled",
           "links"
         ],
         "properties": {
@@ -8227,6 +8228,10 @@
           "isComplete": {
             "type": "boolean",
             "description": "Every holding is judged: the counts are final."
+          },
+          "isStalled": {
+            "type": "boolean",
+            "description": "Still being judged, yet no page has been kept for a minute; counting may still resume."
           },
           "isSuperseded": {
             "type": "boolean",

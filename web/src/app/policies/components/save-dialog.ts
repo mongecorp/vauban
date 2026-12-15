@@ -43,6 +43,11 @@ type Problem = components['schemas']['Problem'];
                 <ng-container i18n
                   >These counts stopped where they are: {{ stopped.detail }}</ng-container
                 >
+              } @else if (impact.isStalled) {
+                <ng-container i18n
+                  >These counts have not moved for a minute. They refine again if counting
+                  resumes.</ng-container
+                >
               } @else if (!impact.isComplete) {
                 <ng-container i18n>
                   Still judging what the repositories hold; the counts refine as it goes.

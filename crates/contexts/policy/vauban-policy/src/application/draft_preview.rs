@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::{Action, Authorisation, Caller, Outcome, Resource};
 use vauban_intel::contract::CurrentAdvisorySet;
@@ -20,6 +20,9 @@ pub struct DraftPreview<Z, A, Q, S> {
     pub previews: S,
 }
 
+/// How long a preview still being judged may go without a page kept before it reads as stalled.
+pub const STALLED_AFTER: Duration = Duration::minutes(1);
+
 /// A draft policy as previewed so far: what it is, who asked, and what its judged pages counted.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreviewProgress {
@@ -27,6 +30,8 @@ pub struct PreviewProgress {
     pub draft: String,
     pub author: String,
     pub started_at: OffsetDateTime,
+    /// When it started, or when its last page was kept.
+    pub progressed_at: OffsetDateTime,
     pub advisory_set: i64,
     pub counted: PreviewCount,
     /// The last holding judged; none before the first page.
@@ -34,6 +39,13 @@ pub struct PreviewProgress {
     pub is_complete: bool,
     /// A newer draft is previewed instead: no further page is judged.
     pub is_superseded: bool,
+}
+
+impl PreviewProgress {
+    /// Still being judged, yet no page has been kept for longer than [`STALLED_AFTER`] by `now`.
+    pub fn is_stalled(&self, now: OffsetDateTime) -> bool {
+        !self.is_complete && !self.is_superseded && now - self.progressed_at > STALLED_AFTER
+    }
 }
 
 /// What a pull would do with the holdings judged so far. `pulled_recently`, `released` and
@@ -132,6 +144,7 @@ where
             draft: draft.to_owned(),
             author,
             started_at: at,
+            progressed_at: at,
             advisory_set: self.advisory_sets.version().await.map_err(unavailable)?,
             counted: PreviewCount::default(),
             after: None,
