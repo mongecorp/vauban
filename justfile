@@ -70,7 +70,7 @@ budget:
 # sync of 200 changed advisories, a full rebuild and a draft policy's preview. Outside `ci`; only
 # 500,000 is the budget.
 budget-scale artefacts="500000": down up
-    VAUBAN_SCALE_ARTEFACTS={{artefacts}} cargo test --locked -p vauban --test scale -- --test-threads=1
+    VAUBAN_SCALE_ARTEFACTS={{artefacts}} cargo test --locked -p vauban --test scale -- --test-threads=1 --nocapture
 
 e2e:
     ./tests/e2e/run.sh
