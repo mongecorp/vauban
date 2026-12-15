@@ -468,3 +468,20 @@ async fn a_rebuild_says_the_findings_were_rebuilt() {
 
     assert_eq!(rebuilds_said_since(&app, before).await, 1);
 }
+
+#[tokio::test]
+async fn a_rebuild_says_how_long_matching_writing_and_swapping_took() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let (_, corpus) = holding(&package);
+    kept_affecting(&app, &unique("GHSA"), &package).await;
+    requested(&migration).await;
+
+    let rebuilt = rebuilt(&app, &migration, &corpus)
+        .await
+        .expect("the request is answered");
+
+    let phases: Vec<&str> = rebuilt.phases.iter().map(|phase| phase.name).collect();
+    assert_eq!(phases, ["matched", "written", "swapped"]);
+}
