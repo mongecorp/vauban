@@ -48,6 +48,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `lint` | `cargo fmt --check`, clippy denying warnings, prettier over `web/src` |
 | `test` | `cargo test --workspace`, then the web unit suite, from an emptied `just up` outbox so no test waits behind what an earlier run left |
 | `budget` · `empty-outbox` | the latency budgets alone, one test at a time, after the `just up` database's outbox is emptied; any other database is refused. Run by `ci` |
+| `budget-scale [artefacts]` | re-evaluation's budgets on a generated corpus of 500,000 artefacts, on a database emptied for it; only that size is the budget, and its corpus takes some 22 GB. Outside `ci`: the `scale` workflow runs it by hand on the branch it is dispatched against |
 | `ci-static` · `ci-test` · `ci-system` | the three parts `ci` is made of: the gates that check the tree, the test suites and budgets, and the system suites. CI runs each on its own runner, and its `gate` check passes only when all three do |
 | `e2e` | Playwright: journeys and AXE. Starts its own dev server |
 | `api-spec` · `api-check` | regenerate `contract/`, then fail on drift or a breaking diff |

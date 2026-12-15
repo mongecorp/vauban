@@ -52,9 +52,11 @@ test('Jordan: a blocked pull, from refusal to resolution', async ({ page }) => {
 
   await page.getByText('If you cannot upgrade').click();
   await page
-    .getByLabel('Why (required)')
+    .getByLabel('Justification (required)')
     .fill('The journeys image runs no code that reaches the vulnerable library.');
   await page.getByLabel('Expires on (required)').fill(inDays(7));
+  await page.getByRole('button', { name: 'Review' }).click();
+  await expect(page.getByText(/^It would suppress \d+ findings?\.$/)).toBeVisible();
   await page.getByRole('button', { name: 'Grant waiver' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Waiver granted.' })).toBeVisible();
   expect(await accessibilityViolations(page), 'AXE violations on the waived denial').toEqual([]);

@@ -6530,6 +6530,17 @@
           "self"
         ],
         "properties": {
+          "consequence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What that waiver would suppress, asked before granting it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "self": {
             "$ref": "#/components/schemas/Affordance"
           },

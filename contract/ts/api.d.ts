@@ -1648,6 +1648,7 @@ export interface components {
             verdict: components["schemas"]["DenialCurrentOutcomeView"];
         };
         DenialLinks: {
+            consequence?: components["schemas"]["Affordance"] | null;
             self: components["schemas"]["Affordance"];
             waive?: components["schemas"]["WaiveAffordance"] | null;
         };
