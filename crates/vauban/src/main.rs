@@ -73,8 +73,8 @@ use vauban_policy::application::port::{
 use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
     NewlyEnforcedJudging, PageVerdicts, PreviewPages, PullEnforcement, ReleasedArtefact,
-    UnevaluatedPulls, WhereEnforcedJudging, expiring_waivers, keep_flushing_unevaluated_pulls,
-    lapse_waivers, reevaluate_released,
+    UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers,
+    keep_flushing_unevaluated_pulls, lapse_waivers, reevaluate_released,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, AdvisorySetChangesApi, DenialsApi, PolicyApi, PolicyPreviewsApi,
@@ -90,10 +90,11 @@ use vauban_policy::infrastructure::{
     AuthorisedDenialAccess, AuthorisedWaiverAccess, CompositionUndeterminedHandler,
     EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler, FindingsChangedHandler,
     FindingsMatchedHandler, FindingsRebuiltHandler, NothingVerified, PolicyPreviewPageHandler,
-    VerdictInputsChangedHandler,
+    VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
     ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE, VERDICT_INPUTS_CHANGED,
+    WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
@@ -159,6 +160,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 POLICY_PREVIEW_PAGE.to_owned(),
                 ENFORCEMENT_ENABLED.to_owned(),
                 VERDICT_INPUTS_CHANGED.to_owned(),
+                WAIVER_EXPIRY_REACHED.to_owned(),
             ],
         ),
     ]
@@ -195,6 +197,10 @@ enum Cmd {
         durable: DurableSettings,
         #[command(flatten)]
         extraction: ExtractionSettings,
+        /// The audit record a lapsed waiver is recorded in, as the role that can only insert and
+        /// read it.
+        #[arg(long, env = "VAUBAN_AUDIT_DATABASE_URL")]
+        audit_database_url: String,
     },
     /// CronJob: feed sync, garbage collection, retention.
     Maintain {
@@ -569,7 +575,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             listen,
             durable,
             extraction,
-        } => work(listen, durable, extraction).await,
+            audit_database_url,
+        } => work(listen, durable, extraction, &audit_database_url).await,
         Cmd::Maintain {
             durable,
             audit,
@@ -737,8 +744,10 @@ async fn work(
     listen: SocketAddr,
     durable: DurableSettings,
     extraction: ExtractionSettings,
+    audit_database_url: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
+    let audit = PostgresAudit::new(PgPoolOptions::new().connect(audit_database_url).await?);
     let custody = Arc::new(Custody::new(durable.store()?, pool.clone()));
     let composer = composer(custody.clone(), pool.clone(), extraction.limits());
     let matching = ArtefactMatching {
@@ -829,6 +838,15 @@ async fn work(
             ENFORCED_REPOSITORY_JUDGING,
             POLICY,
             EnforcedRepositoryJudgingHandler::new(newly_enforced_judging(pool.clone())),
+        )
+        .subscribe(
+            WAIVER_EXPIRY_REACHED,
+            POLICY,
+            WaiverExpiryReachedHandler::new(WaiverLapsing {
+                authorisation: LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+                audit,
+                waivers: PostgresWaivers::new(pool.clone()),
+            }),
         );
     let worker = Arc::new(worker);
     let subscribers = worker.subscribers();

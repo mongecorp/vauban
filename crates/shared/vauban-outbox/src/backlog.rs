@@ -45,8 +45,8 @@ impl Backlog {
     }
 }
 
-/// What waits for `subscriber` among the events of its `topics`: those it has no delivery of yet,
-/// parked apart, whether its own delivery or a previous release parked them.
+/// What waits for `subscriber` among the due events of its `topics`: those it has no delivery of
+/// yet, parked apart, whether its own delivery or a previous release parked them.
 pub async fn backlog(
     executor: impl PgExecutor<'_>,
     subscriber: &'static str,
@@ -54,21 +54,21 @@ pub async fn backlog(
 ) -> Result<Backlog, OutboxError> {
     let read = sqlx::query!(
         r#"WITH waiting AS (
-             SELECT o.enqueued_at, o.parked_at
+             SELECT greatest(o.enqueued_at, o.available_at) AS due_at, o.parked_at
              FROM outbox o
-             WHERE o.topic = ANY($2)
+             WHERE o.topic = ANY($2) AND o.available_at <= now()
                AND NOT EXISTS (
                  SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.id AND d.subscriber = $1
                )
              UNION ALL
-             SELECT o.enqueued_at, coalesce(d.parked_at, o.parked_at)
+             SELECT greatest(o.enqueued_at, o.available_at), coalesce(d.parked_at, o.parked_at)
              FROM outbox o
              JOIN outbox_delivery d ON d.event_id = o.id AND d.subscriber = $1
-             WHERE o.topic = ANY($2) AND d.delivered_at IS NULL
+             WHERE o.topic = ANY($2) AND o.available_at <= now() AND d.delivered_at IS NULL
            )
            SELECT
              count(*) FILTER (WHERE parked_at IS NULL) AS "depth!",
-             coalesce(extract(epoch FROM now() - min(enqueued_at) FILTER (WHERE parked_at IS NULL)), 0)::float8 AS "oldest_age_seconds!",
+             coalesce(extract(epoch FROM now() - min(due_at) FILTER (WHERE parked_at IS NULL)), 0)::float8 AS "oldest_age_seconds!",
              count(*) FILTER (WHERE parked_at IS NOT NULL) AS "parked!"
            FROM waiting"#,
         subscriber,

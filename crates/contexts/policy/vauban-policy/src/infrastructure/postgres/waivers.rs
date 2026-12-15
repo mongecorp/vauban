@@ -4,7 +4,10 @@ use sqlx::{PgPool, Postgres, Transaction};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::PrincipalId;
-use vauban_policy_contract::{ChangedInput, VERDICT_INPUTS_CHANGED, VerdictInputsChanged};
+use vauban_policy_contract::{
+    ChangedInput, VERDICT_INPUTS_CHANGED, VerdictInputsChanged, WAIVER_EXPIRY_REACHED,
+    WaiverExpiryReached,
+};
 
 use crate::application::expiring_waivers;
 use crate::application::port::{WaiverRegister, Waivers, WaiversError};
@@ -65,6 +68,14 @@ impl Waivers for PostgresWaivers {
         .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
+        vauban_outbox::enqueue_at(
+            &mut transaction,
+            WAIVER_EXPIRY_REACHED,
+            &WaiverExpiryReached { waiver: waiver.id },
+            waiver.expires_at,
+        )
+        .await
+        .map_err(|error| WaiversError::Unavailable(Box::new(error)))?;
         let version = next_version(&mut transaction).await?;
         transaction.commit().await.map_err(unavailable)?;
         Ok(version)

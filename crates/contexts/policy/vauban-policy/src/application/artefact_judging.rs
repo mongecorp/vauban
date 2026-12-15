@@ -64,10 +64,13 @@ where
         if let Some(cached) = self.cache.find(&key).await.map_err(failed)? {
             return Ok(cached);
         }
-        let verdict = self
+        let (verdict, valid_until) = self
             .judged(key, repository, authority, digest, pushed_at, now)
             .await?;
-        self.cache.keep(&verdict).await.map_err(failed)?;
+        self.cache
+            .keep(&verdict, valid_until)
+            .await
+            .map_err(failed)?;
         Ok(verdict)
     }
 
@@ -79,7 +82,7 @@ where
         digest: &Digest,
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
-    ) -> Result<Verdict, JudgingError> {
+    ) -> Result<(Verdict, Option<OffsetDateTime>), JudgingError> {
         let (policy_version, policy) = self.policies.current().await.map_err(failed)?;
         let key = VerdictKey {
             policy_version,
@@ -90,12 +93,13 @@ where
             .facts(&inherited, repository, authority, digest, pushed_at, now)
             .await?
         else {
-            return Ok(Verdict::Unevaluable {
+            let unknown = Verdict::Unevaluable {
                 key,
                 reason: UnevaluableReason::CompositionUnknown,
-            });
+            };
+            return Ok((unknown, None));
         };
-        Ok(inherited.judge(key, &facts, now))
+        Ok((inherited.judge(key, &facts, now), facts.waived_until(now)))
     }
 
     /// What judging `inherited` reads of an artefact; none before composition records it.
@@ -200,8 +204,10 @@ where
         if let Some(cached) = self.cache.find(&key).await.map_err(failed)? {
             return Ok(cached);
         }
-        self.judged(key, repository, authority, digest, pushed_at, now)
-            .await
+        let (verdict, _) = self
+            .judged(key, repository, authority, digest, pushed_at, now)
+            .await?;
+        Ok(verdict)
     }
 }
 

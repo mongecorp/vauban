@@ -9,11 +9,11 @@ use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditError, AuditEvent, Decision, Outcome, PrincipalId, Resource,
 };
-use vauban_policy::application::port::{Waivers, WaiversError};
+use vauban_policy::application::port::{LapseWaivers, WaiverRegister, Waivers, WaiversError};
 use vauban_policy::application::{
-    WaiverError, expiring_waivers, grant_waiver, lapse_waivers, revoke_waiver,
+    WaiverError, WaiverLapsing, expiring_waivers, grant_waiver, lapse_waivers, revoke_waiver,
 };
-use vauban_policy::domain::{Waiver, WaiverRequest, WaiverScope};
+use vauban_policy::domain::{RegisteredWaiver, Waiver, WaiverRequest, WaiverScope};
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
@@ -120,6 +120,27 @@ impl Waivers for Register {
             .into_iter()
             .filter(|waiver| waiver.expires_at <= now + within)
             .collect())
+    }
+}
+
+impl WaiverRegister for Register {
+    async fn register(&self) -> Result<Vec<RegisteredWaiver>, WaiversError> {
+        Ok(self.kept().into_iter().map(in_force).collect())
+    }
+    async fn registered(&self, id: Uuid) -> Result<Option<RegisteredWaiver>, WaiversError> {
+        Ok(self
+            .register()
+            .await?
+            .into_iter()
+            .find(|kept| kept.waiver.id == id))
+    }
+}
+
+/// The register keeps only waivers in force; one lapsed or revoked is gone from it.
+fn in_force(waiver: Waiver) -> RegisteredWaiver {
+    RegisteredWaiver {
+        waiver,
+        ended: None,
     }
 }
 
@@ -297,4 +318,62 @@ async fn a_waiver_within_its_notice_of_expiry_is_listed_as_expiring() {
         expiring.iter().map(|waiver| waiver.id).collect::<Vec<_>>(),
         vec![granted]
     );
+}
+
+#[tokio::test]
+async fn a_waiver_whose_expiry_has_passed_is_out_of_force_once_lapsed() {
+    let (grants, register) = (grants().await, Register::default());
+    let (repository, now) = (repository(), OffsetDateTime::now_utc());
+    let author = waiver_author(&grants, repository).await;
+    let authorisation = LocalAuthorisation::new(grants);
+    let audit = Recording::default();
+    let granted = grant_waiver(
+        &authorisation,
+        &audit,
+        &register,
+        author,
+        request(repository, now),
+        now,
+    )
+    .await
+    .expect("an authorised, justified waiver is granted");
+    let lapsing = WaiverLapsing {
+        authorisation,
+        audit,
+        waivers: register,
+    };
+    let is_out_of_force = lapsing
+        .lapse(granted, now + Duration::days(8))
+        .await
+        .expect("expired waivers lapse");
+    assert!(is_out_of_force);
+}
+
+#[tokio::test]
+async fn a_waiver_whose_expiry_is_still_ahead_by_this_clock_stays_in_force() {
+    let (grants, register) = (grants().await, Register::default());
+    let (repository, now) = (repository(), OffsetDateTime::now_utc());
+    let author = waiver_author(&grants, repository).await;
+    let authorisation = LocalAuthorisation::new(grants);
+    let audit = Recording::default();
+    let granted = grant_waiver(
+        &authorisation,
+        &audit,
+        &register,
+        author,
+        request(repository, now),
+        now,
+    )
+    .await
+    .expect("an authorised, justified waiver is granted");
+    let lapsing = WaiverLapsing {
+        authorisation,
+        audit,
+        waivers: register,
+    };
+    let is_out_of_force = lapsing
+        .lapse(granted, now)
+        .await
+        .expect("expired waivers lapse");
+    assert!(!is_out_of_force);
 }
