@@ -71,7 +71,6 @@ pub enum Delivered {
 pub struct Worker {
     pool: PgPool,
     lease: Duration,
-    unsubscribed_grace: Duration,
     handlers: HashMap<(String, &'static str), Arc<dyn Handler>>,
     unreachable: AtomicU64,
 }
@@ -90,16 +89,9 @@ impl Worker {
         Self {
             pool,
             lease,
-            unsubscribed_grace: PARKED_UNSUBSCRIBED_AFTER,
             handlers: HashMap::new(),
             unreachable: AtomicU64::new(0),
         }
-    }
-
-    /// Parks an event no subscriber of this worker takes once it has waited `grace`.
-    pub fn parking_unsubscribed_after(mut self, grace: Duration) -> Self {
-        self.unsubscribed_grace = grace;
-        self
     }
 
     /// A subscriber takes one handler per topic: registering a second is a wiring mistake, refused
@@ -321,7 +313,7 @@ impl Worker {
                AND NOT (o.topic = ANY($1))
                AND NOT EXISTS (SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.id)",
             &topics,
-            self.unsubscribed_grace.as_secs_f64(),
+            PARKED_UNSUBSCRIBED_AFTER.as_secs_f64(),
         )
         .execute(&self.pool)
         .await?;
