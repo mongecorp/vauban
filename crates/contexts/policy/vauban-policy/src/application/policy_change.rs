@@ -1,10 +1,12 @@
 //! The policy in force, read by anyone signed in and replaced only by whoever may set policy,
 //! over the version they read.
 
+use std::collections::HashMap;
+
 use time::OffsetDateTime;
 use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditError, AuditEvent, Authorisation, AuthorisationError, Caller,
-    Decision, Outcome, Resource,
+    Decision, IdentityError, Outcome, PrincipalId, PrincipalNames, Resource,
 };
 
 use super::port::{Policies, PoliciesError};
@@ -24,6 +26,8 @@ pub enum PolicyChangeError {
     Authorisation(#[from] AuthorisationError),
     #[error(transparent)]
     Audit(#[from] AuditError),
+    #[error(transparent)]
+    Identity(#[from] IdentityError),
 }
 
 impl From<PoliciesError> for PolicyChangeError {
@@ -43,18 +47,38 @@ pub struct PolicyInForce {
     pub can_change: bool,
 }
 
+/// The policy in force, each rule's author named as they sign in.
 pub async fn policy_in_force(
     policies: &impl Policies,
     authorisation: &impl Authorisation,
+    names: &impl PrincipalNames,
     caller: &Caller,
 ) -> Result<PolicyInForce, PolicyChangeError> {
-    let (version, policy) = policies.current().await?;
+    let (version, kept) = policies.current().await?;
+    let policy = kept.with_authors_named(&authors_named(names, &kept).await?);
     let can_change = permitted(authorisation, caller).await?.is_some();
     Ok(PolicyInForce {
         version,
         policy,
         can_change,
     })
+}
+
+/// The authors of `policy` that are principals, by id, and the names they sign in with.
+async fn authors_named(
+    names: &impl PrincipalNames,
+    policy: &Policy,
+) -> Result<HashMap<String, String>, IdentityError> {
+    let principals: Vec<PrincipalId> = policy
+        .rules()
+        .iter()
+        .filter_map(|rule| rule.author.parse().ok().map(PrincipalId::from_uuid))
+        .collect();
+    let named = names.names(&principals).await?;
+    Ok(named
+        .into_iter()
+        .map(|(principal, name)| (principal.as_uuid().to_string(), name))
+        .collect())
 }
 
 /// The rules of the policy in force that `repository` inherits.

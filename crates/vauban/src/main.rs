@@ -1538,6 +1538,7 @@ async fn web_session(
             authorisation(),
             audit,
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            PostgresAuditNames::new(pool.clone()),
         )))
         .merge(policy_previews_router(PolicyPreviewsApi::new(
             DraftPreview {

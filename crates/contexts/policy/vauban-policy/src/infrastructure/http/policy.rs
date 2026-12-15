@@ -12,7 +12,9 @@ use serde::Serialize;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
-use vauban_identity_contract::{Audit, Authorisation, Caller, PrincipalId, Sessions};
+use vauban_identity_contract::{
+    Audit, Authorisation, Caller, PrincipalId, PrincipalNames, Sessions,
+};
 
 use super::denials::{Affordance, Problem, caller, problem};
 use super::policy_previews::{DRAFT_LIMIT, POLICY_PREVIEWS};
@@ -26,25 +28,27 @@ pub use vauban_policy_contract::POLICY;
 const INHERITED_BY: &str = "/api/policy/repositories/{*name}";
 
 /// What the policy route answers from.
-pub struct PolicyApi<P, Z, A, S> {
+pub struct PolicyApi<P, Z, A, S, N> {
     policies: P,
     authorisation: Z,
     audit: A,
     sessions: S,
+    names: N,
 }
 
-impl<P, Z, A, S> PolicyApi<P, Z, A, S> {
-    pub fn new(policies: P, authorisation: Z, audit: A, sessions: S) -> Self {
+impl<P, Z, A, S, N> PolicyApi<P, Z, A, S, N> {
+    pub fn new(policies: P, authorisation: Z, audit: A, sessions: S, names: N) -> Self {
         Self {
             policies,
             authorisation,
             audit,
             sessions,
+            names,
         }
     }
 }
 
-type Shared<P, Z, A, S> = State<Arc<PolicyApi<P, Z, A, S>>>;
+type Shared<P, Z, A, S, N> = State<Arc<PolicyApi<P, Z, A, S, N>>>;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RuleParameterView {
@@ -254,18 +258,19 @@ fn refusal(error: PolicyChangeError) -> Response {
         (status = 503, description = "The policy cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, Z, A, S>(State(api): Shared<P, Z, A, S>, headers: HeaderMap) -> Response
+pub async fn read<P, Z, A, S, N>(State(api): Shared<P, Z, A, S, N>, headers: HeaderMap) -> Response
 where
     P: Policies,
     Z: Authorisation,
     A: Audit,
     S: Sessions,
+    N: PrincipalNames,
 {
     let caller = match signed_in(&api.sessions, &headers).await {
         Ok(caller) => caller,
         Err(refused) => return refused.into_response(),
     };
-    match policy_in_force(&api.policies, &api.authorisation, &caller).await {
+    match policy_in_force(&api.policies, &api.authorisation, &api.names, &caller).await {
         Ok(in_force) => {
             let etag = tagged(in_force.version);
             ([(header::ETAG, etag)], Json(PolicyView::from(in_force))).into_response()
@@ -292,8 +297,8 @@ where
         (status = 503, description = "The policy cannot be changed for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn change<P, Z, A, S>(
-    State(api): Shared<P, Z, A, S>,
+pub async fn change<P, Z, A, S, N>(
+    State(api): Shared<P, Z, A, S, N>,
     headers: HeaderMap,
     draft: String,
 ) -> Response
@@ -351,8 +356,8 @@ pub struct InheritedRulesView {
         (status = 503, description = "The policy cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn inherited<P, Z, A, S>(
-    State(api): Shared<P, Z, A, S>,
+pub async fn inherited<P, Z, A, S, N>(
+    State(api): Shared<P, Z, A, S, N>,
     Path(name): Path<String>,
     headers: HeaderMap,
 ) -> Response
@@ -374,16 +379,20 @@ where
     }
 }
 
-pub fn policy_router<P, Z, A, S>(api: PolicyApi<P, Z, A, S>) -> Router
+pub fn policy_router<P, Z, A, S, N>(api: PolicyApi<P, Z, A, S, N>) -> Router
 where
     P: Policies + 'static,
     Z: Authorisation + 'static,
     A: Audit + 'static,
     S: Sessions + 'static,
+    N: PrincipalNames + 'static,
 {
     Router::new()
-        .route(POLICY, get(read::<P, Z, A, S>).put(change::<P, Z, A, S>))
-        .route(INHERITED_BY, get(inherited::<P, Z, A, S>))
+        .route(
+            POLICY,
+            get(read::<P, Z, A, S, N>).put(change::<P, Z, A, S, N>),
+        )
+        .route(INHERITED_BY, get(inherited::<P, Z, A, S, N>))
         .layer(DefaultBodyLimit::max(DRAFT_LIMIT))
         .with_state(Arc::new(api))
 }

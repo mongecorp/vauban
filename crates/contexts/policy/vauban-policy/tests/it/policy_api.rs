@@ -1,6 +1,7 @@
 //! `/api/policy`: the policy in force, read with its rules and their authorship, and replaced by
 //! a draft only over the version it was read at.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -12,7 +13,8 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditError, AuditEvent, Authorisation, AuthorisationError, Caller,
-    Decision, Decision as Authorised, IdentityError, PrincipalId, Resource, Sessions,
+    Decision, Decision as Authorised, IdentityError, PrincipalId, PrincipalNames, Resource,
+    Sessions,
 };
 use vauban_policy::application::port::{Policies, PoliciesError};
 use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
@@ -55,8 +57,12 @@ fn draft() -> String {
 struct Kept(Arc<Mutex<(i64, Policy)>>);
 
 impl Kept {
-    fn holding() -> Self {
-        Self(Arc::new(Mutex::new((VERSION, in_force()))))
+    fn holding(policy: Policy) -> Self {
+        Self(Arc::new(Mutex::new((VERSION, policy))))
+    }
+
+    fn policy(&self) -> Policy {
+        self.0.lock().expect("unpoisoned").1.clone()
     }
 
     fn version(&self) -> i64 {
@@ -127,6 +133,31 @@ impl Sessions for Session {
     }
 }
 
+/// The principals the install knows: alice alone.
+struct Directory;
+
+impl PrincipalNames for Directory {
+    async fn names(
+        &self,
+        principals: &[PrincipalId],
+    ) -> Result<HashMap<PrincipalId, String>, IdentityError> {
+        Ok(principals
+            .iter()
+            .filter(|principal| **principal == alice())
+            .map(|principal| (*principal, "alice".to_owned()))
+            .collect())
+    }
+}
+
+/// The rule in force, last changed by alice and kept by her id.
+fn changed_by_alice() -> Policy {
+    Policy::new(vec![AuthoredRule {
+        author: alice().as_uuid().to_string(),
+        ..in_force().rules()[0].clone()
+    }])
+    .expect("one rule")
+}
+
 struct Install {
     kept: Kept,
     may_set_policy: bool,
@@ -135,8 +166,12 @@ struct Install {
 
 impl Install {
     fn new(may_set_policy: bool) -> Self {
+        Self::holding(in_force(), may_set_policy)
+    }
+
+    fn holding(policy: Policy, may_set_policy: bool) -> Self {
         Self {
-            kept: Kept::holding(),
+            kept: Kept::holding(policy),
             may_set_policy,
             recorded: Recorded::default(),
         }
@@ -148,6 +183,7 @@ impl Install {
             Grants(self.may_set_policy),
             self.recorded.clone(),
             Session,
+            Directory,
         ))
     }
 
@@ -228,6 +264,34 @@ async fn reads_each_rule_with_what_it_asks_and_who_last_changed_it() {
             "disabledFor": ["staging/app"],
         }])
     );
+}
+
+#[tokio::test]
+async fn names_who_last_changed_a_rule_by_the_name_they_sign_in_with() {
+    let install = Install::holding(changed_by_alice(), true);
+
+    let (_, _, policy) = install.read().await;
+
+    assert_eq!(
+        (
+            policy["rules"][0]["author"].as_str(),
+            policy["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("author = \"alice\""))
+        ),
+        (Some("alice"), true)
+    );
+}
+
+#[tokio::test]
+async fn keeps_who_last_changed_a_rule_by_their_id_when_the_text_read_with_names_is_saved() {
+    let install = Install::holding(changed_by_alice(), true);
+    let (_, _, read) = install.read().await;
+    let text = read["text"].as_str().expect("the policy text").to_owned();
+
+    install.save(Some("\"3\""), text).await;
+
+    assert_eq!(install.kept.policy(), changed_by_alice());
 }
 
 #[tokio::test]
