@@ -36,10 +36,18 @@ test('an operator follows Get started from a fresh install to an image pushed an
   run(`docker image rm ${image}`);
   run(`docker pull ${image}`);
 
+  const questions: string[] = [];
+  page.once('dialog', (question) => {
+    questions.push(question.message());
+    void question.accept();
+  });
   await page
     .getByRole('navigation', { name: 'Supply' })
     .getByRole('link', { name: /^Get started/ })
     .click();
+  expect(questions).toEqual([
+    `Leave? The token laptop-${tag} is shown only here, and leaving loses it.`,
+  ]);
   await expect(page.getByRole('listitem').filter({ hasText: 'Push an artefact' })).toContainText(
     'Done',
   );
