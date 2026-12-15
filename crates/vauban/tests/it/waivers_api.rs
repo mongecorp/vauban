@@ -528,9 +528,7 @@ async fn refuses_a_waiver_of_an_advisory_no_feed_knows_with_what_to_do() {
         (
             StatusCode::UNPROCESSABLE_ENTITY,
             json!("urn:vauban:problem:waiver-advisory-unknown"),
-            json!(
-                "This id names no advisory Vauban knows. Check the id, or wait for the next feed sync."
-            )
+            json!("No feed knows CVE-2026-0000. Check the id, or wait for the next feed sync.")
         )
     );
 }
@@ -554,10 +552,11 @@ async fn the_review_of_a_waiver_of_an_advisory_no_feed_knows_says_so() {
         .await;
 
     assert_eq!(
-        (status, body["type"].clone()),
+        (status, body["type"].clone(), body["detail"].clone()),
         (
             StatusCode::UNPROCESSABLE_ENTITY,
-            json!("urn:vauban:problem:waiver-advisory-unknown")
+            json!("urn:vauban:problem:waiver-advisory-unknown"),
+            json!("No feed knows CVE-2026-0000. Check the id, or wait for the next feed sync.")
         )
     );
 }

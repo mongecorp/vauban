@@ -25,8 +25,8 @@ pub enum RegisterError {
     NotWaivable,
     #[error("what a waiver of that scope would suppress is not counted yet")]
     NotCounted,
-    #[error("the advisory names no advisory Vauban knows")]
-    UnknownAdvisory,
+    #[error("no feed knows `{0}`")]
+    UnknownAdvisory(String),
     #[error("the waiver register is unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -172,7 +172,7 @@ pub async fn suppressed_findings(
     };
     let records = findings.named(advisory).await.map_err(unavailable)?;
     if records.is_empty() {
-        return Err(RegisterError::UnknownAdvisory);
+        return Err(RegisterError::UnknownAdvisory(advisory.to_owned()));
     }
     let found = findings.of(artefact).await.map_err(unavailable)?;
     Ok(found

@@ -195,10 +195,10 @@ pub struct ConsequenceView {
     pub suppressed_findings: usize,
 }
 
-fn problem(status: StatusCode, kind: &str, detail: &'static str) -> Response {
+fn problem(status: StatusCode, kind: &str, detail: impl Into<String>) -> Response {
     let body = Problem {
         kind: format!("urn:vauban:problem:{kind}"),
-        detail,
+        detail: detail.into(),
         status: status.as_u16(),
     };
     (
@@ -242,13 +242,18 @@ fn register_refusal(error: RegisterError) -> Response {
             "consequence-not-counted",
             "What a waiver of that scope would suppress is not counted yet.",
         ),
-        RegisterError::UnknownAdvisory => problem(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "waiver-advisory-unknown",
-            "This id names no advisory Vauban knows. Check the id, or wait for the next feed sync.",
-        ),
+        RegisterError::UnknownAdvisory(advisory) => unknown_advisory(&advisory),
         RegisterError::Unavailable(_) => unavailable(),
     }
+}
+
+/// A waiver of `advisory`, as it was typed, that names no advisory any feed keeps.
+fn unknown_advisory(advisory: &str) -> Response {
+    problem(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "waiver-advisory-unknown",
+        format!("No feed knows {advisory}. Check the id, or wait for the next feed sync."),
+    )
 }
 
 fn waiver_refusal(error: WaiverError) -> Response {
@@ -263,11 +268,6 @@ fn waiver_refusal(error: WaiverError) -> Response {
             StatusCode::UNPROCESSABLE_ENTITY,
             "waiver-beyond-cap",
             "A waiver may last 90 days at most.",
-        ),
-        WaiverError::Invalid(InvalidWaiver::UnknownAdvisory) => problem(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "waiver-advisory-unknown",
-            "This id names no advisory Vauban knows. Check the id, or wait for the next feed sync.",
         ),
         WaiverError::Invalid(InvalidWaiver::AlreadyExpired) => problem(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -414,6 +414,7 @@ where
         Ok(authority) => authority,
         Err(error) => return register_refusal(error),
     };
+    let advisory = asked.advisory.clone();
     let request = WaiverRequest {
         advisory: asked.advisory,
         scope: asked.scope.into(),
@@ -434,6 +435,9 @@ where
     .await;
     let id = match granted {
         Ok(id) => id,
+        Err(WaiverError::Invalid(InvalidWaiver::UnknownAdvisory)) => {
+            return unknown_advisory(&advisory);
+        }
         Err(error) => return waiver_refusal(error),
     };
     match readable_waiver(&api.waivers, &api.access, &api.names, &caller, id).await {
