@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use vauban_identity_contract::{Action, Audit, Authorisation, PrincipalId, Reach, Resource};
 
+use super::invitations::name_invalid;
 use super::second_factors::{ChangeRefusedView, fresh_proof_required};
 use super::session::{Affordance, Problem};
 use super::{TokensApi, cookie};
@@ -265,11 +266,11 @@ fn invalid() -> Problem {
     )
 }
 
-fn name_invalid() -> Problem {
+fn token_name_invalid() -> Problem {
     Problem::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         "token-name-invalid",
-        "A token's name is 1 to 64 lowercase letters, digits, `.`, `_` or `-`, starting with a letter or a digit.",
+        "A token's name is 1 to 64 lowercase letters, digits, dots, underscores or hyphens, starting with a letter or a digit.",
     )
 }
 
@@ -296,7 +297,7 @@ where
     }
 
     async fn request(&self, asked: MintToken) -> Result<TokenRequest, Problem> {
-        let name = asked.name.parse().map_err(|_| name_invalid())?;
+        let name = asked.name.parse().map_err(|_| token_name_invalid())?;
         let scope = match asked.scope {
             None => TokenScope::Everything,
             Some(entries) => {
@@ -637,12 +638,7 @@ pub async fn create_service_account<
         Err(problem) => return problem.into_response(),
     };
     let Ok(name) = asked.name.parse::<PrincipalName>() else {
-        return Problem::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "name-invalid",
-            "A name is lowercase letters, digits, `.`, `_` or `-`.",
-        )
-        .into_response();
+        return name_invalid().into_response();
     };
     let created = application::create_service_account(
         &api.principals,
