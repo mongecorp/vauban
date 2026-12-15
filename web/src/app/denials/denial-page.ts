@@ -4,10 +4,13 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { expanded } from '@core/api-home/uri-template';
+import { Consequence } from '@shared/grant-form';
 import { firstValueFrom } from 'rxjs';
 import { DenialsService } from './denials.service';
 
+type ConsiderWaiver = components['schemas']['ConsiderWaiver'];
 type DenialView = components['schemas']['DenialView'];
+type GrantWaiver = components['schemas']['GrantWaiver'];
 type Problem = components['schemas']['Problem'];
 
 const UNAVAILABLE: Problem = {
@@ -27,6 +30,10 @@ export class DenialPage {
   readonly refusal = signal<Problem | undefined>(undefined);
   readonly waiverRefusal = signal<Problem | undefined>(undefined);
   readonly isWaived = signal(false);
+  /** What the waiver the denial offers would suppress, once the server has counted it. */
+  readonly consequence = signal<Consequence | undefined>(undefined);
+  readonly isReviewing = signal(false);
+  readonly isGranting = signal(false);
 
   /** What to send whoever may waive: the reference, this page, and the refusal's facts. */
   readonly summary = computed(() => {
@@ -61,25 +68,43 @@ export class DenialPage {
     }
   }
 
-  /** Grants the waiver the denial offers, its prefill completed by why and until which day. */
-  async waive(justification: string, expiresOn: string): Promise<void> {
+  /** Asks what the waiver the denial offers would suppress, before it is granted. */
+  async consider(waiver: ConsiderWaiver): Promise<void> {
+    const offered = this.denial()?.links.consequence;
+    if (!offered) {
+      return;
+    }
+    this.waiverRefusal.set(undefined);
+    this.isReviewing.set(true);
+    try {
+      const counted = await firstValueFrom(this.server.consider(offered, waiver));
+      this.consequence.set({ waiver, suppressedFindings: counted.suppressedFindings });
+    } catch (refusal) {
+      this.waiverRefusal.set(problemOf(refusal));
+    }
+    this.isReviewing.set(false);
+  }
+
+  /** Forgets the counted consequence: the waiver asked for has changed. */
+  change(): void {
+    this.consequence.set(undefined);
+  }
+
+  /** Grants the waiver the denial offers, as considered, justified and dated. */
+  async waive(waiver: GrantWaiver): Promise<void> {
     const offered = this.denial()?.links.waive;
     if (!offered) {
       return;
     }
+    this.isGranting.set(true);
     try {
-      await firstValueFrom(
-        this.server.waive(offered, {
-          ...offered.prefill,
-          justification,
-          expiresAt: `${expiresOn}T00:00:00Z`,
-        }),
-      );
+      await firstValueFrom(this.server.waive(offered, waiver));
       this.waiverRefusal.set(undefined);
       this.isWaived.set(true);
     } catch (refusal) {
       this.waiverRefusal.set(problemOf(refusal));
     }
+    this.isGranting.set(false);
   }
 }
 

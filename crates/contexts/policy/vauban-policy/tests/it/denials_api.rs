@@ -353,6 +353,25 @@ async fn offers_whoever_may_waive_a_waiver_of_the_finding_prefilled() {
 }
 
 #[tokio::test]
+async fn offers_whoever_may_waive_what_the_waiver_would_suppress_asked_before_granting() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, waivers(), &reference, Some(SESSION)).await;
+    assert_eq!(
+        body["links"]["consequence"],
+        serde_json::json!({ "method": "POST", "href": "/api/waiver-consequences" })
+    );
+}
+
+#[tokio::test]
+async fn offers_no_consequence_to_whoever_may_not_waive() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body["links"].get("consequence"), None);
+}
+
+#[tokio::test]
 async fn whether_one_may_waive_is_asked_of_the_denial_s_authority() {
     let denial = judged();
     let reference = denial.reference.as_str().to_owned();
