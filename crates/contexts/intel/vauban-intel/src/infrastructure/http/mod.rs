@@ -1,6 +1,7 @@
 //! Intel's routes under `/api`.
 
 mod advisory_feeds;
+mod affected;
 mod artefact_findings;
 mod findings_register;
 
@@ -10,6 +11,7 @@ pub use advisory_feeds::{
     ADVISORY_FEEDS, AdvisoryFeedView, AdvisoryFeedsApi, AdvisoryFeedsView, AdvisorySetView,
     advisory_feeds_router,
 };
+pub use affected::{AFFECTED, AffectedApi, AffectedView, affected_router};
 pub use artefact_findings::{
     ARTEFACT_FINDINGS, ArtefactFindingsApi, ArtefactFindingsView, FindingView,
     artefact_findings_router,
@@ -21,8 +23,16 @@ pub use findings_register::{
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(advisory_feeds::read, artefact_findings::read, findings_register::read),
-    tags((name = "advisory-feeds", description = "The advisory feeds the install syncs."))
+    paths(
+        advisory_feeds::read,
+        affected::read,
+        artefact_findings::read,
+        findings_register::read
+    ),
+    tags(
+        (name = "advisory-feeds", description = "The advisory feeds the install syncs."),
+        (name = "advisories", description = "What an advisory affects across the install.")
+    )
 )]
 struct IntelDocument;
 

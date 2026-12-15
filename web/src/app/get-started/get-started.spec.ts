@@ -1,9 +1,11 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Provider } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Session } from '@core/session/session';
+import { FrameState } from '../shell/frame-state';
 import { GetStarted } from './get-started';
 
 const GETTING_STARTED = { method: 'GET', href: '/api/getting-started' };
@@ -18,6 +20,12 @@ const FRESH = {
     isEnforcementTurnedOn: false,
   },
   registry: 'vauban.example',
+  outbox: { ageSeconds: 30, thresholdSeconds: 900, isBreaching: false },
+};
+
+const DELIVERY_BACKED_UP = {
+  ...FRESH,
+  outbox: { ageSeconds: 1500, thresholdSeconds: 900, isBreaching: true },
 };
 
 const PART_WAY = {
@@ -30,9 +38,13 @@ const FORBIDDEN = { status: 403, statusText: 'Forbidden' };
 describe('GetStarted', () => {
   let server: HttpTestingController;
 
-  async function served(affordances: object, sessionAffordances: object = { tokens: TOKENS }) {
+  async function served(
+    affordances: object,
+    sessionAffordances: object = { tokens: TOKENS },
+    providers: Provider[] = [],
+  ) {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), ...providers],
     });
     server = TestBed.inject(HttpTestingController);
     const loading = TestBed.inject(ApiHome).load();
@@ -71,7 +83,20 @@ describe('GetStarted', () => {
     const found = Array.from(element.querySelectorAll('li')).find((item) =>
       item.querySelector('h2')?.textContent?.includes(title),
     );
-    return (found?.textContent ?? '').replace(/\s+/g, ' ');
+    return (found?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  }
+
+  function heading(fixture: ComponentFixture<GetStarted>, title: string) {
+    const element = fixture.nativeElement as HTMLElement;
+    const found = Array.from(element.querySelectorAll('h2')).find((item) =>
+      item.textContent?.includes(title),
+    );
+    return (found?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  }
+
+  function alert(fixture: ComponentFixture<GetStarted>) {
+    const element = fixture.nativeElement as HTMLElement;
+    return (element.querySelector('[role="alert"]')?.textContent ?? '').replace(/\s+/g, ' ');
   }
 
   function link(fixture: ComponentFixture<GetStarted>, name: string) {
@@ -98,23 +123,89 @@ describe('GetStarted', () => {
     expect(step(fixture, 'Review its composition')).not.toContain('Done');
   });
 
-  it('names the declaration that creates a repository', async () => {
+  it('opens each step with a sign of whether it is done', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened(PART_WAY);
+
+    expect(heading(fixture, 'Create a repository')).toBe('✓ 1 · Create a repository');
+    expect(heading(fixture, 'Review its composition')).toBe('○ 3 · Review its composition');
+  });
+
+  it('tints the sign of a done step with the compliant colour, beside the word done', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened(PART_WAY);
+
+    const sign = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('h2 span'),
+    ).find((span) => span.textContent?.trim() === '✓');
+    expect(sign?.classList).toContain('text-compliant');
+  });
+
+  it('shows the steps’ shape while they are read', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = TestBed.createComponent(GetStarted);
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('hlm-skeleton')).toHaveLength(5);
+    server.expectOne(GETTING_STARTED.href).flush(FRESH);
+  });
+
+  it('collapses a done step to its heading and the word done', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened(PART_WAY);
+
+    expect(step(fixture, 'Create a repository')).toBe('✓ 1 · Create a repository Done');
+  });
+
+  it('says composition is behind while event delivery is past its threshold', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened(DELIVERY_BACKED_UP);
+
+    expect(step(fixture, 'Review its composition')).toContain(
+      'Composition is behind: the outbox is 25 min behind, past its 15 min threshold. This step ticks once delivery catches up.',
+    );
+  });
+
+  it('says nothing of delivery while it keeps up', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened();
+
+    expect(step(fixture, 'Review its composition')).not.toContain('behind');
+  });
+
+  it('names a declaration that grants the read a push checks its layers with', async () => {
     await served({ gettingStarted: GETTING_STARTED });
 
     const fixture = await opened();
 
     expect(step(fixture, 'Create a repository')).toContain('registry.repositories');
-    expect(step(fixture, 'Create a repository')).toContain('released;write=alex');
+    expect(step(fixture, 'Create a repository')).toContain('released;read=alex;write=alex');
   });
 
-  it('names the login and the push to this registry', async () => {
+  it('names a declaration that lets the operator turn on enforcement from the repository’s page', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened();
+
+    expect(step(fixture, 'Create a repository')).toContain(
+      'released;read=alex;write=alex;set-policy=alex',
+    );
+  });
+
+  it('names the login and a push to the declared repository itself', async () => {
     await served({ gettingStarted: GETTING_STARTED });
 
     const fixture = await opened();
 
     expect(step(fixture, 'Push an artefact')).toContain('docker login vauban.example -u alex');
     expect(step(fixture, 'Push an artefact')).toContain(
-      'docker push vauban.example/released/<image>:<tag>',
+      'docker push vauban.example/released:<tag>',
     );
   });
 
@@ -160,15 +251,21 @@ describe('GetStarted', () => {
     expect(link(fixture, 'Repositories')).toBe('/supply/repositories');
   });
 
-  it('tells someone who does not administer the install there is nothing to set up', async () => {
+  it("shows a refused read in the server's words, with its problem type to copy", async () => {
     await served({ gettingStarted: GETTING_STARTED });
 
     const fixture = await opened(
-      { type: 'urn:vauban:problem:not-install-administrator' },
+      {
+        type: 'urn:vauban:problem:not-install-administrator',
+        detail: 'Only an install administrator may do this.',
+        status: 403,
+      },
       FORBIDDEN,
     );
 
-    expect(text(fixture)).toContain('There is nothing for you to set up.');
+    expect(alert(fixture)).toContain('Only an install administrator may do this.');
+    expect(alert(fixture)).toContain('urn:vauban:problem:not-install-administrator');
+    expect(text(fixture)).not.toContain('There is nothing for you to set up.');
   });
 
   it('says there is nothing to set up when the home offers no Get started', async () => {
@@ -177,5 +274,16 @@ describe('GetStarted', () => {
     const fixture = await opened(null);
 
     expect(text(fixture)).toContain('There is nothing for you to set up.');
+  });
+
+  it('tells the frame beside it the progress it read, so the rail says the same', async () => {
+    const frame = { followGettingStarted: vi.fn() };
+    await served({ gettingStarted: GETTING_STARTED }, { tokens: TOKENS }, [
+      { provide: FrameState, useValue: frame },
+    ]);
+
+    await opened(PART_WAY);
+
+    expect(frame.followGettingStarted).toHaveBeenCalledWith({ done: 2, of: 5 });
   });
 });

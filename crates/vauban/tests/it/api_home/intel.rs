@@ -34,3 +34,15 @@ fn the_home_leads_to_the_findings_register_when_intel_is_served() {
         json!({ "method": "GET", "href": "/api/findings" })
     );
 }
+
+#[test]
+fn the_home_offers_the_template_what_an_advisory_affects_is_expanded_from() {
+    let serving = serving(Some(AUDIT));
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(
+        home["affordances"]["affected"],
+        json!({ "method": "GET", "href": "/api/advisories/{id}/affected" })
+    );
+}

@@ -5,8 +5,9 @@ use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
 use crate::contract::{
-    ArtefactHoldings, EnforcedHoldings, Holding, HoldingCursor, HoldingsError, IngestActivity,
-    IngestActivityUnavailable, Progress, ProgressUnavailable, RegistryProgress, RepositoryHoldings,
+    ArtefactHoldings, EnforcedHoldings, HeldArtefacts, HeldArtefactsUnavailable, Holding,
+    HoldingCursor, HoldingsError, IngestActivity, IngestActivityUnavailable, Progress,
+    ProgressUnavailable, RegistryProgress, RepositoryHoldings,
 };
 
 pub struct PostgresArtefactHoldings {
@@ -81,6 +82,102 @@ impl RepositoryHoldings for PostgresArtefactHoldings {
             })
             .collect()
     }
+
+    async fn held_after(
+        &self,
+        after: Option<&HoldingCursor>,
+        limit: usize,
+    ) -> Result<Vec<Holding>, HoldingsError> {
+        let mut page = match after {
+            Some(after) => self.held_in_after(after, limit).await?,
+            None => Vec::new(),
+        };
+        if page.len() < limit {
+            let beyond = after.map_or("", |after| after.repository.as_str());
+            page.extend(self.held_beyond(beyond, limit - page.len()).await?);
+        }
+        Ok(page)
+    }
+}
+
+impl PostgresArtefactHoldings {
+    /// Up to `limit` holdings of the repository `after` names, after its holding, in manifest order.
+    async fn held_in_after(
+        &self,
+        after: &HoldingCursor,
+        limit: usize,
+    ) -> Result<Vec<Holding>, HoldingsError> {
+        let rows = sqlx::query!(
+            r#"WITH page AS (
+                   SELECT m.repository_id, m.artefact_id, m.pushed_at
+                     FROM manifest m
+                    WHERE m.repository_id = (SELECT id FROM repository WHERE name = $1)
+                      AND m.artefact_id > (SELECT id FROM artefact WHERE digest = $2)
+                    ORDER BY m.artefact_id
+                    LIMIT $3)
+               SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
+                      page.pushed_at
+                 FROM page
+                 JOIN repository r ON r.id = page.repository_id
+                 JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)
+                 JOIN artefact a ON a.id = page.artefact_id
+                WHERE declared.declared_by IS NULL
+                ORDER BY page.artefact_id"#,
+            after.repository,
+            after.digest,
+            i64::try_from(limit).expect("a page fits in a bigint"),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(Holding {
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    repository: row.repository,
+                    authority: row.authority,
+                    is_released: row.is_immutable,
+                    pushed_at: row.pushed_at,
+                })
+            })
+            .collect()
+    }
+
+    /// Up to `limit` holdings of the repositories named after `repository`, in order of name, then
+    /// of manifest.
+    async fn held_beyond(
+        &self,
+        repository: &str,
+        limit: usize,
+    ) -> Result<Vec<Holding>, HoldingsError> {
+        let rows = sqlx::query!(
+            r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
+                    m.pushed_at
+               FROM repository r
+               JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)
+               JOIN manifest m ON m.repository_id = r.id
+               JOIN artefact a ON a.id = m.artefact_id
+              WHERE r.name > $1 AND declared.declared_by IS NULL
+              ORDER BY r.name, m.artefact_id
+              LIMIT $2"#,
+            repository,
+            i64::try_from(limit).expect("a page fits in a bigint"),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(Holding {
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    repository: row.repository,
+                    authority: row.authority,
+                    is_released: row.is_immutable,
+                    pushed_at: row.pushed_at,
+                })
+            })
+            .collect()
+    }
 }
 
 impl EnforcedHoldings for PostgresArtefactHoldings {
@@ -109,6 +206,80 @@ impl EnforcedHoldings for PostgresArtefactHoldings {
             repository,
             digest,
             i64::try_from(limit).expect("a page fits in a bigint"),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(Holding {
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    repository: row.repository,
+                    authority: row.authority,
+                    is_released: row.is_immutable,
+                    pushed_at: row.pushed_at,
+                })
+            })
+            .collect()
+    }
+
+    async fn enforced_in(
+        &self,
+        repository: &str,
+        after: Option<&HoldingCursor>,
+        limit: usize,
+    ) -> Result<Vec<Holding>, HoldingsError> {
+        let (after_repository, after_digest) = after.map_or((None, None), |cursor| {
+            (
+                Some(cursor.repository.as_str()),
+                Some(cursor.digest.as_str()),
+            )
+        });
+        let rows = sqlx::query!(
+            r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
+                    m.pushed_at
+               FROM repository declared
+               JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
+               JOIN manifest m ON m.repository_id = r.id
+               JOIN artefact a ON a.id = m.artefact_id
+              WHERE declared.name = $1 AND declared.declared_by IS NULL
+                AND declared.is_enforcement_enabled
+                AND ($2::text IS NULL OR (r.name, a.digest) > ($2, $3))
+              ORDER BY r.name, a.digest
+              LIMIT $4"#,
+            repository,
+            after_repository,
+            after_digest,
+            i64::try_from(limit).expect("a page fits in a bigint"),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(Holding {
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    repository: row.repository,
+                    authority: row.authority,
+                    is_released: row.is_immutable,
+                    pushed_at: row.pushed_at,
+                })
+            })
+            .collect()
+    }
+
+    async fn enforced_holding(&self, digest: &str) -> Result<Vec<Holding>, HoldingsError> {
+        let rows = sqlx::query!(
+            r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
+                    m.pushed_at
+               FROM repository declared
+               JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
+               JOIN manifest m ON m.repository_id = r.id
+               JOIN artefact a ON a.id = m.artefact_id
+              WHERE declared.declared_by IS NULL AND declared.is_enforcement_enabled
+                AND a.digest = $1
+              ORDER BY r.name"#,
+            digest,
         )
         .fetch_all(&self.pool)
         .await
@@ -159,5 +330,26 @@ impl IngestActivity for PostgresArtefactHoldings {
         .await
         .map_err(|error| IngestActivityUnavailable(Box::new(error)))?;
         Ok(u64::try_from(ingested).expect("a count is never negative"))
+    }
+}
+
+impl HeldArtefacts for PostgresArtefactHoldings {
+    async fn held_artefacts(&self) -> Result<u64, HeldArtefactsUnavailable> {
+        let held =
+            sqlx::query_scalar!(r#"SELECT count(DISTINCT artefact_id) AS "held!" FROM manifest"#)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|error| HeldArtefactsUnavailable(Box::new(error)))?;
+        Ok(u64::try_from(held).expect("a count is never negative"))
+    }
+
+    async fn unheld(&self) -> Result<Vec<String>, HeldArtefactsUnavailable> {
+        sqlx::query_scalar!(
+            "SELECT a.digest FROM artefact a
+              WHERE NOT EXISTS (SELECT 1 FROM manifest m WHERE m.artefact_id = a.id)"
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| HeldArtefactsUnavailable(Box::new(error)))
     }
 }

@@ -1,49 +1,39 @@
 //! `/api/policy-previews`: what a draft policy would refuse across every declared repository,
-//! previewed one at a time within a time bound, and kept nowhere.
+//! started at once and judged a page at a time, read at the preview's own address.
 
 use std::sync::Arc;
-use std::time::Duration;
 
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Serialize;
 use time::OffsetDateTime;
-use tokio::sync::Semaphore;
 use utoipa::{OpenApi, ToSchema};
+use uuid::Uuid;
 use vauban_identity_contract::Sessions;
 
-use super::denials::{Problem, caller, problem};
-use super::policy::{PolicyRuleView, rules_of};
+use super::denials::{Affordance, Problem, caller, problem};
+use super::policy::{PolicyRuleView, rules_of, unreadable};
 use crate::application::port::PreviewDraft;
 use crate::application::{DraftImpact, DraftPreviewError};
 
 pub const POLICY_PREVIEWS: &str = "/api/policy-previews";
-
-/// How long a preview may judge before it is abandoned.
-pub const PREVIEW_TIME_BOUND: Duration = Duration::from_secs(60);
+pub const POLICY_PREVIEW: &str = "/api/policy-previews/{preview}";
 
 /// Larger than any policy a person writes.
 pub(super) const DRAFT_LIMIT: usize = 64 * 1024;
 
-/// What the policy-preview route answers from.
+/// What the policy-preview routes answer from.
 pub struct PolicyPreviewsApi<P, S> {
     preview: P,
     sessions: S,
-    time_bound: Duration,
-    running: Semaphore,
 }
 
 impl<P, S> PolicyPreviewsApi<P, S> {
-    pub fn new(preview: P, sessions: S, time_bound: Duration) -> Self {
-        Self {
-            preview,
-            sessions,
-            time_bound,
-            running: Semaphore::new(1),
-        }
+    pub fn new(preview: P, sessions: S) -> Self {
+        Self { preview, sessions }
     }
 }
 
@@ -63,8 +53,8 @@ pub struct RepositoryRefusalsView {
     artefacts: u64,
 }
 
-/// What a pull would do with every artefact the declared repositories hold, were the draft in
-/// force. `pulledRecently`, `released` and `neither` split `refused`, in that order.
+/// What a pull would do with the artefacts the declared repositories hold judged so far, were the
+/// draft in force. `pulledRecently`, `released` and `neither` split `refused`, in that order.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PolicyPreviewView {
@@ -82,38 +72,60 @@ pub struct PolicyPreviewView {
     refused_by_repository: Vec<RepositoryRefusalsView>,
     /// The draft's rules, as they would be put in force.
     rules: Vec<PolicyRuleView>,
+    /// Every holding is judged: the counts are final.
+    is_complete: bool,
+    /// A newer draft is previewed instead: the counts stay as they are.
+    is_superseded: bool,
+    links: PolicyPreviewLinks,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PolicyPreviewLinks {
+    /// Where the preview answers what it counted so far.
+    #[serde(rename = "self")]
+    own: Affordance,
 }
 
 impl From<DraftImpact> for PolicyPreviewView {
     fn from(draft: DraftImpact) -> Self {
-        let impact = draft.impact;
+        let preview = draft.preview;
+        let counted = preview.counted;
         Self {
-            advisory_set: impact.advisory_set,
-            judged: impact.judged,
-            refused: impact.refused,
-            refused_by_rule: impact
+            advisory_set: preview.advisory_set,
+            judged: counted.judged,
+            refused: counted.refused,
+            refused_by_rule: counted
                 .refused_by_rule
                 .into_iter()
-                .map(|count| RuleRefusalsView {
-                    rule: count.rule,
-                    artefacts: count.artefacts,
-                })
+                .map(|(rule, artefacts)| RuleRefusalsView { rule, artefacts })
                 .collect(),
-            served_unevaluated: impact.served_unevaluated,
-            pulled_recently: impact.pulled_recently,
-            released: impact.released,
-            neither: impact.neither,
-            rules: rules_of(&draft.rules),
-            refused_by_repository: draft
+            served_unevaluated: counted.served_unevaluated,
+            pulled_recently: counted.pulled_recently,
+            released: counted.released,
+            neither: counted.neither,
+            refused_by_repository: counted
                 .refused_by_repository
                 .into_iter()
-                .map(|count| RepositoryRefusalsView {
-                    repository: count.repository,
-                    artefacts: count.artefacts,
+                .map(|(repository, artefacts)| RepositoryRefusalsView {
+                    repository,
+                    artefacts,
                 })
                 .collect(),
+            rules: rules_of(&draft.rules),
+            is_complete: preview.is_complete,
+            is_superseded: preview.is_superseded,
+            links: PolicyPreviewLinks {
+                own: Affordance {
+                    method: "GET",
+                    href: address_of(preview.id),
+                },
+            },
         }
     }
+}
+
+fn address_of(preview: Uuid) -> String {
+    POLICY_PREVIEW.replace("{preview}", &preview.to_string())
 }
 
 fn unavailable() -> Response {
@@ -124,21 +136,12 @@ fn unavailable() -> Response {
     )
 }
 
-fn busy(time_bound: Duration) -> Response {
-    let seconds = time_bound.as_secs() + u64::from(time_bound.subsec_nanos() > 0);
-    let mut answer = problem(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "urn:vauban:problem:policy-preview-busy",
-        "Another draft is being previewed; retry once it is done.",
-    );
-    answer.headers_mut().insert(
-        header::RETRY_AFTER,
-        seconds
-            .to_string()
-            .parse()
-            .expect("digits are a header value"),
-    );
-    answer
+fn unknown() -> Response {
+    problem(
+        StatusCode::NOT_FOUND,
+        "urn:vauban:problem:policy-preview-unknown",
+        "No preview is known at this address.",
+    )
 }
 
 fn refusal(error: DraftPreviewError) -> Response {
@@ -148,11 +151,7 @@ fn refusal(error: DraftPreviewError) -> Response {
             "urn:vauban:problem:policy-change-forbidden",
             "Only whoever may set policy may preview a draft of it.",
         ),
-        DraftPreviewError::Invalid(_) => problem(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "urn:vauban:problem:policy-unreadable",
-            "The draft is not a policy Vauban can read.",
-        ),
+        DraftPreviewError::Invalid(invalid) => unreadable(&invalid),
         DraftPreviewError::Unavailable(error) => {
             tracing::error!(%error, "a draft policy could not be previewed");
             unavailable()
@@ -160,7 +159,7 @@ fn refusal(error: DraftPreviewError) -> Response {
     }
 }
 
-/// Previews a draft policy, sent as the text an export gives; nothing is kept.
+/// Starts previewing a draft policy, sent as the text an export gives; no policy is put in force.
 #[utoipa::path(
     post,
     path = POLICY_PREVIEWS,
@@ -168,14 +167,15 @@ fn refusal(error: DraftPreviewError) -> Response {
     tag = "policy-previews",
     request_body(content = String, content_type = "text/plain", description = "The draft policy's text"),
     responses(
-        (status = 200, description = "What the draft would refuse, were it in force", body = PolicyPreviewView),
+        (status = 202, description = "The preview started, nothing counted yet; it answers at its Location", body = PolicyPreviewView,
+            headers(("Location" = String, description = "The preview's own address"))),
         (status = 403, description = "The caller may not set policy", body = Problem, content_type = "application/problem+json"),
         (status = 413, description = "The draft is larger than any policy"),
         (status = 422, description = "The draft is not a policy Vauban can read", body = Problem, content_type = "application/problem+json"),
-        (status = 503, description = "Another draft is being previewed, the preview outlasted its time bound, or an input cannot be read", body = Problem, content_type = "application/problem+json")
+        (status = 503, description = "The preview cannot be started for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn preview<P, S>(State(api): Shared<P, S>, headers: HeaderMap, draft: String) -> Response
+pub async fn start<P, S>(State(api): Shared<P, S>, headers: HeaderMap, draft: String) -> Response
 where
     P: PreviewDraft,
     S: Sessions,
@@ -183,22 +183,58 @@ where
     let Ok(caller) = caller(&api.sessions, &headers).await else {
         return unavailable();
     };
-    let Ok(_running) = api.running.try_acquire() else {
-        return busy(api.time_bound);
-    };
-    let previewed = tokio::time::timeout(
-        api.time_bound,
-        api.preview.of(&caller, &draft, OffsetDateTime::now_utc()),
+    match api
+        .preview
+        .start(&caller, &draft, OffsetDateTime::now_utc())
+        .await
+    {
+        Ok(impact) => {
+            let view = PolicyPreviewView::from(impact);
+            let location = view.links.own.href.clone();
+            (
+                StatusCode::ACCEPTED,
+                [(header::LOCATION, location)],
+                Json(view),
+            )
+                .into_response()
+        }
+        Err(error) => refusal(error),
+    }
+}
+
+/// What a preview counted so far, and whether it is complete.
+#[utoipa::path(
+    get,
+    path = POLICY_PREVIEW,
+    operation_id = "read_policy_preview",
+    tag = "policy-previews",
+    params(("preview" = String, Path, description = "The preview, as its address names it")),
+    responses(
+        (status = 200, description = "What the draft would refuse among what is judged so far", body = PolicyPreviewView),
+        (status = 403, description = "The caller may not set policy", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "No preview is known at this address", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The preview cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
-    .await;
-    match previewed {
-        Ok(Ok(impact)) => Json(PolicyPreviewView::from(impact)).into_response(),
-        Ok(Err(error)) => refusal(error),
-        Err(_) => problem(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "urn:vauban:problem:policy-preview-too-long",
-            "The preview took longer than it may and was abandoned.",
-        ),
+)]
+pub async fn read<P, S>(
+    State(api): Shared<P, S>,
+    Path(preview): Path<String>,
+    headers: HeaderMap,
+) -> Response
+where
+    P: PreviewDraft,
+    S: Sessions,
+{
+    let Ok(caller) = caller(&api.sessions, &headers).await else {
+        return unavailable();
+    };
+    let Ok(preview) = preview.parse::<Uuid>() else {
+        return unknown();
+    };
+    match api.preview.read(&caller, preview).await {
+        Ok(Some(impact)) => Json(PolicyPreviewView::from(impact)).into_response(),
+        Ok(None) => unknown(),
+        Err(error) => refusal(error),
     }
 }
 
@@ -208,14 +244,15 @@ where
     S: Sessions + 'static,
 {
     Router::new()
-        .route(POLICY_PREVIEWS, post(preview::<P, S>))
+        .route(POLICY_PREVIEWS, post(start::<P, S>))
+        .route(POLICY_PREVIEW, get(read::<P, S>))
         .layer(DefaultBodyLimit::max(DRAFT_LIMIT))
         .with_state(Arc::new(api))
 }
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(preview),
+    paths(start, read),
     tags((name = "policy-previews", description = "What a draft policy would refuse, were it in force."))
 )]
 pub(super) struct PolicyPreviewsDocument;

@@ -71,6 +71,7 @@ impl VerdictKeys for Current {
             repository: repository.to_owned(),
             artefact_digest: digest.to_string(),
             artefact_facts_version: 1,
+            matched_facts_version: 0,
             policy_version: 1,
             advisory_set_version: self.advisory_set,
             waiver_set_version: 1,
@@ -349,6 +350,25 @@ async fn offers_whoever_may_waive_a_waiver_of_the_finding_prefilled() {
             },
         })
     );
+}
+
+#[tokio::test]
+async fn offers_whoever_may_waive_what_the_waiver_would_suppress_asked_before_granting() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, waivers(), &reference, Some(SESSION)).await;
+    assert_eq!(
+        body["links"]["consequence"],
+        serde_json::json!({ "method": "POST", "href": "/api/waiver-consequences" })
+    );
+}
+
+#[tokio::test]
+async fn offers_no_consequence_to_whoever_may_not_waive() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body["links"].get("consequence"), None);
 }
 
 #[tokio::test]

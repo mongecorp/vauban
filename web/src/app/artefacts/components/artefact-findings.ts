@@ -1,11 +1,14 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { components } from '@contract';
+import { severitySaid } from '@shared/severity';
 
 type FindingView = components['schemas']['FindingView'];
 
 /** Each advisory that affects the artefact, where, and how to fix it. */
 @Component({
   selector: 'vb-artefact-findings',
+  imports: [RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (findings().length > 0) {
@@ -15,25 +18,38 @@ type FindingView = components['schemas']['FindingView'];
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-medium">{{ finding.advisory }}</span>
               @if (finding.severity) {
-                <span class="rounded border px-1.5 text-xs">{{ finding.severity }}</span>
+                <span class="rounded border px-1.5 text-xs">{{
+                  severitySaid(finding.severity)
+                }}</span>
               }
             </div>
             <p class="font-mono text-xs break-all">{{ finding.component }}</p>
-            <p>
-              {{
-                finding.fixedVersion
-                  ? 'Fixed in ' + finding.fixedVersion
-                  : 'No fixed version is known yet'
-              }}
-            </p>
+            @if (finding.fixedVersion) {
+              <p i18n>Fixed in {{ finding.fixedVersion }}</p>
+            } @else {
+              <p i18n>No fixed version is known yet</p>
+            }
           </li>
         }
       </ul>
     } @else {
-      <p class="text-sm">No known advisory affects it.</p>
+      @if (asOf(); as advisorySet) {
+        <p class="text-sm" i18n>
+          No known advisory affects it, as of
+          <a class="underline" [routerLink]="['/supply/advisories', advisorySet]"
+            >advisory set {{ advisorySet }}</a
+          >.
+        </p>
+      } @else {
+        <p class="text-sm" i18n>No known advisory affects it.</p>
+      }
     }
   `,
 })
 export class ArtefactFindings {
   public readonly findings = input.required<FindingView[]>();
+  /** The advisory set the findings are read under, when the frame names it. */
+  public readonly asOf = input<number>();
+
+  protected readonly severitySaid = severitySaid;
 }

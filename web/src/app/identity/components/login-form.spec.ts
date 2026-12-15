@@ -133,6 +133,15 @@ describe('LoginForm', () => {
     expect(element(fixture).textContent).not.toMatch(/log ?in/i);
   });
 
+  it('offers no link that leads back to the screen it is on', async () => {
+    const fixture = await openedWith({ signIn: SIGN_IN, signUp: SIGN_UP });
+    const here = new URL(TestBed.inject(Router).url, document.baseURI).href;
+
+    const links = Array.from(element(fixture).querySelectorAll<HTMLAnchorElement>('a'));
+
+    expect(links.filter((link) => !link.href || link.href === here)).toEqual([]);
+  });
+
   it('offers the identity provider when the signed-out view does', async () => {
     const fixture = await openedWith({ signIn: SIGN_IN, signInWithProvider: WITH_PROVIDER });
 
@@ -254,6 +263,41 @@ describe('LoginForm', () => {
 
     expect(refusal(fixture)).toBe('The name or the password is not right.');
     expect(TestBed.inject(Session).isAuthenticated()).toBe(false);
+  });
+
+  function reveal(fixture: ComponentFixture<LoginForm>) {
+    element(fixture).querySelector<HTMLButtonElement>('button[aria-controls="password"]')!.click();
+    fixture.detectChanges();
+  }
+
+  function passwordType(fixture: ComponentFixture<LoginForm>) {
+    return element(fixture).querySelector<HTMLInputElement>('#password')!.type;
+  }
+
+  it('lets the person show the password they are typing', async () => {
+    const fixture = await openedAt({});
+
+    reveal(fixture);
+
+    expect(passwordType(fixture)).toBe('text');
+  });
+
+  it('keeps the password shown after a refused sign-in', async () => {
+    const fixture = await openedAt({});
+    reveal(fixture);
+
+    await signInAs(fixture, 'alex', 'not the password');
+    answerSignIn(
+      {
+        type: 'urn:vauban:problem:sign-in-refused',
+        detail: 'The name or the password is not right.',
+        status: 401,
+      },
+      UNAUTHORIZED,
+    );
+    await settled(fixture);
+
+    expect(passwordType(fixture)).toBe('text');
   });
 
   it('says the session ended when it did', async () => {

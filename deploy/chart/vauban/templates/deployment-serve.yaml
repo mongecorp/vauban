@@ -9,6 +9,11 @@ spec:
   {{- if not .Values.serve.autoscaling.enabled }}
   replicas: {{ .Values.serve.replicas }}
   {{- end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       {{- include "vauban.selectorLabels" . | nindent 6 }}
@@ -82,8 +87,10 @@ spec:
             {{- if .enabled }}
             - name: VAUBAN_OCI_ENABLED
               value: "true"
-            - name: VAUBAN_REPOSITORIES
-              value: {{ join "," .repositories | quote }}
+            {{- if .upstreamCredentialsSecret.name }}
+            - name: VAUBAN_UPSTREAM_CREDENTIALS
+              value: /var/run/vauban/upstream/config.json
+            {{- end }}
             - name: VAUBAN_TOKEN_SIGNING_KEYS
               valueFrom:
                 secretKeyRef:
@@ -124,12 +131,30 @@ spec:
           {{- end }}
           resources:
             {{- toYaml $resources | nindent 12 }}
-          {{- if $diskCache }}
+          {{- $upstream := and .Values.registry.enabled .Values.registry.upstreamCredentialsSecret.name }}
+          {{- if or $diskCache $upstream }}
           volumeMounts:
+            {{- if $diskCache }}
             - name: cache
               mountPath: /var/cache/vauban
+            {{- end }}
+            {{- if $upstream }}
+            - name: upstream-credentials
+              mountPath: /var/run/vauban/upstream
+              readOnly: true
+            {{- end }}
       volumes:
+        {{- if $diskCache }}
         - name: cache
           emptyDir:
             sizeLimit: {{ include "vauban.cacheVolumeSize" . }}
+        {{- end }}
+        {{- with $upstream }}
+        - name: upstream-credentials
+          secret:
+            secretName: {{ . }}
+            items:
+              - key: {{ $.Values.registry.upstreamCredentialsSecret.key }}
+                path: config.json
+        {{- end }}
           {{- end }}

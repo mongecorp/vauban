@@ -185,10 +185,12 @@ pub trait MatchingTurns: Send + Sync {
 
 /// The finding projection, kept per artefact.
 pub trait Findings: Send + Sync {
-    /// Replaces every finding of the artefact: matching it again changes nothing.
+    /// Replaces every finding of the artefact, matched against its facts at `facts_version`:
+    /// matching it again changes nothing.
     fn replace(
         &self,
         digest: &str,
+        facts_version: i64,
         findings: &[Finding],
     ) -> impl Future<Output = Result<(), MatchingError>> + Send;
 }
@@ -203,9 +205,11 @@ pub enum MatchingError {
 
 /// Matching's in-port: an artefact's findings brought up to its composition.
 pub trait MatchArtefact: Send + Sync {
+    /// Matches the artefact's composition as recorded at `facts_version`.
     fn match_artefact(
         &self,
         digest: &str,
+        facts_version: i64,
     ) -> impl Future<Output = Result<(), MatchingError>> + Send;
 }
 
@@ -213,8 +217,9 @@ impl<M: MatchArtefact> MatchArtefact for &M {
     fn match_artefact(
         &self,
         digest: &str,
+        facts_version: i64,
     ) -> impl Future<Output = Result<(), MatchingError>> + Send {
-        (**self).match_artefact(digest)
+        (**self).match_artefact(digest, facts_version)
     }
 }
 
@@ -235,6 +240,29 @@ pub enum FeedsAccessError {
 /// Who may read the findings register: whoever administers the install.
 pub trait FindingsAccess: Send + Sync {
     fn may_read(
+        &self,
+        caller: &Caller,
+    ) -> impl Future<Output = Result<bool, FeedsAccessError>> + Send;
+}
+
+/// The advisories an id names: its own record in each feed, and every record that aliases it.
+pub trait AdvisoryResolution: Send + Sync {
+    fn resolve(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<Vec<ResolvedAdvisory>, FindingsUnavailable>> + Send;
+}
+
+/// A record an id names, and whether its feed withdrew it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedAdvisory {
+    pub advisory: AdvisoryReference,
+    pub is_withdrawn: bool,
+}
+
+/// Who may ask what an advisory affects across the install: whoever administers it.
+pub trait AffectedAccess: Send + Sync {
+    fn may_ask(
         &self,
         caller: &Caller,
     ) -> impl Future<Output = Result<bool, FeedsAccessError>> + Send;
@@ -293,4 +321,20 @@ impl From<&FoundAdvisory> for RegisterCursor {
 pub struct AffectedComponent {
     pub digest: String,
     pub component: String,
+}
+
+/// The artefacts any of a set of advisories is found in.
+pub trait AffectedArtefacts: Send + Sync {
+    /// Each one once.
+    fn affected(
+        &self,
+        advisories: &[AdvisoryReference],
+    ) -> impl Future<Output = Result<Vec<ArtefactFound>, FindingsUnavailable>> + Send;
+}
+
+/// An artefact, by digest, and those of the advisories asked about that are found in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtefactFound {
+    pub digest: String,
+    pub advisories: Vec<AdvisoryReference>,
 }

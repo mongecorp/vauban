@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { components, operations } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
+import { Clearing } from '@shared/no-match';
 import { firstValueFrom } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
 
@@ -14,13 +15,30 @@ type ArtefactsQuery = NonNullable<operations['list_artefacts']['parameters']['qu
 /** What narrows the list, as the person chose it; an empty value narrows nothing. */
 export type ArtefactFilters = Readonly<Record<Exclude<keyof ArtefactsQuery, 'after'>, string>>;
 
-export const NO_FILTERS: ArtefactFilters = { q: '', repository: '', ecosystem: '', verdict: '' };
+export const NO_FILTERS: ArtefactFilters = {
+  q: '',
+  repository: '',
+  ecosystem: '',
+  verdict: '',
+  composition: '',
+};
 
 const REGISTRY_PLACEHOLDER = '<registry>';
 
+/** A verdict as the list's statement of its filters says it. */
+function verdictFiltered(verdict: string): string {
+  const said: Readonly<Record<string, string>> = {
+    compliant: $localize`compliant`,
+    'non-compliant': $localize`non-compliant`,
+    unevaluable: $localize`not evaluated`,
+    pending: $localize`pending`,
+  };
+  return said[verdict] ?? verdict;
+}
+
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
-  detail: 'Artefacts cannot be read for now. Try again in a moment.',
+  detail: $localize`Artefacts cannot be read for now. Try again in a moment.`,
   status: 503,
 };
 
@@ -34,7 +52,7 @@ export class AvailableArtefacts {
   readonly more = signal<Affordance | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
   readonly isServed = signal(true);
-  readonly filters = signal<ArtefactFilters>(NO_FILTERS);
+  readonly filters = signal<ArtefactFilters>(NO_FILTERS, { equal: isSameFilters });
   private readonly registry = signal(REGISTRY_PLACEHOLDER);
   private timesFiltered = 0;
 
@@ -44,22 +62,55 @@ export class AvailableArtefacts {
   readonly statement = computed(() => {
     const filters = this.filters();
     const said = [
-      filters.q && `matching “${filters.q}”`,
-      filters.repository && `in ${filters.repository}`,
+      filters.q && $localize`matching “${filters.q}:query:”`,
+      filters.repository && $localize`in ${filters.repository}:repository:`,
       filters.ecosystem && filters.ecosystem.toUpperCase(),
-      filters.verdict,
+      filters.verdict && verdictFiltered(filters.verdict),
+      filters.composition && $localize`of undetermined composition`,
     ].filter(Boolean);
+    const narrowing = said.join(', ');
     return said.length === 0
-      ? 'Showing every artefact you may read, newest push first.'
-      : `Showing artefacts ${said.join(', ')}, newest push first.`;
+      ? $localize`Showing every artefact you may read, newest push first.`
+      : $localize`Showing artefacts ${narrowing}:filters:, newest push first.`;
+  });
+
+  /** Each filter in force, with the words of the button that clears it alone. */
+  readonly clearings = computed<readonly Clearing[]>(() => {
+    const filters = this.filters();
+    const clearings: (Clearing | false)[] = [
+      !!filters.q && { filter: 'q', label: $localize`Clear “${filters.q}:query:”` },
+      !!filters.repository && {
+        filter: 'repository',
+        label: $localize`Clear ${filters.repository}:repository:`,
+      },
+      !!filters.ecosystem && {
+        filter: 'ecosystem',
+        label: $localize`Clear ${filters.ecosystem.toUpperCase()}:ecosystem:`,
+      },
+      !!filters.verdict && {
+        filter: 'verdict',
+        label: $localize`Clear ${verdictFiltered(filters.verdict)}:verdict:`,
+      },
+      !!filters.composition && {
+        filter: 'composition',
+        label: $localize`Clear undetermined composition`,
+      },
+    ];
+    return clearings.filter((clearing) => clearing !== false);
   });
 
   readonly login = computed(() => `docker login ${this.registry()}`);
-  readonly push = computed(() => `docker push ${this.registry()}/<repository>/<image>:<tag>`);
+  readonly push = computed(() => `docker push ${this.registry()}/<repository>:<tag>`);
 
-  async load(): Promise<void> {
+  /** Reads the list narrowed to `chosen`, the filters the address names. */
+  async load(chosen: ArtefactFilters = NO_FILTERS): Promise<void> {
+    this.filters.set(chosen);
+    const asked = this.timesFiltered;
     await this.home.load();
-    await this.filter(NO_FILTERS);
+    if (this.timesFiltered !== asked) {
+      return;
+    }
+    await this.filter(chosen);
     if (this.artefacts()?.length === 0 && !this.more()) {
       await this.readRegistry();
     }
@@ -75,6 +126,11 @@ export class AvailableArtefacts {
     this.filters.set(filters);
     this.artefacts.set(undefined);
     await this.read(offered, chosen(filters));
+  }
+
+  /** Drops one filter, keeping the others in force. */
+  clear(filter: string): Promise<void> {
+    return this.filter({ ...this.filters(), [filter]: '' });
   }
 
   async showMore(): Promise<void> {
@@ -118,4 +174,10 @@ export class AvailableArtefacts {
 /** The filters with a value, as the query the server reads. */
 function chosen(filters: ArtefactFilters): Partial<ArtefactFilters> {
   return Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== ''));
+}
+
+function isSameFilters(one: ArtefactFilters, other: ArtefactFilters): boolean {
+  return Object.keys(NO_FILTERS).every(
+    (key) => one[key as keyof ArtefactFilters] === other[key as keyof ArtefactFilters],
+  );
 }

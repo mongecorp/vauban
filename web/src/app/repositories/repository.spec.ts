@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Repository } from './repository';
 
@@ -10,6 +10,8 @@ const SELF = { method: 'GET', href: '/api/repositories/released/app' };
 const IMPACT = { method: 'GET', href: '/api/repository-enforcement/released/app' };
 const ENABLE = { method: 'PUT', href: '/api/repository-enforcement/released/app' };
 const ENFORCEABLE = { self: SELF, enforcementImpact: IMPACT, enableEnforcement: ENABLE };
+const ADJUST = { method: 'GET', href: '/api/policy' };
+const ADJUSTABLE = { ...ENFORCEABLE, adjustPolicy: ADJUST };
 const DISABLE = { method: 'DELETE', href: '/api/repository-enforcement/released/app' };
 const STOPPABLE = { self: SELF, disableEnforcement: DISABLE };
 const INHERITED = { method: 'GET', href: '/api/policy/repositories/released/app' };
@@ -65,7 +67,11 @@ describe('Repository', () => {
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([{ path: 'supply/policies', children: [] }]),
+      ],
     });
     server = TestBed.inject(HttpTestingController);
     const loading = TestBed.inject(ApiHome).load();
@@ -122,6 +128,24 @@ describe('Repository', () => {
     expect(setting(fixture, 'Tags')).toBe('Immutable');
     expect(setting(fixture, 'Retention')).toBe('Kept 90 days, the last 10 always');
     expect(setting(fixture, 'Quota')).toBe('2.0 GiB of 10.0 GiB held');
+  });
+
+  it('names the kind and the ecosystem in words', async () => {
+    const { fixture } = await opened('released/app', settings());
+
+    expect(setting(fixture, 'Kind')).toBe('Local');
+    expect(setting(fixture, 'Ecosystem')).toBe('OCI');
+  });
+
+  it('warns that pushes are refused at the limit once nine tenths of the quota is held', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ quota: { limitBytes: 10_737_418_240, usedBytes: 9_663_676_416 } }),
+    );
+
+    expect(setting(fixture, 'Quota')).toBe(
+      '⚠ 9.0 GiB of 10.0 GiB held — pushes are refused at the limit',
+    );
   });
 
   it('says a repository without a quota or retention has neither', async () => {
@@ -278,16 +302,87 @@ describe('Repository', () => {
     return (document.querySelector('[role="dialog"]')?.textContent ?? '').replace(/\s+/g, ' ');
   }
 
-  async function previewed(answer: object = impact()) {
+  async function previewed(answer: object = impact(), links: object = ENFORCEABLE) {
     const { fixture } = await opened(
       'released/app',
-      settings({ isEnforcementEnabled: false, links: ENFORCEABLE }),
+      settings({ isEnforcementEnabled: false, links }),
     );
     button('Enforce policy…')?.click();
     server.expectOne({ method: 'GET', url: IMPACT.href }).flush(answer, OK);
     await settled(fixture);
     return fixture;
   }
+
+  it('offers adjusting the policy beside enforcing it, where the server links it', async () => {
+    await previewed(impact(), ADJUSTABLE);
+
+    expect(button('Adjust policy')).toBeDefined();
+  });
+
+  it('offers no adjusting of the policy where the server does not link it', async () => {
+    await previewed();
+
+    expect(button('Adjust policy')).toBeUndefined();
+  });
+
+  it('adjusting the policy leads to the policies, naming the repository previewed', async () => {
+    const fixture = await previewed(impact(), ADJUSTABLE);
+
+    button('Adjust policy')?.click();
+    await settled(fixture);
+
+    expect(TestBed.inject(Router).url).toBe('/supply/policies?for=released%2Fapp');
+  });
+
+  it('previews enforcement again when the policies send the person back to it', async () => {
+    const fixture = TestBed.createComponent(Repository);
+    fixture.componentRef.setInput('name', 'released/app');
+    fixture.componentRef.setInput('preview', 'enforcement');
+    fixture.detectChanges();
+    server
+      .expectOne((request) => request.url === LIST.href)
+      .flush({ repositories: [summary('released/app', SELF.href)] }, OK);
+    await settled(fixture);
+    server
+      .expectOne({ method: 'GET', url: SELF.href })
+      .flush(settings({ isEnforcementEnabled: false, links: ADJUSTABLE }), OK);
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: IMPACT.href }).flush(impact(), OK);
+    await settled(fixture);
+
+    expect(dialog()).toContain('Enforcing policy would refuse 3 of the 12 artefacts');
+  });
+
+  it('says turning enforcement on needs set-policy here when the server says that is what is missing', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ isEnforcementEnabled: false, enforcementSwitchNeeds: 'set-policy' }),
+    );
+
+    expect(text(fixture)).toContain(
+      'Turning enforcement on needs the set-policy permission on this repository.',
+    );
+    expect((fixture.nativeElement as HTMLElement).querySelector('dd strong')?.textContent).toBe(
+      'set-policy',
+    );
+  });
+
+  it('says turning enforcement off needs set-policy here while it enforces and that is what is missing', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ isEnforcementEnabled: true, enforcementSwitchNeeds: 'set-policy' }),
+    );
+
+    expect(text(fixture)).toContain(
+      'Turning enforcement off needs the set-policy permission on this repository.',
+    );
+  });
+
+  it('says nothing of set-policy when the server names nothing missing', async () => {
+    const { fixture } = await opened('released/app', settings({ isEnforcementEnabled: false }));
+
+    expect(text(fixture)).not.toContain('set-policy');
+  });
 
   it('offers enforcing policy only where the server links it', async () => {
     await opened('released/app', settings({ isEnforcementEnabled: false }));

@@ -1,39 +1,100 @@
+use std::collections::BTreeMap;
+
 use time::OffsetDateTime;
+use uuid::Uuid;
 use vauban_identity_contract::{Action, Authorisation, Caller, Outcome, Resource};
 use vauban_intel::contract::CurrentAdvisorySet;
 use vauban_policy_contract::{Impact, PreviewUnavailable};
-use vauban_registry::contract::{ArtefactActivity, RepositoryHoldings};
+use vauban_registry::contract::HoldingCursor;
 
 use super::enforcement_preview::unavailable;
-use super::impact_tally::{Tally, count};
-use super::port::{DecideUnderDraft, Policies, PreviewDraft, RepositoryNames};
+use super::port::{Policies, PolicyPreviews, PreviewDraft};
 use crate::domain::{AuthoredRule, InvalidPolicy};
 
-/// What a draft policy would do to everything the declared repositories hold, judged as a pull
-/// would be, keeping neither the draft nor a verdict.
-pub struct DraftPreview<Z, N, H, P, J, A, Q> {
+/// Starts previewing a draft policy over everything the declared repositories hold, and reads
+/// what its pages counted so far; neither the draft nor a verdict is put in force.
+pub struct DraftPreview<Z, A, Q, S> {
     pub authorisation: Z,
-    pub names: N,
-    pub holdings: H,
-    pub pulls: P,
-    pub judging: J,
     pub advisory_sets: A,
     pub policies: Q,
+    pub previews: S,
 }
 
-/// The impact of a draft, how many artefacts it refuses from each declared repository it
-/// refuses any from, and its rules as they would be put in force.
+/// A draft policy as previewed so far: what it is, who asked, and what its judged pages counted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PreviewProgress {
+    pub id: Uuid,
+    pub draft: String,
+    pub author: String,
+    pub started_at: OffsetDateTime,
+    pub advisory_set: i64,
+    pub counted: PreviewCount,
+    /// The last holding judged; none before the first page.
+    pub after: Option<HoldingCursor>,
+    pub is_complete: bool,
+    /// A newer draft is previewed instead: no further page is judged.
+    pub is_superseded: bool,
+}
+
+/// What a pull would do with the holdings judged so far. `pulled_recently`, `released` and
+/// `neither` split `refused`, in that order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewCount {
+    pub judged: u64,
+    pub refused: u64,
+    pub refused_by_rule: BTreeMap<String, u64>,
+    pub refused_by_repository: BTreeMap<String, u64>,
+    pub served_unevaluated: u64,
+    /// None once the pulls of a judged page could not be read.
+    pub pulled_recently: Option<u64>,
+    pub released: u64,
+    pub neither: u64,
+}
+
+impl Default for PreviewCount {
+    fn default() -> Self {
+        Self {
+            judged: 0,
+            refused: 0,
+            refused_by_rule: BTreeMap::new(),
+            refused_by_repository: BTreeMap::new(),
+            served_unevaluated: 0,
+            pulled_recently: Some(0),
+            released: 0,
+            neither: 0,
+        }
+    }
+}
+
+impl PreviewCount {
+    /// Adds what a page judged among the holdings of the declared `repository`.
+    pub(super) fn add(&mut self, repository: &str, page: Impact) {
+        self.judged += page.judged;
+        self.refused += page.refused;
+        for count in page.refused_by_rule {
+            *self.refused_by_rule.entry(count.rule).or_default() += count.artefacts;
+        }
+        if page.refused > 0 {
+            *self
+                .refused_by_repository
+                .entry(repository.to_owned())
+                .or_default() += page.refused;
+        }
+        self.served_unevaluated += page.served_unevaluated;
+        self.pulled_recently = self
+            .pulled_recently
+            .zip(page.pulled_recently)
+            .map(|(so_far, page)| so_far + page);
+        self.released += page.released;
+        self.neither += page.neither;
+    }
+}
+
+/// A preview as judged so far, and the draft's rules as they would be put in force.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DraftImpact {
-    pub impact: Impact,
-    pub refused_by_repository: Vec<RepositoryCount>,
+    pub preview: PreviewProgress,
     pub rules: Vec<AuthoredRule>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RepositoryCount {
-    pub repository: String,
-    pub artefacts: u64,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -46,18 +107,15 @@ pub enum DraftPreviewError {
     Unavailable(#[from] PreviewUnavailable),
 }
 
-impl<Z, N, H, P, J, A, Q> PreviewDraft for DraftPreview<Z, N, H, P, J, A, Q>
+impl<Z, A, Q, S> PreviewDraft for DraftPreview<Z, A, Q, S>
 where
     Z: Authorisation,
-    N: RepositoryNames,
-    H: RepositoryHoldings,
-    P: ArtefactActivity,
-    J: DecideUnderDraft,
     A: CurrentAdvisorySet,
     Q: Policies,
+    S: PolicyPreviews,
 {
     /// `draft` is read over the policy in force as `caller` would import it `at`.
-    async fn of(
+    async fn start(
         &self,
         caller: &Caller,
         draft: &str,
@@ -68,53 +126,43 @@ where
         }
         let (_, in_force) = self.policies.current().await.map_err(unavailable)?;
         let author = caller.principal().as_uuid().to_string();
-        let draft = in_force.import(draft, &author, at)?;
-        let advisory_set = self.advisory_sets.version().await.map_err(unavailable)?;
-        let mut held = Vec::new();
-        for (_, repository) in self.names.declared().await.map_err(unavailable)? {
-            let holdings = self
-                .holdings
-                .held_under(&repository)
-                .await
-                .map_err(unavailable)?;
-            held.push((repository, holdings));
+        let rules = in_force.import(draft, &author, at)?.rules().to_vec();
+        let preview = PreviewProgress {
+            id: Uuid::now_v7(),
+            draft: draft.to_owned(),
+            author,
+            started_at: at,
+            advisory_set: self.advisory_sets.version().await.map_err(unavailable)?,
+            counted: PreviewCount::default(),
+            after: None,
+            is_complete: false,
+            is_superseded: false,
+        };
+        self.previews.start(&preview).await?;
+        Ok(DraftImpact { preview, rules })
+    }
+
+    async fn read(
+        &self,
+        caller: &Caller,
+        id: Uuid,
+    ) -> Result<Option<DraftImpact>, DraftPreviewError> {
+        if !self.may_set_policy(caller).await? {
+            return Err(DraftPreviewError::Refused);
         }
-        let mut tally = Tally::default();
-        let mut refused_by_repository = Vec::new();
-        for (repository, holdings) in &held {
-            let refused_before = tally.refused();
-            for holding in holdings {
-                let decision = self
-                    .judging
-                    .decide_under(
-                        &draft,
-                        &holding.repository,
-                        holding.authority,
-                        &holding.digest,
-                        holding.pushed_at,
-                        at,
-                    )
-                    .await
-                    .map_err(unavailable)?;
-                tally.count(holding, decision);
-            }
-            let refused = tally.refused() - refused_before;
-            if refused > 0 {
-                refused_by_repository.push(RepositoryCount {
-                    repository: repository.clone(),
-                    artefacts: count(refused),
-                });
-            }
-        }
-        Ok(DraftImpact {
-            impact: tally.impact(advisory_set, &self.pulls, at).await,
-            refused_by_repository,
-            rules: draft.rules().to_vec(),
-        })
+        let Some(preview) = self.previews.find(id).await? else {
+            return Ok(None);
+        };
+        let (_, in_force) = self.policies.current().await.map_err(unavailable)?;
+        let rules = in_force
+            .import(&preview.draft, &preview.author, preview.started_at)?
+            .rules()
+            .to_vec();
+        Ok(Some(DraftImpact { preview, rules }))
     }
 }
 
-impl<Z: Authorisation, N, H, P, J, A, Q> DraftPreview<Z, N, H, P, J, A, Q> {
+impl<Z: Authorisation, A, Q, S> DraftPreview<Z, A, Q, S> {
     async fn may_set_policy(&self, caller: &Caller) -> Result<bool, DraftPreviewError> {
         let (action, resource) = (Action::SetPolicy, Resource::install());
         if !caller.reaches(action, resource) {

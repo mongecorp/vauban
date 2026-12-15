@@ -41,6 +41,18 @@ pub enum InvalidDeclaration {
 
 const ANONYMOUS_READ: &str = "anonymous-read";
 
+/// Every repository a declaration's entries declare; a blank entry declares none.
+pub fn declarations(
+    entries: &[impl AsRef<str>],
+) -> Result<Vec<RepositoryDeclaration>, InvalidDeclaration> {
+    entries
+        .iter()
+        .map(|entry| entry.as_ref().trim())
+        .filter(|entry| !entry.is_empty())
+        .map(str::parse)
+        .collect()
+}
+
 impl FromStr for RepositoryDeclaration {
     type Err = InvalidDeclaration;
 
@@ -121,6 +133,27 @@ mod tests {
 
     fn declared(text: &str) -> RepositoryDeclaration {
         text.parse().unwrap()
+    }
+
+    fn names(entries: &[&str]) -> Vec<String> {
+        declarations(entries)
+            .unwrap()
+            .iter()
+            .map(|declared| declared.name.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn an_empty_declaration_declares_nothing() {
+        assert_eq!(names(&[""]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_blank_entry_among_others_declares_nothing() {
+        assert_eq!(
+            names(&["team/app", " ", "releases", ""]),
+            ["team/app", "releases"]
+        );
     }
 
     #[test]

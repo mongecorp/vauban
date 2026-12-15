@@ -1,23 +1,27 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed, inject, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, OnDestroy, signal } from '@angular/core';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { firstValueFrom } from 'rxjs';
 import { PoliciesService } from './policies.service';
 
+type Affordance = components['schemas']['Affordance'];
 type PolicyPreviewView = components['schemas']['PolicyPreviewView'];
 type PolicyView = components['schemas']['PolicyView'];
 type Problem = components['schemas']['Problem'];
 
+/** How long a preview still being judged waits before it is read again. */
+const REREAD_MS = 1_000;
+
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
-  detail: 'The policy is unavailable for now. Try again in a moment.',
+  detail: $localize`The policy is unavailable for now. Try again in a moment.`,
   status: 503,
 };
 
 /** The policy in force, a draft of it as text, and what the draft would refuse before it is saved. */
 @Injectable()
-export class PolicyDraft {
+export class PolicyDraft implements OnDestroy {
   private readonly server = inject(PoliciesService);
   private readonly home = inject(ApiHome);
 
@@ -26,6 +30,11 @@ export class PolicyDraft {
   readonly impact = signal<PolicyPreviewView | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
   readonly saveRefusal = signal<Problem | undefined>(undefined);
+  /** Why the preview's counts stopped before it was complete. */
+  readonly stoppedBy = signal<Problem | undefined>(undefined);
+  /** Why the draft could not be read, while the rules shown stay the version in force. */
+  readonly draftRefusal = signal<Problem | undefined>(undefined);
+  private reread: ReturnType<typeof setTimeout> | undefined;
 
   /** The draft's rules once the server has read them, else the rules in force. */
   readonly rules = computed(() => this.impact()?.rules ?? this.inForce()?.rules ?? []);
@@ -56,11 +65,33 @@ export class PolicyDraft {
     if (!offered) {
       return;
     }
-    this.refusal.set(undefined);
+    this.draftRefusal.set(undefined);
+    this.stoppedBy.set(undefined);
     try {
-      this.impact.set(await firstValueFrom(this.server.preview(offered, this.draft())));
+      this.follow(await firstValueFrom(this.server.preview(offered, this.draft())));
     } catch (refusal) {
-      this.refusal.set(problemOf(refusal));
+      this.draftRefusal.set(problemOf(refusal));
+    }
+  }
+
+  /** Shows `read`, and reads it again from its own address until it is complete or superseded. */
+  private follow(read: PolicyPreviewView): void {
+    clearTimeout(this.reread);
+    this.impact.set(read);
+    if (read.isComplete || read.isSuperseded) {
+      return;
+    }
+    this.reread = setTimeout(() => void this.readAgain(read.links.self), REREAD_MS);
+  }
+
+  private async readAgain(own: Affordance): Promise<void> {
+    try {
+      const read = await firstValueFrom(this.server.readPreview(own));
+      if (this.impact()?.links.self.href === own.href) {
+        this.follow(read);
+      }
+    } catch (refusal) {
+      this.stoppedBy.set(problemOf(refusal));
     }
   }
 
@@ -79,9 +110,15 @@ export class PolicyDraft {
     }
   }
 
+  ngOnDestroy(): void {
+    this.dismiss();
+  }
+
   dismiss(): void {
+    clearTimeout(this.reread);
     this.impact.set(undefined);
     this.saveRefusal.set(undefined);
+    this.stoppedBy.set(undefined);
   }
 }
 

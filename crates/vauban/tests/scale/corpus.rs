@@ -2,6 +2,8 @@
 //! each, drawn from as many packages of four versions; as many advisories, three ranges each,
 //! that affect half of a package's versions; and one artefact in ten released.
 
+use std::time::Instant;
+
 use sqlx::PgPool;
 
 /// The feed the generated advisories are kept under, and a sync's bundle names.
@@ -15,56 +17,99 @@ pub fn artefacts() -> i64 {
         .unwrap_or(500_000)
 }
 
-/// Reads the scale from the temporary table `scale` the same connection fills first.
-const GENERATE: &str = r#"
+/// What is generated, in order, each step reading the scale from the temporary table `scale` the
+/// same connection fills first.
+const STEPS: [(&str, &str); 11] = [
+    (
+        "components",
+        r#"
 INSERT INTO component (id, purl, purl_type, name, version, licence)
 OVERRIDING SYSTEM VALUE
 SELECT 1000000000 + package * 4 + version,
        format('pkg:npm/scale-p%s@1.0.%s', package, version), 'npm',
        format('scale-p%s', package), format('1.0.%s', version), '{"state":"undetermined"}'
-FROM scale, generate_series(0, artefacts - 1) AS package, generate_series(0, 3) AS version;
-
+FROM scale, generate_series(0, artefacts - 1) AS package, generate_series(0, 3) AS version"#,
+    ),
+    (
+        "artefacts",
+        r#"
 INSERT INTO artefact (id, digest, facts_version)
 SELECT gen_random_uuid(), format('sha256:%s', lpad(to_hex(artefact), 64, '0')), 1
-FROM scale, generate_series(0, artefacts - 1) AS artefact;
-
+FROM scale, generate_series(0, artefacts - 1) AS artefact"#,
+    ),
+    (
+        "compositions",
+        r#"
 INSERT INTO artefact_composition (artefact_digest, quality, reasons)
-SELECT digest, 'complete', '[]' FROM artefact WHERE digest LIKE 'sha256:0000%';
-
+SELECT digest, 'complete', '[]' FROM artefact WHERE digest LIKE 'sha256:0000%'"#,
+    ),
+    (
+        "facts",
+        r#"
 INSERT INTO artefact_facts (digest, facts_version)
-SELECT digest, 1 FROM artefact WHERE digest LIKE 'sha256:0000%';
-
+SELECT digest, 1 FROM artefact WHERE digest LIKE 'sha256:0000%'"#,
+    ),
+    (
+        "artefact components",
+        r#"
+SET maintenance_work_mem = '1GB';
+ALTER TABLE artefact_component DROP CONSTRAINT artefact_component_component_id_fkey;
+ALTER TABLE artefact_component DROP CONSTRAINT artefact_component_pkey;
+DROP INDEX artefact_component_reverse;
 INSERT INTO artefact_component (artefact_digest, component_id, path, layer_digest)
-SELECT format('sha256:%s', lpad(to_hex(artefact), 64, '0')),
+SELECT DISTINCT format('sha256:%s', lpad(to_hex(artefact), 64, '0')),
        1000000000 + ((artefact * 7 + slot * 2503) % artefacts) * 4 + (artefact + slot) % 4,
        format('/app/node_modules/scale-p%s/package.json', (artefact * 7 + slot * 2503) % artefacts),
        format('sha256:%s', repeat('1', 64))
-FROM scale, generate_series(0, artefacts - 1) AS artefact, generate_series(0, 199) AS slot
-ON CONFLICT DO NOTHING;
-
+FROM scale, generate_series(0, artefacts - 1) AS artefact, generate_series(0, 199) AS slot;
+ALTER TABLE artefact_component ADD CONSTRAINT artefact_component_pkey
+    PRIMARY KEY (artefact_digest, component_id, path);
+CREATE INDEX artefact_component_reverse ON artefact_component (component_id, artefact_digest, path);
+ALTER TABLE artefact_component ADD CONSTRAINT artefact_component_component_id_fkey
+    FOREIGN KEY (component_id) REFERENCES component (id)"#,
+    ),
+    (
+        "released repository",
+        r#"
 INSERT INTO repository (id, name, kind, ecosystem, is_immutable)
-VALUES (gen_random_uuid(), 'scale/released', 'local', 'oci', true);
-
+VALUES (gen_random_uuid(), 'scale/released', 'local', 'oci', true)"#,
+    ),
+    (
+        "released manifests",
+        r#"
 INSERT INTO manifest (repository_id, artefact_id, media_type)
 SELECT (SELECT id FROM repository WHERE name = 'scale/released'), id,
        'application/vnd.oci.image.manifest.v1+json'
-FROM artefact WHERE digest LIKE 'sha256:0000%' AND ('x' || right(digest, 8))::bit(32)::bigint % 10 = 0;
-
+FROM artefact WHERE digest LIKE 'sha256:0000%' AND ('x' || right(digest, 8))::bit(32)::bigint % 10 = 0"#,
+    ),
+    (
+        "advisory set",
+        r#"
 INSERT INTO advisory_set (version, committed_at, rematched_at)
-SELECT coalesce(max(version), 0) + 1, now(), now() FROM advisory_set;
-
+SELECT coalesce(max(version), 0) + 1, now(), now() FROM advisory_set"#,
+    ),
+    (
+        "advisories",
+        r#"
 INSERT INTO advisory (feed, id, modified, aliases, document, changed_in_set)
 SELECT 'scale', format('SCALE-%s', advisory), '2026-01-01T00:00:00Z', '{}', '{}',
        (SELECT max(version) FROM advisory_set)
-FROM scale, generate_series(0, artefacts - 1) AS advisory;
-
+FROM scale, generate_series(0, artefacts - 1) AS advisory"#,
+    ),
+    (
+        "advisory ranges",
+        r#"
 INSERT INTO advisory_range (feed, advisory_id, ecosystem, package, introduced, fixed)
 SELECT 'scale', format('SCALE-%s', advisory), 'npm',
        format('scale-p%s', (advisory * 3 + range) % artefacts), '0', '1.0.2'
-FROM scale, generate_series(0, artefacts - 1) AS advisory, generate_series(0, 2) AS range;
-
-ANALYZE;
-"#;
+FROM scale, generate_series(0, artefacts - 1) AS advisory, generate_series(0, 2) AS range"#,
+    ),
+    (
+        "statistics",
+        r#"
+ANALYZE"#,
+    ),
+];
 
 /// Generates the corpus on an empty database, as the migration role.
 pub async fn generated(migration: &PgPool) {
@@ -75,6 +120,7 @@ pub async fn generated(migration: &PgPool) {
     .await
     .expect("the repositories are readable");
     if already {
+        eprintln!("corpus: already generated");
         return;
     }
     let mut connection = migration.acquire().await.expect("a connection");
@@ -83,10 +129,24 @@ pub async fn generated(migration: &PgPool) {
         .execute(&mut *connection)
         .await
         .expect("the scale is set");
-    sqlx::raw_sql(GENERATE)
-        .execute(&mut *connection)
-        .await
-        .expect("the corpus is generated");
+    let started = Instant::now();
+    for (step, statement) in STEPS {
+        let step_started = Instant::now();
+        eprintln!("corpus: generating the {step}");
+        sqlx::raw_sql(statement)
+            .execute(&mut *connection)
+            .await
+            .expect("the corpus is generated");
+        eprintln!(
+            "corpus: generated the {step} in {:?}",
+            step_started.elapsed()
+        );
+    }
+    eprintln!(
+        "corpus: generated {} artefacts in {:?}",
+        artefacts(),
+        started.elapsed()
+    );
 }
 
 /// An OSV record changing `SCALE-{advisory}`: its ranges now affect three versions in four.

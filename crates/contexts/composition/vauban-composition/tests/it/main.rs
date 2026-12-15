@@ -1,6 +1,8 @@
 mod artefact_composition_api;
 mod artefact_ingested;
 mod canonical_sbom;
+mod complete_compositions;
+mod compositions_read_together;
 mod extraction;
 mod golden_corpus;
 mod language_manifests;
@@ -16,3 +18,4 @@ mod source_packages;
 mod static_binaries;
 mod supplied_sboms;
 mod support;
+mod undetermined_compositions;

@@ -55,7 +55,11 @@ async fn reads_an_advisory_with_the_artefacts_it_affects_its_severity_and_whethe
     let mut fixed = finding(&app, &feed, &advisory, "right-pad");
     fixed.fixed_version = Some("1.0.1".to_owned());
     findings
-        .replace(&app, &[finding(&app, &feed, &advisory, "left-pad"), fixed])
+        .replace(
+            &app,
+            1,
+            &[finding(&app, &feed, &advisory, "left-pad"), fixed],
+        )
         .await
         .unwrap();
 
@@ -83,6 +87,7 @@ async fn reads_on_after_the_advisory_a_page_ended_on() {
     findings
         .replace(
             &app,
+            1,
             &[
                 finding(&app, &feed, &first, "left-pad"),
                 finding(&app, &feed, &second, "left-pad"),
@@ -119,6 +124,7 @@ async fn reads_each_component_of_each_artefact_an_advisory_affects() {
     findings
         .replace(
             &app,
+            1,
             &[
                 finding(&app, &feed, &advisory, "left-pad"),
                 finding(&app, &feed, &advisory, "right-pad"),
@@ -127,7 +133,7 @@ async fn reads_each_component_of_each_artefact_an_advisory_affects() {
         .await
         .unwrap();
     findings
-        .replace(&base, &[finding(&base, &feed, &advisory, "left-pad")])
+        .replace(&base, 1, &[finding(&base, &feed, &advisory, "left-pad")])
         .await
         .unwrap();
 

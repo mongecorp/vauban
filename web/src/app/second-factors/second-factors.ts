@@ -33,11 +33,11 @@ type Problem = components['schemas']['Problem'];
   template: `
     <section class="flex max-w-3xl flex-col gap-8 p-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold">Your second factors</h1>
+        <h1 class="text-2xl font-semibold" i18n>Your second factors</h1>
         @if (own.refusal(); as refusal) {
           <p class="text-muted-foreground">{{ refusal.detail }}</p>
         } @else {
-          <p class="text-muted-foreground">
+          <p class="text-muted-foreground" i18n>
             What finishes your sign-in after the password, and the recovery codes for when you lose
             it.
           </p>
@@ -45,49 +45,57 @@ type Problem = components['schemas']['Problem'];
       </header>
       @if (own.factors(); as factors) {
         <section aria-labelledby="authenticator-apps" class="flex flex-col gap-3">
-          <h2 id="authenticator-apps" class="text-muted-foreground text-xs font-semibold uppercase">
+          <h2
+            id="authenticator-apps"
+            class="text-muted-foreground text-xs font-semibold uppercase"
+            i18n
+          >
             Authenticator apps
           </h2>
           <ul class="divide-y rounded-md border">
             @for (factor of factors.totp; track factor.id) {
-              <li><vb-factor-row [factor]="factor" kind="Authenticator app" /></li>
+              <li><vb-factor-row [factor]="factor" kind="Authenticator app" i18n-kind /></li>
             } @empty {
-              <li class="text-muted-foreground p-3 text-sm">No authenticator app enrolled.</li>
+              <li class="text-muted-foreground p-3 text-sm" i18n>No authenticator app enrolled.</li>
             }
           </ul>
           <vb-totp-enrolment [offered]="factors.enrolTotp" />
         </section>
         <section aria-labelledby="passkeys" class="flex flex-col gap-3">
-          <h2 id="passkeys" class="text-muted-foreground text-xs font-semibold uppercase">
+          <h2 id="passkeys" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             Passkeys
           </h2>
           <ul class="divide-y rounded-md border">
             @for (factor of factors.passkeys; track factor.id) {
-              <li><vb-factor-row [factor]="factor" kind="Passkey" /></li>
+              <li><vb-factor-row [factor]="factor" kind="Passkey" i18n-kind /></li>
             } @empty {
-              <li class="text-muted-foreground p-3 text-sm">No passkey enrolled.</li>
+              <li class="text-muted-foreground p-3 text-sm" i18n>No passkey enrolled.</li>
             }
           </ul>
           <vb-passkey-enrolment [offered]="factors.enrolPasskey" />
         </section>
         <section aria-labelledby="recovery-codes" class="flex flex-col gap-3">
-          <h2 id="recovery-codes" class="text-muted-foreground text-xs font-semibold uppercase">
+          <h2
+            id="recovery-codes"
+            class="text-muted-foreground text-xs font-semibold uppercase"
+            i18n
+          >
             Recovery codes
           </h2>
           @if (issued(); as codes) {
             <div class="flex flex-col gap-3 rounded-md border p-4">
-              <p class="flex items-center gap-2 font-medium">
+              <p class="flex items-center gap-2 font-medium" i18n>
                 <ng-icon name="lucideCircleCheck" aria-hidden="true" />
                 New recovery codes issued — shown once, here, now
               </p>
               <vb-recovery-codes [codes]="codes" />
-              <p class="text-muted-foreground text-sm">
+              <p class="text-muted-foreground text-sm" i18n>
                 Your previous ten no longer work. Leaving this page loses these.
               </p>
             </div>
           }
-          <p class="font-medium">{{ factors.recoveryCodesLeft }} of 10 left</p>
-          <p class="text-muted-foreground text-sm">
+          <p class="font-medium" i18n>{{ factors.recoveryCodesLeft }} of 10 left</p>
+          <p class="text-muted-foreground text-sm" i18n>
             Issuing new codes replaces all ten: the ones you hold stop working at once.
           </p>
           <div>
@@ -97,6 +105,7 @@ type Problem = components['schemas']['Problem'];
               size="sm"
               type="button"
               (click)="issue(factors.issueRecoveryCodes)"
+              i18n
             >
               Issue new recovery codes
             </button>

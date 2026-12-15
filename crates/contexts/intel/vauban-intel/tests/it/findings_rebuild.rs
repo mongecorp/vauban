@@ -99,6 +99,7 @@ async fn stale_finding_of(pool: &PgPool, artefact: &str) {
     PostgresFindings::new(pool.clone())
         .replace(
             artefact,
+            1,
             &[Finding {
                 artefact_digest: artefact.to_owned(),
                 component_purl: "pkg:npm/gone@1.0.0".to_owned(),
@@ -276,6 +277,18 @@ impl ArtefactCompositions for Recorded {
     async fn facts_version(&self, _: &str) -> Result<i64, ReadModelError> {
         Ok(1)
     }
+    async fn quality_among(
+        &self,
+        _: &[String],
+    ) -> Result<std::collections::HashMap<String, CompositionQuality>, ReadModelError> {
+        unreachable!("a page of artefacts is not composed here")
+    }
+    async fn occurrences_among(
+        &self,
+        _: &[String],
+    ) -> Result<std::collections::HashMap<String, Vec<Occurrence>>, ReadModelError> {
+        unreachable!("a page of artefacts is not composed here")
+    }
 }
 
 /// The corpus as a rebuild reads it while the artefact it holds is being recorded: the first
@@ -311,7 +324,7 @@ impl PackageOccurrences for RecordedDuringTheRebuild {
         let digest = self.holding.artefact_digest.clone();
         let ingest = tokio::spawn(async move {
             matching
-                .match_artefact(&digest)
+                .match_artefact(&digest, 1)
                 .await
                 .expect("matching at ingest reads its inputs");
         });

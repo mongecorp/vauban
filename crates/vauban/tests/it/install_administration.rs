@@ -1,5 +1,5 @@
 //! Who administers the install, as the real authorisation decides it over real grants: the gate
-//! on where Vauban connects.
+//! on how the install is operated, for the routes assembled in the API and those storage answers.
 
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -8,6 +8,8 @@ use vauban_identity::application::{Grants, LocalAuthorisation};
 use vauban_identity::domain::Grant;
 use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity_contract::{Action, Caller, PrincipalId, Resource};
+use vauban_storage::application::port::InstallAdministration as StorageAdministering;
+use vauban_storage::infrastructure::AuthorisedAdministration as StorageAdministration;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
@@ -67,4 +69,30 @@ async fn a_credential_scoped_short_of_administering_does_not() {
     );
 
     assert!(!administration.is_administering(&scoped).await.unwrap());
+}
+
+#[tokio::test]
+async fn storage_counts_an_install_administrator_as_administering() {
+    let grants = grants().await;
+    let administrator = holding(&grants, Action::Administer, Resource::install()).await;
+    let administration = StorageAdministration::new(LocalAuthorisation::new(grants));
+
+    assert!(
+        StorageAdministering::is_administering(&administration, &Caller::unscoped(administrator))
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn storage_counts_a_reader_of_a_repository_as_not_administering() {
+    let grants = grants().await;
+    let reader = holding(&grants, Action::Read, Resource::repository(Uuid::now_v7())).await;
+    let administration = StorageAdministration::new(LocalAuthorisation::new(grants));
+
+    assert!(
+        !StorageAdministering::is_administering(&administration, &Caller::unscoped(reader))
+            .await
+            .unwrap()
+    );
 }

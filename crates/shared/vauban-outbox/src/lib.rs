@@ -4,7 +4,9 @@ mod backlog;
 mod delivery;
 
 pub use backlog::{Backlog, backlog};
-pub use delivery::{Delivered, Failure, Handler, Handling, PARKED_AFTER, Worker};
+pub use delivery::{
+    Delivered, Failure, Handler, Handling, PARKED_AFTER, PARKED_UNSUBSCRIBED_AFTER, Worker,
+};
 use serde::Serialize;
 use sqlx::PgConnection;
 

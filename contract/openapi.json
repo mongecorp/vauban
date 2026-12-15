@@ -34,6 +34,95 @@
         }
       }
     },
+    "/api/advisories/{id}/affected": {
+      "get": {
+        "tags": [
+          "advisories"
+        ],
+        "operationId": "read_affected",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A CVE, a GHSA or a feed's own advisory id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "affectedAfter",
+            "in": "query",
+            "description": "Where the previous page of affected artefacts ended, as its `next` link names it",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "undeterminedAfter",
+            "in": "query",
+            "description": "Where the previous page of undetermined artefacts ended, as its `next` link names it",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the advisory affects, in three groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffectedView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The page asked after is not one a `next` link names",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "What the advisory affects cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/advisory-feeds": {
       "get": {
         "tags": [
@@ -175,6 +264,15 @@
             "name": "verdict",
             "in": "query",
             "description": "`compliant`, `non-compliant`, `unevaluable`, or `pending` for one not judged under the\ninputs as they are now. A list narrowed so reads a bounded number of placements per\nrequest: a page may hold fewer rows than a full one, or none, and still name a `next`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "composition",
+            "in": "query",
+            "description": "`undetermined`, for the artefacts whose composition is recorded partial or unknown;\nbounded per request as `verdict` is.",
             "required": false,
             "schema": {
               "type": "string"
@@ -986,6 +1084,57 @@
         }
       }
     },
+    "/api/cache-signals": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "What the read cache did over the last day; only an install administrator may read it.",
+        "operationId": "read_cache_signals",
+        "responses": {
+          "200": {
+            "description": "The read cache's hits, evictions and bypasses over the last day",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CacheSignalsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Who administers the install, or the signals, cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/denials/{reference}": {
       "get": {
         "tags": [
@@ -1607,7 +1756,7 @@
             }
           },
           "503": {
-            "description": "Who administers the install cannot be decided for now",
+            "description": "Who administers the install, or where Vauban connects, cannot be read for now",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1801,7 +1950,7 @@
         "tags": [
           "policy-previews"
         ],
-        "summary": "Previews a draft policy, sent as the text an export gives; nothing is kept.",
+        "summary": "Starts previewing a draft policy, sent as the text an export gives; no policy is put in force.",
         "operationId": "preview_policy_draft",
         "requestBody": {
           "description": "The draft policy's text",
@@ -1815,8 +1964,16 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "What the draft would refuse, were it in force",
+          "202": {
+            "description": "The preview started, nothing counted yet; it answers at its Location",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The preview's own address"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1849,7 +2006,69 @@
             }
           },
           "503": {
-            "description": "Another draft is being previewed, the preview outlasted its time bound, or an input cannot be read",
+            "description": "The preview cannot be started for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/policy-previews/{preview}": {
+      "get": {
+        "tags": [
+          "policy-previews"
+        ],
+        "summary": "What a preview counted so far, and whether it is complete.",
+        "operationId": "read_policy_preview",
+        "parameters": [
+          {
+            "name": "preview",
+            "in": "path",
+            "description": "The preview, as its address names it",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the draft would refuse among what is judged so far",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyPreviewView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not set policy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No preview is known at this address",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The preview cannot be read for now",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3764,7 +3983,7 @@
             }
           },
           "422": {
-            "description": "No expiry within a year, or a scope naming no declared repository",
+            "description": "A name outside the naming rule, no expiry within a year, or a scope naming no declared repository",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4826,11 +5045,11 @@
             }
           },
           "403": {
-            "description": "Not an install administrator, or sent from another origin",
+            "description": "Not an install administrator, sent from another origin, or the session must be proven afresh",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ChangeRefusedView"
                 }
               }
             }
@@ -5149,7 +5368,48 @@
             }
           },
           "422": {
-            "description": "No expiry within a year, or a scope naming no declared repository",
+            "description": "A name outside the naming rule, no expiry within a year, or a scope naming no declared repository",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tokens/reach": {
+      "post": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "What a personal token would reach under a scope, before it is minted.",
+        "operationId": "preview_reach",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewReach"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The declared repositories the token would read or write",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenReachView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5521,6 +5781,109 @@
             "type": "integer",
             "format": "int64",
             "description": "0 before the first sync."
+          }
+        }
+      },
+      "AdvisoryView": {
+        "type": "object",
+        "required": [
+          "feed",
+          "id"
+        ],
+        "properties": {
+          "feed": {
+            "type": "string",
+            "example": "GHSA"
+          },
+          "id": {
+            "type": "string",
+            "example": "GHSA-7fh5-64p2-3v2j"
+          }
+        }
+      },
+      "AffectedArtefactView": {
+        "type": "object",
+        "required": [
+          "digest",
+          "repositories",
+          "isReleased",
+          "advisories"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdvisoryView"
+            },
+            "description": "The records found in it."
+          },
+          "digest": {
+            "type": "string",
+            "example": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+          },
+          "isReleased": {
+            "type": "boolean",
+            "description": "Held by a repository declared immutable."
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Each repository that holds it."
+          }
+        }
+      },
+      "AffectedGroupView": {
+        "type": "object",
+        "description": "The held artefacts the advisory is found in: how many, and a page of them, released first.",
+        "required": [
+          "count",
+          "artefacts",
+          "links"
+        ],
+        "properties": {
+          "artefacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AffectedArtefactView"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "links": {
+            "$ref": "#/components/schemas/PageLinks"
+          }
+        }
+      },
+      "AffectedView": {
+        "type": "object",
+        "description": "The groups are counted by reads moments apart, so they may for a moment not add up to every\nheld artefact.",
+        "required": [
+          "advisories",
+          "affected",
+          "undetermined",
+          "unaffected"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResolvedAdvisoryView"
+            },
+            "description": "The records the id names, in each feed that keeps one; none for an id no feed knows."
+          },
+          "affected": {
+            "$ref": "#/components/schemas/AffectedGroupView"
+          },
+          "unaffected": {
+            "$ref": "#/components/schemas/UnaffectedView"
+          },
+          "undetermined": {
+            "$ref": "#/components/schemas/UndeterminedGroupView"
           }
         }
       },
@@ -6002,6 +6365,60 @@
           }
         }
       },
+      "CacheSignalsView": {
+        "type": "object",
+        "description": "What every replica's read cache did over the last `hours`; how full it is is not a signal.",
+        "required": [
+          "hours",
+          "hits",
+          "evictions",
+          "bypasses"
+        ],
+        "properties": {
+          "bypasses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Reads served around a cache error.",
+            "minimum": 0
+          },
+          "evictions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Entries evicted to admit others.",
+            "minimum": 0
+          },
+          "hits": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Reads served from the cache.",
+            "minimum": 0
+          },
+          "hours": {
+            "type": "integer",
+            "format": "int32",
+            "example": 24,
+            "minimum": 0
+          }
+        }
+      },
+      "CauseCountView": {
+        "type": "object",
+        "required": [
+          "cause",
+          "count"
+        ],
+        "properties": {
+          "cause": {
+            "type": "string",
+            "example": "not-analysed"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "ChangeRefusedView": {
         "oneOf": [
           {
@@ -6172,6 +6589,15 @@
           }
         }
       },
+      "DegradedLayer": {
+        "type": "string",
+        "description": "The layer of the platform a breaching signal measures.",
+        "enum": [
+          "advisoryFeeds",
+          "eventDelivery",
+          "pullEnforcement"
+        ]
+      },
       "DenialCurrentOutcomeView": {
         "type": "string",
         "enum": [
@@ -6214,6 +6640,17 @@
           "self"
         ],
         "properties": {
+          "consequence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What that waiver would suppress, asked before granting it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "self": {
             "$ref": "#/components/schemas/Affordance"
           },
@@ -6704,9 +7141,14 @@
         "type": "object",
         "description": "Each Get started step, and where a registry client pushes to.",
         "required": [
-          "steps"
+          "steps",
+          "outbox"
         ],
         "properties": {
+          "outbox": {
+            "$ref": "#/components/schemas/OverviewSignal",
+            "description": "How far behind event delivery is, which composes what is pushed: the overview's signal."
+          },
           "registry": {
             "type": [
               "string",
@@ -6812,6 +7254,17 @@
               }
             ]
           },
+          "affected": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "What an advisory affects across the install, by a CVE, a GHSA or a feed's own id."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "artefact": {
             "oneOf": [
               {
@@ -6839,6 +7292,17 @@
               {
                 "$ref": "#/components/schemas/Affordance",
                 "description": "The audit record."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cacheSignals": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What the read cache did over the last day."
               },
               {
                 "type": "null"
@@ -7284,6 +7748,13 @@
           }
         }
       },
+      "MissingPermission": {
+        "type": "string",
+        "description": "A permission the caller lacks on the repository.",
+        "enum": [
+          "set-policy"
+        ]
+      },
       "NoSessionView": {
         "oneOf": [
           {
@@ -7300,7 +7771,7 @@
       },
       "OutboundDestinationsView": {
         "type": "object",
-        "description": "Every setting naming a destination Vauban connects to, as serve was given them.",
+        "description": "Every setting naming a destination Vauban connects to, and where each leads now.",
         "required": [
           "settings"
         ],
@@ -7342,15 +7813,37 @@
         "required": [
           "ingested",
           "compositionUndetermined",
-          "waiversExpiring"
+          "waiversExpiring",
+          "becameNonCompliant",
+          "promotionsRefused"
         ],
         "properties": {
+          "becameNonCompliant": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Released artefacts an advisory set made non-compliant.",
+            "minimum": 0
+          },
+          "becameNonCompliantUnder": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The newest advisory set that made one non-compliant, whose changes list them; absent when\nnone did.",
+            "example": 42
+          },
           "compositionUndetermined": {
             "type": "integer",
             "format": "int64",
             "minimum": 0
           },
           "ingested": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "promotionsRefused": {
             "type": "integer",
             "format": "int64",
             "minimum": 0
@@ -7362,18 +7855,77 @@
           }
         }
       },
+      "OverviewCount": {
+        "type": "object",
+        "description": "A count against the threshold it is alerted at.",
+        "required": [
+          "count",
+          "threshold",
+          "isBreaching"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "isBreaching": {
+            "type": "boolean"
+          },
+          "threshold": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "OverviewDegradation": {
+        "type": "object",
+        "description": "A layer degraded because its signal breaches, and for how long.",
+        "required": [
+          "layer"
+        ],
+        "properties": {
+          "forSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Null where it cannot be told, such as a feed that never synced.",
+            "example": 3600,
+            "minimum": 0
+          },
+          "layer": {
+            "$ref": "#/components/schemas/DegradedLayer"
+          }
+        }
+      },
       "OverviewHealth": {
         "type": "object",
         "required": [
           "feed",
-          "outbox"
+          "outbox",
+          "unevaluatedPulls",
+          "degraded"
         ],
         "properties": {
+          "degraded": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewDegradation"
+            },
+            "description": "Each layer whose signal breaches, in the strip's order."
+          },
           "feed": {
             "$ref": "#/components/schemas/OverviewSignal"
           },
           "outbox": {
             "$ref": "#/components/schemas/OverviewSignal"
+          },
+          "unevaluatedPulls": {
+            "$ref": "#/components/schemas/OverviewCount",
+            "description": "Pulls served without a verdict since yesterday, which bypassed enforcement."
           }
         }
       },
@@ -7420,6 +7972,22 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/OverviewChanges"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PageLinks": {
+        "type": "object",
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The next page, when more artefacts follow."
               },
               {
                 "type": "null"
@@ -7607,9 +8175,21 @@
           }
         }
       },
+      "PolicyPreviewLinks": {
+        "type": "object",
+        "required": [
+          "self"
+        ],
+        "properties": {
+          "self": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "Where the preview answers what it counted so far."
+          }
+        }
+      },
       "PolicyPreviewView": {
         "type": "object",
-        "description": "What a pull would do with every artefact the declared repositories hold, were the draft in\nforce. `pulledRecently`, `released` and `neither` split `refused`, in that order.",
+        "description": "What a pull would do with the artefacts the declared repositories hold judged so far, were the\ndraft in force. `pulledRecently`, `released` and `neither` split `refused`, in that order.",
         "required": [
           "advisorySet",
           "judged",
@@ -7619,17 +8199,31 @@
           "released",
           "neither",
           "refusedByRepository",
-          "rules"
+          "rules",
+          "isComplete",
+          "isSuperseded",
+          "links"
         ],
         "properties": {
           "advisorySet": {
             "type": "integer",
             "format": "int64"
           },
+          "isComplete": {
+            "type": "boolean",
+            "description": "Every holding is judged: the counts are final."
+          },
+          "isSuperseded": {
+            "type": "boolean",
+            "description": "A newer draft is previewed instead: the counts stay as they are."
+          },
           "judged": {
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "links": {
+            "$ref": "#/components/schemas/PolicyPreviewLinks"
           },
           "neither": {
             "type": "integer",
@@ -7751,6 +8345,22 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "PreviewReach": {
+        "type": "object",
+        "description": "A scope to preview a token's reach under.",
+        "properties": {
+          "scope": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ScopeEntry"
+            },
+            "description": "Absent, the token would reach everything its owner may do."
           }
         }
       },
@@ -8302,6 +8912,17 @@
           "self"
         ],
         "properties": {
+          "adjustPolicy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The policy to adjust before enabling enforcement: offered with `enableEnforcement`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "disableEnforcement": {
             "oneOf": [
               {
@@ -8506,6 +9127,17 @@
             "type": "string",
             "example": "oci"
           },
+          "enforcementSwitchNeeds": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MissingPermission",
+                "description": "The permission the caller lacks to switch its enforcement from the screen; absent when\nthey may, or when its configuration names its enforcement."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "isEnforcementDeclared": {
             "type": "boolean",
             "description": "Whether the repository's configuration says if it enforces policy, which the screen then\ncannot switch."
@@ -8607,6 +9239,27 @@
           "password": {
             "type": "string",
             "format": "password"
+          }
+        }
+      },
+      "ResolvedAdvisoryView": {
+        "type": "object",
+        "required": [
+          "feed",
+          "id",
+          "isWithdrawn"
+        ],
+        "properties": {
+          "feed": {
+            "type": "string",
+            "example": "GHSA"
+          },
+          "id": {
+            "type": "string",
+            "example": "GHSA-7fh5-64p2-3v2j"
+          },
+          "isWithdrawn": {
+            "type": "boolean"
           }
         }
       },
@@ -9252,6 +9905,21 @@
           }
         }
       },
+      "TokenReachView": {
+        "type": "object",
+        "description": "The declared repositories a token would read or write.",
+        "required": [
+          "reachable"
+        ],
+        "properties": {
+          "reachable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReachableView"
+            }
+          }
+        }
+      },
       "TokenView": {
         "type": "object",
         "required": [
@@ -9306,6 +9974,17 @@
         "properties": {
           "mint": {
             "$ref": "#/components/schemas/Affordance"
+          },
+          "previewReach": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What a personal token would reach under a scope, before it is minted."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -9409,6 +10088,80 @@
           "code": {
             "type": "string",
             "example": "abcd-efgh-ijkm-npqr"
+          }
+        }
+      },
+      "UnaffectedView": {
+        "type": "object",
+        "description": "How many held artefacts are of complete composition and not found affected.",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "UndeterminedArtefactView": {
+        "type": "object",
+        "required": [
+          "digest",
+          "repositories",
+          "isReleased",
+          "cause"
+        ],
+        "properties": {
+          "cause": {
+            "type": "string",
+            "example": "partial-composition"
+          },
+          "digest": {
+            "type": "string",
+            "example": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+          },
+          "isReleased": {
+            "type": "boolean"
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "UndeterminedGroupView": {
+        "type": "object",
+        "description": "The held artefacts neither found affected nor of a complete composition: how many, how many\nfor each cause, and a page of those of partial or unknown composition, released first. Those\nnot yet analysed are counted, never listed.",
+        "required": [
+          "count",
+          "causes",
+          "artefacts",
+          "links"
+        ],
+        "properties": {
+          "artefacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UndeterminedArtefactView"
+            }
+          },
+          "causes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CauseCountView"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "links": {
+            "$ref": "#/components/schemas/PageLinks"
           }
         }
       },
@@ -9768,6 +10521,10 @@
     {
       "name": "advisory-feeds",
       "description": "The advisory feeds the install syncs."
+    },
+    {
+      "name": "advisories",
+      "description": "What an advisory affects across the install."
     },
     {
       "name": "promotions",
