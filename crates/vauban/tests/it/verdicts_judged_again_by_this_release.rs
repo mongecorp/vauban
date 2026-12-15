@@ -8,7 +8,7 @@ const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban
 const JUDGED_AGAIN: &str =
     include_str!("../../../../migrations/20261228100000_verdicts_judged_again_by_this_release.sql");
 /// Every topic the previous release's `work` subscribes to.
-const PREVIOUS_RELEASE_TOPICS: [&str; 9] = [
+const PREVIOUS_RELEASE_TOPICS: [&str; 10] = [
     "artefact.ingested",
     "composition.recorded",
     "components.extracted",
@@ -16,6 +16,7 @@ const PREVIOUS_RELEASE_TOPICS: [&str; 9] = [
     "enforced_repository.judging",
     "findings.changed",
     "findings.matched",
+    "policy_preview.page",
     "repository.enforcement_enabled",
     "verdict_inputs.changed",
 ];
