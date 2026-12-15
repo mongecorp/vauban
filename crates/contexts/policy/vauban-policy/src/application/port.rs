@@ -9,7 +9,8 @@ use vauban_registry::contract::{Holding, HoldingCursor};
 use vauban_storage::contract::Digest;
 
 use vauban_policy_contract::{
-    EnforcedRepositoryJudging, PolicyPreviewPage, PreviewUnavailable, VerdictInputsChanged,
+    EnforcedRepositoryJudging, PolicyPreviewPage, PreviewUnavailable, ReleasedJudging,
+    VerdictInputsChanged,
 };
 
 use super::{
@@ -279,6 +280,24 @@ pub trait JudgeEnforcedRepository: Send + Sync {
         judging: &EnforcedRepositoryJudging,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
+/// Judges one page of the released artefacts after the findings were rebuilt, keeping those that
+/// became non-compliant.
+pub trait JudgeReleased: Send + Sync {
+    fn judge_released(
+        &self,
+        page: &ReleasedJudging,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
+/// Where the next page of judging the released artefacts is asked for.
+pub trait ReleasedJudgingPages: Send + Sync {
+    fn continue_after(
+        &self,
+        next: &ReleasedJudging,
+    ) -> impl Future<Output = Result<(), RejudgingError>> + Send;
 }
 
 /// Where the next page of judging a repository that began enforcing policy is asked for.
