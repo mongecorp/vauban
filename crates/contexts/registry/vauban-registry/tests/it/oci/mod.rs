@@ -605,8 +605,18 @@ impl Registry {
 
     /// The same registry, its repository enforcing policy as `enforcement` decides.
     pub async fn enforced_by<E: Enforcement + 'static>(self, enforcement: E) -> Self {
+        let repository = self.name.clone();
+        self.enforced_in(&repository, enforcement).await
+    }
+
+    /// The same registry, `repository` enforcing policy as `enforcement` decides.
+    pub async fn enforced_in<E: Enforcement + 'static>(
+        self,
+        repository: &str,
+        enforcement: E,
+    ) -> Self {
         sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
-            .bind(&self.name)
+            .bind(repository)
             .execute(&self.pool)
             .await
             .expect("the repository enforces policy");

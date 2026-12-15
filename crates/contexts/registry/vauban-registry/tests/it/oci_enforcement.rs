@@ -184,3 +184,34 @@ async fn an_image_kept_below_a_remote_before_it_enforced_is_judged_once_it_does(
         (StatusCode::FORBIDDEN, Some("DENIED".to_owned()))
     );
 }
+
+async fn blob_read(registry: &Registry, digest: &str) -> oci::Response {
+    let uri = format!("/v2/{}/blobs/{digest}", registry.name);
+    registry.send(Method::GET, &uri, &[], Vec::new()).await
+}
+
+#[tokio::test]
+async fn a_manifest_policy_refuses_is_refused_when_read_as_a_blob() {
+    let registry = Registry::start().await;
+    let (_, digest) = registry.pushed_manifest("v1").await;
+    let registry = registry.enforced_by(Deciding::always(refused())).await;
+    let response = blob_read(&registry, &digest).await;
+    assert_eq!(
+        (response.status, response.error_code()),
+        (StatusCode::FORBIDDEN, Some("DENIED".to_owned()))
+    );
+}
+
+#[tokio::test]
+async fn a_layer_is_read_as_a_blob_without_asking_policy() {
+    let registry = Registry::start().await;
+    let (layer, _) = registry.stored_blob(512).await;
+    registry.pushed_manifest_over(&layer, "v1").await;
+    let deciding = Deciding::always(refused());
+    let registry = registry.enforced_by(deciding.clone()).await;
+    let response = blob_read(&registry, &layer).await;
+    assert_eq!(
+        (response.status, deciding.asked.load(Ordering::SeqCst)),
+        (StatusCode::OK, 0)
+    );
+}
