@@ -47,7 +47,7 @@ where
 {
     /// The verdict cached under the current key, or the one judged now and kept there. The key is
     /// read before the inputs, so a verdict judged on newer inputs lands under an older key, which
-    /// is already unreachable.
+    /// is already unreachable; but for the policy, whose version it is judged by.
     pub async fn judge(
         &self,
         repository: &str,
@@ -80,8 +80,14 @@ where
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
     ) -> Result<Verdict, JudgingError> {
-        let Some(mut facts) = self
-            .facts(repository, authority, digest, pushed_at, now)
+        let (policy_version, policy) = self.policies.current().await.map_err(failed)?;
+        let key = VerdictKey {
+            policy_version,
+            ..key
+        };
+        let inherited = policy.for_repository(repository);
+        let Some(facts) = self
+            .facts(&inherited, repository, authority, digest, pushed_at, now)
             .await?
         else {
             return Ok(Verdict::Unevaluable {
@@ -89,21 +95,13 @@ where
                 reason: UnevaluableReason::CompositionUnknown,
             });
         };
-        let (_, policy) = self.policies.current().await.map_err(failed)?;
-        let inherited = policy.for_repository(repository);
-        if inherited.judges_licences() {
-            facts.occurrences = self
-                .compositions
-                .occurrences(&facts.artefact)
-                .await
-                .map_err(failed)?;
-        }
         Ok(inherited.judge(key, &facts, now))
     }
 
-    /// What judging reads of an artefact, but its occurrences; none before composition records it.
+    /// What judging `inherited` reads of an artefact; none before composition records it.
     async fn facts(
         &self,
+        inherited: &Policy,
         repository: &str,
         authority: Uuid,
         digest: &Digest,
@@ -113,6 +111,14 @@ where
         let artefact = digest.to_string();
         let Some(composition) = self.compositions.quality(&artefact).await.map_err(failed)? else {
             return Ok(None);
+        };
+        let occurrences = if inherited.judges_licences() {
+            self.compositions
+                .occurrences(&artefact)
+                .await
+                .map_err(failed)?
+        } else {
+            Vec::new()
         };
         let evidence = self.provenance.of(digest).await.map_err(failed)?;
         Ok(Some(ArtefactFacts {
@@ -128,7 +134,7 @@ where
                 .into_iter()
                 .map(judged_finding)
                 .collect(),
-            occurrences: Vec::new(),
+            occurrences,
             is_signature_verified: evidence.is_signature_verified,
             provenance: evidence.provenance,
             pushed_at,
