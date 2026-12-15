@@ -1,15 +1,21 @@
-//! The findings register as PostgreSQL keeps it: advisories most widespread first, read a page at
-//! a time, and the components each affects.
+//! The findings register as PostgreSQL keeps it: advisories most released first, by the holdings
+//! they reach across the install or under the authorities asked for, read a page at a time, and the
+//! components each affects.
 
 use crate::THE_ADVISORY_SET;
 
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
+use vauban_intel::application::ExposureRefresh;
 use vauban_intel::application::port::{
-    AffectedComponent, Findings, FindingsRegister, FoundAdvisory, RegisterCursor,
+    AffectedComponent, Findings, FindingsRegister, FoundAdvisory, RefreshExposure, RegisterCursor,
+    RegisterScope,
 };
 use vauban_intel::domain::Finding;
-use vauban_intel::infrastructure::postgres::PostgresFindings;
+use vauban_intel::infrastructure::postgres::{PostgresExposures, PostgresFindings};
+use vauban_registry::contract::{ArtefactHoldings, Holding, HoldingsError};
+use vauban_storage::contract::Digest;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
@@ -36,34 +42,95 @@ fn finding(digest: &str, feed: &str, advisory: &str, component: &str) -> Finding
     }
 }
 
-/// Where a page of the register starts, just before every advisory of `feed` affecting `affected`
-/// artefacts.
-fn before(feed: &str, affected: u64) -> RegisterCursor {
+fn unique_digest() -> String {
+    format!(
+        "sha256:{}{}",
+        Uuid::now_v7().simple(),
+        Uuid::now_v7().simple()
+    )
+}
+
+/// Where a page of the register starts, just before every advisory of `feed` reaching `affected`
+/// holdings, `released` of them released.
+fn before(feed: &str, released: u64, affected: u64) -> RegisterCursor {
     RegisterCursor {
+        released,
         affected,
         feed: feed.to_owned(),
         advisory: String::new(),
     }
 }
 
+/// The registry, holding exactly these.
+struct Held(Vec<Holding>);
+
+impl ArtefactHoldings for Held {
+    async fn held(&self, digests: &[Digest]) -> Result<Vec<Holding>, HoldingsError> {
+        Ok(self
+            .0
+            .iter()
+            .filter(|holding| digests.contains(&holding.digest))
+            .cloned()
+            .collect())
+    }
+}
+
+fn holding(digest: &str, repository: &str, authority: Uuid, is_released: bool) -> Holding {
+    Holding {
+        digest: digest.parse().expect("a sha256 digest"),
+        repository: repository.to_owned(),
+        authority,
+        is_released,
+        pushed_at: OffsetDateTime::UNIX_EPOCH,
+    }
+}
+
+/// The artefact's findings, and the holdings they count toward.
+async fn held_with(pool: &PgPool, digest: &str, findings: &[Finding], held: Vec<Holding>) {
+    PostgresFindings::new(pool.clone())
+        .replace(digest, 1, findings)
+        .await
+        .expect("the findings are kept");
+    ExposureRefresh {
+        holdings: Held(held),
+        exposures: PostgresExposures::new(pool.clone()),
+    }
+    .refresh_exposure(digest)
+    .await
+    .expect("what the artefact reaches is kept");
+}
+
+fn under(authority: Uuid) -> RegisterScope {
+    RegisterScope::Authorities(vec![authority])
+}
+
 #[tokio::test]
-async fn reads_an_advisory_with_the_artefacts_it_affects_its_severity_and_whether_a_fix_exists() {
-    let _turn = THE_ADVISORY_SET.lock().await;
+async fn reads_an_advisory_with_the_holdings_it_reaches_its_severity_and_whether_a_fix_exists() {
     let pool = pool().await;
-    let findings = PostgresFindings::new(pool.clone());
-    let (feed, advisory, app) = (unique("feed"), unique("GHSA"), unique("sha256:app"));
+    let (feed, advisory, app, authority) = (
+        unique("feed"),
+        unique("GHSA"),
+        unique_digest(),
+        Uuid::now_v7(),
+    );
     let mut fixed = finding(&app, &feed, &advisory, "right-pad");
     fixed.fixed_version = Some("1.0.1".to_owned());
-    findings
-        .replace(
-            &app,
-            1,
-            &[finding(&app, &feed, &advisory, "left-pad"), fixed],
-        )
+    let held = vec![
+        holding(&app, "team/app", authority, false),
+        holding(&app, "released/app", authority, true),
+    ];
+    held_with(
+        &pool,
+        &app,
+        &[finding(&app, &feed, &advisory, "left-pad"), fixed],
+        held,
+    )
+    .await;
+
+    let page = PostgresFindings::new(pool.clone())
+        .page(&under(authority), None, 50)
         .await
         .unwrap();
-
-    let page = findings.page(Some(&before(&feed, 1)), 1).await.unwrap();
 
     assert_eq!(
         page,
@@ -72,42 +139,149 @@ async fn reads_an_advisory_with_the_artefacts_it_affects_its_severity_and_whethe
             advisory,
             severity: Some("HIGH".to_owned()),
             is_fix_available: true,
-            affected: 1,
+            affected: 2,
+            released: 1,
         }]
     );
 }
 
 #[tokio::test]
-async fn reads_on_after_the_advisory_a_page_ended_on() {
-    let _turn = THE_ADVISORY_SET.lock().await;
+async fn reads_the_advisory_reaching_most_released_holdings_first() {
     let pool = pool().await;
-    let findings = PostgresFindings::new(pool.clone());
     let feed = unique("feed");
-    let (first, second, app) = (unique("GHSA"), unique("GHSA"), unique("sha256:app"));
-    findings
-        .replace(
-            &app,
-            1,
-            &[
-                finding(&app, &feed, &first, "left-pad"),
-                finding(&app, &feed, &second, "left-pad"),
-            ],
-        )
+    let (widespread, released, authority) = (unique("GHSA"), unique("GHSA"), Uuid::now_v7());
+    let (app, base) = (unique_digest(), unique_digest());
+    let app_held = vec![
+        holding(&app, "team/app", authority, false),
+        holding(&app, "team/app-next", authority, false),
+    ];
+    held_with(
+        &pool,
+        &app,
+        &[finding(&app, &feed, &widespread, "left-pad")],
+        app_held,
+    )
+    .await;
+    let base_held = vec![holding(&base, "released/base", authority, true)];
+    held_with(
+        &pool,
+        &base,
+        &[finding(&base, &feed, &released, "zlib")],
+        base_held,
+    )
+    .await;
+
+    let page = PostgresFindings::new(pool.clone())
+        .page(&under(authority), None, 50)
         .await
         .unwrap();
+
+    assert_eq!(
+        page.into_iter()
+            .map(|found| found.advisory)
+            .collect::<Vec<_>>(),
+        [released, widespread]
+    );
+}
+
+#[tokio::test]
+async fn reads_on_after_the_advisory_a_page_ended_on() {
+    let pool = pool().await;
+    let feed = unique("feed");
+    let (first, second, app, authority) = (
+        unique("GHSA"),
+        unique("GHSA"),
+        unique_digest(),
+        Uuid::now_v7(),
+    );
+    let found = [
+        finding(&app, &feed, &first, "left-pad"),
+        finding(&app, &feed, &second, "left-pad"),
+    ];
+    held_with(
+        &pool,
+        &app,
+        &found,
+        vec![holding(&app, "team/app", authority, true)],
+    )
+    .await;
     let ended_on = RegisterCursor {
+        released: 1,
         affected: 1,
         feed: feed.clone(),
         advisory: first.clone(),
     };
 
-    let page = findings.page(Some(&ended_on), 1).await.unwrap();
+    let page = PostgresFindings::new(pool.clone())
+        .page(&under(authority), Some(&ended_on), 1)
+        .await
+        .unwrap();
 
     assert_eq!(
-        page.iter()
-            .map(|found| found.advisory.clone())
+        page.into_iter()
+            .map(|found| found.advisory)
             .collect::<Vec<_>>(),
-        vec![second]
+        [second]
+    );
+}
+
+#[tokio::test]
+async fn counts_only_the_holdings_under_the_authorities_asked_for() {
+    let pool = pool().await;
+    let (feed, advisory, app) = (unique("feed"), unique("GHSA"), unique_digest());
+    let (asked, elsewhere) = (Uuid::now_v7(), Uuid::now_v7());
+    let held = vec![
+        holding(&app, "team/app", asked, false),
+        holding(&app, "elsewhere/app", elsewhere, true),
+    ];
+    held_with(
+        &pool,
+        &app,
+        &[finding(&app, &feed, &advisory, "left-pad")],
+        held,
+    )
+    .await;
+
+    let page = PostgresFindings::new(pool.clone())
+        .page(&under(asked), None, 50)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        page.into_iter()
+            .map(|found| (found.affected, found.released))
+            .collect::<Vec<_>>(),
+        [(1, 0)]
+    );
+}
+
+#[tokio::test]
+async fn counts_the_holdings_under_every_authority_across_the_install() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, advisory, app) = (unique("feed"), unique("GHSA"), unique_digest());
+    let held = vec![
+        holding(&app, "team/app", Uuid::now_v7(), false),
+        holding(&app, "elsewhere/app", Uuid::now_v7(), true),
+    ];
+    held_with(
+        &pool,
+        &app,
+        &[finding(&app, &feed, &advisory, "left-pad")],
+        held,
+    )
+    .await;
+
+    let page = PostgresFindings::new(pool.clone())
+        .page(&RegisterScope::Install, Some(&before(&feed, 1, 2)), 1)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        page.into_iter()
+            .map(|found| (found.advisory, found.affected, found.released))
+            .collect::<Vec<_>>(),
+        [(advisory, 2, 1)]
     );
 }
 

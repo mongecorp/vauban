@@ -1,5 +1,5 @@
-//! `/api/findings`: the findings register, each advisory with the artefacts it affects and the
-//! released holdings a waiver in force suppresses, a page at a time.
+//! `/api/findings`: the findings register, each advisory with the holdings it reaches, the released
+//! among them and those a waiver in force suppresses, a page at a time.
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
@@ -11,12 +11,14 @@ use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_intel::application::port::{
     AffectedComponent, FeedsAccessError, FindingsAccess, FindingsRegister, FoundAdvisory,
-    RegisterCursor,
+    RegisterCursor, RegisterScope,
 };
 use vauban_intel::contract::{AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable};
 use vauban_intel::infrastructure::http::{FindingsRegisterApi, findings_register_router};
 use vauban_policy_contract::{HeldFinding, WaiversInForce, WaiversInForceUnavailable};
-use vauban_registry::contract::{ArtefactHoldings, Holding, HoldingsError};
+use vauban_registry::contract::{
+    ArtefactHoldings, Holding, HoldingsError, ReadableAuthorities, ReadableAuthoritiesUnavailable,
+};
 use vauban_storage::contract::Digest;
 
 const SESSION: &str = "vauban_session=a-live-session";
@@ -28,7 +30,8 @@ fn found(advisory: &str, severity: Option<&str>) -> FoundAdvisory {
         advisory: advisory.to_owned(),
         severity: severity.map(str::to_owned),
         is_fix_available: true,
-        affected: 1,
+        affected: 3,
+        released: 2,
     }
 }
 
@@ -38,6 +41,7 @@ struct Found(Vec<FoundAdvisory>);
 impl FindingsRegister for Found {
     async fn page(
         &self,
+        _: &RegisterScope,
         after: Option<&RegisterCursor>,
         limit: usize,
     ) -> Result<Vec<FoundAdvisory>, FindingsUnavailable> {
@@ -107,6 +111,15 @@ impl FindingsAccess for Administering {
     }
 }
 
+/// The caller may read the repository both holdings are under.
+struct Readable;
+
+impl ReadableAuthorities for Readable {
+    async fn readable(&self, _: &Caller) -> Result<Vec<Uuid>, ReadableAuthoritiesUnavailable> {
+        Ok(vec![Uuid::from_u128(1)])
+    }
+}
+
 /// Advisory set 12, its feeds last refreshed at 11:46.
 struct Sets;
 
@@ -137,6 +150,7 @@ async fn get(
 ) -> (StatusCode, Value) {
     let router = findings_register_router(FindingsRegisterApi::new(
         Administering(is_administering),
+        Readable,
         Found(found),
         Released,
         WaivedInApp,
@@ -172,7 +186,7 @@ fn a_page_and_one() -> Vec<FoundAdvisory> {
 }
 
 #[tokio::test]
-async fn answers_each_advisory_with_the_artefacts_it_affects_and_the_released_holdings_waived() {
+async fn answers_each_advisory_with_the_holdings_it_reaches_the_released_and_the_waived() {
     let body = read(
         vec![found("GHSA-7fh5-64p2-3v2j", Some("HIGH"))],
         "/api/findings",
@@ -189,7 +203,7 @@ async fn answers_each_advisory_with_the_artefacts_it_affects_and_the_released_ho
                 "feed": "GHSA",
                 "severity": "HIGH",
                 "isFixAvailable": true,
-                "affected": 1,
+                "affectedHoldings": 3,
                 "released": 2,
                 "waived": 1,
                 "links": {
@@ -250,14 +264,11 @@ async fn asks_for_a_session_without_one() {
 }
 
 #[tokio::test]
-async fn refuses_whoever_does_not_administer_the_install() {
+async fn answers_whoever_does_not_administer_the_install_with_what_they_may_read() {
     let (status, body) = get(a_page_and_one(), false, "/api/findings", Some(SESSION)).await;
 
     assert_eq!(
-        (status, body["type"].clone()),
-        (
-            StatusCode::FORBIDDEN,
-            json!("urn:vauban:problem:not-install-administrator")
-        )
+        (status, body["advisories"].as_array().map(Vec::len)),
+        (StatusCode::OK, Some(50))
     );
 }

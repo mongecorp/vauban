@@ -369,10 +369,11 @@ pub trait AffectedAccess: Send + Sync {
 
 /// The findings register: each advisory found in at least one artefact, the most widespread first.
 pub trait FindingsRegister: Send + Sync {
-    /// Up to `limit` advisories after `after`, by artefacts affected, most first, then by feed and
-    /// advisory.
+    /// Up to `limit` advisories reaching a holding in `scope` after `after`, by released holdings
+    /// reached, most first, then by holdings reached, most first, then by feed and advisory.
     fn page(
         &self,
+        scope: &RegisterScope,
         after: Option<&RegisterCursor>,
         limit: usize,
     ) -> impl Future<Output = Result<Vec<FoundAdvisory>, FindingsUnavailable>> + Send;
@@ -385,7 +386,16 @@ pub trait FindingsRegister: Send + Sync {
     ) -> impl Future<Output = Result<Vec<AffectedComponent>, FindingsUnavailable>> + Send;
 }
 
-/// An advisory found in at least one artefact.
+/// Whose holdings a page of the register counts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegisterScope {
+    /// Every holding of the install.
+    Install,
+    /// The holdings under these declared repositories, by authority.
+    Authorities(Vec<uuid::Uuid>),
+}
+
+/// An advisory reaching at least one holding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoundAdvisory {
     pub feed: String,
@@ -393,13 +403,16 @@ pub struct FoundAdvisory {
     /// As the feed states it; none when it states none.
     pub severity: Option<String>,
     pub is_fix_available: bool,
-    /// The artefacts it affects.
+    /// The holdings of an artefact it is found in.
     pub affected: u64,
+    /// Of those, the holdings in a repository declared immutable.
+    pub released: u64,
 }
 
 /// Where a reading of the register left off.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegisterCursor {
+    pub released: u64,
     pub affected: u64,
     pub feed: String,
     pub advisory: String,
@@ -408,6 +421,7 @@ pub struct RegisterCursor {
 impl From<&FoundAdvisory> for RegisterCursor {
     fn from(found: &FoundAdvisory) -> Self {
         Self {
+            released: found.released,
             affected: found.affected,
             feed: found.feed.clone(),
             advisory: found.advisory.clone(),

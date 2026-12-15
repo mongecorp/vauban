@@ -1497,6 +1497,7 @@ async fn web_session(
         .merge(intel_http::findings_register_router(
             intel_http::FindingsRegisterApi::new(
                 AuthorisedFeedsAccess::new(authorisation()),
+                RegistryReading::new(authorisation()),
                 PostgresFindings::new(pool.clone()),
                 PostgresArtefactHoldings::new(pool.clone()),
                 LiveWaivers::new(PostgresWaivers::new(pool.clone())),

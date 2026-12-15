@@ -1205,7 +1205,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A page of the advisories found, most widespread first",
+            "description": "A page of the advisories reaching a holding the caller may read, most released first",
             "content": {
               "application/json": {
                 "schema": {
@@ -1226,16 +1226,6 @@
           },
           "401": {
             "description": "No session",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller does not administer the install",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8869,7 +8859,7 @@
           "advisory",
           "feed",
           "isFixAvailable",
-          "affected",
+          "affectedHoldings",
           "released",
           "waived",
           "links"
@@ -8879,10 +8869,10 @@
             "type": "string",
             "example": "GHSA-7fh5-64p2-3v2j"
           },
-          "affected": {
+          "affectedHoldings": {
             "type": "integer",
             "format": "int64",
-            "description": "The artefacts it affects.",
+            "description": "The holdings of an artefact it is found in.",
             "example": 12,
             "minimum": 0
           },
@@ -8900,7 +8890,7 @@
           "released": {
             "type": "integer",
             "format": "int64",
-            "description": "The holdings of an affected artefact in a repository declared immutable.",
+            "description": "Of those, the holdings in a repository declared immutable.",
             "example": 3,
             "minimum": 0
           },

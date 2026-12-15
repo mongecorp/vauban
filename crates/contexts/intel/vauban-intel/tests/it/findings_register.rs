@@ -1,35 +1,42 @@
-//! The findings register: each advisory with the released holdings it affects, and how many of
-//! those a waiver in force suppresses.
+//! The findings register: each advisory with the holdings it reaches, the released among them,
+//! and how many of those a waiver in force suppresses, across the install for whoever administers
+//! it and across the repositories they may read for anyone else.
+
+use std::sync::Mutex;
 
 use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
+use vauban_intel::application::findings_register;
 use vauban_intel::application::port::{
     AffectedComponent, FeedsAccessError, FindingsAccess, FindingsRegister, FoundAdvisory,
-    RegisterCursor,
+    RegisterCursor, RegisterScope,
 };
-use vauban_intel::application::{FindingsRegisterError, findings_register};
 use vauban_intel::contract::{AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable};
 use vauban_policy_contract::{HeldFinding, WaiversInForce, WaiversInForceUnavailable};
-use vauban_registry::contract::{ArtefactHoldings, Holding, HoldingsError};
+use vauban_registry::contract::{
+    ArtefactHoldings, Holding, HoldingsError, ReadableAuthorities, ReadableAuthoritiesUnavailable,
+};
 use vauban_storage::contract::Digest;
 
 const NOW: OffsetDateTime = datetime!(2026-12-10 12:00 UTC);
 const ADVISORY: &str = "CVE-2026-1234";
 const AUTHORITY: Uuid = Uuid::from_u128(42);
+const ELSEWHERE: Uuid = Uuid::from_u128(43);
 const APP: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const BASE: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const OPENSSL: &str = "pkg:deb/debian/openssl@3.0.9-1?distro=debian-12";
 const ZLIB: &str = "pkg:deb/debian/zlib@1.2.13?distro=debian-12";
 
-fn found(advisory: &str, affected: u64) -> FoundAdvisory {
+fn found(advisory: &str, released: u64) -> FoundAdvisory {
     FoundAdvisory {
         feed: "OSV".to_owned(),
         advisory: advisory.to_owned(),
         severity: Some("HIGH".to_owned()),
         is_fix_available: true,
-        affected,
+        affected: released + 1,
+        released,
     }
 }
 
@@ -40,28 +47,33 @@ fn affecting(digest: &str, component: &str) -> AffectedComponent {
     }
 }
 
-fn holding(digest: &str, repository: &str, is_released: bool) -> Holding {
+fn holding(digest: &str, repository: &str, authority: Uuid) -> Holding {
     Holding {
         digest: digest.parse::<Digest>().expect("a sha256 digest"),
         repository: repository.to_owned(),
-        authority: AUTHORITY,
-        is_released,
+        authority,
+        is_released: true,
         pushed_at: NOW,
     }
 }
 
-/// The advisories found, and the components each affects.
+/// The advisories found, and the components each affects; remembers the scope each page was read
+/// in.
+#[derive(Default)]
 struct Found {
     advisories: Vec<FoundAdvisory>,
     affected: Vec<AffectedComponent>,
+    scopes: Mutex<Vec<RegisterScope>>,
 }
 
 impl FindingsRegister for Found {
     async fn page(
         &self,
+        scope: &RegisterScope,
         _: Option<&RegisterCursor>,
         limit: usize,
     ) -> Result<Vec<FoundAdvisory>, FindingsUnavailable> {
+        self.scopes.lock().unwrap().push(scope.clone());
         Ok(self.advisories.iter().take(limit).cloned().collect())
     }
 
@@ -116,6 +128,15 @@ impl FindingsAccess for Administering {
     }
 }
 
+/// The authorities whose repositories the caller may read.
+struct Readable(Vec<Uuid>);
+
+impl ReadableAuthorities for Readable {
+    async fn readable(&self, _: &Caller) -> Result<Vec<Uuid>, ReadableAuthoritiesUnavailable> {
+        Ok(self.0.clone())
+    }
+}
+
 const ADVISORY_SET: i64 = 12;
 const REFRESHED_AT: OffsetDateTime = datetime!(2026-12-10 11:46 UTC);
 
@@ -137,14 +158,16 @@ fn someone() -> Caller {
 }
 
 async fn page(
-    found: Found,
+    access: (Administering, Readable),
+    found: &Found,
     held: Held,
     waived: Waived,
     limit: usize,
 ) -> vauban_intel::application::RegisterPage {
     findings_register(
-        &Administering(true),
-        &found,
+        &access.0,
+        &access.1,
+        found,
         &held,
         &waived,
         &Sets,
@@ -157,47 +180,58 @@ async fn page(
     .expect("the register is readable")
 }
 
-#[tokio::test]
-async fn refuses_whoever_does_not_administer_the_install() {
-    let found = Found {
-        advisories: vec![found(ADVISORY, 1)],
-        affected: vec![],
-    };
+fn administering() -> (Administering, Readable) {
+    (Administering(true), Readable(Vec::new()))
+}
 
-    let refused = findings_register(
-        &Administering(false),
-        &found,
-        &Held(vec![]),
-        &Waived(vec![]),
-        &Sets,
-        &someone(),
-        None,
-        50,
-        NOW,
-    )
-    .await;
-
-    assert!(matches!(
-        refused,
-        Err(FindingsRegisterError::NotAdministrator)
-    ));
+fn reading(authorities: &[Uuid]) -> (Administering, Readable) {
+    (Administering(false), Readable(authorities.to_vec()))
 }
 
 #[tokio::test]
-async fn counts_the_holdings_in_repositories_declared_immutable_as_released() {
+async fn an_administrator_reads_what_advisories_reach_across_the_install() {
     let found = Found {
-        advisories: vec![found(ADVISORY, 2)],
-        affected: vec![affecting(APP, OPENSSL), affecting(BASE, OPENSSL)],
+        advisories: vec![found(ADVISORY, 1)],
+        ..Found::default()
     };
-    let held = Held(vec![
-        holding(APP, "released/app", true),
-        holding(APP, "team/app", false),
-        holding(BASE, "released/base", true),
-    ]);
 
-    let page = page(found, held, Waived(vec![]), 50).await;
+    page(administering(), &found, Held(vec![]), Waived(vec![]), 50).await;
 
-    assert_eq!(page.advisories[0].released, 2);
+    assert_eq!(*found.scopes.lock().unwrap(), [RegisterScope::Install]);
+}
+
+#[tokio::test]
+async fn anyone_else_reads_what_advisories_reach_in_the_repositories_they_may_read() {
+    let found = Found {
+        advisories: vec![found(ADVISORY, 1)],
+        ..Found::default()
+    };
+
+    page(
+        reading(&[AUTHORITY]),
+        &found,
+        Held(vec![]),
+        Waived(vec![]),
+        50,
+    )
+    .await;
+
+    assert_eq!(
+        *found.scopes.lock().unwrap(),
+        [RegisterScope::Authorities(vec![AUTHORITY])]
+    );
+}
+
+#[tokio::test]
+async fn whoever_may_read_no_repository_reads_an_empty_register() {
+    let found = Found {
+        advisories: vec![found(ADVISORY, 1)],
+        ..Found::default()
+    };
+
+    let page = page(reading(&[]), &found, Held(vec![]), Waived(vec![]), 50).await;
+
+    assert_eq!((page.advisories, page.next), (vec![], None));
 }
 
 #[tokio::test]
@@ -209,34 +243,51 @@ async fn counts_a_released_holding_waived_once_every_finding_of_the_advisory_in_
             affecting(BASE, OPENSSL),
             affecting(BASE, ZLIB),
         ],
+        ..Found::default()
     };
     let held = Held(vec![
-        holding(APP, "released/app", true),
-        holding(BASE, "released/base", true),
+        holding(APP, "released/app", AUTHORITY),
+        holding(BASE, "released/base", AUTHORITY),
     ]);
     let waived = Waived(vec![("released/app", OPENSSL), ("released/base", OPENSSL)]);
 
-    let page = page(found, held, waived, 50).await;
+    let page = page(administering(), &found, held, waived, 50).await;
 
-    assert_eq!(
-        (page.advisories[0].released, page.advisories[0].waived),
-        (2, 1)
-    );
+    assert_eq!(page.advisories[0].waived, 1);
+}
+
+#[tokio::test]
+async fn counts_waived_only_the_holdings_in_repositories_the_reader_may_read() {
+    let found = Found {
+        advisories: vec![found(ADVISORY, 1)],
+        affected: vec![affecting(APP, OPENSSL)],
+        ..Found::default()
+    };
+    let held = Held(vec![
+        holding(APP, "released/app", AUTHORITY),
+        holding(APP, "elsewhere/app", ELSEWHERE),
+    ]);
+    let waived = Waived(vec![("released/app", OPENSSL), ("elsewhere/app", OPENSSL)]);
+
+    let page = page(reading(&[AUTHORITY]), &found, held, waived, 50).await;
+
+    assert_eq!(page.advisories[0].waived, 1);
 }
 
 #[tokio::test]
 async fn leads_to_the_next_page_after_a_full_one() {
     let found = Found {
         advisories: vec![found(ADVISORY, 3), found("CVE-2026-5678", 1)],
-        affected: vec![],
+        ..Found::default()
     };
 
-    let page = page(found, Held(vec![]), Waived(vec![]), 1).await;
+    let page = page(administering(), &found, Held(vec![]), Waived(vec![]), 1).await;
 
     assert_eq!(
         page.next,
         Some(RegisterCursor {
-            affected: 3,
+            released: 3,
+            affected: 4,
             feed: "OSV".to_owned(),
             advisory: ADVISORY.to_owned(),
         })
@@ -247,10 +298,10 @@ async fn leads_to_the_next_page_after_a_full_one() {
 async fn leads_nowhere_after_the_last_page() {
     let found = Found {
         advisories: vec![found(ADVISORY, 3)],
-        affected: vec![],
+        ..Found::default()
     };
 
-    let page = page(found, Held(vec![]), Waived(vec![]), 50).await;
+    let page = page(administering(), &found, Held(vec![]), Waived(vec![]), 50).await;
 
     assert_eq!(page.next, None);
 }
@@ -260,9 +311,10 @@ async fn names_the_advisory_set_a_page_is_judged_against() {
     let found = Found {
         advisories: vec![found(ADVISORY, 1)],
         affected: vec![affecting(APP, OPENSSL)],
+        ..Found::default()
     };
 
-    let page = page(found, Held(vec![]), Waived(vec![]), 50).await;
+    let page = page(administering(), &found, Held(vec![]), Waived(vec![]), 50).await;
 
     assert_eq!(
         (page.advisory_set, page.refreshed_at),

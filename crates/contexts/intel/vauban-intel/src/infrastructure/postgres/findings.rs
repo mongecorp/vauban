@@ -2,11 +2,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
 use crate::application::port::{
     AdvisoryReference, AffectedArtefacts, AffectedComponent, ArtefactFound, Findings,
     FindingsByAdvisory, FindingsRegister, FoundAdvisory, MatchingError, RegisterCursor,
+    RegisterScope,
 };
 use crate::contract::{
     ArtefactFindings, FINDINGS_CHANGED, FINDINGS_MATCHED, FindingsChanged, FindingsCount,
@@ -391,53 +392,27 @@ impl FindingsCount for PostgresFindings {
 impl FindingsRegister for PostgresFindings {
     async fn page(
         &self,
+        scope: &RegisterScope,
         after: Option<&RegisterCursor>,
         limit: usize,
     ) -> Result<Vec<FoundAdvisory>, FindingsUnavailable> {
-        let affected = after.map(|cursor| i64::try_from(cursor.affected).unwrap_or(i64::MAX));
-        let feed = after.map(|cursor| cursor.feed.as_str());
-        let advisory = after.map(|cursor| cursor.advisory.as_str());
         let mut transaction = self.pool.begin().await.map_err(findings_unavailable)?;
         sqlx::query!("SET LOCAL plan_cache_mode = force_custom_plan")
             .execute(&mut *transaction)
             .await
             .map_err(findings_unavailable)?;
-        let rows = sqlx::query!(
-            r#"SELECT summary.feed, summary.advisory_id, summary.affected,
-                      (SELECT finding.severity FROM finding
-                       WHERE finding.feed = summary.feed
-                         AND finding.advisory_id = summary.advisory_id
-                         AND finding.severity IS NOT NULL
-                       LIMIT 1) AS severity,
-                      EXISTS (SELECT 1 FROM finding
-                              WHERE finding.feed = summary.feed
-                                AND finding.advisory_id = summary.advisory_id
-                                AND finding.fixed_version IS NOT NULL) AS "is_fix_available!"
-               FROM advisory_summary AS summary
-               WHERE $1::bigint IS NULL
-                  OR summary.affected < $1
-                  OR (summary.affected = $1 AND (summary.feed, summary.advisory_id) > ($2, $3))
-               ORDER BY summary.affected DESC, summary.feed, summary.advisory_id
-               LIMIT $4"#,
-            affected,
-            feed,
-            advisory,
-            i64::try_from(limit).unwrap_or(i64::MAX),
-        )
-        .fetch_all(&mut *transaction)
-        .await
-        .map_err(findings_unavailable)?;
+        let reached = match scope {
+            RegisterScope::Install => reached_in_install(&mut transaction, after, limit).await?,
+            RegisterScope::Authorities(authorities) => {
+                reached_under(&mut transaction, authorities, after, limit).await?
+            }
+        };
+        let mut found = Vec::with_capacity(reached.len());
+        for reached in reached {
+            found.push(described(&mut transaction, reached).await?);
+        }
         transaction.commit().await.map_err(findings_unavailable)?;
-        Ok(rows
-            .into_iter()
-            .map(|row| FoundAdvisory {
-                feed: row.feed,
-                advisory: row.advisory_id,
-                severity: row.severity,
-                is_fix_available: row.is_fix_available,
-                affected: u64::try_from(row.affected).unwrap_or(0),
-            })
-            .collect())
+        Ok(found)
     }
 
     async fn affected(
@@ -525,4 +500,109 @@ impl MatchedFactsVersions for PostgresFindings {
 
 fn findings_unavailable(error: sqlx::Error) -> FindingsUnavailable {
     FindingsUnavailable(Box::new(error))
+}
+
+/// The holdings and released holdings an advisory reaches.
+struct Reached {
+    feed: String,
+    advisory_id: String,
+    affected: i64,
+    released: i64,
+}
+
+/// Where a page of the register starts, as its columns hold it.
+fn cursor_columns(after: Option<&RegisterCursor>) -> (Option<i64>, Option<i64>, &str, &str) {
+    let column = |count: u64| i64::try_from(count).unwrap_or(i64::MAX);
+    (
+        after.map(|cursor| column(cursor.released)),
+        after.map(|cursor| column(cursor.affected)),
+        after.map_or("", |cursor| cursor.feed.as_str()),
+        after.map_or("", |cursor| cursor.advisory.as_str()),
+    )
+}
+
+async fn reached_in_install(
+    connection: &mut PgConnection,
+    after: Option<&RegisterCursor>,
+    limit: usize,
+) -> Result<Vec<Reached>, FindingsUnavailable> {
+    let (released, affected, feed, advisory) = cursor_columns(after);
+    sqlx::query_as!(
+        Reached,
+        r#"SELECT feed, advisory_id, affected, released
+             FROM advisory_exposure_total
+            WHERE $1::bigint IS NULL
+               OR (released, affected) < ($1, $2)
+               OR ((released, affected) = ($1, $2) AND (feed, advisory_id) > ($3, $4))
+            ORDER BY released DESC, affected DESC, feed, advisory_id
+            LIMIT $5"#,
+        released,
+        affected,
+        feed,
+        advisory,
+        i64::try_from(limit).unwrap_or(i64::MAX),
+    )
+    .fetch_all(connection)
+    .await
+    .map_err(findings_unavailable)
+}
+
+async fn reached_under(
+    connection: &mut PgConnection,
+    authorities: &[uuid::Uuid],
+    after: Option<&RegisterCursor>,
+    limit: usize,
+) -> Result<Vec<Reached>, FindingsUnavailable> {
+    let (released, affected, feed, advisory) = cursor_columns(after);
+    sqlx::query_as!(
+        Reached,
+        r#"SELECT feed, advisory_id, affected AS "affected!", released AS "released!"
+             FROM (SELECT feed, advisory_id, sum(affected)::bigint AS affected,
+                          sum(released)::bigint AS released
+                     FROM advisory_exposure
+                    WHERE authority = ANY($1)
+                    GROUP BY feed, advisory_id) AS reached
+            WHERE $2::bigint IS NULL
+               OR (released, affected) < ($2, $3)
+               OR ((released, affected) = ($2, $3) AND (feed, advisory_id) > ($4, $5))
+            ORDER BY released DESC, affected DESC, feed, advisory_id
+            LIMIT $6"#,
+        authorities,
+        released,
+        affected,
+        feed,
+        advisory,
+        i64::try_from(limit).unwrap_or(i64::MAX),
+    )
+    .fetch_all(connection)
+    .await
+    .map_err(findings_unavailable)
+}
+
+/// The advisory reached, with its severity and whether a fix is published.
+async fn described(
+    connection: &mut PgConnection,
+    reached: Reached,
+) -> Result<FoundAdvisory, FindingsUnavailable> {
+    let description = sqlx::query!(
+        r#"SELECT (SELECT severity FROM finding
+                    WHERE feed = $1 AND advisory_id = $2 AND severity IS NOT NULL
+                    LIMIT 1) AS severity,
+                  EXISTS (SELECT 1 FROM finding
+                           WHERE feed = $1 AND advisory_id = $2
+                             AND fixed_version IS NOT NULL) AS "is_fix_available!""#,
+        reached.feed,
+        reached.advisory_id,
+    )
+    .fetch_one(connection)
+    .await
+    .map_err(findings_unavailable)?;
+    Ok(FoundAdvisory {
+        feed: reached.feed,
+        advisory: reached.advisory_id,
+        severity: description.severity,
+        is_fix_available: description.is_fix_available,
+        affected: u64::try_from(reached.affected).unwrap_or(0),
+        released: u64::try_from(reached.released).unwrap_or(0),
+    })
 }

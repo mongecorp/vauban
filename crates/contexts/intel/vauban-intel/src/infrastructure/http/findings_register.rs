@@ -1,5 +1,6 @@
-//! `/api/findings`: the findings register, each advisory with the artefacts it affects and the
-//! released holdings a waiver in force suppresses, most widespread first, a page at a time.
+//! `/api/findings`: the findings register, each advisory with the holdings it reaches, the released
+//! among them and those a waiver in force suppresses, most released first, a page at a time, across
+//! the install for whoever administers it and across the repositories they may read for anyone else.
 
 use std::sync::Arc;
 
@@ -15,19 +16,20 @@ use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 use vauban_identity_contract::Sessions;
 use vauban_policy_contract::WaiversInForce;
-use vauban_registry::contract::ArtefactHoldings;
+use vauban_registry::contract::{ArtefactHoldings, ReadableAuthorities};
 
 use super::advisory_feeds::{caller, instant, problem};
 use super::affected::AFFECTED;
 use crate::application::port::{FindingsAccess, FindingsRegister, RegisterCursor};
-use crate::application::{FindingsRegisterError, RegisterPage, findings_register};
+use crate::application::{RegisterPage, findings_register};
 use crate::contract::CurrentAdvisorySet;
 
 pub const FINDINGS_REGISTER: &str = "/api/findings";
 
 /// What the register is read from, and who is calling.
-pub struct FindingsRegisterApi<A, R, H, W, V, S> {
+pub struct FindingsRegisterApi<A, U, R, H, W, V, S> {
     access: A,
+    authorities: U,
     register: R,
     holdings: H,
     waivers: W,
@@ -35,9 +37,10 @@ pub struct FindingsRegisterApi<A, R, H, W, V, S> {
     sessions: S,
 }
 
-impl<A, R, H, W, V, S> FindingsRegisterApi<A, R, H, W, V, S> {
+impl<A, U, R, H, W, V, S> FindingsRegisterApi<A, U, R, H, W, V, S> {
     pub fn new(
         access: A,
+        authorities: U,
         register: R,
         holdings: H,
         waivers: W,
@@ -46,6 +49,7 @@ impl<A, R, H, W, V, S> FindingsRegisterApi<A, R, H, W, V, S> {
     ) -> Self {
         Self {
             access,
+            authorities,
             register,
             holdings,
             waivers,
@@ -55,7 +59,7 @@ impl<A, R, H, W, V, S> FindingsRegisterApi<A, R, H, W, V, S> {
     }
 }
 
-type Shared<A, R, H, W, V, S> = State<Arc<FindingsRegisterApi<A, R, H, W, V, S>>>;
+type Shared<A, U, R, H, W, V, S> = State<Arc<FindingsRegisterApi<A, U, R, H, W, V, S>>>;
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -94,10 +98,10 @@ pub struct RegisteredAdvisoryView {
     severity: Option<String>,
     /// A version that fixes it is published.
     is_fix_available: bool,
-    /// The artefacts it affects.
+    /// The holdings of an artefact it is found in.
     #[schema(example = 12)]
-    affected: u64,
-    /// The holdings of an affected artefact in a repository declared immutable.
+    affected_holdings: u64,
+    /// Of those, the holdings in a repository declared immutable.
     #[schema(example = 3)]
     released: u64,
     /// The released holdings in which a waiver in force suppresses every finding of it.
@@ -128,20 +132,20 @@ pub struct Affordance {
     tag = "findings",
     params(RegisterQuery),
     responses(
-        (status = 200, description = "A page of the advisories found, most widespread first", body = FindingsRegisterView),
+        (status = 200, description = "A page of the advisories reaching a holding the caller may read, most released first", body = FindingsRegisterView),
         (status = 400, description = "A page that was not offered", body = super::advisory_feeds::Problem, content_type = "application/problem+json"),
         (status = 401, description = "No session", body = super::advisory_feeds::Problem, content_type = "application/problem+json"),
-        (status = 403, description = "The caller does not administer the install", body = super::advisory_feeds::Problem, content_type = "application/problem+json"),
         (status = 503, description = "The register cannot be read for now", body = super::advisory_feeds::Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<A, R, H, W, V, S>(
-    State(api): Shared<A, R, H, W, V, S>,
+pub async fn read<A, U, R, H, W, V, S>(
+    State(api): Shared<A, U, R, H, W, V, S>,
     Query(query): Query<RegisterQuery>,
     headers: HeaderMap,
 ) -> Response
 where
     A: FindingsAccess,
+    U: ReadableAuthorities,
     R: FindingsRegister,
     H: ArtefactHoldings,
     W: WaiversInForce,
@@ -166,6 +170,7 @@ where
     };
     let page = findings_register(
         &api.access,
+        &api.authorities,
         &api.register,
         &api.holdings,
         &api.waivers,
@@ -178,11 +183,6 @@ where
     .await;
     match page {
         Ok(page) => Json(view_of(page)).into_response(),
-        Err(FindingsRegisterError::NotAdministrator) => problem(
-            StatusCode::FORBIDDEN,
-            "urn:vauban:problem:not-install-administrator",
-            "Only an install administrator may do this.",
-        ),
         Err(_) => unavailable(),
     }
 }
@@ -208,8 +208,8 @@ fn view_of(page: RegisterPage) -> FindingsRegisterView {
                 feed: registered.found.feed,
                 severity: registered.found.severity,
                 is_fix_available: registered.found.is_fix_available,
-                affected: registered.found.affected,
-                released: registered.released,
+                affected_holdings: registered.found.affected,
+                released: registered.found.released,
                 waived: registered.waived,
             })
             .collect(),
@@ -222,6 +222,7 @@ fn view_of(page: RegisterPage) -> FindingsRegisterView {
 
 fn cursor_of(after: &RegisterCursor) -> String {
     let fields = [
+        after.released.to_string(),
         after.affected.to_string(),
         after.feed.clone(),
         after.advisory.clone(),
@@ -232,8 +233,9 @@ fn cursor_of(after: &RegisterCursor) -> String {
 /// The cursor a `next` named; none for anything this did not offer.
 fn cursor_from(text: &str) -> Option<RegisterCursor> {
     let bytes = URL_SAFE_NO_PAD.decode(text).ok()?;
-    let [affected, feed, advisory]: [String; 3] = serde_json::from_slice(&bytes).ok()?;
+    let [released, affected, feed, advisory]: [String; 4] = serde_json::from_slice(&bytes).ok()?;
     Some(RegisterCursor {
+        released: released.parse().ok()?,
         affected: affected.parse().ok()?,
         feed,
         advisory,
@@ -256,11 +258,12 @@ fn unavailable() -> Response {
     )
 }
 
-pub fn findings_register_router<A, R, H, W, V, S>(
-    api: FindingsRegisterApi<A, R, H, W, V, S>,
+pub fn findings_register_router<A, U, R, H, W, V, S>(
+    api: FindingsRegisterApi<A, U, R, H, W, V, S>,
 ) -> Router
 where
     A: FindingsAccess + 'static,
+    U: ReadableAuthorities + 'static,
     R: FindingsRegister + 'static,
     H: ArtefactHoldings + 'static,
     W: WaiversInForce + 'static,
@@ -268,6 +271,6 @@ where
     S: Sessions + 'static,
 {
     Router::new()
-        .route(FINDINGS_REGISTER, get(read::<A, R, H, W, V, S>))
+        .route(FINDINGS_REGISTER, get(read::<A, U, R, H, W, V, S>))
         .with_state(Arc::new(api))
 }

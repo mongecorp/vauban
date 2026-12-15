@@ -1,25 +1,28 @@
-//! The findings register, a page at a time: each advisory with the released holdings it affects
-//! and how many of those a waiver in force suppresses.
+//! The findings register, a page at a time: each advisory with the holdings it reaches, the
+//! released among them, and how many of those a waiver in force suppresses, across the install for
+//! whoever administers it and across the repositories they may read for anyone else.
 
 use time::OffsetDateTime;
 use vauban_policy_contract::{HeldFinding, WaiversInForce, WaiversInForceUnavailable};
-use vauban_registry::contract::{ArtefactHoldings, Holding, HoldingsError};
+use vauban_registry::contract::{
+    ArtefactHoldings, Holding, HoldingsError, ReadableAuthorities, ReadableAuthoritiesUnavailable,
+};
 use vauban_storage::contract::Digest;
 
 use vauban_identity_contract::Caller;
 
 use super::port::{
     AffectedComponent, FeedsAccessError, FindingsAccess, FindingsRegister, FoundAdvisory,
-    RegisterCursor,
+    RegisterCursor, RegisterScope,
 };
 use crate::contract::{AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable};
 
 #[derive(Debug, thiserror::Error)]
 pub enum FindingsRegisterError {
-    #[error("only an install administrator may read the findings register")]
-    NotAdministrator,
     #[error(transparent)]
     Access(#[from] FeedsAccessError),
+    #[error(transparent)]
+    Readable(#[from] ReadableAuthoritiesUnavailable),
     #[error(transparent)]
     Findings(#[from] FindingsUnavailable),
     #[error(transparent)]
@@ -34,8 +37,6 @@ pub enum FindingsRegisterError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegisteredAdvisory {
     pub found: FoundAdvisory,
-    /// The holdings of an affected artefact in a repository declared immutable.
-    pub released: u64,
     /// The released holdings in which a waiver in force suppresses every finding of it.
     pub waived: u64,
 }
@@ -54,6 +55,7 @@ pub struct RegisterPage {
 #[allow(clippy::too_many_arguments)]
 pub async fn findings_register(
     access: &impl FindingsAccess,
+    authorities: &impl ReadableAuthorities,
     register: &impl FindingsRegister,
     holdings: &impl ArtefactHoldings,
     waivers: &impl WaiversInForce,
@@ -63,18 +65,23 @@ pub async fn findings_register(
     limit: usize,
     now: OffsetDateTime,
 ) -> Result<RegisterPage, FindingsRegisterError> {
-    if !access.may_read(caller).await? {
-        return Err(FindingsRegisterError::NotAdministrator);
-    }
+    let scope = if access.may_read(caller).await? {
+        RegisterScope::Install
+    } else {
+        RegisterScope::Authorities(authorities.readable(caller).await?)
+    };
     let advisory_set = advisory_sets.version().await?;
     let refreshed_at = advisory_sets.refreshed_at().await?;
-    let found = register.page(after, limit).await?;
+    let found = match &scope {
+        RegisterScope::Authorities(readable) if readable.is_empty() => Vec::new(),
+        scope => register.page(scope, after, limit).await?,
+    };
     let next = (found.len() == limit)
         .then(|| found.last().map(RegisterCursor::from))
         .flatten();
     let mut advisories = Vec::with_capacity(found.len());
     for found in found {
-        advisories.push(registered(register, holdings, waivers, found, now).await?);
+        advisories.push(registered(register, holdings, waivers, &scope, found, now).await?);
     }
     Ok(RegisterPage {
         advisory_set,
@@ -88,11 +95,16 @@ async fn registered(
     register: &impl FindingsRegister,
     holdings: &impl ArtefactHoldings,
     waivers: &impl WaiversInForce,
+    scope: &RegisterScope,
     found: FoundAdvisory,
     now: OffsetDateTime,
 ) -> Result<RegisteredAdvisory, FindingsRegisterError> {
     let affected = register.affected(&found.feed, &found.advisory).await?;
-    let released = released_holdings(holdings, &affected).await?;
+    let released: Vec<Holding> = released_holdings(holdings, &affected)
+        .await?
+        .into_iter()
+        .filter(|holding| is_in(scope, holding))
+        .collect();
     let held: Vec<HeldFinding> = released
         .iter()
         .flat_map(|holding| {
@@ -114,9 +126,15 @@ async fn registered(
         .count();
     Ok(RegisteredAdvisory {
         found,
-        released: released.len() as u64,
         waived: waived as u64,
     })
+}
+
+fn is_in(scope: &RegisterScope, holding: &Holding) -> bool {
+    match scope {
+        RegisterScope::Install => true,
+        RegisterScope::Authorities(authorities) => authorities.contains(&holding.authority),
+    }
 }
 
 async fn released_holdings(

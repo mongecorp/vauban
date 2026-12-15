@@ -2417,10 +2417,10 @@ export interface components {
             advisory: string;
             /**
              * Format: int64
-             * @description The artefacts it affects.
+             * @description The holdings of an artefact it is found in.
              * @example 12
              */
-            affected: number;
+            affectedHoldings: number;
             /** @example GHSA */
             feed: string;
             /** @description A version that fixes it is published. */
@@ -2428,7 +2428,7 @@ export interface components {
             links: components["schemas"]["RegisteredAdvisoryLinks"];
             /**
              * Format: int64
-             * @description The holdings of an affected artefact in a repository declared immutable.
+             * @description Of those, the holdings in a repository declared immutable.
              * @example 3
              */
             released: number;
@@ -3772,7 +3772,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A page of the advisories found, most widespread first */
+            /** @description A page of the advisories reaching a holding the caller may read, most released first */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3792,15 +3792,6 @@ export interface operations {
             };
             /** @description No session */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The caller does not administer the install */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
