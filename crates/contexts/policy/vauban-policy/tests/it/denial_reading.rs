@@ -1,5 +1,6 @@
 use std::sync::Mutex;
 
+use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
@@ -80,7 +81,7 @@ impl VerdictCache for Unjudged {
         Ok(None)
     }
 
-    async fn keep(&self, _: &Verdict) -> Result<(), VerdictCacheError> {
+    async fn keep(&self, _: &Verdict, _: Option<OffsetDateTime>) -> Result<(), VerdictCacheError> {
         Ok(())
     }
 }

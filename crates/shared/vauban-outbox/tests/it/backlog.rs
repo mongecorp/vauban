@@ -17,6 +17,7 @@ async fn pool() -> PgPool {
         .expect("the migrated database `just up` starts")
 }
 
+/// An event enqueued `enqueued_ago`, due as soon as it was enqueued.
 async fn insert(
     connection: &mut PgConnection,
     enqueued_ago: &str,
@@ -24,8 +25,8 @@ async fn insert(
 ) -> Uuid {
     let id = Uuid::now_v7();
     sqlx::query(
-        "INSERT INTO outbox (id, topic, payload, enqueued_at, parked_at)
-         VALUES ($1, $2, '{}', now() - $3::interval, now() - $4::interval)",
+        "INSERT INTO outbox (id, topic, payload, enqueued_at, available_at, parked_at)
+         VALUES ($1, $2, '{}', now() - $3::interval, now() - $3::interval, now() - $4::interval)",
     )
     .bind(id)
     .bind(TOPIC)
@@ -35,6 +36,21 @@ async fn insert(
     .await
     .expect("the outbox is writable");
     id
+}
+
+/// An event enqueued `enqueued_ago` for later, due `due_in` from now (negative: already due).
+async fn insert_for_later(connection: &mut PgConnection, enqueued_ago: &str, due_in: &str) {
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, enqueued_at, available_at)
+         VALUES ($1, $2, '{}', now() - $3::interval, now() + $4::interval)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(TOPIC)
+    .bind(enqueued_ago)
+    .bind(due_in)
+    .execute(connection)
+    .await
+    .expect("the outbox is writable");
 }
 
 async fn deliver(connection: &mut PgConnection, event: Uuid, subscriber: &str, state: &str) {
@@ -150,4 +166,21 @@ async fn a_pending_delivery_of_an_event_a_previous_release_parked_counts_as_park
             ..before
         }
     );
+}
+
+#[tokio::test]
+async fn an_event_enqueued_for_later_does_not_wait_before_it_is_due() {
+    let mut transaction = pool().await.begin().await.unwrap();
+    let before = read(&mut transaction, SUBSCRIBER).await;
+    insert_for_later(&mut transaction, "30 days", "1 day").await;
+
+    assert_eq!(read(&mut transaction, SUBSCRIBER).await, before);
+}
+
+#[tokio::test]
+async fn an_event_enqueued_for_later_has_waited_only_since_it_fell_due() {
+    let mut transaction = pool().await.begin().await.unwrap();
+    insert_for_later(&mut transaction, "30 days", "-1 hour").await;
+
+    assert!(read(&mut transaction, SUBSCRIBER).await.oldest_age < A_DAY);
 }

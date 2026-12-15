@@ -27,6 +27,25 @@ pub async fn enqueue(
     Ok(())
 }
 
+/// Records an event in the caller's transaction, delivered no sooner than `due`.
+pub async fn enqueue_at(
+    transaction: &mut PgConnection,
+    topic: &str,
+    payload: &impl Serialize,
+    due: time::OffsetDateTime,
+) -> Result<(), OutboxError> {
+    sqlx::query!(
+        "INSERT INTO outbox (id, topic, payload, available_at) VALUES ($1, $2, $3, $4)",
+        uuid::Uuid::now_v7(),
+        topic,
+        serde_json::to_value(payload)?,
+        due,
+    )
+    .execute(transaction)
+    .await?;
+    Ok(())
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum OutboxError {
     #[error("the event cannot be serialised: {0}")]

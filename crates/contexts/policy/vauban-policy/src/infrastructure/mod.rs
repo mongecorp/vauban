@@ -11,6 +11,7 @@ mod nothing_verified;
 mod policy_preview_page;
 pub mod postgres;
 mod verdict_inputs_changed;
+mod waiver_expiry_reached;
 
 pub use authorised_denial_access::AuthorisedDenialAccess;
 pub use authorised_waiver_access::AuthorisedWaiverAccess;
@@ -23,3 +24,4 @@ pub use findings_rebuilt::FindingsRebuiltHandler;
 pub use nothing_verified::NothingVerified;
 pub use policy_preview_page::PolicyPreviewPageHandler;
 pub use verdict_inputs_changed::VerdictInputsChangedHandler;
+pub use waiver_expiry_reached::WaiverExpiryReachedHandler;

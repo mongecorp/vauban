@@ -188,7 +188,7 @@ impl VerdictCache for Untouched {
     async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         unreachable!("a draft's decision is never cached")
     }
-    async fn keep(&self, _: &Verdict) -> Result<(), VerdictCacheError> {
+    async fn keep(&self, _: &Verdict, _: Option<OffsetDateTime>) -> Result<(), VerdictCacheError> {
         unreachable!("{NEVER}")
     }
 }

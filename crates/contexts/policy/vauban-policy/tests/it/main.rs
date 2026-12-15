@@ -31,6 +31,8 @@ mod verdict_cache;
 mod verdict_inputs_published;
 mod verdict_keys;
 mod waivable_repositories;
+mod waiver_expiries;
+mod waiver_lapsing;
 mod waiver_register;
 mod waiver_standing;
 mod waivers;

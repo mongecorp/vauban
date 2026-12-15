@@ -62,17 +62,27 @@ impl VerdictKeys for Keys {
 struct Cache {
     held: Option<Verdict>,
     kept: Mutex<Vec<Verdict>>,
+    /// When each verdict kept stops being found, in the order kept.
+    kept_until: Mutex<Vec<Option<OffsetDateTime>>>,
 }
 
 impl VerdictCache for Cache {
     async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         Ok(self.held.clone())
     }
-    async fn keep(&self, verdict: &Verdict) -> Result<(), VerdictCacheError> {
+    async fn keep(
+        &self,
+        verdict: &Verdict,
+        valid_until: Option<OffsetDateTime>,
+    ) -> Result<(), VerdictCacheError> {
         self.kept
             .lock()
             .expect("the cache is not poisoned")
             .push(verdict.clone());
+        self.kept_until
+            .lock()
+            .expect("the cache is not poisoned")
+            .push(valid_until);
         Ok(())
     }
 }
@@ -399,6 +409,34 @@ fn the_component() -> WaiverScope {
 }
 
 #[tokio::test]
+async fn a_verdict_a_waiver_made_pass_is_kept_until_the_waiver_expires() {
+    let cache = Cache::default();
+    let judging = Judging {
+        waivers: Register(vec![granted_on(AUTHORITY, this_repository())]),
+        ..judging(&cache, above_high(), vec![critical_finding()])
+    };
+
+    judged(&judging).await;
+
+    assert_eq!(
+        *cache.kept_until.lock().expect("the cache is not poisoned"),
+        [Some(NOW + Duration::days(7))]
+    );
+}
+
+#[tokio::test]
+async fn a_verdict_no_waiver_made_pass_is_kept_until_its_inputs_change() {
+    let cache = Cache::default();
+
+    judged(&judging(&cache, above_high(), vec![])).await;
+
+    assert_eq!(
+        *cache.kept_until.lock().expect("the cache is not poisoned"),
+        [None]
+    );
+}
+
+#[tokio::test]
 async fn a_live_waiver_covers_the_finding_it_names() {
     let verdict = judged_under(granted_on(AUTHORITY, this_repository())).await;
     assert_eq!(verdict, Verdict::Compliant { key: key() });
@@ -589,7 +627,7 @@ impl VerdictCache for &Watched {
         *self.reads.lock().expect("unpoisoned") += 1;
         Ok(None)
     }
-    async fn keep(&self, _: &Verdict) -> Result<(), VerdictCacheError> {
+    async fn keep(&self, _: &Verdict, _: Option<OffsetDateTime>) -> Result<(), VerdictCacheError> {
         *self.kept.lock().expect("unpoisoned") += 1;
         Ok(())
     }

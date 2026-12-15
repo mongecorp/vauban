@@ -14,6 +14,7 @@ use vauban_policy_contract::{
 
 use super::{
     DraftImpact, DraftPreviewError, JudgingError, PreviewProgress, Rejudged, RejudgingError,
+    WaiverError,
 };
 use crate::domain::{
     Decision, Denial, DenialRef, Policy, Provenance, RegisteredWaiver, Verdict, VerdictKey, Waiver,
@@ -26,9 +27,13 @@ pub trait VerdictCache: Send + Sync {
         key: &VerdictKey,
     ) -> impl Future<Output = Result<Option<Verdict>, VerdictCacheError>> + Send;
 
-    /// Keeping a verdict already kept changes nothing.
-    fn keep(&self, verdict: &Verdict)
-    -> impl Future<Output = Result<(), VerdictCacheError>> + Send;
+    /// Keeps a verdict, found until `valid_until` when the waivers it leaned on bound it: keeping
+    /// one already kept changes nothing.
+    fn keep(
+        &self,
+        verdict: &Verdict,
+        valid_until: Option<OffsetDateTime>,
+    ) -> impl Future<Output = Result<(), VerdictCacheError>> + Send;
 }
 
 /// The states of the verdicts cached under many keys at once: none where none is cached.
@@ -75,8 +80,12 @@ impl<C: VerdictCache> VerdictCache for &C {
         (**self).find(key).await
     }
 
-    async fn keep(&self, verdict: &Verdict) -> Result<(), VerdictCacheError> {
-        (**self).keep(verdict).await
+    async fn keep(
+        &self,
+        verdict: &Verdict,
+        valid_until: Option<OffsetDateTime>,
+    ) -> Result<(), VerdictCacheError> {
+        (**self).keep(verdict, valid_until).await
     }
 }
 
@@ -227,6 +236,16 @@ pub trait RejudgeHeld: Send + Sync {
         changed: &VerdictInputsChanged,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
+/// Takes out every waiver expired by `now`: whether `reached`, the waiver whose expiry came, is
+/// out of force after.
+pub trait LapseWaivers: Send + Sync {
+    fn lapse(
+        &self,
+        reached: Uuid,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<bool, WaiverError>> + Send;
 }
 
 /// Where the next page of a re-judging is asked for.

@@ -1,5 +1,6 @@
 use std::sync::Mutex;
 
+use time::OffsetDateTime;
 use time::macros::datetime;
 use vauban_policy::application::PullEnforcement;
 use vauban_policy::application::port::{
@@ -76,7 +77,11 @@ impl VerdictCache for Cache {
         Ok(self.verdict.clone())
     }
 
-    async fn keep(&self, verdict: &Verdict) -> Result<(), VerdictCacheError> {
+    async fn keep(
+        &self,
+        verdict: &Verdict,
+        _: Option<OffsetDateTime>,
+    ) -> Result<(), VerdictCacheError> {
         self.kept
             .lock()
             .expect("the cache is not poisoned")

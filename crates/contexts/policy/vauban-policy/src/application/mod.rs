@@ -55,5 +55,7 @@ pub use waiver_register::{
     RegisterError, VisibleWaiver, authority_named, readable_waiver, readable_waivers,
     suppressed_findings, waivable_repositories,
 };
-pub use waivers::{WaiverError, expiring_waivers, grant_waiver, lapse_waivers, revoke_waiver};
+pub use waivers::{
+    WaiverError, WaiverLapsing, expiring_waivers, grant_waiver, lapse_waivers, revoke_waiver,
+};
 pub use where_enforced_judging::WhereEnforcedJudging;

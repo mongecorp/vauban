@@ -78,7 +78,7 @@ async fn a_compliant_verdict_is_not_served_once_a_sync_finds_the_artefact_affect
         .await
         .expect("the key is readable");
     cache
-        .keep(&Verdict::Compliant { key: judged_on })
+        .keep(&Verdict::Compliant { key: judged_on }, None)
         .await
         .expect("the verdict is kept");
     let advisory_id = format!("GHSA-synced-{}", Uuid::now_v7().simple());

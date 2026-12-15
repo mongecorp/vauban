@@ -302,14 +302,14 @@ impl Worker {
         }
     }
 
-    /// Parks the events that waited past the grace on a topic none of this worker's subscribers
-    /// takes: kept, never pending, and found parked by a subscriber added later.
+    /// Parks the events that waited past the grace since they fell due, on a topic none of this
+    /// worker's subscribers takes: kept, never pending, and found parked by a subscriber added later.
     async fn park_unsubscribed(&self) -> Result<(), OutboxError> {
         let (topics, _) = self.subscriptions();
         sqlx::query!(
             "UPDATE outbox o SET parked_at = now(), failure = 'no subscriber takes its topic'
              WHERE o.parked_at IS NULL
-               AND o.enqueued_at < now() - make_interval(secs => $2)
+               AND greatest(o.enqueued_at, o.available_at) < now() - make_interval(secs => $2)
                AND NOT (o.topic = ANY($1))
                AND NOT EXISTS (SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.id)",
             &topics,

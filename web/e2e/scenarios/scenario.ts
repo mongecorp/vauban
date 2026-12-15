@@ -164,7 +164,7 @@ export function letFiveMinutesPass(principal: string): void {
   ]);
 }
 
-/** Waits until work has delivered everything published so far, whatever its topic. */
+/** Waits until work has delivered everything due so far, whatever its topic. */
 export async function untilWorkHasCaughtUp(): Promise<void> {
   await expect
     .poll(
@@ -172,7 +172,7 @@ export async function untilWorkHasCaughtUp(): Promise<void> {
         execFileSync('psql', [
           process.env['DATABASE_URL'] ?? '',
           '-tAc',
-          'SELECT count(*) FROM outbox',
+          'SELECT count(*) FROM outbox WHERE available_at <= now()',
         ])
           .toString()
           .trim(),
