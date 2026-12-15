@@ -35,7 +35,7 @@ test('a person grants a waiver once shown what it suppresses, then revokes it, k
   await page.getByLabel('Component purl (required)').fill('pkg:deb/debian/openssl@3.0.9-1');
   await page.getByLabel('Justification (required)').fill('Not reachable from the service');
   await page.getByRole('button', { name: 'Review' }).click();
-  await expect(page.getByText('It would suppress 0 findings.')).toBeVisible();
+  await expect(page.getByText('It would suppress no finding.')).toBeVisible();
   await page.getByRole('button', { name: 'Grant waiver' }).click();
 
   const inForce = page.locator('[aria-labelledby="in-force"]');
