@@ -267,6 +267,24 @@ async fn a_token_must_expire_within_a_year() {
 }
 
 #[tokio::test]
+async fn a_token_name_outside_the_naming_rule_is_refused_as_such() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+
+    let minted = install
+        .send(
+            Method::POST,
+            "/api/tokens",
+            &cookie,
+            Some(token("Dogfood laptop")),
+        )
+        .await;
+
+    assert_eq!(minted.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(minted.body["type"], "urn:vauban:problem:token-name-invalid");
+}
+
+#[tokio::test]
 async fn a_token_name_is_never_used_twice_by_one_owner_even_once_revoked() {
     let install = install().await;
     let (_, cookie) = install.signed_in().await;
@@ -625,4 +643,78 @@ async fn a_repository_the_caller_holds_no_grant_on_is_not_reachable() {
         .await;
 
     assert_eq!(listed.body["reachable"], json!([]));
+}
+
+#[tokio::test]
+async fn the_reach_a_token_would_have_follows_the_scope_it_names() {
+    let install = install().await;
+    let (name, cookie) = install.signed_in().await;
+    install.grant(&name, &[Action::Read, Action::Write]).await;
+    let listed = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await;
+    let offered = listed.body["affordances"]["previewReach"]["href"]
+        .as_str()
+        .expect("the tokens offer a preview of a token's reach");
+
+    let previewed = install
+        .send(
+            Method::POST,
+            offered,
+            &cookie,
+            Some(json!({ "scope": [{ "repository": REPOSITORY, "action": "read" }] })),
+        )
+        .await;
+
+    assert_eq!(previewed.status, StatusCode::OK);
+    assert_eq!(
+        previewed.body["reachable"],
+        json!([{ "repository": REPOSITORY, "actions": ["read"] }])
+    );
+}
+
+#[tokio::test]
+async fn without_a_scope_a_token_would_reach_all_its_owner_reaches() {
+    let install = install().await;
+    let (name, cookie) = install.signed_in().await;
+    install.grant(&name, &[Action::Read, Action::Write]).await;
+    let listed = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await;
+    let offered = listed.body["affordances"]["previewReach"]["href"]
+        .as_str()
+        .expect("the tokens offer a preview of a token's reach");
+
+    let previewed = install
+        .send(Method::POST, offered, &cookie, Some(json!({})))
+        .await;
+
+    assert_eq!(
+        previewed.body["reachable"],
+        json!([{ "repository": REPOSITORY, "actions": ["read", "write"] }])
+    );
+}
+
+#[tokio::test]
+async fn a_token_would_reach_nothing_its_owner_cannot_reach() {
+    let install = install().await;
+    let (name, cookie) = install.signed_in().await;
+    install.grant(&name, &[Action::Read]).await;
+    let listed = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await;
+    let offered = listed.body["affordances"]["previewReach"]["href"]
+        .as_str()
+        .expect("the tokens offer a preview of a token's reach");
+
+    let previewed = install
+        .send(
+            Method::POST,
+            offered,
+            &cookie,
+            Some(json!({ "scope": [{ "repository": REPOSITORY, "action": "write" }] })),
+        )
+        .await;
+
+    assert_eq!(previewed.body["reachable"], json!([]));
 }

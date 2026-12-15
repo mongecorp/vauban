@@ -19,6 +19,10 @@ pnpm ui:add <name>  # vendor a spartan primitive into libs/ui
 | `pnpm e2e:ui` | the Playwright UI, bound on `0.0.0.0:8123` so it works from the devcontainer |
 | `pnpm format` | prettier over `src/` and `e2e/`. `just lint` checks the same files |
 
+User-facing text is English, the source language, and marked for translation: `i18n` in a
+template, `` $localize`…` `` in TypeScript. `just lint` refuses text that is not, and a single word
+given as a label, title, heading, accessible name, placeholder, meaning or trail.
+
 The journeys sign in as `VAUBAN_BOOTSTRAP_PRINCIPAL` with `VAUBAN_BOOTSTRAP_PASSWORD`, against
 the `serve` the dev server proxies `/api` to. `just e2e` starts that `serve` itself, with both set,
 over the local stack of `just up`. Set `VAUBAN_URL` to point `pnpm e2e` at a running deployment

@@ -1,0 +1,93 @@
+import { ChangeDetectionStrategy, Component, ElementRef, inject, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { components } from '@contract';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock } from '@ng-icons/lucide';
+import { TableImports } from '@shared/table';
+import { verdictSaid } from '../verdicts';
+
+type ListedArtefactView = components['schemas']['ListedArtefactView'];
+
+/** The artefacts as spacious rows: where each is held, its tags, its digest, when and how judged. */
+@Component({
+  selector: 'vb-artefact-rows',
+  imports: [NgIcon, RouterLink, TableImports],
+  providers: [provideIcons({ lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock })],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <table vbTable>
+      <caption class="sr-only" i18n>
+        The artefacts you may read, newest push first
+      </caption>
+      <thead vbTableHead>
+        <tr>
+          <th vbHeaderCell scope="col" i18n>Artefact</th>
+          <th vbHeaderCell scope="col" class="w-44" i18n>Pushed</th>
+          <th vbHeaderCell scope="col" class="w-40" i18n>Verdict</th>
+        </tr>
+      </thead>
+      <tbody vbTableBody>
+        @for (artefact of artefacts(); track artefact.repository + artefact.digest) {
+          <tr class="align-top">
+            <td vbCell class="flex flex-col gap-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <a
+                  class="font-medium underline-offset-4 hover:underline"
+                  [routerLink]="'/supply/artefacts/' + artefact.digest"
+                  (keydown.arrowdown)="step($event, 1)"
+                  (keydown.arrowup)="step($event, -1)"
+                  >{{ artefact.repository }}</a
+                >
+                @for (tag of artefact.tags; track tag) {
+                  <span class="rounded border px-1.5 font-mono text-xs">{{ tag }}</span>
+                }
+                @if (artefact.isReleased) {
+                  <span class="rounded border px-1.5 text-xs" i18n>Released</span>
+                }
+              </div>
+              <div class="text-muted-foreground font-mono text-xs" [title]="artefact.digest">
+                {{ short(artefact.digest) }} · {{ artefact.ecosystem.toUpperCase() }}
+              </div>
+            </td>
+            <td vbCell class="font-mono text-xs">{{ moment(artefact.pushedAt) }}</td>
+            <td vbCell>
+              <div class="flex items-start gap-1">
+                <ng-icon
+                  [name]="verdict(artefact).icon"
+                  class="mt-0.5 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>{{ verdict(artefact).said }}</span>
+              </div>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  `,
+})
+export class ArtefactRows {
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  public readonly artefacts = input.required<ListedArtefactView[]>();
+
+  /** Moves the focus to the artefact `by` rows away, staying on the first or the last. */
+  protected step(event: Event, by: number) {
+    event.preventDefault();
+    const links = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('tbody a'));
+    const next = links[links.indexOf(event.target as HTMLElement) + by];
+    next?.focus();
+  }
+
+  protected short(digest: string): string {
+    return digest.slice(0, 'sha256:'.length + 12);
+  }
+
+  protected moment(pushedAt: string): string {
+    return $localize`${pushedAt.slice(0, 16).replace('T', ' ')}:moment: UTC`;
+  }
+
+  protected verdict(artefact: ListedArtefactView) {
+    return verdictSaid(artefact.verdict);
+  }
+}

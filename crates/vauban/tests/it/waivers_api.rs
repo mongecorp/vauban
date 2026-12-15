@@ -65,6 +65,12 @@ impl ArtefactFindings for Found {
     async fn of(&self, digest: &str) -> Result<Vec<PublishedFinding>, FindingsUnavailable> {
         Ok(self.0.get(digest).cloned().unwrap_or_default())
     }
+    async fn of_among(
+        &self,
+        _: &[String],
+    ) -> Result<std::collections::HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
+        unreachable!("a page of artefacts is not judged here")
+    }
 }
 
 struct Unrecorded;
@@ -242,6 +248,54 @@ async fn refuses_a_waiver_without_a_justification() {
         (
             StatusCode::UNPROCESSABLE_ENTITY,
             json!("urn:vauban:problem:waiver-unjustified")
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_waiver_without_an_expiry() {
+    let install = install().await;
+    let mut unexpiring = install.artefact_waiver("Not reachable from the service");
+    unexpiring
+        .as_object_mut()
+        .expect("a waiver is an object")
+        .remove("expiresAt");
+
+    let (status, _) = install
+        .send(
+            Method::POST,
+            "/api/waivers",
+            Some(install.author),
+            Some(unexpiring),
+        )
+        .await;
+
+    assert_eq!(
+        (status, install.listed(Some(install.author)).await),
+        (StatusCode::UNPROCESSABLE_ENTITY, vec![])
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_waiver_that_outlasts_the_longest_a_waiver_may_last() {
+    let install = install().await;
+    let mut lasting = install.artefact_waiver("Not reachable from the service");
+    lasting["expiresAt"] = json!(in_days(91));
+
+    let (status, body) = install
+        .send(
+            Method::POST,
+            "/api/waivers",
+            Some(install.author),
+            Some(lasting),
+        )
+        .await;
+
+    assert_eq!(
+        (status, body["type"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("urn:vauban:problem:waiver-beyond-cap")
         )
     );
 }

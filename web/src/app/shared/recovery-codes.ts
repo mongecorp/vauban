@@ -15,12 +15,12 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
       }
     </ol>
     <hlm-field class="mt-4">
-      <button hlmBtn variant="outline" type="button" (click)="copy()">
+      <button hlmBtn variant="outline" type="button" (click)="copy()" i18n>
         Copy the {{ codes().length }} recovery codes
       </button>
       <p role="status" class="text-muted-foreground text-sm">
         @if (hasCopied()) {
-          Copied the {{ codes().length }} recovery codes.
+          <ng-container i18n>Copied the {{ codes().length }} recovery codes.</ng-container>
         }
       </p>
     </hlm-field>

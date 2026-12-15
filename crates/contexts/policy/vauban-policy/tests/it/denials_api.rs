@@ -71,6 +71,7 @@ impl VerdictKeys for Current {
             repository: repository.to_owned(),
             artefact_digest: digest.to_string(),
             artefact_facts_version: 1,
+            matched_facts_version: 0,
             policy_version: 1,
             advisory_set_version: self.advisory_set,
             waiver_set_version: 1,

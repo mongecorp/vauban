@@ -1,6 +1,7 @@
 use sqlx::PgPool;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_registry::application::port::{Repositories, RepositoriesError};
+use vauban_registry::contract::ENFORCEMENT_ENABLED;
 use vauban_registry::domain::{Repository, RepositoryName, RepositoryRules};
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
 
@@ -96,6 +97,7 @@ async fn a_declared_repository_is_listed_whole_with_its_rules() {
         keep_days: Some(30),
         keep_last: Some(5),
         quota: Some(1 << 30),
+        enforcement: Some(true),
     });
     repositories.create(&repository).await.unwrap();
 
@@ -140,4 +142,114 @@ async fn a_repository_enforces_policy_once_enforcement_is_enabled() {
 
     let found = repositories.find(repository.name()).await.unwrap();
     assert!(found.expect("kept").is_enforcement_enabled());
+}
+
+/// How many times the outbox says `repository` began enforcing policy.
+async fn published_enforcing(pool: &PgPool, repository: &RepositoryName) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'repository' = $2",
+    )
+    .bind(ENFORCEMENT_ENABLED)
+    .bind(repository.to_string())
+    .fetch_one(pool)
+    .await
+    .expect("the outbox is readable")
+}
+
+#[tokio::test]
+async fn enabling_enforcement_publishes_that_the_repository_enforces_policy() {
+    let pool = pool().await;
+    let repositories = PostgresRepositories::new(pool.clone());
+    let repository = Repository::local(unique_name(), Ecosystem::Oci);
+    repositories.create(&repository).await.unwrap();
+
+    repositories
+        .enable_enforcement(repository.name())
+        .await
+        .unwrap();
+
+    assert_eq!(published_enforcing(&pool, repository.name()).await, 1);
+}
+
+#[tokio::test]
+async fn enabling_enforcement_again_publishes_nothing_more() {
+    let pool = pool().await;
+    let repositories = PostgresRepositories::new(pool.clone());
+    let repository = Repository::local(unique_name(), Ecosystem::Oci);
+    repositories.create(&repository).await.unwrap();
+    repositories
+        .enable_enforcement(repository.name())
+        .await
+        .unwrap();
+
+    repositories
+        .enable_enforcement(repository.name())
+        .await
+        .unwrap();
+
+    assert_eq!(published_enforcing(&pool, repository.name()).await, 1);
+}
+
+#[tokio::test]
+async fn disabling_enforcement_publishes_nothing() {
+    let pool = pool().await;
+    let repositories = PostgresRepositories::new(pool.clone());
+    let repository = Repository::local(unique_name(), Ecosystem::Oci);
+    repositories.create(&repository).await.unwrap();
+
+    repositories
+        .disable_enforcement(repository.name())
+        .await
+        .unwrap();
+
+    assert_eq!(published_enforcing(&pool, repository.name()).await, 0);
+}
+
+#[tokio::test]
+async fn a_retired_repository_is_kept_as_it_was_and_found_retired() {
+    let repositories = PostgresRepositories::new(pool().await);
+    let repository = Repository::local(unique_name(), Ecosystem::Oci);
+    repositories.create(&repository).await.unwrap();
+
+    repositories.retire(repository.name()).await.unwrap();
+
+    let found = repositories.find(repository.name()).await.unwrap();
+    assert_eq!(found, Some(repository.with_retirement(true)));
+}
+
+#[tokio::test]
+async fn a_repository_reached_below_a_retired_one_is_retired_with_it() {
+    let repositories = PostgresRepositories::new(pool().await);
+    let declaring = Repository::local(unique_name(), Ecosystem::Oci);
+    let below = Repository::local(
+        format!("{}/library/alpine", declaring.name())
+            .parse()
+            .unwrap(),
+        Ecosystem::Oci,
+    )
+    .below(&declaring);
+    repositories.create(&declaring).await.unwrap();
+    repositories.create(&below).await.unwrap();
+
+    repositories.retire(declaring.name()).await.unwrap();
+
+    let found = repositories
+        .find(below.name())
+        .await
+        .unwrap()
+        .expect("kept");
+    assert!(found.is_retired());
+}
+
+#[tokio::test]
+async fn a_retired_repository_declared_again_is_back_in_service() {
+    let repositories = PostgresRepositories::new(pool().await);
+    let repository = Repository::local(unique_name(), Ecosystem::Oci);
+    repositories.create(&repository).await.unwrap();
+    repositories.retire(repository.name()).await.unwrap();
+
+    repositories.unretire(repository.name()).await.unwrap();
+
+    let found = repositories.find(repository.name()).await.unwrap();
+    assert_eq!(found, Some(repository));
 }

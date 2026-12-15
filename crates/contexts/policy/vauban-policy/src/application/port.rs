@@ -1,12 +1,14 @@
+use std::collections::HashSet;
 use std::future::Future;
 
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_policy_contract::VerdictState;
+use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
-use vauban_policy_contract::VerdictInputsChanged;
+use vauban_policy_contract::{EnforcedRepositoryJudging, VerdictInputsChanged};
 
 use super::{DraftImpact, DraftPreviewError, JudgingError, Rejudged, RejudgingError};
 use crate::domain::{
@@ -132,6 +134,12 @@ pub trait Waivers: Send + Sync {
 pub trait WaiverRegister: Send + Sync {
     /// The ended ones kept with how they ended, newest first.
     fn register(&self) -> impl Future<Output = Result<Vec<RegisteredWaiver>, WaiversError>> + Send;
+
+    /// The one waiver `id`, as the register keeps it.
+    fn registered(
+        &self,
+        id: Uuid,
+    ) -> impl Future<Output = Result<Option<RegisteredWaiver>, WaiversError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -199,6 +207,15 @@ pub enum DenialAccessError {
     Undecidable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+/// Judges again, where policy is enforced, the artefacts whose findings changed.
+pub trait JudgeChangedFindings: Send + Sync {
+    fn judge_changed(
+        &self,
+        changed: &vauban_intel::contract::FindingsChanged,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
 /// Judges again one page of what repositories that enforce policy hold, after a change.
 pub trait RejudgeHeld: Send + Sync {
     fn rejudge(
@@ -213,6 +230,23 @@ pub trait RejudgingPages: Send + Sync {
     fn continue_after(
         &self,
         next: &VerdictInputsChanged,
+    ) -> impl Future<Output = Result<(), RejudgingError>> + Send;
+}
+
+/// Judges one page of what a repository that began enforcing policy already holds.
+pub trait JudgeEnforcedRepository: Send + Sync {
+    fn judge_enforced(
+        &self,
+        judging: &EnforcedRepositoryJudging,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
+/// Where the next page of judging a repository that began enforcing policy is asked for.
+pub trait EnforcedRepositoryPages: Send + Sync {
+    fn continue_after(
+        &self,
+        next: &EnforcedRepositoryJudging,
     ) -> impl Future<Output = Result<(), RejudgingError>> + Send;
 }
 
@@ -252,6 +286,32 @@ pub trait DecideUnderDraft: Send + Sync {
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Decision, JudgingError>> + Send;
+
+    /// What `draft` decides of each of `holdings`, in the order given, as `decide_under` would.
+    fn decide_among(
+        &self,
+        draft: &Policy,
+        holdings: &[Holding],
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Vec<Decision>, JudgingError>> + Send {
+        async move {
+            let mut decided = Vec::with_capacity(holdings.len());
+            for holding in holdings {
+                decided.push(
+                    self.decide_under(
+                        draft,
+                        &holding.repository,
+                        holding.authority,
+                        &holding.digest,
+                        holding.pushed_at,
+                        now,
+                    )
+                    .await?,
+                );
+            }
+            Ok(decided)
+        }
+    }
 }
 
 /// What a draft policy would refuse across every declared repository, asked by `caller` `at`.
@@ -323,6 +383,20 @@ pub trait WaiverAccess: Send + Sync {
         &self,
         caller: &Caller,
     ) -> impl Future<Output = Result<Vec<Uuid>, WaiverAccessError>> + Send;
+
+    /// Those of `authorities` where `may_read` would answer yes, decided together.
+    fn readable_among(
+        &self,
+        caller: &Caller,
+        authorities: &[Uuid],
+    ) -> impl Future<Output = Result<HashSet<Uuid>, WaiverAccessError>> + Send;
+
+    /// Those of `authorities` where `may_waive` would answer yes, decided together.
+    fn waivable_among(
+        &self,
+        caller: &Caller,
+        authorities: &[Uuid],
+    ) -> impl Future<Output = Result<HashSet<Uuid>, WaiverAccessError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -339,3 +413,23 @@ pub trait RepositoryNames: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("the repositories' names are unavailable: {0}")]
 pub struct RepositoryNamesError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// Where each replica writes how many pulls it served without a verdict, by the hour.
+pub trait UnevaluatedPullLog: Send + Sync {
+    /// Each hour's count as this replica holds it now: writing an hour again replaces it.
+    fn keep(
+        &self,
+        replica: Uuid,
+        hours: &[(OffsetDateTime, u64)],
+    ) -> impl Future<Output = Result<(), UnevaluatedPullLogError>> + Send;
+
+    /// Drops every hour that began before `moment`, whichever replica wrote it.
+    fn forget_before(
+        &self,
+        moment: OffsetDateTime,
+    ) -> impl Future<Output = Result<(), UnevaluatedPullLogError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the unevaluated pulls cannot be written: {0}")]
+pub struct UnevaluatedPullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);

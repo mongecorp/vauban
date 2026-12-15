@@ -13,6 +13,7 @@ use vauban_registry::application::port::{
     PolicySetting, ReadingError, Repositories, RepositoriesError, RepositoryReading,
     RepositoryUsage, UsageError,
 };
+use vauban_registry::domain::Upstream;
 use vauban_registry::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, UpstreamOutcome,
     UpstreamStanding,
@@ -129,6 +130,34 @@ impl Repositories for Kept {
 
     async fn enable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
         unreachable!("listing enforces nothing")
+    }
+
+    async fn disable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("listing enforces nothing")
+    }
+
+    async fn retire(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("nothing is retired here")
+    }
+
+    async fn unretire(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("nothing is retired here")
+    }
+
+    async fn set_upstream(
+        &self,
+        _: &RepositoryName,
+        _: &Upstream,
+    ) -> Result<(), RepositoriesError> {
+        unreachable!("no upstream is declared here")
+    }
+
+    async fn set_members(
+        &self,
+        _: &RepositoryName,
+        _: &[RepositoryName],
+    ) -> Result<(), RepositoriesError> {
+        unreachable!("no members are declared here")
     }
 }
 
@@ -327,6 +356,7 @@ async fn a_repository_s_settings_name_its_enforcement_retention_immutability_and
         keep_days: Some(30),
         keep_last: Some(5),
         quota: Some(1 << 30),
+        enforcement: None,
     });
 
     let (status, repository) = get(
@@ -421,6 +451,34 @@ async fn a_repository_offers_its_enforcement_preview_and_enabling_to_who_may_set
 }
 
 #[tokio::test]
+async fn a_repository_offers_adjusting_the_policy_beside_enabling_its_enforcement() {
+    let kept = vec![local(1, "released/app")];
+
+    let (_, repository) = get_settable(
+        kept,
+        &[1],
+        &[1],
+        "/api/repositories/released/app",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(
+        repository["links"]["adjustPolicy"],
+        json!({ "method": "GET", "href": "/api/policy" })
+    );
+}
+
+#[tokio::test]
+async fn a_repository_offers_no_adjusting_of_the_policy_to_who_may_not_set_its_policy() {
+    let kept = vec![local(1, "released/app")];
+
+    let (_, repository) = get(kept, &[1], "/api/repositories/released/app", Some(SESSION)).await;
+
+    assert_eq!(repository["links"].get("adjustPolicy"), None);
+}
+
+#[tokio::test]
 async fn a_repository_offers_no_enabling_to_who_may_not_set_its_policy() {
     let kept = vec![local(1, "released/app")];
 
@@ -488,4 +546,85 @@ async fn a_repository_leads_to_the_policy_rules_it_inherits() {
         repository["links"]["inheritedRules"],
         json!({ "method": "GET", "href": "/api/policy/repositories/released/app" })
     );
+}
+
+#[tokio::test]
+async fn a_repository_that_enforces_offers_to_stop_to_who_may_set_its_policy() {
+    let kept = vec![enforced(1, "released/app")];
+
+    let (_, repository) = get_settable(
+        kept,
+        &[1],
+        &[1],
+        "/api/repositories/released/app",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(
+        repository["links"]["disableEnforcement"],
+        json!({ "method": "DELETE", "href": "/api/repository-enforcement/released/app" })
+    );
+}
+
+#[tokio::test]
+async fn a_repository_that_enforces_offers_no_stopping_to_who_may_not_set_its_policy() {
+    let kept = vec![enforced(1, "released/app")];
+
+    let (_, repository) = get(kept, &[1], "/api/repositories/released/app", Some(SESSION)).await;
+
+    assert_eq!(repository["links"].get("disableEnforcement"), None);
+}
+
+#[tokio::test]
+async fn a_repository_whose_configuration_names_its_enforcement_offers_no_switch_and_says_so() {
+    let kept = vec![enforced(1, "released/app").with_rules(RepositoryRules {
+        enforcement: Some(true),
+        ..RepositoryRules::default()
+    })];
+
+    let (_, repository) = get_settable(
+        kept,
+        &[1],
+        &[1],
+        "/api/repositories/released/app",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(
+        (
+            &repository["isEnforcementDeclared"],
+            repository["links"].get("enableEnforcement"),
+            repository["links"].get("disableEnforcement")
+        ),
+        (&json!(true), None, None)
+    );
+}
+
+#[tokio::test]
+async fn a_repository_no_longer_declared_reads_as_retired() {
+    let kept = vec![local(1, "team/old").with_retirement(true)];
+
+    let (_, repository) = get(kept, &[1], "/api/repositories/team/old", Some(SESSION)).await;
+
+    assert_eq!(repository["isRetired"], true);
+}
+
+#[tokio::test]
+async fn a_declared_repository_reads_as_in_service() {
+    let kept = vec![local(1, "team/app")];
+
+    let (_, repository) = get(kept, &[1], "/api/repositories/team/app", Some(SESSION)).await;
+
+    assert_eq!(repository["isRetired"], false);
+}
+
+#[tokio::test]
+async fn a_repository_no_longer_declared_is_listed_as_retired() {
+    let kept = vec![local(1, "team/old").with_retirement(true)];
+
+    let (_, listed) = get(kept, &[1], "/api/repositories", Some(SESSION)).await;
+
+    assert_eq!(listed["repositories"][0]["isRetired"], true);
 }

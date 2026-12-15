@@ -8,11 +8,14 @@ mod promote_artefact;
 mod pull_activity;
 mod read_repositories;
 mod readable_placements;
+mod retire_undeclared_repositories;
 
 pub use apply_retention::{RetentionError, apply_retention};
 pub use attach_referrer::ReferrerAttachment;
-pub use declare_repositories::declare_repositories;
-pub use enforce_policy::{EnforcePolicyError, Enforcing, enable_enforcement, enforcement_impact};
+pub use declare_repositories::{DeclarationError, declare_repositories};
+pub use enforce_policy::{
+    EnforcePolicyError, Enforcing, disable_enforcement, enable_enforcement, enforcement_impact,
+};
 pub use preview_promotion::{PromotionPreviewError, PromotionPreviews};
 pub use promote_artefact::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
 pub use pull_activity::{PulledManifests, flush_pulls, keep_flushing};
@@ -20,6 +23,7 @@ pub use read_repositories::{
     ReadRepositoriesError, RepositorySettings, readable_repositories, readable_repository,
 };
 pub use readable_placements::{
-    ARTEFACTS_PAGE, ArtefactsPage, JudgedPlacement, ListError, ReadablePlacements,
+    ARTEFACTS_PAGE, ArtefactsPage, JudgedPlacement, ListError, Narrowing, ReadablePlacements,
     VERDICT_SCAN_PAGES,
 };
+pub use retire_undeclared_repositories::retire_undeclared_repositories;

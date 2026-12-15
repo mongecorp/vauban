@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { landingOf } from '../landing';
 
 const RAIL = [
   ['Overview', '/supply'],
@@ -12,11 +13,12 @@ const RAIL = [
   ['Settings', '/supply/settings'],
 ] as const;
 
-test('the root lands on the overview, inside the supply frame', async ({ page }) => {
-  await page.goto('/');
+test('the root lands on the overview, or on Get started while it is incomplete', async ({
+  page,
+}) => {
+  const landing = await landingOf(page, () => page.goto('/'));
 
-  await expect(page).toHaveURL(/\/supply$/);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview');
+  await expect(page).toHaveURL(landing);
   await expect(page.getByRole('navigation', { name: 'Supply' })).toBeVisible();
 });
 
@@ -125,11 +127,12 @@ test('the trail names the screen under its application', async ({ page }) => {
   await expect(trail.getByText('Artefacts')).toHaveAttribute('aria-current', 'page');
 });
 
-test('on the overview the trail is the application alone', async ({ page }) => {
+test('on the overview the trail names the overview under its application', async ({ page }) => {
   await page.goto('/supply');
 
   const trail = page.getByRole('navigation', { name: 'Breadcrumb' });
-  await expect(trail.getByRole('listitem')).toHaveText(['Supply']);
+  await expect(trail.getByRole('link', { name: 'Supply' })).toHaveAttribute('href', '/supply');
+  await expect(trail.getByText('Overview')).toHaveAttribute('aria-current', 'page');
 });
 
 test('the application switcher names the current application', async ({ page }) => {

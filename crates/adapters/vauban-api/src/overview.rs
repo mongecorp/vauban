@@ -15,7 +15,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use vauban_identity_contract::Sessions;
 
-use crate::outbound_destinations::{InstallAdministration, Problem, caller, problem};
+use crate::administration::{InstallAdministration, Problem, caller, problem};
 
 pub const OVERVIEW: &str = "/api/overview";
 
@@ -26,7 +26,10 @@ pub const CHANGES_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
 const FEED_AGE_THRESHOLD: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The outbox age the chart alerts on.
-const OUTBOX_AGE_THRESHOLD: Duration = Duration::from_secs(15 * 60);
+pub(crate) const OUTBOX_AGE_THRESHOLD: Duration = Duration::from_secs(15 * 60);
+
+/// The pulls served without a verdict since yesterday tolerated before the signal breaches.
+const UNEVALUATED_PULLS_THRESHOLD: u64 = 0;
 
 /// The correctness signals as the contexts read them.
 #[derive(Debug, Clone, Copy)]
@@ -35,6 +38,10 @@ pub struct PlatformHealth {
     pub feed_age: Option<Duration>,
     /// How long the event waiting longest for any subscriber has waited.
     pub outbox_age: Duration,
+    /// The pulls every replica served without a verdict since yesterday.
+    pub unevaluated_pulls: u64,
+    /// How long ago the first of them was served; none without one.
+    pub first_unevaluated_pull_age: Option<Duration>,
 }
 
 /// What changed within the window, and what needs attention soon.
@@ -43,6 +50,11 @@ pub struct PlatformChanges {
     pub ingested: u64,
     pub composition_undetermined: u64,
     pub waivers_expiring: u64,
+    /// Released artefacts an advisory set made non-compliant.
+    pub became_non_compliant: u64,
+    /// The newest advisory set that made one non-compliant.
+    pub became_non_compliant_under: Option<i64>,
+    pub promotions_refused: u64,
 }
 
 /// What the overview reads from the contexts.
@@ -73,10 +85,46 @@ pub struct OverviewSignal {
     pub is_breaching: bool,
 }
 
+/// A count against the threshold it is alerted at.
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OverviewCount {
+    pub count: u64,
+    pub threshold: u64,
+    pub is_breaching: bool,
+}
+
+/// The layer of the platform a breaching signal measures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum DegradedLayer {
+    /// Advisories synced from the feeds.
+    AdvisoryFeeds,
+    /// The events `work` delivers, which compose and judge what is ingested.
+    EventDelivery,
+    /// The verdict a pull is judged by.
+    PullEnforcement,
+}
+
+/// A layer degraded because its signal breaches, and for how long.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OverviewDegradation {
+    pub layer: DegradedLayer,
+    /// Null where it cannot be told, such as a feed that never synced.
+    #[schema(example = 3600)]
+    pub for_seconds: Option<u64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct OverviewHealth {
     pub feed: OverviewSignal,
     pub outbox: OverviewSignal,
+    /// Pulls served without a verdict since yesterday, which bypassed enforcement.
+    pub unevaluated_pulls: OverviewCount,
+    /// Each layer whose signal breaches, in the strip's order.
+    pub degraded: Vec<OverviewDegradation>,
 }
 
 /// What changed since yesterday, and the waivers lapsing within their notice.
@@ -86,6 +134,14 @@ pub struct OverviewChanges {
     pub ingested: u64,
     pub composition_undetermined: u64,
     pub waivers_expiring: u64,
+    /// Released artefacts an advisory set made non-compliant.
+    pub became_non_compliant: u64,
+    /// The newest advisory set that made one non-compliant, whose changes list them; absent when
+    /// none did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 42)]
+    pub became_non_compliant_under: Option<i64>,
+    pub promotions_refused: u64,
 }
 
 /// How the platform is working today: the health strip, and what changed to an install
@@ -152,16 +208,47 @@ pub(crate) async fn read<O: OverviewState, S: Sessions, A: InstallAdministration
 
 impl From<PlatformHealth> for OverviewHealth {
     fn from(health: PlatformHealth) -> Self {
+        let feed = OverviewSignal::against(health.feed_age, FEED_AGE_THRESHOLD);
+        let outbox = OverviewSignal::against(Some(health.outbox_age), OUTBOX_AGE_THRESHOLD);
+        let unevaluated_pulls = OverviewCount {
+            count: health.unevaluated_pulls,
+            threshold: UNEVALUATED_PULLS_THRESHOLD,
+            is_breaching: health.unevaluated_pulls > UNEVALUATED_PULLS_THRESHOLD,
+        };
+        let degraded = [
+            feed.is_breaching.then(|| OverviewDegradation {
+                layer: DegradedLayer::AdvisoryFeeds,
+                for_seconds: past(health.feed_age, FEED_AGE_THRESHOLD),
+            }),
+            outbox.is_breaching.then(|| OverviewDegradation {
+                layer: DegradedLayer::EventDelivery,
+                for_seconds: past(Some(health.outbox_age), OUTBOX_AGE_THRESHOLD),
+            }),
+            unevaluated_pulls.is_breaching.then(|| OverviewDegradation {
+                layer: DegradedLayer::PullEnforcement,
+                for_seconds: health.first_unevaluated_pull_age.map(|age| age.as_secs()),
+            }),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         Self {
-            feed: OverviewSignal::against(health.feed_age, FEED_AGE_THRESHOLD),
-            outbox: OverviewSignal::against(Some(health.outbox_age), OUTBOX_AGE_THRESHOLD),
+            feed,
+            outbox,
+            unevaluated_pulls,
+            degraded,
         }
     }
 }
 
+/// How long `age` has been past `threshold`, in seconds; none without an age.
+fn past(age: Option<Duration>, threshold: Duration) -> Option<u64> {
+    age.map(|age| age.saturating_sub(threshold).as_secs())
+}
+
 impl OverviewSignal {
     /// An age against its threshold: breaching past it, and where there is no age to measure.
-    fn against(age: Option<Duration>, threshold: Duration) -> Self {
+    pub(crate) fn against(age: Option<Duration>, threshold: Duration) -> Self {
         Self {
             age_seconds: age.map(|age| age.as_secs()),
             threshold_seconds: threshold.as_secs(),
@@ -176,6 +263,9 @@ impl From<PlatformChanges> for OverviewChanges {
             ingested: changes.ingested,
             composition_undetermined: changes.composition_undetermined,
             waivers_expiring: changes.waivers_expiring,
+            became_non_compliant: changes.became_non_compliant,
+            became_non_compliant_under: changes.became_non_compliant_under,
+            promotions_refused: changes.promotions_refused,
         }
     }
 }
@@ -213,7 +303,7 @@ mod tests {
     use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 
     use super::*;
-    use crate::outbound_destinations::AdministrationUndecidable;
+    use crate::administration::AdministrationUndecidable;
 
     const SESSION: &str = "vauban_session=a-live-session";
 
@@ -251,6 +341,9 @@ mod tests {
                 ingested: 847,
                 composition_undetermined: 31,
                 waivers_expiring: 2,
+                became_non_compliant: 4,
+                became_non_compliant_under: Some(42),
+                promotions_refused: 3,
             })
         }
     }
@@ -258,6 +351,8 @@ mod tests {
     const HEALTHY: PlatformHealth = PlatformHealth {
         feed_age: Some(Duration::from_secs(840)),
         outbox_age: Duration::from_secs(3),
+        unevaluated_pulls: 0,
+        first_unevaluated_pull_age: None,
     };
 
     async fn get(
@@ -293,11 +388,16 @@ mod tests {
                 "health": {
                     "feed": { "ageSeconds": 840, "thresholdSeconds": 86400, "isBreaching": false },
                     "outbox": { "ageSeconds": 3, "thresholdSeconds": 900, "isBreaching": false },
+                    "unevaluatedPulls": { "count": 0, "threshold": 0, "isBreaching": false },
+                    "degraded": [],
                 },
                 "sinceYesterday": {
                     "ingested": 847,
                     "compositionUndetermined": 31,
                     "waiversExpiring": 2,
+                    "becameNonCompliant": 4,
+                    "becameNonCompliantUnder": 42,
+                    "promotionsRefused": 3,
                 },
             })
         );
@@ -364,6 +464,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn marks_any_pull_served_without_a_verdict_since_yesterday_as_breaching() {
+        let unevaluated = PlatformHealth {
+            unevaluated_pulls: 1,
+            ..HEALTHY
+        };
+
+        let (_, body) = get(Install(Some(unevaluated)), false, Some(SESSION)).await;
+
+        assert_eq!(
+            body["health"]["unevaluatedPulls"],
+            json!({ "count": 1, "threshold": 0, "isBreaching": true })
+        );
+    }
+
+    #[tokio::test]
     async fn refuses_a_request_without_a_session() {
         let (status, body) = get(Install(Some(HEALTHY)), true, None).await;
 
@@ -377,5 +492,41 @@ mod tests {
 
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(body["type"], "urn:vauban:problem:overview-unavailable");
+    }
+
+    #[tokio::test]
+    async fn names_each_breaching_signal_s_layer_as_degraded_and_for_how_long() {
+        let breaching = PlatformHealth {
+            feed_age: Some(FEED_AGE_THRESHOLD + Duration::from_secs(60)),
+            outbox_age: OUTBOX_AGE_THRESHOLD + Duration::from_secs(30),
+            unevaluated_pulls: 2,
+            first_unevaluated_pull_age: Some(Duration::from_secs(3600)),
+        };
+
+        let (_, body) = get(Install(Some(breaching)), false, Some(SESSION)).await;
+
+        assert_eq!(
+            body["health"]["degraded"],
+            json!([
+                { "layer": "advisoryFeeds", "forSeconds": 60 },
+                { "layer": "eventDelivery", "forSeconds": 30 },
+                { "layer": "pullEnforcement", "forSeconds": 3600 },
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn says_a_feed_that_never_synced_is_degraded_without_saying_for_how_long() {
+        let never_synced = PlatformHealth {
+            feed_age: None,
+            ..HEALTHY
+        };
+
+        let (_, body) = get(Install(Some(never_synced)), false, Some(SESSION)).await;
+
+        assert_eq!(
+            body["health"]["degraded"],
+            json!([{ "layer": "advisoryFeeds", "forSeconds": null }])
+        );
     }
 }

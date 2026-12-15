@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO findings_matched (artefact_digest, facts_version) VALUES ($1, $2)\n             ON CONFLICT (artefact_digest)\n             DO UPDATE SET facts_version = greatest(findings_matched.facts_version, $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c2c5b94c90926f3341633f1b8b35ec629b24704add326df761df666aca9ee2c8"
+}

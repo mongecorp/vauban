@@ -260,3 +260,121 @@ async fn enforcing_policy_on_a_repository_is_audited_against_who_set_it() {
         )]
     );
 }
+
+#[tokio::test]
+async fn stopping_enforcement_on_a_repository_is_audited_against_who_set_it() {
+    let pool = audit_writer().await;
+    let grants = grants().await;
+    let repository = released();
+    let setter = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+    let resource = Resource::repository(repository.authority().as_uuid());
+    grants
+        .give(&Grant::new(setter, Action::SetPolicy, resource).expect("policy can be granted"))
+        .await
+        .expect("the grant is kept");
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(grants),
+        PostgresAudit::new(pool.clone()),
+    );
+    trail
+        .enforcement_disabled(&Caller::unscoped(setter), &repository)
+        .await;
+    assert_eq!(
+        recorded_for(&pool, &repository).await,
+        [(
+            setter.as_uuid(),
+            "set_policy".to_owned(),
+            "enforcement_disabled".to_owned(),
+            None,
+            "permitted".to_owned(),
+        )]
+    );
+}
+
+#[tokio::test]
+async fn enforcement_declared_in_configuration_is_audited_against_the_system() {
+    let pool = audit_writer().await;
+    let repository = released();
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(grants().await),
+        PostgresAudit::new(pool.clone()),
+    );
+    trail.enforcement_declared(&repository, true).await;
+    assert_eq!(
+        recorded_for(&pool, &repository).await,
+        [(
+            uuid::Uuid::max(),
+            "set_policy".to_owned(),
+            "enforcement_enabled".to_owned(),
+            None,
+            "permitted".to_owned(),
+        )]
+    );
+}
+
+#[tokio::test]
+async fn retiring_a_repository_no_longer_declared_is_audited_against_the_system() {
+    let pool = audit_writer().await;
+    let repository = released();
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(grants().await),
+        PostgresAudit::new(pool.clone()),
+    );
+    trail.retirement_declared(&repository, true).await;
+    assert_eq!(
+        recorded_for(&pool, &repository).await,
+        [(
+            uuid::Uuid::max(),
+            "set_policy".to_owned(),
+            "repository_retired".to_owned(),
+            None,
+            "permitted".to_owned(),
+        )]
+    );
+}
+
+#[tokio::test]
+async fn pointing_a_remote_at_another_upstream_is_audited_against_the_system() {
+    let pool = audit_writer().await;
+    let repository = released();
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(grants().await),
+        PostgresAudit::new(pool.clone()),
+    );
+    trail
+        .upstream_declared(&repository, &"ghcr.io".parse().expect("an upstream"))
+        .await;
+    assert_eq!(
+        recorded_for(&pool, &repository).await,
+        [(
+            uuid::Uuid::max(),
+            "set_policy".to_owned(),
+            "upstream_changed".to_owned(),
+            None,
+            "permitted".to_owned(),
+        )]
+    );
+}
+
+#[tokio::test]
+async fn giving_a_virtual_repository_other_members_is_audited_against_the_system() {
+    let pool = audit_writer().await;
+    let repository = released();
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(grants().await),
+        PostgresAudit::new(pool.clone()),
+    );
+    trail
+        .members_declared(&repository, &["ghcr".parse().expect("a member")])
+        .await;
+    assert_eq!(
+        recorded_for(&pool, &repository).await,
+        [(
+            uuid::Uuid::max(),
+            "set_policy".to_owned(),
+            "members_changed".to_owned(),
+            None,
+            "permitted".to_owned(),
+        )]
+    );
+}

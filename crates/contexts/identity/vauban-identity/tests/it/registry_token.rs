@@ -282,7 +282,40 @@ async fn a_scoped_token_s_bearer_reaches_no_further_than_its_scope() {
 }
 
 #[tokio::test]
-async fn after_five_wrong_secrets_a_name_waits() {
+async fn after_five_wrong_secrets_a_wrong_secret_waits() {
+    let install = install().await;
+    let (name, _, _, _) = holder(&install, TokenScope::Everything).await;
+    for _ in 0..5 {
+        exchange(&install, Some((&name, "wrong")), a_client_of_its_own()).await;
+    }
+
+    let answer = exchange(&install, Some((&name, "wrong")), a_client_of_its_own()).await;
+
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn refusals_spread_across_many_names_from_one_client_end_in_a_wait() {
+    let install = install().await;
+    let client = a_client_of_its_own();
+    let spray = uuid::Uuid::now_v7().simple().to_string();
+    for guess in 0..50 {
+        let name = format!("sprayed-{guess}-{spray}");
+        exchange(&install, Some((&name, "wrong")), client).await;
+    }
+
+    let answer = exchange(
+        &install,
+        Some((&format!("sprayed-last-{spray}"), "wrong")),
+        client,
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn a_valid_token_is_exchanged_once_its_name_s_refusals_are_used_up() {
     let install = install().await;
     let (name, _, secret, _) = holder(&install, TokenScope::Everything).await;
     for _ in 0..5 {
@@ -291,7 +324,24 @@ async fn after_five_wrong_secrets_a_name_waits() {
 
     let answer = exchange(&install, Some((&name, &secret)), a_client_of_its_own()).await;
 
-    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+}
+
+#[tokio::test]
+async fn twenty_concurrent_exchanges_of_one_valid_token_all_succeed() {
+    let install = install().await;
+    let (name, _, secret, _) = holder(&install, TokenScope::Everything).await;
+    let client = a_client_of_its_own();
+
+    let exchanges = (0..20).map(|_| exchange(&install, Some((&name, &secret)), client));
+    let answers = futures_util::future::join_all(exchanges).await;
+
+    let refused: Vec<_> = answers
+        .iter()
+        .filter(|answer| answer.status != StatusCode::OK)
+        .map(|answer| answer.status)
+        .collect();
+    assert_eq!(refused, Vec::<StatusCode>::new());
 }
 
 #[tokio::test]

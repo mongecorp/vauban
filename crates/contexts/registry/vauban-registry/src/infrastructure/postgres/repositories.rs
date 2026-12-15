@@ -4,6 +4,7 @@ use sqlx::PgPool;
 use vauban_ecosystem::contract::Ecosystem;
 
 use crate::application::port::{Repositories, RepositoriesError};
+use crate::contract::{ENFORCEMENT_ENABLED, EnforcementEnabled};
 use crate::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, Upstream,
     UpstreamOutcome, UpstreamStanding,
@@ -51,12 +52,58 @@ impl PostgresRepositories {
     }
 }
 
+impl PostgresRepositories {
+    async fn set_enforcement(
+        &self,
+        name: &RepositoryName,
+        is_enforced: bool,
+    ) -> Result<(), RepositoriesError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let changed = sqlx::query!(
+            "UPDATE repository SET is_enforcement_enabled = $2
+              WHERE name = $1 AND is_enforcement_enabled <> $2",
+            name.to_string(),
+            is_enforced,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?
+        .rows_affected();
+        if is_enforced && changed > 0 {
+            let enabled = EnforcementEnabled {
+                repository: name.to_string(),
+            };
+            vauban_outbox::enqueue(&mut transaction, ENFORCEMENT_ENABLED, &enabled)
+                .await
+                .map_err(unavailable)?;
+        }
+        transaction.commit().await.map_err(unavailable)
+    }
+
+    async fn set_retirement(
+        &self,
+        name: &RepositoryName,
+        is_retired: bool,
+    ) -> Result<(), RepositoriesError> {
+        sqlx::query!(
+            "UPDATE repository SET is_retired = $2 WHERE name = $1",
+            name.to_string(),
+            is_retired,
+        )
+        .execute(&self.pool)
+        .await
+        .map(|_| ())
+        .map_err(unavailable)
+    }
+}
+
 impl Repositories for PostgresRepositories {
     async fn listed(&self) -> Result<Vec<Repository>, RepositoriesError> {
         let rows = sqlx::query_as!(
             RepositoryRow,
             "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,
-                    is_immutable, keep_days, keep_last, quota_bytes, declared_by
+                    is_immutable, keep_days, keep_last, quota_bytes, declared_enforcement, declared_by,
+                    is_retired
              FROM repository WHERE declared_by IS NULL ORDER BY name",
         )
         .fetch_all(&self.pool)
@@ -83,9 +130,47 @@ impl Repositories for PostgresRepositories {
     }
 
     async fn enable_enforcement(&self, name: &RepositoryName) -> Result<(), RepositoriesError> {
+        self.set_enforcement(name, true).await
+    }
+
+    async fn disable_enforcement(&self, name: &RepositoryName) -> Result<(), RepositoriesError> {
+        self.set_enforcement(name, false).await
+    }
+
+    async fn retire(&self, name: &RepositoryName) -> Result<(), RepositoriesError> {
+        self.set_retirement(name, true).await
+    }
+
+    async fn unretire(&self, name: &RepositoryName) -> Result<(), RepositoriesError> {
+        self.set_retirement(name, false).await
+    }
+
+    async fn set_upstream(
+        &self,
+        name: &RepositoryName,
+        upstream: &Upstream,
+    ) -> Result<(), RepositoriesError> {
         sqlx::query!(
-            "UPDATE repository SET is_enforcement_enabled = true WHERE name = $1",
+            "UPDATE repository SET upstream = $2 WHERE name = $1",
             name.to_string(),
+            upstream.to_string(),
+        )
+        .execute(&self.pool)
+        .await
+        .map(|_| ())
+        .map_err(unavailable)
+    }
+
+    async fn set_members(
+        &self,
+        name: &RepositoryName,
+        members: &[RepositoryName],
+    ) -> Result<(), RepositoriesError> {
+        let members: Vec<String> = members.iter().map(ToString::to_string).collect();
+        sqlx::query!(
+            "UPDATE repository SET members = $2 WHERE name = $1",
+            name.to_string(),
+            &members,
         )
         .execute(&self.pool)
         .await
@@ -123,8 +208,8 @@ impl Repositories for PostgresRepositories {
         let inserted = sqlx::query!(
             "INSERT INTO repository
                (id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,
-                is_immutable, keep_days, keep_last, quota_bytes, declared_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                is_immutable, keep_days, keep_last, quota_bytes, declared_enforcement, declared_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
             repository.id().as_uuid(),
             repository.name().to_string(),
             kind_text(repository.kind()),
@@ -136,6 +221,7 @@ impl Repositories for PostgresRepositories {
             repository.rules().keep_days.map(count_column),
             repository.rules().keep_last.map(count_column),
             repository.rules().quota.map(size_column),
+            repository.rules().enforcement,
             repository.declared_by().map(|declared| declared.as_uuid()),
         )
         .execute(&self.pool)
@@ -155,7 +241,8 @@ impl Repositories for PostgresRepositories {
         let row = sqlx::query_as!(
             RepositoryRow,
             "SELECT id, name, kind, ecosystem, is_enforcement_enabled, upstream, members,
-                    is_immutable, keep_days, keep_last, quota_bytes, declared_by
+                    is_immutable, keep_days, keep_last, quota_bytes, declared_enforcement, declared_by,
+                    is_retired
              FROM repository WHERE name = $1",
             name.to_string(),
         )
@@ -166,13 +253,15 @@ impl Repositories for PostgresRepositories {
             return Ok(None);
         };
         if let Some(declared_by) = row.declared_by {
-            row.is_enforcement_enabled = sqlx::query_scalar!(
-                "SELECT is_enforcement_enabled FROM repository WHERE id = $1",
+            let declared = sqlx::query!(
+                "SELECT is_enforcement_enabled, is_retired FROM repository WHERE id = $1",
                 declared_by,
             )
             .fetch_one(&self.pool)
             .await
             .map_err(unavailable)?;
+            row.is_enforcement_enabled = declared.is_enforcement_enabled;
+            row.is_retired = declared.is_retired;
         }
         restored(row).map(Some)
     }
@@ -199,13 +288,15 @@ impl Repositories for PostgresRepositories {
     ) -> Result<(), RepositoriesError> {
         sqlx::query!(
             "UPDATE repository
-             SET is_immutable = $2, keep_days = $3, keep_last = $4, quota_bytes = $5
+             SET is_immutable = $2, keep_days = $3, keep_last = $4, quota_bytes = $5,
+                 declared_enforcement = $6
              WHERE name = $1",
             name.to_string(),
             rules.is_immutable,
             rules.keep_days.map(count_column),
             rules.keep_last.map(count_column),
             rules.quota.map(size_column),
+            rules.enforcement,
         )
         .execute(&self.pool)
         .await
@@ -227,7 +318,9 @@ struct RepositoryRow {
     keep_days: Option<i32>,
     keep_last: Option<i32>,
     quota_bytes: Option<i64>,
+    declared_enforcement: Option<bool>,
     declared_by: Option<uuid::Uuid>,
+    is_retired: bool,
 }
 
 fn restored(row: RepositoryRow) -> Result<Repository, RepositoriesError> {
@@ -247,11 +340,13 @@ fn restored(row: RepositoryRow) -> Result<Repository, RepositoriesError> {
             .collect::<Result<_, _>>()?,
     )
     .with_declared_by(row.declared_by.map(RepositoryId::from_uuid))
+    .with_retirement(row.is_retired)
     .with_rules(RepositoryRules {
         is_immutable: row.is_immutable,
         keep_days: row.keep_days.and_then(|days| u32::try_from(days).ok()),
         keep_last: row.keep_last.and_then(|count| u32::try_from(count).ok()),
         quota: row.quota_bytes.and_then(|bytes| u64::try_from(bytes).ok()),
+        enforcement: row.declared_enforcement,
     }))
 }
 

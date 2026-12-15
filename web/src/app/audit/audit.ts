@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
+import { NoMatch } from '@shared/no-match';
 import { Refusal } from '@shared/refusal';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
@@ -9,21 +11,25 @@ import { AuditTable } from './components/audit-table';
 /** Audit: who did what, on whose authority, and how it ended. */
 @Component({
   selector: 'vb-audit',
-  imports: [AuditFilters, AuditTable, HlmButtonImports, HlmSkeletonImports, Refusal],
+  imports: [AuditFilters, AuditTable, HlmButtonImports, HlmSkeletonImports, NoMatch, Refusal],
   providers: [AuditRecords],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="flex flex-col gap-6 p-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold">Audit</h1>
-        <p class="text-muted-foreground">Who did what, on whose authority, and how it ended.</p>
+        <h1 class="text-2xl font-semibold" i18n>Audit</h1>
+        <p class="text-muted-foreground" i18n>
+          Who did what, on whose authority, and how it ended.
+        </p>
       </header>
       @if (record.isServed()) {
         <vb-audit-filters />
         <div class="flex flex-wrap items-center justify-between gap-3">
           <p class="text-sm" aria-live="polite">{{ record.statement() }}</p>
           @if (record.export(); as offered) {
-            <a hlmBtn variant="outline" size="sm" [href]="offered.href" download>Export as CSV</a>
+            <a hlmBtn variant="outline" size="sm" [href]="offered.href" download i18n
+              >Export as CSV</a
+            >
           }
         </div>
         @if (record.refusal(); as refusal) {
@@ -33,15 +39,18 @@ import { AuditTable } from './components/audit-table';
             <vb-audit-table [records]="records" />
             @if (record.older()) {
               <div>
-                <button hlmBtn variant="outline" type="button" (click)="record.showOlder()">
+                <button hlmBtn variant="outline" type="button" (click)="record.showOlder()" i18n>
                   Show older records
                 </button>
               </div>
             }
           } @else {
-            <p class="text-muted-foreground text-sm">
-              No record matches these filters. Clear them to see every record.
-            </p>
+            <vb-no-match
+              said="No record matches these filters."
+              i18n-said
+              [clearings]="record.clearings()"
+              (clear)="record.clear($event)"
+            />
           }
         } @else {
           <div class="flex flex-col gap-2" aria-hidden="true">
@@ -51,17 +60,18 @@ import { AuditTable } from './components/audit-table';
           </div>
         }
       } @else {
-        <p class="text-muted-foreground text-sm">This install serves no audit record.</p>
+        <p class="text-muted-foreground text-sm" i18n>This install serves no audit record.</p>
       }
     </section>
   `,
 })
 export class Audit implements OnInit {
   protected readonly record = inject(AuditRecords);
+  private readonly route = inject(ActivatedRoute);
 
   protected readonly placeholders = [1, 2, 3, 4, 5];
 
   ngOnInit(): Promise<void> {
-    return this.record.load();
+    return this.record.load(this.route.snapshot.queryParamMap);
   }
 }
