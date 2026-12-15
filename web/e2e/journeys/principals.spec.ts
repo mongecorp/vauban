@@ -58,3 +58,38 @@ test('a person invited joins by the link, choosing a password, and is signed in'
   await expect(joining.getByRole('button', { name: `Signed in as ${name}` })).toBeVisible();
   await invitee.close();
 });
+
+test('leaving while an invitation link is on screen asks first, and staying keeps it', async ({
+  page,
+}) => {
+  const name = `kept-${Date.now()}`;
+  await page.goto('/supply/settings/principals');
+  await page.getByLabel('Name of the person to invite').fill(name);
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
+  const issued = page.getByText(`The link for ${name} — shown once, here, now`);
+  const proof = page.getByRole('dialog');
+  await expect(issued.or(proof)).toBeVisible();
+  if (await proof.isVisible()) {
+    await proof.getByLabel('Your password (required)').fill(PASSWORD);
+    await proof.getByRole('button', { name: 'Confirm' }).click();
+  }
+  await expect(
+    page.getByText('Leaving this page loses it, and the page asks before you leave.'),
+  ).toBeVisible();
+
+  const asked: string[] = [];
+  page.once('dialog', (dialog) => {
+    asked.push(dialog.message());
+    void dialog.dismiss();
+  });
+  await page
+    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('link', { name: 'Overview' })
+    .click();
+
+  await expect
+    .poll(() => asked)
+    .toEqual([`Leave? The invitation link for ${name} is shown only here, and leaving loses it.`]);
+  await expect(page).toHaveURL(/\/supply\/settings\/principals$/);
+  await expect(issued).toBeVisible();
+});

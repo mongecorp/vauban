@@ -6,6 +6,7 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { OwnFactors } from '../own-factors.service';
 import { Refusal } from '@shared/refusal';
+import { confirmSaid } from '../words';
 
 type Affordance = components['schemas']['Affordance'];
 type Problem = components['schemas']['Problem'];
@@ -62,7 +63,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
           </hlm-field>
           <div class="flex gap-2">
             <button hlmBtn size="sm" type="submit" [disabled]="totpForm().submitting()">
-              {{ totpForm().submitting() ? 'Confirming…' : 'Confirm' }}
+              {{ confirmSaid(totpForm().submitting()) }}
             </button>
             <button hlmBtn variant="ghost" size="sm" type="button" (click)="cancel()" i18n>
               Cancel
@@ -96,6 +97,7 @@ export class TotpEnrolment {
   protected readonly awaiting = signal<TotpEnrolmentView | undefined>(undefined);
   protected readonly refusal = signal<Problem | undefined>(undefined);
   protected readonly isWaiting = signal(false);
+  protected readonly confirmSaid = confirmSaid;
 
   public readonly totpForm = form(
     signal({ name: '', code: '' }),

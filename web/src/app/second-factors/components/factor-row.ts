@@ -15,6 +15,7 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { Factor, OwnFactors } from '../own-factors.service';
 import { Refusal } from '@shared/refusal';
+import { removeSaid, renameSaid } from '../words';
 
 type Problem = components['schemas']['Problem'];
 
@@ -48,7 +49,7 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
           size="sm"
           type="button"
           class="ml-auto"
-          [attr.aria-label]="'Rename ' + label()"
+          [attr.aria-label]="said.rename(label())"
           (click)="isRenaming.set(true)"
           i18n
         >
@@ -59,7 +60,7 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
           variant="outline"
           size="sm"
           type="button"
-          [attr.aria-label]="'Remove ' + label()"
+          [attr.aria-label]="said.remove(label())"
           (click)="remove()"
           i18n
         >
@@ -104,6 +105,7 @@ export class FactorRow {
   protected readonly enrolledAt = ENROLLED_AT;
   protected readonly label = computed(() => this.factor().name ?? this.kind());
   protected readonly isRenaming = signal(false);
+  protected readonly said = { rename: renameSaid, remove: removeSaid };
   protected readonly refusal = signal<Problem | undefined>(undefined);
 
   public readonly nameForm = form(
