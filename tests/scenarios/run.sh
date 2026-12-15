@@ -59,7 +59,10 @@ chmod -R a+rX "${mirror}"
 backend --rm -v "${mirror}:/mirror:ro" --env VAUBAN_ADVISORY_FEEDS=scenarios \
   --env VAUBAN_ADVISORY_MIRROR=/mirror "${backend_image}" maintain >/dev/null
 
-backend -d --name scenarios-serve --env VAUBAN_LISTEN=127.0.0.1:8090 "${backend_image}" serve >/dev/null
+# serve sees the mirror too, so a scenario can publish an advisory and sync it as maintain would.
+export VAUBAN_SCENARIOS_MIRROR="${mirror}"
+backend -d --name scenarios-serve --env VAUBAN_LISTEN=127.0.0.1:8090 -v "${mirror}:/mirror:ro" \
+  "${backend_image}" serve >/dev/null
 backend -d --name scenarios-work "${backend_image}" work --listen 127.0.0.1:0 >/dev/null
 docker run -d --name scenarios-web --network host "${web_image}" >/dev/null
 docker run -d --name scenarios-edge --network host \
