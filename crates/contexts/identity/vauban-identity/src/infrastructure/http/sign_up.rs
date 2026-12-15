@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use vauban_identity_contract::{Audit, Authorisation, PrincipalId};
 
-use super::invitations::{WeakPasswordProblem, weak_password};
+use super::invitations::{WeakPasswordProblem, name_invalid, weak_password};
 use super::second_factors::{ChangeRefusedView, fresh_proof_required};
 use super::session::{Affordance, Problem, come_back_after};
 use super::{SignUpApi, cookie};
@@ -310,12 +310,7 @@ pub async fn request<
     Json(asked): Json<RequestSignUp>,
 ) -> Response {
     let Ok(name) = asked.name.parse::<PrincipalName>() else {
-        return Problem::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "name-invalid",
-            "A name is lowercase letters, digits, `.`, `_` or `-`.",
-        )
-        .into_response();
+        return name_invalid().into_response();
     };
     let host = headers
         .get(header::HOST)
