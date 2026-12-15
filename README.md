@@ -332,7 +332,7 @@ lists them. The ones an operator sets:
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve` · `work` · `maintain` · `migrate` | The OpenTelemetry collector spans are exported to over OTLP/HTTP, e.g. `https://otel-collector:4318`. Unset, none is exported |
 | `OTEL_EXPORTER_OTLP_HEADERS` · `OTEL_SERVICE_NAME` | `serve` · `work` · `maintain` · `migrate` | The collector's credentials as `key=value` pairs, from a Secret; and the name spans are exported under, `vauban-<command>` by default |
 | `RUST_LOG` | every command but `dump-openapi` | The level of the events told on stdout, `info` by default |
-| `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations and no registry |
+| `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `work` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations and no registry |
 | `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped; `maintain.auditRetentionMonths` in the chart. Unset keeps everything: no period is decided yet |
 | `VAUBAN_S3_ENDPOINT` · `_REGION` · `_BUCKET` · `_ACCESS_KEY_ID` · `_SECRET_ACCESS_KEY` | `serve` · `maintain` | The durable store |
 | `VAUBAN_LISTEN` | `serve` | The address to serve on, `0.0.0.0:8080` by default |

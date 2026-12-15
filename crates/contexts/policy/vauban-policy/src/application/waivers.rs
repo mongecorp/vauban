@@ -5,7 +5,7 @@ use vauban_identity_contract::{
     Outcome, PrincipalId, Resource,
 };
 
-use super::port::{Waivers, WaiversError};
+use super::port::{LapseWaivers, Waivers, WaiversError};
 use crate::domain::{InvalidWaiver, Waiver, WaiverRequest};
 
 #[derive(Debug, thiserror::Error)]
@@ -72,6 +72,19 @@ pub async fn lapse_waivers(
         record(audit, &decision, AuditCode::WaiverExpired, waiver.id).await?;
     }
     Ok(lapsed)
+}
+
+/// [`lapse_waivers`] behind its in-port, for the expiry `work` is handed.
+pub struct WaiverLapsing<Z, A, W> {
+    pub authorisation: Z,
+    pub audit: A,
+    pub waivers: W,
+}
+
+impl<Z: Authorisation, A: Audit, W: Waivers> LapseWaivers for WaiverLapsing<Z, A, W> {
+    async fn lapse(&self, now: OffsetDateTime) -> Result<Vec<Waiver>, WaiverError> {
+        lapse_waivers(&self.authorisation, &self.audit, &self.waivers, now).await
+    }
 }
 
 /// The waivers in force that lapse within [`Waiver::NOTICE`] of `now`.

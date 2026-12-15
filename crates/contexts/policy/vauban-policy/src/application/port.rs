@@ -14,6 +14,7 @@ use vauban_policy_contract::{
 
 use super::{
     DraftImpact, DraftPreviewError, JudgingError, PreviewProgress, Rejudged, RejudgingError,
+    WaiverError,
 };
 use crate::domain::{
     Decision, Denial, DenialRef, Policy, Provenance, RegisteredWaiver, Verdict, VerdictKey, Waiver,
@@ -235,6 +236,14 @@ pub trait RejudgeHeld: Send + Sync {
         changed: &VerdictInputsChanged,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
+/// Takes out every waiver expired by `now`: the waivers it took out.
+pub trait LapseWaivers: Send + Sync {
+    fn lapse(
+        &self,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Vec<Waiver>, WaiverError>> + Send;
 }
 
 /// Where the next page of a re-judging is asked for.
