@@ -353,6 +353,34 @@ describe('Repository', () => {
     expect(dialog()).toContain('Enforcing policy would refuse 3 of the 12 artefacts');
   });
 
+  it('says turning enforcement on takes set-policy here when the server says that is what is missing', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ isEnforcementEnabled: false, enforcementSwitchNeeds: 'set-policy' }),
+    );
+
+    expect(text(fixture)).toContain(
+      'Turning enforcement on takes the set-policy permission on this repository.',
+    );
+  });
+
+  it('says turning enforcement off takes set-policy here while it enforces and that is what is missing', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ isEnforcementEnabled: true, enforcementSwitchNeeds: 'set-policy' }),
+    );
+
+    expect(text(fixture)).toContain(
+      'Turning enforcement off takes the set-policy permission on this repository.',
+    );
+  });
+
+  it('says nothing of set-policy when the server names nothing missing', async () => {
+    const { fixture } = await opened('released/app', settings({ isEnforcementEnabled: false }));
+
+    expect(text(fixture)).not.toContain('set-policy');
+  });
+
   it('offers enforcing policy only where the server links it', async () => {
     await opened('released/app', settings({ isEnforcementEnabled: false }));
 
