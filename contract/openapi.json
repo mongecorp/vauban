@@ -7560,6 +7560,13 @@
           }
         }
       },
+      "MissingPermission": {
+        "type": "string",
+        "description": "A permission the caller lacks on the repository.",
+        "enum": [
+          "set-policy"
+        ]
+      },
       "NoSessionView": {
         "oneOf": [
           {
@@ -8852,12 +8859,15 @@
             "example": "oci"
           },
           "enforcementSwitchNeeds": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The permission the caller lacks to switch its enforcement from the screen; absent when\nthey may, or when its configuration names its enforcement.",
-            "example": "set-policy"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MissingPermission",
+                "description": "The permission the caller lacks to switch its enforcement from the screen; absent when\nthey may, or when its configuration names its enforcement."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "isEnforcementDeclared": {
             "type": "boolean",

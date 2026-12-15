@@ -36,7 +36,7 @@ pub struct RepositorySettings {
     /// Whether the caller may make it stop: as for enabling, while it enforces.
     pub can_disable_enforcement: bool,
     /// Whether only the set-policy permission keeps the caller from switching its enforcement.
-    pub needs_set_policy_to_switch: bool,
+    pub is_set_policy_missing_to_switch: bool,
     /// A remote's upstream standing; none for another kind.
     pub upstream_standing: Option<UpstreamStanding>,
 }
@@ -86,7 +86,7 @@ pub async fn readable_repository(
     let is_switchable = is_left_to_the_screen && may_set_policy;
     let can_enable_enforcement = is_switchable && !repository.is_enforcement_enabled();
     let can_disable_enforcement = is_switchable && repository.is_enforcement_enabled();
-    let needs_set_policy_to_switch = is_left_to_the_screen && !may_set_policy;
+    let is_set_policy_missing_to_switch = is_left_to_the_screen && !may_set_policy;
     let upstream_standing = match repository.kind() {
         RepositoryKind::Remote => Some(repositories.upstream_standing(repository.id()).await?),
         _ => None,
@@ -97,7 +97,7 @@ pub async fn readable_repository(
         resolution_order,
         can_enable_enforcement,
         can_disable_enforcement,
-        needs_set_policy_to_switch,
+        is_set_policy_missing_to_switch,
         upstream_standing,
     }))
 }

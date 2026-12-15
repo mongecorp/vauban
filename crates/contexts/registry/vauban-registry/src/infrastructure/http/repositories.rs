@@ -134,8 +134,7 @@ pub struct RepositoryView {
     /// The permission the caller lacks to switch its enforcement from the screen; absent when
     /// they may, or when its configuration names its enforcement.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(example = "set-policy")]
-    enforcement_switch_needs: Option<&'static str>,
+    enforcement_switch_needs: Option<MissingPermission>,
     /// No longer declared: kept as it was, read-only, until declared again.
     is_retired: bool,
     is_immutable: bool,
@@ -153,6 +152,13 @@ pub struct RepositoryView {
     #[serde(skip_serializing_if = "Option::is_none")]
     upstream_standing: Option<UpstreamStandingView>,
     links: RepositoryLinks,
+}
+
+/// A permission the caller lacks on the repository.
+#[derive(Debug, Serialize, ToSchema)]
+pub enum MissingPermission {
+    #[serde(rename = "set-policy")]
+    SetPolicy,
 }
 
 /// Whether a remote's upstream answered when last asked: `unasked` before any pull through it,
@@ -332,7 +338,9 @@ impl From<RepositorySettings> for RepositoryView {
             ecosystem: ecosystem_text(repository.ecosystem()),
             is_enforcement_enabled: repository.is_enforcement_enabled(),
             is_enforcement_declared: rules.enforcement.is_some(),
-            enforcement_switch_needs: settings.needs_set_policy_to_switch.then_some("set-policy"),
+            enforcement_switch_needs: settings
+                .is_set_policy_missing_to_switch
+                .then_some(MissingPermission::SetPolicy),
             is_retired: repository.is_retired(),
             is_immutable: rules.is_immutable,
             retention: RepositoryRetentionView {
