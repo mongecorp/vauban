@@ -14,7 +14,7 @@ import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
       hlmInputGroupButton
       size="icon-xs"
       type="button"
-      [attr.aria-label]="isShown() ? hide : show"
+      [attr.aria-label]="show"
       [attr.aria-pressed]="isShown()"
       [attr.aria-controls]="controls()"
       (click)="isShown.set(!isShown())"
@@ -29,7 +29,6 @@ export class PasswordReveal {
 
   protected readonly isShown = signal(false);
   protected readonly show = $localize`Show password`;
-  protected readonly hide = $localize`Hide password`;
 
   /** The type the field it controls takes. */
   readonly type = computed(() => (this.isShown() ? 'text' : 'password'));

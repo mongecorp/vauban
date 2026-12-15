@@ -255,10 +255,14 @@ pub struct Problem {
     pub status: u16,
 }
 
-pub(super) fn problem(status: StatusCode, kind: &'static str, detail: &'static str) -> Response {
+pub(super) fn problem(
+    status: StatusCode,
+    kind: &'static str,
+    detail: impl Into<String>,
+) -> Response {
     let body = Problem {
         kind: kind.to_owned(),
-        detail: detail.to_owned(),
+        detail: detail.into(),
         status: status.as_u16(),
     };
     (

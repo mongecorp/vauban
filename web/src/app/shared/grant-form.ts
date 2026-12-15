@@ -141,7 +141,8 @@ const DAYS_BEFORE_EXPIRY = 30;
       @if (consequence(); as shown) {
         <div class="flex flex-col gap-2 rounded-md border p-4" aria-live="polite">
           @if (typeof shown.suppressedFindings === 'number') {
-            <p class="font-medium">{{ suppresses(shown.suppressedFindings) }}</p>
+            <!-- prettier-ignore -->
+            <p class="font-medium" i18n="@@waiver.suppresses">{shown.suppressedFindings, plural, =0 {It would suppress no finding.} =1 {It would suppress 1 finding.} other {It would suppress {{ shown.suppressedFindings }} findings.}}</p>
           }
           @for (covered of shown.covers; track covered.record) {
             <p class="text-sm break-all">{{ covering(covered) }}</p>
@@ -238,10 +239,6 @@ export class GrantForm {
   protected widen(breadth: Breadth) {
     this.breadth.set(breadth);
     this.change.emit();
-  }
-
-  protected suppresses(findings: number): string {
-    return `It would suppress ${findings} finding${findings === 1 ? '' : 's'}.`;
   }
 
   protected covering(covered: CoveredRecordView): string {

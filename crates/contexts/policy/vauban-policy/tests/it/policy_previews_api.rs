@@ -1,29 +1,28 @@
-//! `POST /api/policy-previews`: what a draft policy, sent as text, would refuse across every
-//! declared repository — one preview at a time, within a time bound, and never kept.
+//! `/api/policy-previews`: a draft policy, sent as text, starts a preview of what it would refuse
+//! across every declared repository; the preview's own address answers what is counted so far.
 
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::collections::BTreeMap;
+use std::sync::Mutex;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
-use time::OffsetDateTime;
 use time::macros::datetime;
-use tokio::sync::Notify;
+use time::{Duration, OffsetDateTime};
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy::application::port::PreviewDraft;
-use vauban_policy::application::{DraftImpact, DraftPreviewError, RepositoryCount};
+use vauban_policy::application::{DraftImpact, DraftPreviewError, PreviewCount, PreviewProgress};
 use vauban_policy::domain::{AuthoredRule, InvalidPolicy, Rule};
 use vauban_policy::infrastructure::http::{
     POLICY_PREVIEWS, PolicyPreviewsApi, policy_previews_router,
 };
-use vauban_policy_contract::{Impact, PreviewUnavailable, RuleCount};
+use vauban_policy_contract::PreviewUnavailable;
 
 const SESSION: &str = "vauban_session=a-live-session";
 const DRAFT: &str = "[[rules]]\nid = \"worst-findings\"\n";
-const TIME_BOUND: Duration = Duration::from_millis(200);
+const PREVIEW: Uuid = Uuid::from_u128(0x0193_0000_0000_7000_8000_0000_0000_0001);
 
 fn alice() -> PrincipalId {
     PrincipalId::from_uuid(Uuid::from_u128(7))
@@ -31,23 +30,27 @@ fn alice() -> PrincipalId {
 
 fn impact() -> DraftImpact {
     DraftImpact {
-        impact: Impact {
+        preview: PreviewProgress {
+            id: PREVIEW,
+            draft: DRAFT.to_owned(),
+            author: "alice".to_owned(),
+            started_at: datetime!(2026-12-02 09:00 UTC),
+            progressed_at: OffsetDateTime::now_utc(),
             advisory_set: 12,
-            judged: 5,
-            refused: 3,
-            refused_by_rule: vec![RuleCount {
-                rule: "worst-findings".to_owned(),
-                artefacts: 3,
-            }],
-            served_unevaluated: 1,
-            pulled_recently: None,
-            released: 2,
-            neither: 1,
+            counted: PreviewCount {
+                judged: 5,
+                refused: 3,
+                refused_by_rule: BTreeMap::from([("worst-findings".to_owned(), 3)]),
+                refused_by_repository: BTreeMap::from([("remote/hub".to_owned(), 3)]),
+                served_unevaluated: 1,
+                pulled_recently: None,
+                released: 2,
+                neither: 1,
+            },
+            after: None,
+            is_complete: false,
+            is_superseded: false,
         },
-        refused_by_repository: vec![RepositoryCount {
-            repository: "remote/hub".to_owned(),
-            artefacts: 3,
-        }],
         rules: vec![AuthoredRule {
             id: "worst-findings".to_owned(),
             author: "alice".to_owned(),
@@ -58,63 +61,66 @@ fn impact() -> DraftImpact {
     }
 }
 
-/// What the preview answers, remembering the draft and who asked.
+/// What the previews answer.
 enum Answer {
     Impact,
+    Stalled,
+    Unknown,
     Refused,
     Invalid,
     Unavailable,
-    /// Answers, but only after ten time bounds.
-    Late,
-    /// Answers once released, telling when it has started.
-    Held(Arc<Notify>, Arc<Notify>),
 }
 
-struct Preview {
+/// Answers as the test says, remembering each draft started and each preview read.
+struct Previews {
     answer: Answer,
-    asked: Mutex<Vec<(PrincipalId, String)>>,
+    started: Mutex<Vec<(PrincipalId, String)>>,
+    read: Mutex<Vec<Uuid>>,
 }
 
-impl Preview {
-    fn answering(answer: Answer) -> Self {
-        Self {
-            answer,
-            asked: Mutex::new(Vec::new()),
+fn answering(answer: Answer) -> Previews {
+    Previews {
+        answer,
+        started: Mutex::new(Vec::new()),
+        read: Mutex::new(Vec::new()),
+    }
+}
+
+impl Previews {
+    fn answer(&self) -> Result<Option<DraftImpact>, DraftPreviewError> {
+        match self.answer {
+            Answer::Impact => Ok(Some(impact())),
+            Answer::Stalled => {
+                let mut stalled = impact();
+                stalled.preview.progressed_at -= Duration::minutes(2);
+                Ok(Some(stalled))
+            }
+            Answer::Unknown => Ok(None),
+            Answer::Refused => Err(DraftPreviewError::Refused),
+            Answer::Invalid => Err(InvalidPolicy::Unreadable("line 1".to_owned()).into()),
+            Answer::Unavailable => Err(PreviewUnavailable("the previews are down".into()).into()),
         }
     }
 }
 
-/// The preview as the route holds it, while the test keeps its own handle.
-struct Handle(Arc<Preview>);
-
-impl PreviewDraft for Handle {
-    async fn of(
+impl PreviewDraft for &'static Previews {
+    async fn start(
         &self,
         caller: &Caller,
         draft: &str,
         _: OffsetDateTime,
     ) -> Result<DraftImpact, DraftPreviewError> {
-        let preview = &self.0;
-        preview
-            .asked
+        self.started
             .lock()
             .expect("unpoisoned")
             .push((caller.principal(), draft.to_owned()));
-        match &preview.answer {
-            Answer::Impact => Ok(impact()),
-            Answer::Refused => Err(DraftPreviewError::Refused),
-            Answer::Invalid => Err(InvalidPolicy::Unreadable("line 1".to_owned()).into()),
-            Answer::Unavailable => Err(PreviewUnavailable("the holdings are down".into()).into()),
-            Answer::Late => {
-                tokio::time::sleep(TIME_BOUND * 10).await;
-                Ok(impact())
-            }
-            Answer::Held(started, released) => {
-                started.notify_one();
-                released.notified().await;
-                Ok(impact())
-            }
-        }
+        self.answer()
+            .map(|impact| impact.expect("a started preview is known"))
+    }
+
+    async fn read(&self, _: &Caller, id: Uuid) -> Result<Option<DraftImpact>, DraftPreviewError> {
+        self.read.lock().expect("unpoisoned").push(id);
+        self.answer()
     }
 }
 
@@ -130,12 +136,12 @@ impl Sessions for Session {
     }
 }
 
-fn router(preview: &Arc<Preview>) -> Router {
-    policy_previews_router(PolicyPreviewsApi::new(
-        Handle(Arc::clone(preview)),
-        Session,
-        TIME_BOUND,
-    ))
+fn previews(answer: Answer) -> &'static Previews {
+    Box::leak(Box::new(answering(answer)))
+}
+
+fn router(previews: &'static Previews) -> Router {
+    policy_previews_router(PolicyPreviewsApi::new(previews, Session))
 }
 
 fn posted(cookie: &str, draft: impl Into<Body>) -> Request<Body> {
@@ -146,65 +152,152 @@ fn posted(cookie: &str, draft: impl Into<Body>) -> Request<Body> {
         .expect("a request")
 }
 
-async fn answered(router: Router, request: Request<Body>) -> (StatusCode, serde_json::Value) {
+fn read_at(address: &str) -> Request<Body> {
+    Request::get(address)
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request")
+}
+
+fn address() -> String {
+    format!("{POLICY_PREVIEWS}/{PREVIEW}")
+}
+
+async fn answered(
+    router: Router,
+    request: Request<Body>,
+) -> (StatusCode, Option<String>, serde_json::Value) {
     let response = router.oneshot(request).await.expect("an answer");
     let status = response.status();
+    let location = response
+        .headers()
+        .get(header::LOCATION)
+        .map(|location| location.to_str().expect("text").to_owned());
     let body = to_bytes(response.into_body(), usize::MAX)
         .await
         .expect("a body");
-    (status, serde_json::from_slice(&body).unwrap_or_default())
+    (
+        status,
+        location,
+        serde_json::from_slice(&body).unwrap_or_default(),
+    )
 }
 
-async fn previewed(answer: Answer) -> (StatusCode, serde_json::Value) {
-    let preview = Arc::new(Preview::answering(answer));
-    answered(router(&preview), posted(SESSION, DRAFT)).await
+async fn started(answer: Answer) -> (StatusCode, Option<String>, serde_json::Value) {
+    answered(router(previews(answer)), posted(SESSION, DRAFT)).await
+}
+
+async fn read(answer: Answer) -> (StatusCode, serde_json::Value) {
+    let (status, _, body) = answered(router(previews(answer)), read_at(&address())).await;
+    (status, body)
+}
+
+fn representation() -> serde_json::Value {
+    serde_json::json!({
+        "advisorySet": 12,
+        "judged": 5,
+        "refused": 3,
+        "refusedByRule": [{ "rule": "worst-findings", "artefacts": 3 }],
+        "servedUnevaluated": 1,
+        "pulledRecently": null,
+        "released": 2,
+        "neither": 1,
+        "refusedByRepository": [{ "repository": "remote/hub", "artefacts": 3 }],
+        "rules": [{
+            "id": "worst-findings",
+            "kind": "signature_required",
+            "parameters": [],
+            "author": "alice",
+            "modifiedAt": "2026-12-02T09:00:00Z",
+            "disabledFor": [],
+        }],
+        "isComplete": false,
+        "isSuperseded": false,
+        "isStalled": false,
+        "links": { "self": { "method": "GET", "href": address() } },
+    })
 }
 
 #[tokio::test]
-async fn a_preview_answers_what_the_draft_would_refuse() {
-    let (status, body) = previewed(Answer::Impact).await;
+async fn a_draft_starts_a_preview_found_at_its_own_address() {
+    let (status, location, body) = started(Answer::Impact).await;
 
     assert_eq!(
-        (status, body),
-        (
-            StatusCode::OK,
-            serde_json::json!({
-                "advisorySet": 12,
-                "judged": 5,
-                "refused": 3,
-                "refusedByRule": [{ "rule": "worst-findings", "artefacts": 3 }],
-                "servedUnevaluated": 1,
-                "pulledRecently": null,
-                "released": 2,
-                "neither": 1,
-                "refusedByRepository": [{ "repository": "remote/hub", "artefacts": 3 }],
-                "rules": [{
-                    "id": "worst-findings",
-                    "kind": "signature_required",
-                    "parameters": [],
-                    "author": "alice",
-                    "modifiedAt": "2026-12-02T09:00:00Z",
-                    "disabledFor": [],
-                }],
-            })
-        )
+        (status, location, body),
+        (StatusCode::ACCEPTED, Some(address()), representation())
     );
 }
 
 #[tokio::test]
 async fn the_body_is_previewed_as_the_draft_for_the_session_s_caller() {
-    let preview = Arc::new(Preview::answering(Answer::Impact));
-    answered(router(&preview), posted(SESSION, DRAFT)).await;
+    let previews = previews(Answer::Impact);
+    answered(router(previews), posted(SESSION, DRAFT)).await;
 
     assert_eq!(
-        *preview.asked.lock().expect("unpoisoned"),
+        *previews.started.lock().expect("unpoisoned"),
         vec![(alice(), DRAFT.to_owned())]
     );
 }
 
 #[tokio::test]
-async fn a_caller_who_may_not_set_policy_is_forbidden() {
-    let (status, body) = previewed(Answer::Refused).await;
+async fn a_preview_s_address_answers_what_it_counted_so_far() {
+    let (status, body) = read(Answer::Impact).await;
+
+    assert_eq!((status, body), (StatusCode::OK, representation()));
+}
+
+#[tokio::test]
+async fn a_preview_that_has_not_advanced_for_a_minute_reads_as_stalled() {
+    let (status, body) = read(Answer::Stalled).await;
+
+    assert_eq!(
+        (status, &body["isStalled"]),
+        (StatusCode::OK, &serde_json::json!(true))
+    );
+}
+
+#[tokio::test]
+async fn the_preview_read_is_the_one_its_address_names() {
+    let previews = previews(Answer::Impact);
+    answered(router(previews), read_at(&address())).await;
+
+    assert_eq!(*previews.read.lock().expect("unpoisoned"), vec![PREVIEW]);
+}
+
+#[tokio::test]
+async fn a_preview_never_started_is_not_found() {
+    let (status, _) = read(Answer::Unknown).await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn an_address_that_names_no_preview_is_not_found() {
+    let (status, _, _) = answered(
+        router(previews(Answer::Impact)),
+        read_at(&format!("{POLICY_PREVIEWS}/not-a-preview")),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_caller_who_may_not_set_policy_is_forbidden_a_preview() {
+    let (status, _, body) = started(Answer::Refused).await;
+
+    assert_eq!(
+        (status, body["type"].as_str()),
+        (
+            StatusCode::FORBIDDEN,
+            Some("urn:vauban:problem:policy-change-forbidden")
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_caller_who_may_not_set_policy_is_forbidden_reading_one() {
+    let (status, body) = read(Answer::Refused).await;
 
     assert_eq!(
         (status, body["type"].as_str()),
@@ -217,7 +310,7 @@ async fn a_caller_who_may_not_set_policy_is_forbidden() {
 
 #[tokio::test]
 async fn an_unreadable_draft_is_unprocessable() {
-    let (status, body) = previewed(Answer::Invalid).await;
+    let (status, _, body) = started(Answer::Invalid).await;
 
     assert_eq!(
         (status, body["type"].as_str()),
@@ -229,8 +322,21 @@ async fn an_unreadable_draft_is_unprocessable() {
 }
 
 #[tokio::test]
+async fn a_preview_that_cannot_be_started_is_unavailable() {
+    let (status, _, body) = started(Answer::Unavailable).await;
+
+    assert_eq!(
+        (status, body["type"].as_str()),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Some("urn:vauban:problem:policy-preview-unavailable")
+        )
+    );
+}
+
+#[tokio::test]
 async fn a_preview_that_cannot_be_read_is_unavailable() {
-    let (status, body) = previewed(Answer::Unavailable).await;
+    let (status, body) = read(Answer::Unavailable).await;
 
     assert_eq!(
         (status, body["type"].as_str()),
@@ -243,9 +349,8 @@ async fn a_preview_that_cannot_be_read_is_unavailable() {
 
 #[tokio::test]
 async fn a_preview_is_unavailable_when_the_caller_cannot_be_told() {
-    let preview = Arc::new(Preview::answering(Answer::Impact));
-    let (status, _) = answered(
-        router(&preview),
+    let (status, _, _) = answered(
+        router(previews(Answer::Impact)),
         posted("vauban_session=undecidable", DRAFT),
     )
     .await;
@@ -255,68 +360,11 @@ async fn a_preview_is_unavailable_when_the_caller_cannot_be_told() {
 
 #[tokio::test]
 async fn a_draft_larger_than_any_policy_is_too_large_and_not_previewed() {
-    let preview = Arc::new(Preview::answering(Answer::Impact));
-    let (status, _) = answered(router(&preview), posted(SESSION, "#".repeat(1024 * 1024))).await;
+    let previews = previews(Answer::Impact);
+    let (status, _, _) = answered(router(previews), posted(SESSION, "#".repeat(1024 * 1024))).await;
 
     assert_eq!(
-        (status, preview.asked.lock().expect("unpoisoned").len()),
+        (status, previews.started.lock().expect("unpoisoned").len()),
         (StatusCode::PAYLOAD_TOO_LARGE, 0)
     );
-}
-
-#[tokio::test]
-async fn a_preview_that_outlasts_its_time_bound_is_abandoned_as_unavailable() {
-    let (status, body) = previewed(Answer::Late).await;
-
-    assert_eq!(
-        (status, body["type"].as_str()),
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Some("urn:vauban:problem:policy-preview-too-long")
-        )
-    );
-}
-
-#[tokio::test]
-async fn a_preview_asked_while_another_runs_is_turned_away_with_when_to_retry() {
-    let (started, released) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
-    let preview = Arc::new(Preview::answering(Answer::Held(
-        Arc::clone(&started),
-        Arc::clone(&released),
-    )));
-    let router = router(&preview);
-    let running = tokio::spawn(router.clone().oneshot(posted(SESSION, DRAFT)));
-    started.notified().await;
-
-    let response = router
-        .oneshot(posted(SESSION, DRAFT))
-        .await
-        .expect("an answer");
-    released.notify_one();
-    running
-        .await
-        .expect("the first preview ends")
-        .expect("an answer");
-
-    assert_eq!(
-        (
-            response.status(),
-            response.headers().get(header::RETRY_AFTER).cloned()
-        ),
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Some(header::HeaderValue::from_static("1"))
-        )
-    );
-}
-
-#[tokio::test]
-async fn a_preview_asked_once_another_has_ended_is_answered() {
-    let preview = Arc::new(Preview::answering(Answer::Impact));
-    let router = router(&preview);
-    answered(router.clone(), posted(SESSION, DRAFT)).await;
-
-    let (status, _) = answered(router, posted(SESSION, DRAFT)).await;
-
-    assert_eq!(status, StatusCode::OK);
 }

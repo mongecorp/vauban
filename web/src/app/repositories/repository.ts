@@ -85,6 +85,21 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
                 Stop enforcing…
               </button>
             }
+            @if (repository.enforcementSwitchNeeds === 'set-policy') {
+              <p class="text-muted-foreground w-full text-sm">
+                @if (repository.isEnforcementEnabled) {
+                  <ng-container i18n>
+                    Turning enforcement off needs the <strong>set-policy</strong> permission on this
+                    repository.
+                  </ng-container>
+                } @else {
+                  <ng-container i18n>
+                    Turning enforcement on needs the <strong>set-policy</strong> permission on this
+                    repository.
+                  </ng-container>
+                }
+              </p>
+            }
           </dd>
           <dt class="text-muted-foreground" i18n>Tags</dt>
           <dd>

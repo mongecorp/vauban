@@ -1,5 +1,5 @@
-//! Previewing a draft policy over the real stores: it judges what a declared repository holds
-//! under the draft, and keeps neither the draft nor a verdict.
+//! Previewing a draft policy over the real stores: its pages judge what a declared repository
+//! holds under the draft, keeping no verdict and putting no policy in force.
 
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -11,14 +11,17 @@ use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity_contract::{Action, Caller, PrincipalId, Resource};
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
 use vauban_policy::application::port::{
-    Policies, PreviewDraft, RepositoryNames, RepositoryNamesError,
+    JudgePreviewPage, Policies, PolicyPreviews, PreviewDraft, RepositoryNames, RepositoryNamesError,
 };
-use vauban_policy::application::{ArtefactJudging, CurrentVerdictKeys, DraftPreview};
+use vauban_policy::application::{
+    ArtefactJudging, CurrentVerdictKeys, DraftPreview, PreviewPages, PreviewProgress,
+};
 use vauban_policy::domain::{AuthoredRule, Policy, Rule};
 use vauban_policy::infrastructure::NothingVerified;
 use vauban_policy::infrastructure::postgres::{
-    PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
+    PostgresPolicies, PostgresPolicyPreviews, PostgresVerdictCache, PostgresWaivers,
 };
+use vauban_policy_contract::{JudgedUpTo, PolicyPreviewPage};
 use vauban_registry::contract::RepositoryHoldings;
 use vauban_registry::infrastructure::postgres::{PostgresArtefactHoldings, PostgresPullLog};
 
@@ -213,15 +216,53 @@ async fn is_kept_anywhere(pool: &PgPool, rule: &str) -> bool {
         .expect("the policies are readable")
 }
 
-fn draft_preview(pool: &PgPool, declared: (Uuid, String)) -> impl PreviewDraft + use<> {
+fn draft_preview(pool: &PgPool) -> impl PreviewDraft + use<> {
     DraftPreview {
         authorisation: LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+        advisory_sets: PostgresAdvisorySets::new(pool.clone()),
+        policies: PostgresPolicies::new(pool.clone()),
+        previews: PostgresPolicyPreviews::new(pool.clone()),
+    }
+}
+
+fn preview_pages(pool: &PgPool, declared: (Uuid, String)) -> impl JudgePreviewPage + use<> {
+    PreviewPages {
         names: Declared(vec![declared]),
         holdings: PostgresArtefactHoldings::new(pool.clone()),
         pulls: PostgresPullLog::new(pool.clone()),
         judging: artefact_judging(pool),
-        advisory_sets: PostgresAdvisorySets::new(pool.clone()),
         policies: PostgresPolicies::new(pool.clone()),
+        previews: PostgresPolicyPreviews::new(pool.clone()),
+    }
+}
+
+/// Judges the page the preview stands at, whoever else judges it too, until it is complete.
+async fn judged_to_the_end(
+    pool: &PgPool,
+    pages: &impl JudgePreviewPage,
+    id: Uuid,
+) -> PreviewProgress {
+    let previews = PostgresPolicyPreviews::new(pool.clone());
+    loop {
+        let preview = previews
+            .find(id)
+            .await
+            .expect("the previews are readable")
+            .expect("the preview is kept");
+        if preview.is_complete {
+            return preview;
+        }
+        let page = PolicyPreviewPage {
+            preview: id,
+            after: preview.after.map(|after| JudgedUpTo {
+                repository: after.repository,
+                digest: after.digest,
+            }),
+        };
+        pages
+            .judge(&page, OffsetDateTime::now_utc())
+            .await
+            .expect("the page is judged");
     }
 }
 
@@ -237,18 +278,28 @@ async fn a_draft_previewed_over_the_real_stores_changes_no_verdict_and_no_policy
     let version_before = policies.current_version().await.expect("a version");
     let kept_before = kept_for(&pool, &declared.1).await;
 
-    let previewed = draft_preview(&pool, declared.clone())
-        .of(&caller, &draft, OffsetDateTime::now_utc())
+    let started = draft_preview(&pool)
+        .start(&caller, &draft, OffsetDateTime::now_utc())
         .await
         .expect("the draft is previewed");
+    let previewed = judged_to_the_end(
+        &pool,
+        &preview_pages(&pool, declared.clone()),
+        started.preview.id,
+    )
+    .await;
 
     assert_eq!(
         (
-            previewed.impact.refused,
+            previewed
+                .counted
+                .refused_by_repository
+                .get(&declared.1)
+                .copied(),
             policies.current_version().await.expect("a version"),
             is_kept_anywhere(&pool, &rule).await,
             kept_for(&pool, &declared.1).await,
         ),
-        (HELD as u64, version_before, false, kept_before)
+        (Some(HELD as u64), version_before, false, kept_before)
     );
 }

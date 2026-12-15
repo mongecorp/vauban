@@ -259,6 +259,15 @@ describe('Waivers', () => {
     expect(text(fixture)).toContain('It would suppress 3 findings.');
   });
 
+  it('says a waiver that would suppress no finding in words, not as a count', async () => {
+    const fixture = await opened();
+    described(fixture);
+
+    await reviewed(fixture, 0);
+
+    expect(text(fixture)).toContain('It would suppress no finding.');
+  });
+
   it('grants the waiver as offered once its consequence is shown', async () => {
     const fixture = await opened();
     described(fixture);
