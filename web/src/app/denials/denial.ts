@@ -2,16 +2,16 @@ import { Clipboard } from '@angular/cdk/clipboard';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { GrantForm } from '@shared/grant-form';
 import { Refusal } from '@shared/refusal';
 import { severitySaid } from '@shared/severity';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
-import { WaiveForm } from './components/waive-form';
 import { DenialPage } from './denial-page';
 
 /** Denial: one refusal, permanent at its reference, and what can be done about it. */
 @Component({
   selector: 'vb-denial',
-  imports: [DatePipe, HlmButtonImports, NgTemplateOutlet, Refusal, RouterLink, WaiveForm],
+  imports: [DatePipe, GrantForm, HlmButtonImports, NgTemplateOutlet, Refusal, RouterLink],
   providers: [DenialPage],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -183,9 +183,15 @@ import { DenialPage } from './denial-page';
                 @if (page.isWaived()) {
                   <p role="status" i18n>Waiver granted.</p>
                 } @else {
-                  <vb-waive-form
+                  <vb-grant-form
+                    [prefill]="denial.links.waive.prefill"
+                    [consequence]="page.consequence()"
                     [refusal]="page.waiverRefusal()"
-                    (granted)="page.waive($event.justification, $event.expiresOn)"
+                    [isReviewing]="page.isReviewing()"
+                    [isGranting]="page.isGranting()"
+                    (consider)="page.consider($event)"
+                    (grant)="page.waive($event)"
+                    (change)="page.change()"
                   />
                 }
               } @else {

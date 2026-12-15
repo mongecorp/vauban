@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideClock } from '@ng-icons/lucide';
+import { GrantForm } from '@shared/grant-form';
 import { Refusal } from '@shared/refusal';
-import { GrantForm } from './components/grant-form';
 import { WaiverRow } from './components/waiver-row';
 import { WaiverRegister } from './waiver-register.service';
 
@@ -54,9 +54,14 @@ import { WaiverRegister } from './waiver-register.service';
           <h2 id="grant" class="text-lg font-semibold" i18n>Grant a waiver</h2>
           @if (kept.affordances.grant && kept.affordances.consequence) {
             <vb-grant-form
-              [grantOffered]="kept.affordances.grant"
-              [consequenceOffered]="kept.affordances.consequence"
               [grantable]="kept.grantable"
+              [consequence]="register.consequence()"
+              [refusal]="register.grantRefusal()"
+              [isReviewing]="register.isReviewing()"
+              [isGranting]="register.isGranting()"
+              (consider)="register.consider(kept.affordances.consequence, $event)"
+              (grant)="register.grant(kept.affordances.grant, $event)"
+              (change)="register.change()"
             />
           } @else {
             <p class="text-muted-foreground text-sm" i18n>

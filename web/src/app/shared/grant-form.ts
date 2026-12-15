@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
@@ -6,91 +6,92 @@ import { WHY_IT_EXPIRES, WHY_MANDATORY } from '@shared/why-mandatory';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
-import { WaiverRegister } from '../waiver-register.service';
 
-type Affordance = components['schemas']['Affordance'];
 type ConsiderWaiver = components['schemas']['ConsiderWaiver'];
+type GrantWaiver = components['schemas']['GrantWaiver'];
 type Problem = components['schemas']['Problem'];
 
 /** How far a waiver reaches: the one finding by default, or every finding in the artefact. */
 type Breadth = 'finding' | 'artefact';
 
 /** What granting would do, computed by the server before anything is granted. */
-interface Consequence {
+export interface Consequence {
   readonly waiver: ConsiderWaiver;
   readonly suppressedFindings: number;
 }
 
 const DAYS_BEFORE_EXPIRY = 30;
 
-/** Grants a waiver: justified, expiring, and shown what it would suppress before it is granted. */
+/** Asks for a waiver: justified, expiring, and shown what it would suppress before it is granted. */
 @Component({
   selector: 'vb-grant-form',
   imports: [FormRoot, FormField, HlmButtonImports, HlmFieldImports, HlmInputImports, Refusal],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <form [formRoot]="grantForm" class="flex flex-col gap-4">
-      <hlm-field>
-        <label hlmFieldLabel for="waiver-repository" i18n>Repository (required)</label>
-        <select hlmInput id="waiver-repository" [formField]="grantForm.repository">
-          @for (repository of grantable(); track repository) {
-            <option [value]="repository">{{ repository }}</option>
-          }
-        </select>
-      </hlm-field>
-      <hlm-field>
-        <label hlmFieldLabel for="waiver-advisory" i18n>Advisory (required)</label>
-        <input hlmInput type="text" id="waiver-advisory" [formField]="grantForm.advisory" />
-        @if (grantForm.advisory().touched()) {
-          @for (error of grantForm.advisory().errors(); track error) {
-            <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
-          }
-        }
-      </hlm-field>
-      <hlm-field>
-        <label hlmFieldLabel for="waiver-artefact" i18n>Artefact digest (required)</label>
-        <input hlmInput type="text" id="waiver-artefact" [formField]="grantForm.artefact" />
-        @if (grantForm.artefact().touched()) {
-          @for (error of grantForm.artefact().errors(); track error) {
-            <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
-          }
-        }
-      </hlm-field>
-      <fieldset class="flex flex-col gap-2">
-        <legend class="text-sm font-medium" i18n>What it waives</legend>
-        <div class="flex items-center gap-2 text-sm">
-          <input
-            type="radio"
-            id="waiver-breadth-finding"
-            name="waiver-breadth"
-            [checked]="breadth() === 'finding'"
-            (change)="widen('finding')"
-          />
-          <label for="waiver-breadth-finding" i18n>This finding only</label>
-        </div>
-        <div class="flex items-center gap-2 text-sm">
-          <input
-            type="radio"
-            id="waiver-breadth-artefact"
-            name="waiver-breadth"
-            [checked]="breadth() === 'artefact'"
-            (change)="widen('artefact')"
-          />
-          <label for="waiver-breadth-artefact" i18n
-            >Every finding of this advisory in the artefact</label
-          >
-        </div>
-      </fieldset>
-      @if (breadth() === 'finding') {
+      @if (!prefill()) {
         <hlm-field>
-          <label hlmFieldLabel for="waiver-component" i18n>Component purl (required)</label>
-          <input hlmInput type="text" id="waiver-component" [formField]="grantForm.component" />
-          @if (grantForm.component().touched()) {
-            @for (error of grantForm.component().errors(); track error) {
+          <label hlmFieldLabel for="waiver-repository" i18n>Repository (required)</label>
+          <select hlmInput id="waiver-repository" [formField]="grantForm.repository">
+            @for (repository of grantable(); track repository) {
+              <option [value]="repository">{{ repository }}</option>
+            }
+          </select>
+        </hlm-field>
+        <hlm-field>
+          <label hlmFieldLabel for="waiver-advisory" i18n>Advisory (required)</label>
+          <input hlmInput type="text" id="waiver-advisory" [formField]="grantForm.advisory" />
+          @if (grantForm.advisory().touched()) {
+            @for (error of grantForm.advisory().errors(); track error) {
               <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
             }
           }
         </hlm-field>
+        <hlm-field>
+          <label hlmFieldLabel for="waiver-artefact" i18n>Artefact digest (required)</label>
+          <input hlmInput type="text" id="waiver-artefact" [formField]="grantForm.artefact" />
+          @if (grantForm.artefact().touched()) {
+            @for (error of grantForm.artefact().errors(); track error) {
+              <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+            }
+          }
+        </hlm-field>
+        <fieldset class="flex flex-col gap-2">
+          <legend class="text-sm font-medium" i18n>What it waives</legend>
+          <div class="flex items-center gap-2 text-sm">
+            <input
+              type="radio"
+              id="waiver-breadth-finding"
+              name="waiver-breadth"
+              [checked]="breadth() === 'finding'"
+              (change)="widen('finding')"
+            />
+            <label for="waiver-breadth-finding" i18n>This finding only</label>
+          </div>
+          <div class="flex items-center gap-2 text-sm">
+            <input
+              type="radio"
+              id="waiver-breadth-artefact"
+              name="waiver-breadth"
+              [checked]="breadth() === 'artefact'"
+              (change)="widen('artefact')"
+            />
+            <label for="waiver-breadth-artefact" i18n
+              >Every finding of this advisory in the artefact</label
+            >
+          </div>
+        </fieldset>
+        @if (breadth() === 'finding') {
+          <hlm-field>
+            <label hlmFieldLabel for="waiver-component" i18n>Component purl (required)</label>
+            <input hlmInput type="text" id="waiver-component" [formField]="grantForm.component" />
+            @if (grantForm.component().touched()) {
+              @for (error of grantForm.component().errors(); track error) {
+                <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+              }
+            }
+          </hlm-field>
+        }
       }
       <hlm-field>
         <label hlmFieldLabel for="waiver-justification" i18n>Justification (required)</label>
@@ -134,22 +135,22 @@ const DAYS_BEFORE_EXPIRY = 30;
             Revoking it ends it at once; either way it stays registered for audit.
           </p>
           <div class="flex gap-2">
-            <button hlmBtn type="button" [disabled]="isGranting()" (click)="grant(shown)">
+            <button hlmBtn type="button" [disabled]="isGranting()" (click)="granted(shown)">
               @if (isGranting()) {
                 <ng-container i18n>Granting…</ng-container>
               } @else {
                 <ng-container i18n>Grant waiver</ng-container>
               }
             </button>
-            <button hlmBtn variant="outline" type="button" (click)="change()" i18n>
+            <button hlmBtn variant="outline" type="button" (click)="change.emit()" i18n>
               Change it
             </button>
           </div>
         </div>
       } @else {
         <div>
-          <button hlmBtn type="submit" [disabled]="grantForm().submitting()">
-            @if (grantForm().submitting()) {
+          <button hlmBtn type="submit" [disabled]="isReviewing()">
+            @if (isReviewing()) {
               <ng-container i18n>Reviewing…</ng-container>
             } @else {
               <ng-container i18n>Review</ng-container>
@@ -164,18 +165,23 @@ const DAYS_BEFORE_EXPIRY = 30;
   `,
 })
 export class GrantForm {
-  private readonly register = inject(WaiverRegister);
+  /** The repositories the caller may waive in, asked when no prefill fixes one. */
+  public readonly grantable = input<string[]>([]);
+  /** The waiver a denial offers: what it fixes is not asked again. */
+  public readonly prefill = input<ConsiderWaiver | undefined>();
+  public readonly consequence = input<Consequence | undefined>();
+  public readonly refusal = input<Problem | undefined>();
+  public readonly isReviewing = input(false);
+  public readonly isGranting = input(false);
 
-  public readonly grantOffered = input.required<Affordance>();
-  public readonly consequenceOffered = input.required<Affordance>();
-  public readonly grantable = input.required<string[]>();
+  public readonly consider = output<ConsiderWaiver>();
+  public readonly grant = output<GrantWaiver>();
+  /** The considered waiver no longer stands: the person changes it. */
+  public readonly change = output<void>();
 
   protected readonly whyMandatory = WHY_MANDATORY;
   protected readonly whyItExpires = WHY_IT_EXPIRES;
   protected readonly breadth = signal<Breadth>('finding');
-  protected readonly consequence = signal<Consequence | undefined>(undefined);
-  protected readonly isGranting = signal(false);
-  protected readonly refusal = signal<Problem | undefined>(undefined);
 
   public readonly grantForm = form(
     signal({
@@ -187,11 +193,17 @@ export class GrantForm {
       expiresOn: daysFromToday(DAYS_BEFORE_EXPIRY),
     }),
     (schemaPath) => {
-      required(schemaPath.advisory, { message: $localize`An advisory is required.` });
-      required(schemaPath.artefact, { message: $localize`An artefact digest is required.` });
+      required(schemaPath.advisory, {
+        message: $localize`An advisory is required.`,
+        when: () => !this.prefill(),
+      });
+      required(schemaPath.artefact, {
+        message: $localize`An artefact digest is required.`,
+        when: () => !this.prefill(),
+      });
       required(schemaPath.component, {
         message: $localize`A component purl is required to waive one finding.`,
-        when: () => this.breadth() === 'finding',
+        when: () => !this.prefill() && this.breadth() === 'finding',
       });
       required(schemaPath.justification, { message: $localize`A justification is required.` });
       required(schemaPath.expiresOn, { message: $localize`An expiry is required.` });
@@ -199,14 +211,7 @@ export class GrantForm {
     {
       submission: {
         action: async () => {
-          this.refusal.set(undefined);
-          const waiver = this.considered();
-          const sent = await this.register.consider(this.consequenceOffered(), waiver);
-          if ('problem' in sent) {
-            this.refusal.set(sent.problem);
-            return;
-          }
-          this.consequence.set({ waiver, suppressedFindings: sent.answer.suppressedFindings });
+          this.consider.emit(this.considered());
         },
       },
     },
@@ -214,33 +219,27 @@ export class GrantForm {
 
   protected widen(breadth: Breadth) {
     this.breadth.set(breadth);
-    this.consequence.set(undefined);
-  }
-
-  protected change() {
-    this.consequence.set(undefined);
+    this.change.emit();
   }
 
   protected suppresses(findings: number): string {
     return `It would suppress ${findings} finding${findings === 1 ? '' : 's'}.`;
   }
 
-  protected async grant(consequence: Consequence) {
-    this.isGranting.set(true);
+  protected granted(consequence: Consequence) {
     const { justification, expiresOn } = this.grantForm().value();
-    const refusal = await this.register.grant(this.grantOffered(), {
+    this.grant.emit({
       ...consequence.waiver,
       justification,
       expiresAt: `${expiresOn}T00:00:00Z`,
     });
-    this.isGranting.set(false);
-    this.refusal.set(refusal);
-    if (!refusal) {
-      this.consequence.set(undefined);
-    }
   }
 
   private considered(): ConsiderWaiver {
+    const fixed = this.prefill();
+    if (fixed) {
+      return fixed;
+    }
     const { repository, advisory, artefact, component } = this.grantForm().value();
     return {
       advisory,
