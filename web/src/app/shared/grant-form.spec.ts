@@ -14,7 +14,7 @@ describe('GrantForm, translated', () => {
   beforeAll(async () => {
     loadTranslations({
       'waiver.suppresses':
-        '{VAR_PLURAL, plural, =1 {Elle supprimerait 1 constat.} other {Elle supprimerait {INTERPOLATION} constats.}}',
+        '{VAR_PLURAL, plural, =0 {Elle ne supprimerait aucun constat.} =1 {Elle supprimerait 1 constat.} other {Elle supprimerait {INTERPOLATION} constats.}}',
     });
     vi.resetModules();
     ({ GrantForm } = await import('./grant-form'));
@@ -27,6 +27,10 @@ describe('GrantForm, translated', () => {
     fixture.detectChanges();
     return ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
   }
+
+  it('says that a waiver would suppress no finding in the translation keyed on its stable id', () => {
+    expect(shown(0)).toContain('Elle ne supprimerait aucun constat.');
+  });
 
   it('says that a waiver would suppress one finding in the translation keyed on its stable id', () => {
     expect(shown(1)).toContain('Elle supprimerait 1 constat.');
