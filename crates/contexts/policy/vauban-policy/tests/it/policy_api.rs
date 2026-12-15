@@ -328,6 +328,17 @@ async fn keeps_who_last_changed_a_rule_by_their_id_when_someone_else_saves_the_t
 }
 
 #[tokio::test]
+async fn keeps_a_removed_principal_s_id_when_the_text_naming_them_as_removed_is_saved() {
+    let install = Install::holding(changed_by(removed()), true);
+    let (_, _, read) = install.read().await;
+    let text = read["text"].as_str().expect("the policy text").to_owned();
+
+    install.save(Some("\"3\""), text).await;
+
+    assert_eq!(install.kept.policy(), changed_by(removed()));
+}
+
+#[tokio::test]
 async fn names_who_last_changed_a_rule_a_repository_inherits() {
     let install = Install::holding(changed_by(dana()), false);
     let request = Request::get("/api/policy/repositories/released/app")
