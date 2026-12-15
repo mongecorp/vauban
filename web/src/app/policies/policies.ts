@@ -95,6 +95,7 @@ import { PolicyDraft } from './policy-draft';
         <vb-save-dialog
           [impact]="policy.impact()"
           [refusal]="policy.saveRefusal()"
+          [stoppedBy]="policy.stoppedBy()"
           (confirmed)="policy.save()"
           (cancelled)="policy.dismiss()"
         />

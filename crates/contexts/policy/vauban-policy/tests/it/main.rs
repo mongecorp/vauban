@@ -16,6 +16,7 @@ mod nothing_verified;
 mod page_verdicts;
 mod policy_api;
 mod policy_previews_api;
+mod policy_previews_store;
 mod policy_text;
 mod policy_versions;
 mod pull_enforcement;

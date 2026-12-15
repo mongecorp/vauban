@@ -1,5 +1,5 @@
-//! A draft policy previewed over the real stores across a repository holding 1,000 composed
-//! artefacts, within its budget.
+//! A page of a draft policy's preview judged over the real stores, in a repository holding 1,000
+//! composed artefacts, within its budget.
 
 use std::time::{Duration, Instant};
 
@@ -13,14 +13,18 @@ use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity_contract::{Action, Caller, PrincipalId, Resource};
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
 use vauban_policy::application::port::{
-    Policies, PreviewDraft, RepositoryNames, RepositoryNamesError,
+    JudgePreviewPage, Policies, PolicyPreviews, PreviewDraft, RepositoryNames, RepositoryNamesError,
 };
-use vauban_policy::application::{ArtefactJudging, CurrentVerdictKeys, DraftPreview};
+use vauban_policy::application::{
+    ArtefactJudging, CurrentVerdictKeys, DraftPreview, PREVIEW_PAGE, PreviewPages, PreviewProgress,
+};
 use vauban_policy::domain::{AuthoredRule, Policy, Rule};
 use vauban_policy::infrastructure::NothingVerified;
 use vauban_policy::infrastructure::postgres::{
-    PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
+    PostgresPolicies, PostgresPolicyPreviews, PostgresVerdictCache, PostgresWaivers,
 };
+use vauban_policy_contract::{JudgedUpTo, PolicyPreviewPage};
+use vauban_registry::contract::HoldingCursor;
 use vauban_registry::infrastructure::postgres::{PostgresArtefactHoldings, PostgresPullLog};
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -126,9 +130,17 @@ async fn a_draft_refusing_mit(pool: &PgPool) -> String {
         .to_text()
 }
 
-fn draft_preview(pool: &PgPool, declared: (Uuid, String)) -> impl PreviewDraft + use<> {
+fn draft_preview(pool: &PgPool) -> impl PreviewDraft + use<> {
     DraftPreview {
         authorisation: LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
+        advisory_sets: PostgresAdvisorySets::new(pool.clone()),
+        policies: PostgresPolicies::new(pool.clone()),
+        previews: PostgresPolicyPreviews::new(pool.clone()),
+    }
+}
+
+fn preview_pages(pool: &PgPool, declared: (Uuid, String)) -> impl JudgePreviewPage + use<> {
+    PreviewPages {
         names: Declared(vec![declared]),
         holdings: PostgresArtefactHoldings::new(pool.clone()),
         pulls: PostgresPullLog::new(pool.clone()),
@@ -148,16 +160,69 @@ fn draft_preview(pool: &PgPool, declared: (Uuid, String)) -> impl PreviewDraft +
             waivers: PostgresWaivers::new(pool.clone()),
             provenance: NothingVerified,
         },
-        advisory_sets: PostgresAdvisorySets::new(pool.clone()),
         policies: PostgresPolicies::new(pool.clone()),
+        previews: PostgresPolicyPreviews::new(pool.clone()),
     }
 }
 
+/// A preview of `draft` started, standing just before the budget's repository.
+async fn a_preview_at_the_repository(
+    pool: &PgPool,
+    caller: &Caller,
+    draft: &str,
+) -> PolicyPreviewPage {
+    let started = draft_preview(pool)
+        .start(caller, draft, OffsetDateTime::now_utc())
+        .await
+        .expect("the draft is previewed");
+    let just_before = HoldingCursor {
+        repository: REPOSITORY[..REPOSITORY.len() - 1].to_owned(),
+        digest: String::new(),
+    };
+    let positioned = PreviewProgress {
+        after: Some(just_before.clone()),
+        ..started.preview
+    };
+    PostgresPolicyPreviews::new(pool.clone())
+        .record(None, &positioned)
+        .await
+        .expect("the preview stands before the repository");
+    PolicyPreviewPage {
+        preview: positioned.id,
+        after: Some(JudgedUpTo {
+            repository: just_before.repository,
+            digest: just_before.digest,
+        }),
+    }
+}
+
+/// Leaves no page of `page`'s preview for a `work` that later budgets start.
+async fn completed(pool: &PgPool, page: &PolicyPreviewPage) {
+    sqlx::query("UPDATE policy_preview SET is_complete = true WHERE id = $1")
+        .bind(page.preview)
+        .execute(pool)
+        .await
+        .expect("the preview is kept complete");
+}
+
+async fn refused_in_repository(pool: &PgPool, page: &PolicyPreviewPage) -> u64 {
+    PostgresPolicyPreviews::new(pool.clone())
+        .find(page.preview)
+        .await
+        .expect("the previews are readable")
+        .expect("the preview is kept")
+        .counted
+        .refused_by_repository
+        .get(REPOSITORY)
+        .copied()
+        .unwrap_or_default()
+}
+
 #[tokio::test]
-async fn a_draft_is_previewed_across_a_thousand_held_artefacts_within_its_budget() {
+async fn a_page_of_a_draft_s_preview_is_judged_within_its_budget() {
     let pool = pool().await;
     let declared = a_repository_holding_many(&pool).await;
-    let preview = draft_preview(&pool, declared);
+    let pages = preview_pages(&pool, declared);
     let (caller, draft) = (
         a_policy_setter(&pool).await,
         a_draft_refusing_mit(&pool).await,
@@ -165,18 +230,20 @@ async fn a_draft_is_previewed_across_a_thousand_held_artefacts_within_its_budget
     let mut took = Vec::new();
     let mut refused = Vec::new();
     for _ in 0..5 {
+        let page = a_preview_at_the_repository(&pool, &caller, &draft).await;
         let started = Instant::now();
-        let previewed = preview
-            .of(&caller, &draft, OffsetDateTime::now_utc())
+        pages
+            .judge(&page, OffsetDateTime::now_utc())
             .await
-            .expect("the draft is previewed");
+            .expect("the page is judged");
         took.push(started.elapsed());
-        refused.push(previewed.impact.refused);
+        refused.push(refused_in_repository(&pool, &page).await);
+        completed(&pool, &page).await;
     }
     took.sort();
     let p95 = took[took.len() * 95 / 100];
     assert!(
-        refused.iter().all(|count| *count == HELD as u64),
+        refused.iter().all(|count| *count == PREVIEW_PAGE as u64),
         "{refused:?}"
     );
     assert!(p95 < PREVIEW_BUDGET, "p95 {p95:?}");

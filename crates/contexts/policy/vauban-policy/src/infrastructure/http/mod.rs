@@ -18,7 +18,7 @@ pub use artefact_waivers::{ArtefactWaiversApi, artefact_waivers_router};
 pub use denials::{DENIAL, DenialsApi, denials_router};
 pub use policy::{POLICY, PolicyApi, policy_router};
 pub use policy_previews::{
-    POLICY_PREVIEWS, PREVIEW_TIME_BOUND, PolicyPreviewsApi, policy_previews_router,
+    POLICY_PREVIEW, POLICY_PREVIEWS, PolicyPreviewsApi, policy_previews_router,
 };
 pub use waivers::{
     ConsequenceView, ConsiderWaiver, GrantWaiver, ScopeView, StandingView, WAIVERS, WaiverView,

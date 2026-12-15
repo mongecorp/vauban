@@ -1,0 +1,208 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT draft, author, started_at, advisory_set, after_repository, after_digest,\n                      judged, refused,\n                      refused_by_rule AS \"refused_by_rule: Json<BTreeMap<String, i64>>\",\n                      refused_by_repository AS \"refused_by_repository: Json<BTreeMap<String, i64>>\",\n                      served_unevaluated, pulled_recently, released, neither,\n                      is_complete, is_superseded\n                 FROM policy_preview WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "draft",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "draft"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "author",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "author"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "advisory_set",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "advisory_set"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "after_repository",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "after_repository"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "after_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "after_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "judged",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "judged"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "refused",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "refused"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "refused_by_rule: Json<BTreeMap<String, i64>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "refused_by_rule"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "refused_by_repository: Json<BTreeMap<String, i64>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "refused_by_repository"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "served_unevaluated",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "served_unevaluated"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "pulled_recently",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "pulled_recently"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "released",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "released"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "neither",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "neither"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "is_complete",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "is_complete"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "is_superseded",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "is_superseded"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "73fc7b2cc1f2f34eb0491cafffca931f6eefaea70a5708d7132127707f929ad0"
+}
