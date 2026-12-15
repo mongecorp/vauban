@@ -64,6 +64,7 @@ where
             counted: self.counted(&preview, &held, now).await?,
             after: held.last().map(HoldingCursor::from).or(from.clone()),
             is_complete: held.len() < page_size,
+            progressed_at: now,
             ..preview
         };
         self.previews.record(from.as_ref(), &judged).await

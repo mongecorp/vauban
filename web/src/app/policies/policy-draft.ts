@@ -74,11 +74,11 @@ export class PolicyDraft implements OnDestroy {
     }
   }
 
-  /** Shows `read`, and reads it again from its own address until it is complete or superseded. */
+  /** Shows `read`, and reads it again from its own address until it is complete, superseded or stalled. */
   private follow(read: PolicyPreviewView): void {
     clearTimeout(this.reread);
     this.impact.set(read);
-    if (read.isComplete || read.isSuperseded) {
+    if (read.isComplete || read.isSuperseded || read.isStalled) {
       return;
     }
     this.reread = setTimeout(() => void this.readAgain(read.links.self), REREAD_MS);

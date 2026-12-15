@@ -7,8 +7,8 @@ use std::sync::Mutex;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
-use time::OffsetDateTime;
 use time::macros::datetime;
+use time::{Duration, OffsetDateTime};
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
@@ -35,6 +35,7 @@ fn impact() -> DraftImpact {
             draft: DRAFT.to_owned(),
             author: "alice".to_owned(),
             started_at: datetime!(2026-12-02 09:00 UTC),
+            progressed_at: OffsetDateTime::now_utc(),
             advisory_set: 12,
             counted: PreviewCount {
                 judged: 5,
@@ -63,6 +64,7 @@ fn impact() -> DraftImpact {
 /// What the previews answer.
 enum Answer {
     Impact,
+    Stalled,
     Unknown,
     Refused,
     Invalid,
@@ -88,6 +90,11 @@ impl Previews {
     fn answer(&self) -> Result<Option<DraftImpact>, DraftPreviewError> {
         match self.answer {
             Answer::Impact => Ok(Some(impact())),
+            Answer::Stalled => {
+                let mut stalled = impact();
+                stalled.preview.progressed_at -= Duration::minutes(2);
+                Ok(Some(stalled))
+            }
             Answer::Unknown => Ok(None),
             Answer::Refused => Err(DraftPreviewError::Refused),
             Answer::Invalid => Err(InvalidPolicy::Unreadable("line 1".to_owned()).into()),
@@ -206,6 +213,7 @@ fn representation() -> serde_json::Value {
         }],
         "isComplete": false,
         "isSuperseded": false,
+        "isStalled": false,
         "links": { "self": { "method": "GET", "href": address() } },
     })
 }
@@ -236,6 +244,16 @@ async fn a_preview_s_address_answers_what_it_counted_so_far() {
     let (status, body) = read(Answer::Impact).await;
 
     assert_eq!((status, body), (StatusCode::OK, representation()));
+}
+
+#[tokio::test]
+async fn a_preview_that_has_not_advanced_for_a_minute_reads_as_stalled() {
+    let (status, body) = read(Answer::Stalled).await;
+
+    assert_eq!(
+        (status, &body["isStalled"]),
+        (StatusCode::OK, &serde_json::json!(true))
+    );
 }
 
 #[tokio::test]

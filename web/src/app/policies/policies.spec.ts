@@ -56,6 +56,7 @@ function impact(overrides: object = {}) {
     rules: [SIGNED],
     isComplete: true,
     isSuperseded: false,
+    isStalled: false,
     links: { self: PREVIEWED },
     ...overrides,
   };
@@ -390,6 +391,22 @@ describe('Policies', () => {
       expect(document.querySelector('[role="dialog"] [role="status"]')?.textContent).toContain(
         'These counts stopped where they are: another preview started.',
       );
+      server.expectNone({ method: 'GET', url: PREVIEWED.href });
+    });
+
+    it('says the counts stopped where they are once counting the rest keeps failing', async () => {
+      const fixture = await opened();
+      await drafted(fixture, JUDGING);
+
+      await reread(fixture, impact({ judged: 10, refused: 2, isComplete: false, isStalled: true }));
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      const status = document.querySelector('[role="dialog"] [role="status"]')?.textContent ?? '';
+      expect(dialog()).toContain('So far, this draft would refuse 2 of the 10 artefacts judged');
+      expect(status).toContain(
+        'These counts stopped where they are: counting the rest kept failing.',
+      );
+      expect(status).not.toContain('Still judging');
       server.expectNone({ method: 'GET', url: PREVIEWED.href });
     });
 
