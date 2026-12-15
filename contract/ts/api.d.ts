@@ -1195,6 +1195,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tokens/reach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What a personal token would reach under a scope, before it is minted. */
+        post: operations["preview_reach"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tokens/{id}": {
         parameters: {
             query?: never;
@@ -2175,6 +2192,11 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        /** @description A scope to preview a token's reach under. */
+        PreviewReach: {
+            /** @description Absent, the token would reach everything its owner may do. */
+            scope?: components["schemas"]["ScopeEntry"][] | null;
+        };
         PrincipalAffordances: {
             resetFactors?: components["schemas"]["Affordance"] | null;
         };
@@ -2620,6 +2642,10 @@ export interface components {
         TokenAffordances: {
             revoke?: components["schemas"]["Affordance"] | null;
         };
+        /** @description The declared repositories a token would read or write. */
+        TokenReachView: {
+            reachable: components["schemas"]["ReachableView"][];
+        };
         TokenView: {
             affordances: components["schemas"]["TokenAffordances"];
             /** @example 2027-03-01T09:30:00Z */
@@ -2635,6 +2661,7 @@ export interface components {
         };
         TokensAffordances: {
             mint: components["schemas"]["Affordance"];
+            previewReach?: components["schemas"]["Affordance"] | null;
         };
         TokensView: {
             affordances: components["schemas"]["TokensAffordances"];
@@ -6608,13 +6635,13 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Not an install administrator, or sent from another origin */
+            /** @description Not an install administrator, sent from another origin, or the session must be proven afresh */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
                 };
             };
         };
@@ -6893,6 +6920,39 @@ export interface operations {
             };
             /** @description A name outside the naming rule, no expiry within a year, or a scope naming no declared repository */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    preview_reach: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewReach"];
+            };
+        };
+        responses: {
+            /** @description The declared repositories the token would read or write */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenReachView"];
+                };
+            };
+            /** @description No session */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

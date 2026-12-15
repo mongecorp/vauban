@@ -265,6 +265,41 @@ describe('LoginForm', () => {
     expect(TestBed.inject(Session).isAuthenticated()).toBe(false);
   });
 
+  function reveal(fixture: ComponentFixture<LoginForm>) {
+    element(fixture).querySelector<HTMLButtonElement>('button[aria-controls="password"]')!.click();
+    fixture.detectChanges();
+  }
+
+  function passwordType(fixture: ComponentFixture<LoginForm>) {
+    return element(fixture).querySelector<HTMLInputElement>('#password')!.type;
+  }
+
+  it('lets the person show the password they are typing', async () => {
+    const fixture = await openedAt({});
+
+    reveal(fixture);
+
+    expect(passwordType(fixture)).toBe('text');
+  });
+
+  it('keeps the password shown after a refused sign-in', async () => {
+    const fixture = await openedAt({});
+    reveal(fixture);
+
+    await signInAs(fixture, 'alex', 'not the password');
+    answerSignIn(
+      {
+        type: 'urn:vauban:problem:sign-in-refused',
+        detail: 'The name or the password is not right.',
+        status: 401,
+      },
+      UNAUTHORIZED,
+    );
+    await settled(fixture);
+
+    expect(passwordType(fixture)).toBe('text');
+  });
+
   it('says the session ended when it did', async () => {
     const fixture = await openedAt({ session: 'ended' });
 

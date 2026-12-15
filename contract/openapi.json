@@ -4904,11 +4904,11 @@
             }
           },
           "403": {
-            "description": "Not an install administrator, or sent from another origin",
+            "description": "Not an install administrator, sent from another origin, or the session must be proven afresh",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ChangeRefusedView"
                 }
               }
             }
@@ -5228,6 +5228,47 @@
           },
           "422": {
             "description": "A name outside the naming rule, no expiry within a year, or a scope naming no declared repository",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tokens/reach": {
+      "post": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "What a personal token would reach under a scope, before it is minted.",
+        "operationId": "preview_reach",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewReach"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The declared repositories the token would read or write",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenReachView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8086,6 +8127,22 @@
           }
         }
       },
+      "PreviewReach": {
+        "type": "object",
+        "description": "A scope to preview a token's reach under.",
+        "properties": {
+          "scope": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ScopeEntry"
+            },
+            "description": "Absent, the token would reach everything its owner may do."
+          }
+        }
+      },
       "PrincipalAffordances": {
         "type": "object",
         "properties": {
@@ -9561,6 +9618,21 @@
           }
         }
       },
+      "TokenReachView": {
+        "type": "object",
+        "description": "The declared repositories a token would read or write.",
+        "required": [
+          "reachable"
+        ],
+        "properties": {
+          "reachable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReachableView"
+            }
+          }
+        }
+      },
       "TokenView": {
         "type": "object",
         "required": [
@@ -9615,6 +9687,17 @@
         "properties": {
           "mint": {
             "$ref": "#/components/schemas/Affordance"
+          },
+          "previewReach": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What a personal token would reach under a scope, before it is minted."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

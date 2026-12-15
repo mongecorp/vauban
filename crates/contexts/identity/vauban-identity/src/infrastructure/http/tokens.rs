@@ -22,6 +22,7 @@ use crate::domain::{PrincipalName, TokenKind, TokenScope};
 
 pub const TOKENS: &str = "/api/tokens";
 pub const TOKEN: &str = "/api/tokens/{id}";
+pub const TOKEN_REACH: &str = "/api/tokens/reach";
 pub const SERVICE_ACCOUNTS: &str = "/api/service-accounts";
 pub const SERVICE_TOKENS: &str = "/api/service-accounts/{name}/tokens";
 pub const SERVICE_TOKEN: &str = "/api/service-accounts/{name}/tokens/{id}";
@@ -143,8 +144,25 @@ pub struct ReachableView {
 }
 
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct TokensAffordances {
     pub mint: Affordance,
+    /// What a personal token would reach under a scope, before it is minted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_reach: Option<Affordance>,
+}
+
+/// A scope to preview a token's reach under.
+#[derive(Deserialize, ToSchema)]
+pub struct PreviewReach {
+    /// Absent, the token would reach everything its owner may do.
+    pub scope: Option<Vec<ScopeEntry>>,
+}
+
+/// The declared repositories a token would read or write.
+#[derive(Serialize, ToSchema)]
+pub struct TokenReachView {
+    pub reachable: Vec<ReachableView>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -382,20 +400,62 @@ pub async fn list<S: Sessions, P, K: Tokens, Z: Reach, A, D: RepositoryDirectory
     Json(PersonalTokensView {
         tokens,
         registry: api.registry.as_ref().map(ToString::to_string),
-        reachable: reachable
-            .into_iter()
-            .map(|reachable| ReachableView {
-                repository: reachable.repository,
-                actions: reachable
-                    .actions
-                    .into_iter()
-                    .map(ScopeAction::from)
-                    .collect(),
-            })
-            .collect(),
+        reachable: reachable.into_iter().map(ReachableView::from).collect(),
         affordances: TokensAffordances {
             mint: Affordance::post(TOKENS),
+            preview_reach: Some(Affordance::post(TOKEN_REACH)),
         },
+    })
+    .into_response()
+}
+
+impl From<application::Reachable> for ReachableView {
+    fn from(reachable: application::Reachable) -> Self {
+        Self {
+            repository: reachable.repository,
+            actions: reachable
+                .actions
+                .into_iter()
+                .map(ScopeAction::from)
+                .collect(),
+        }
+    }
+}
+
+/// What a personal token would reach under a scope, before it is minted.
+#[utoipa::path(
+    post,
+    path = TOKEN_REACH,
+    tag = "tokens",
+    request_body = PreviewReach,
+    responses(
+        (status = 200, description = "The declared repositories the token would read or write", body = TokenReachView),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn preview_reach<S: Sessions, P, K, Z: Reach, A, D: RepositoryDirectory>(
+    State(api): State<Shared<S, P, K, Z, A, D>>,
+    headers: HeaderMap,
+    Json(asked): Json<PreviewReach>,
+) -> Response {
+    let caller = match api.caller(&headers).await {
+        Ok(caller) => caller,
+        Err(problem) => return problem.into_response(),
+    };
+    let Ok(reachable) =
+        application::reachable_repositories(&api.directory, &api.authorisation, caller).await
+    else {
+        return unavailable().into_response();
+    };
+    let scope: Option<Vec<_>> = asked.scope.map(|entries| {
+        entries
+            .into_iter()
+            .map(|entry| (entry.repository, Action::from(entry.action)))
+            .collect()
+    });
+    let reach = application::token_reach(reachable, scope.as_deref());
+    Json(TokenReachView {
+        reachable: reach.into_iter().map(ReachableView::from).collect(),
     })
     .into_response()
 }
@@ -734,6 +794,7 @@ pub async fn list_service_tokens<
         tokens,
         affordances: TokensAffordances {
             mint: Affordance::post(SERVICE_TOKENS.replace("{name}", &account.to_string())),
+            preview_reach: None,
         },
     })
     .into_response()

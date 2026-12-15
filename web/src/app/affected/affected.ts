@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, effect, inject, input } from '@angu
 import { RouterLink } from '@angular/router';
 import { DegradedBanners } from '@shared/degraded-banners';
 import { Refusal } from '@shared/refusal';
+import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { AffectedAnswer, causeSaid } from './affected-answer';
 import { AdvisoryQuestion } from './components/advisory-question';
@@ -9,7 +10,14 @@ import { AdvisoryQuestion } from './components/advisory-question';
 /** Find affected: what an advisory affects across every held artefact. */
 @Component({
   selector: 'vb-affected',
-  imports: [AdvisoryQuestion, DegradedBanners, HlmButtonImports, Refusal, RouterLink],
+  imports: [
+    AdvisoryQuestion,
+    DegradedBanners,
+    HlmButtonImports,
+    HlmSkeletonImports,
+    Refusal,
+    RouterLink,
+  ],
   providers: [AffectedAnswer],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -25,6 +33,11 @@ import { AdvisoryQuestion } from './components/advisory-question';
       <vb-advisory-question [asked]="id()" />
       @if (page.refusal(); as refusal) {
         <vb-refusal [problem]="refusal" />
+      } @else if (!page.answer()) {
+        <div class="flex flex-col gap-3" aria-hidden="true">
+          <hlm-skeleton class="h-5 w-1/2" />
+          <hlm-skeleton class="h-36 w-full" />
+        </div>
       }
       @if (page.answer(); as answer) {
         @if (answer.advisories.length === 0) {
@@ -87,7 +100,7 @@ import { AdvisoryQuestion } from './components/advisory-question';
                   <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
                     <span class="font-medium">{{ artefact.repositories.join(', ') }}</span>
                     @if (artefact.isReleased) {
-                      <span i18n>Released</span>
+                      <span class="rounded border px-1.5 text-xs" i18n>Released</span>
                     }
                     <a
                       class="font-mono text-xs underline underline-offset-4"
@@ -126,7 +139,7 @@ import { AdvisoryQuestion } from './components/advisory-question';
                   <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
                     <span class="font-medium">{{ artefact.repositories.join(', ') }}</span>
                     @if (artefact.isReleased) {
-                      <span i18n>Released</span>
+                      <span class="rounded border px-1.5 text-xs" i18n>Released</span>
                     }
                     <a
                       class="font-mono text-xs underline underline-offset-4"
