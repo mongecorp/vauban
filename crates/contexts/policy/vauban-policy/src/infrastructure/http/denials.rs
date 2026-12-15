@@ -251,14 +251,18 @@ pub struct Problem {
     #[serde(rename = "type")]
     #[schema(example = "urn:vauban:problem:session-required")]
     pub kind: String,
-    pub detail: &'static str,
+    pub detail: String,
     pub status: u16,
 }
 
-pub(super) fn problem(status: StatusCode, kind: &'static str, detail: &'static str) -> Response {
+pub(super) fn problem(
+    status: StatusCode,
+    kind: &'static str,
+    detail: impl Into<String>,
+) -> Response {
     let body = Problem {
         kind: kind.to_owned(),
-        detail,
+        detail: detail.into(),
         status: status.as_u16(),
     };
     (

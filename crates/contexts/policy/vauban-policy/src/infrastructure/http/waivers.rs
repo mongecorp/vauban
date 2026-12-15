@@ -198,7 +198,7 @@ pub struct ConsequenceView {
 fn problem(status: StatusCode, kind: &str, detail: &'static str) -> Response {
     let body = Problem {
         kind: format!("urn:vauban:problem:{kind}"),
-        detail,
+        detail: detail.to_owned(),
         status: status.as_u16(),
     };
     (

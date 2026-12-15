@@ -20,7 +20,7 @@ use crate::application::port::Policies;
 use crate::application::{
     PolicyChangeError, PolicyInForce, change_policy, policy_in_force, rules_inherited_by,
 };
-use crate::domain::AuthoredRule;
+use crate::domain::{AuthoredRule, InvalidPolicy};
 
 pub use vauban_policy_contract::POLICY;
 const INHERITED_BY: &str = "/api/policy/repositories/{*name}";
@@ -219,6 +219,15 @@ fn unavailable() -> Response {
     )
 }
 
+/// Refuses a draft that is not a policy, saying what could not be read and where.
+pub(super) fn unreadable(invalid: &InvalidPolicy) -> Response {
+    problem(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "urn:vauban:problem:policy-unreadable",
+        format!("The draft is not a policy Vauban can read: {invalid}."),
+    )
+}
+
 fn refusal(error: PolicyChangeError) -> Response {
     match error {
         PolicyChangeError::Refused => problem(
@@ -231,11 +240,7 @@ fn refusal(error: PolicyChangeError) -> Response {
             "urn:vauban:problem:policy-changed-meanwhile",
             "The policy changed since this draft was read; read it again.",
         ),
-        PolicyChangeError::Invalid(_) => problem(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "urn:vauban:problem:policy-unreadable",
-            "The draft is not a policy Vauban can read.",
-        ),
+        PolicyChangeError::Invalid(invalid) => unreadable(&invalid),
         error => {
             tracing::error!(%error, "the policy could not be read or changed");
             unavailable()
