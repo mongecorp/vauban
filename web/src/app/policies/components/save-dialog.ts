@@ -18,11 +18,37 @@ type Problem = components['schemas']['Problem'];
           <hlm-dialog-content [showCloseButton]="false">
             <hlm-dialog-header>
               <h2 hlmDialogTitle i18n>Save this policy?</h2>
-              <p hlmDialogDescription i18n>
-                This draft would refuse {{ impact.refused }} of the {{ impact.judged }} artefacts
-                held, judged against advisory set {{ impact.advisorySet }}.
+              <p hlmDialogDescription>
+                @if (impact.isComplete) {
+                  <ng-container i18n>
+                    This draft would refuse {{ impact.refused }} of the
+                    {{ impact.judged }} artefacts held, judged against advisory set
+                    {{ impact.advisorySet }}.
+                  </ng-container>
+                } @else {
+                  <ng-container i18n>
+                    So far, this draft would refuse {{ impact.refused }} of the
+                    {{ impact.judged }} artefacts judged, against advisory set
+                    {{ impact.advisorySet }}.
+                  </ng-container>
+                }
               </p>
             </hlm-dialog-header>
+            <p role="status" class="text-muted-foreground text-sm">
+              @if (impact.isSuperseded) {
+                <ng-container i18n
+                  >These counts stopped where they are: another preview started.</ng-container
+                >
+              } @else if (stoppedBy(); as stopped) {
+                <ng-container i18n
+                  >These counts stopped where they are: {{ stopped.detail }}</ng-container
+                >
+              } @else if (!impact.isComplete) {
+                <ng-container i18n>
+                  Still judging what the repositories hold; the counts refine as it goes.
+                </ng-container>
+              }
+            </p>
             <ul class="flex flex-col gap-1 text-sm">
               @if (impact.pulledRecently != null) {
                 <li i18n>{{ impact.pulledRecently }} pulled in the last 7 days</li>
@@ -86,6 +112,7 @@ type Problem = components['schemas']['Problem'];
 export class SaveDialog {
   readonly impact = input<PolicyPreviewView | undefined>();
   readonly refusal = input<Problem | undefined>();
+  readonly stoppedBy = input<Problem | undefined>();
 
   readonly confirmed = output();
   readonly cancelled = output();
