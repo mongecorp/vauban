@@ -1,14 +1,13 @@
 //! The policy in force, read by anyone signed in and replaced only by whoever may set policy,
 //! over the version they read.
 
-use std::collections::HashMap;
-
 use time::OffsetDateTime;
 use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditError, AuditEvent, Authorisation, AuthorisationError, Caller,
-    Decision, IdentityError, Outcome, PrincipalId, PrincipalNames, Resource,
+    Decision, IdentityError, Outcome, PrincipalNames, Resource,
 };
 
+use super::author_names::{AuthorNames, author_names};
 use super::port::{Policies, PoliciesError};
 use crate::domain::{AuthoredRule, InvalidPolicy, Policy};
 
@@ -43,42 +42,28 @@ impl From<PoliciesError> for PolicyChangeError {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PolicyInForce {
     pub version: i64,
+    /// As kept: each rule's author by principal id.
     pub policy: Policy,
+    pub author_names: AuthorNames,
     pub can_change: bool,
 }
 
-/// The policy in force, each rule's author named as they sign in.
+/// The policy in force, and what each rule's author is called now.
 pub async fn policy_in_force(
     policies: &impl Policies,
     authorisation: &impl Authorisation,
     names: &impl PrincipalNames,
     caller: &Caller,
 ) -> Result<PolicyInForce, PolicyChangeError> {
-    let (version, kept) = policies.current().await?;
-    let policy = kept.with_authors_named(&authors_named(names, &kept).await?);
+    let (version, policy) = policies.current().await?;
+    let author_names = author_names(names, policy.rules()).await?;
     let can_change = permitted(authorisation, caller).await?.is_some();
     Ok(PolicyInForce {
         version,
         policy,
+        author_names,
         can_change,
     })
-}
-
-/// The authors of `policy` that are principals, by id, and the names they sign in with.
-async fn authors_named(
-    names: &impl PrincipalNames,
-    policy: &Policy,
-) -> Result<HashMap<String, String>, IdentityError> {
-    let principals: Vec<PrincipalId> = policy
-        .rules()
-        .iter()
-        .filter_map(|rule| rule.author.parse().ok().map(PrincipalId::from_uuid))
-        .collect();
-    let named = names.names(&principals).await?;
-    Ok(named
-        .into_iter()
-        .map(|(principal, name)| (principal.as_uuid().to_string(), name))
-        .collect())
 }
 
 /// The rules of the policy in force that `repository` inherits.

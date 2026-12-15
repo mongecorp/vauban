@@ -133,7 +133,16 @@ impl Sessions for Session {
     }
 }
 
-/// The principals the install knows: alice alone.
+fn dana() -> PrincipalId {
+    PrincipalId::from_uuid(Uuid::from_u128(9))
+}
+
+/// A principal the install no longer holds.
+fn removed() -> PrincipalId {
+    PrincipalId::from_uuid(Uuid::from_u128(11))
+}
+
+/// The principals the install holds: alice and dana.
 struct Directory;
 
 impl PrincipalNames for Directory {
@@ -141,18 +150,18 @@ impl PrincipalNames for Directory {
         &self,
         principals: &[PrincipalId],
     ) -> Result<HashMap<PrincipalId, String>, IdentityError> {
+        let held = HashMap::from([(alice(), "alice"), (dana(), "dana")]);
         Ok(principals
             .iter()
-            .filter(|principal| **principal == alice())
-            .map(|principal| (*principal, "alice".to_owned()))
+            .filter_map(|principal| Some((*principal, held.get(principal)?.to_string())))
             .collect())
     }
 }
 
-/// The rule in force, last changed by alice and kept by her id.
-fn changed_by_alice() -> Policy {
+/// The rule in force, last changed by `author` and kept by their id.
+fn changed_by(author: PrincipalId) -> Policy {
     Policy::new(vec![AuthoredRule {
-        author: alice().as_uuid().to_string(),
+        author: author.as_uuid().to_string(),
         ..in_force().rules()[0].clone()
     }])
     .expect("one rule")
@@ -260,6 +269,7 @@ async fn reads_each_rule_with_what_it_asks_and_who_last_changed_it() {
             "kind": "severity_threshold",
             "parameters": [{ "name": "minimum", "value": "critical" }],
             "author": "bob",
+            "authorName": "bob",
             "modifiedAt": "2026-12-01T09:00:00Z",
             "disabledFor": ["staging/app"],
         }])
@@ -267,31 +277,67 @@ async fn reads_each_rule_with_what_it_asks_and_who_last_changed_it() {
 }
 
 #[tokio::test]
-async fn names_who_last_changed_a_rule_by_the_name_they_sign_in_with() {
-    let install = Install::holding(changed_by_alice(), true);
+async fn names_who_last_changed_a_rule_by_the_name_they_sign_in_with_beside_their_id() {
+    let install = Install::holding(changed_by(dana()), true);
 
     let (_, _, policy) = install.read().await;
 
     assert_eq!(
         (
             policy["rules"][0]["author"].as_str(),
+            policy["rules"][0]["authorName"].as_str(),
             policy["text"]
                 .as_str()
-                .is_some_and(|text| text.contains("author = \"alice\""))
+                .is_some_and(|text| text.contains("author = \"dana\""))
         ),
-        (Some("alice"), true)
+        (
+            Some(dana().as_uuid().to_string().as_str()),
+            Some("dana"),
+            true
+        )
     );
 }
 
 #[tokio::test]
-async fn keeps_who_last_changed_a_rule_by_their_id_when_the_text_read_with_names_is_saved() {
-    let install = Install::holding(changed_by_alice(), true);
+async fn names_no_one_for_a_rule_whose_author_was_removed_and_never_shows_their_id() {
+    let install = Install::holding(changed_by(removed()), true);
+
+    let (_, _, policy) = install.read().await;
+
+    let text = policy["text"].as_str().expect("the policy text");
+    assert_eq!(
+        (
+            policy["rules"][0].get("authorName"),
+            text.contains("author = \"a removed principal\""),
+            text.contains(&removed().as_uuid().to_string())
+        ),
+        (None, true, false)
+    );
+}
+
+#[tokio::test]
+async fn keeps_who_last_changed_a_rule_by_their_id_when_someone_else_saves_the_text_read_with_names()
+ {
+    let install = Install::holding(changed_by(dana()), true);
     let (_, _, read) = install.read().await;
     let text = read["text"].as_str().expect("the policy text").to_owned();
 
     install.save(Some("\"3\""), text).await;
 
-    assert_eq!(install.kept.policy(), changed_by_alice());
+    assert_eq!(install.kept.policy(), changed_by(dana()));
+}
+
+#[tokio::test]
+async fn names_who_last_changed_a_rule_a_repository_inherits() {
+    let install = Install::holding(changed_by(dana()), false);
+    let request = Request::get("/api/policy/repositories/released/app")
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+
+    let (_, _, inherited) = install.send(request).await;
+
+    assert_eq!(inherited["rules"][0]["authorName"].as_str(), Some("dana"));
 }
 
 #[tokio::test]

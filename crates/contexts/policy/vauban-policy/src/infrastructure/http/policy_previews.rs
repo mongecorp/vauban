@@ -13,12 +13,12 @@ use serde::Serialize;
 use time::OffsetDateTime;
 use tokio::sync::Semaphore;
 use utoipa::{OpenApi, ToSchema};
-use vauban_identity_contract::Sessions;
+use vauban_identity_contract::{PrincipalNames, Sessions};
 
 use super::denials::{Problem, caller, problem};
 use super::policy::{PolicyRuleView, rules_of};
 use crate::application::port::PreviewDraft;
-use crate::application::{DraftImpact, DraftPreviewError};
+use crate::application::{AuthorNames, DraftImpact, DraftPreviewError, author_names};
 
 pub const POLICY_PREVIEWS: &str = "/api/policy-previews";
 
@@ -29,25 +29,27 @@ pub const PREVIEW_TIME_BOUND: Duration = Duration::from_secs(60);
 pub(super) const DRAFT_LIMIT: usize = 64 * 1024;
 
 /// What the policy-preview route answers from.
-pub struct PolicyPreviewsApi<P, S> {
+pub struct PolicyPreviewsApi<P, S, N> {
     preview: P,
     sessions: S,
+    names: N,
     time_bound: Duration,
     running: Semaphore,
 }
 
-impl<P, S> PolicyPreviewsApi<P, S> {
-    pub fn new(preview: P, sessions: S, time_bound: Duration) -> Self {
+impl<P, S, N> PolicyPreviewsApi<P, S, N> {
+    pub fn new(preview: P, sessions: S, names: N, time_bound: Duration) -> Self {
         Self {
             preview,
             sessions,
+            names,
             time_bound,
             running: Semaphore::new(1),
         }
     }
 }
 
-type Shared<P, S> = State<Arc<PolicyPreviewsApi<P, S>>>;
+type Shared<P, S, N> = State<Arc<PolicyPreviewsApi<P, S, N>>>;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RuleRefusalsView {
@@ -84,8 +86,8 @@ pub struct PolicyPreviewView {
     rules: Vec<PolicyRuleView>,
 }
 
-impl From<DraftImpact> for PolicyPreviewView {
-    fn from(draft: DraftImpact) -> Self {
+impl PolicyPreviewView {
+    fn of(draft: DraftImpact, names: &AuthorNames) -> Self {
         let impact = draft.impact;
         Self {
             advisory_set: impact.advisory_set,
@@ -103,7 +105,7 @@ impl From<DraftImpact> for PolicyPreviewView {
             pulled_recently: impact.pulled_recently,
             released: impact.released,
             neither: impact.neither,
-            rules: rules_of(&draft.rules),
+            rules: rules_of(&draft.rules, names),
             refused_by_repository: draft
                 .refused_by_repository
                 .into_iter()
@@ -175,10 +177,15 @@ fn refusal(error: DraftPreviewError) -> Response {
         (status = 503, description = "Another draft is being previewed, the preview outlasted its time bound, or an input cannot be read", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn preview<P, S>(State(api): Shared<P, S>, headers: HeaderMap, draft: String) -> Response
+pub async fn preview<P, S, N>(
+    State(api): Shared<P, S, N>,
+    headers: HeaderMap,
+    draft: String,
+) -> Response
 where
     P: PreviewDraft,
     S: Sessions,
+    N: PrincipalNames,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
         return unavailable();
@@ -192,7 +199,13 @@ where
     )
     .await;
     match previewed {
-        Ok(Ok(impact)) => Json(PolicyPreviewView::from(impact)).into_response(),
+        Ok(Ok(impact)) => match author_names(&api.names, &impact.rules).await {
+            Ok(names) => Json(PolicyPreviewView::of(impact, &names)).into_response(),
+            Err(error) => {
+                tracing::error!(%error, "the authors of a draft could not be named");
+                unavailable()
+            }
+        },
         Ok(Err(error)) => refusal(error),
         Err(_) => problem(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -202,13 +215,14 @@ where
     }
 }
 
-pub fn policy_previews_router<P, S>(api: PolicyPreviewsApi<P, S>) -> Router
+pub fn policy_previews_router<P, S, N>(api: PolicyPreviewsApi<P, S, N>) -> Router
 where
     P: PreviewDraft + 'static,
     S: Sessions + 'static,
+    N: PrincipalNames + 'static,
 {
     Router::new()
-        .route(POLICY_PREVIEWS, post(preview::<P, S>))
+        .route(POLICY_PREVIEWS, post(preview::<P, S, N>))
         .layer(DefaultBodyLimit::max(DRAFT_LIMIT))
         .with_state(Arc::new(api))
 }

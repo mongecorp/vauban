@@ -1,6 +1,7 @@
 //! `POST /api/policy-previews`: what a draft policy, sent as text, would refuse across every
 //! declared repository — one preview at a time, within a time bound, and never kept.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,7 +13,7 @@ use time::macros::datetime;
 use tokio::sync::Notify;
 use tower::ServiceExt;
 use uuid::Uuid;
-use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_identity_contract::{Caller, IdentityError, PrincipalId, PrincipalNames, Sessions};
 use vauban_policy::application::port::PreviewDraft;
 use vauban_policy::application::{DraftImpact, DraftPreviewError, RepositoryCount};
 use vauban_policy::domain::{AuthoredRule, InvalidPolicy, Rule};
@@ -50,7 +51,7 @@ fn impact() -> DraftImpact {
         }],
         rules: vec![AuthoredRule {
             id: "worst-findings".to_owned(),
-            author: "alice".to_owned(),
+            author: alice().as_uuid().to_string(),
             modified_at: datetime!(2026-12-02 09:00 UTC),
             disabled_for: vec![],
             rule: Rule::SignatureRequired,
@@ -130,10 +131,27 @@ impl Sessions for Session {
     }
 }
 
+/// The principals the install holds: alice alone.
+struct Directory;
+
+impl PrincipalNames for Directory {
+    async fn names(
+        &self,
+        principals: &[PrincipalId],
+    ) -> Result<HashMap<PrincipalId, String>, IdentityError> {
+        Ok(principals
+            .iter()
+            .filter(|principal| **principal == alice())
+            .map(|principal| (*principal, "alice".to_owned()))
+            .collect())
+    }
+}
+
 fn router(preview: &Arc<Preview>) -> Router {
     policy_previews_router(PolicyPreviewsApi::new(
         Handle(Arc::clone(preview)),
         Session,
+        Directory,
         TIME_BOUND,
     ))
 }
@@ -182,7 +200,8 @@ async fn a_preview_answers_what_the_draft_would_refuse() {
                     "id": "worst-findings",
                     "kind": "signature_required",
                     "parameters": [],
-                    "author": "alice",
+                    "author": alice().as_uuid().to_string(),
+                    "authorName": "alice",
                     "modifiedAt": "2026-12-02T09:00:00Z",
                     "disabledFor": [],
                 }],

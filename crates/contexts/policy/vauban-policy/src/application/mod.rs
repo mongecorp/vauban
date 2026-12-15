@@ -2,6 +2,7 @@ mod advisory_set_report;
 mod artefact_judging;
 mod artefact_verdicts;
 mod artefact_waivers;
+mod author_names;
 mod denial_reading;
 mod draft_preview;
 mod enforcement_preview;
@@ -28,6 +29,7 @@ pub use artefact_verdicts::{ArtefactVerdictsError, RepositoryVerdict, artefact_v
 pub use artefact_waivers::{
     ArtefactWaiversError, CoveringWaiver, RepositoryWaivers, artefact_waivers,
 };
+pub use author_names::{AuthorNames, author_names};
 pub use denial_reading::{
     CurrentOutcome, CurrentVerdict, ReadDenial, ReadDenialError, Standing, WaivableFinding,
     read_denial,

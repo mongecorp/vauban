@@ -1551,6 +1551,7 @@ async fn web_session(
                 policies: PostgresPolicies::new(pool.clone()),
             },
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            PostgresAuditNames::new(pool.clone()),
             PREVIEW_TIME_BOUND,
         )));
     let served = home::served();

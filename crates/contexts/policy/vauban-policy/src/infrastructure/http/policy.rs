@@ -20,7 +20,8 @@ use super::denials::{Affordance, Problem, caller, problem};
 use super::policy_previews::{DRAFT_LIMIT, POLICY_PREVIEWS};
 use crate::application::port::Policies;
 use crate::application::{
-    PolicyChangeError, PolicyInForce, change_policy, policy_in_force, rules_inherited_by,
+    AuthorNames, PolicyChangeError, PolicyInForce, author_names, change_policy, policy_in_force,
+    rules_inherited_by,
 };
 use crate::domain::AuthoredRule;
 
@@ -67,15 +68,21 @@ pub struct PolicyRuleView {
     #[schema(example = "severity_threshold")]
     kind: String,
     parameters: Vec<RuleParameterView>,
+    /// Who last changed the rule, as kept: a principal's id, or a name such as `vauban`.
+    #[schema(example = "01a263f8-4343-7407-b44e-3b6f6a39c127")]
     author: String,
+    /// The name that author signs in with now; absent when their principal was removed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "operator")]
+    author_name: Option<String>,
     #[schema(example = "2026-12-01T09:00:00Z")]
     modified_at: String,
     /// Repositories that do not inherit the rule.
     disabled_for: Vec<String>,
 }
 
-impl From<&AuthoredRule> for PolicyRuleView {
-    fn from(authored: &AuthoredRule) -> Self {
+impl PolicyRuleView {
+    fn of(authored: &AuthoredRule, names: &AuthorNames) -> Self {
         let mut fields = match serde_json::to_value(&authored.rule) {
             Ok(serde_json::Value::Object(fields)) => fields,
             _ => serde_json::Map::new(),
@@ -94,6 +101,7 @@ impl From<&AuthoredRule> for PolicyRuleView {
                 })
                 .collect(),
             author: authored.author.clone(),
+            author_name: names.of(&authored.author),
             modified_at: rfc3339(authored.modified_at),
             disabled_for: authored.disabled_for.clone(),
         }
@@ -120,8 +128,11 @@ fn rfc3339(at: OffsetDateTime) -> String {
     at.format(&Rfc3339).expect("a policy's dates are RFC 3339")
 }
 
-pub(super) fn rules_of(rules: &[AuthoredRule]) -> Vec<PolicyRuleView> {
-    rules.iter().map(PolicyRuleView::from).collect()
+pub(super) fn rules_of(rules: &[AuthoredRule], names: &AuthorNames) -> Vec<PolicyRuleView> {
+    rules
+        .iter()
+        .map(|rule| PolicyRuleView::of(rule, names))
+        .collect()
 }
 
 /// What the caller may do with the policy; empty for who may not set it.
@@ -163,8 +174,8 @@ impl From<PolicyInForce> for PolicyView {
         };
         Self {
             version: in_force.version,
-            rules: rules_of(in_force.policy.rules()),
-            text: in_force.policy.to_text(),
+            rules: rules_of(in_force.policy.rules(), &in_force.author_names),
+            text: in_force.author_names.text_of(&in_force.policy),
             affordances,
         }
     }
@@ -366,16 +377,21 @@ where
     Z: Authorisation,
     A: Audit,
     S: Sessions,
+    N: PrincipalNames,
 {
     if let Err(refused) = signed_in(&api.sessions, &headers).await {
         return refused.into_response();
     }
-    match rules_inherited_by(&api.policies, &name).await {
-        Ok(rules) => Json(InheritedRulesView {
-            rules: rules_of(&rules),
+    let rules = match rules_inherited_by(&api.policies, &name).await {
+        Ok(rules) => rules,
+        Err(error) => return refusal(error),
+    };
+    match author_names(&api.names, &rules).await {
+        Ok(names) => Json(InheritedRulesView {
+            rules: rules_of(&rules, &names),
         })
         .into_response(),
-        Err(error) => refusal(error),
+        Err(error) => refusal(error.into()),
     }
 }
 
