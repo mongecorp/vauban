@@ -1,7 +1,15 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  OnInit,
+  signal,
+} from '@angular/core';
 import { components } from '@contract';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
+import { KeepsSecret, ShowsASecret } from '@shared/leave-guard';
 import { Refusal } from '@shared/refusal';
 import { Snippet } from '@shared/snippet';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
@@ -26,7 +34,15 @@ type Problem = components['schemas']['Problem'];
 /** Principals: who joins the install, and how everyone signs in. */
 @Component({
   selector: 'vb-principals',
-  imports: [FreshProofDialog, HlmButtonImports, HlmInputImports, HlmLabelImports, Refusal, Snippet],
+  imports: [
+    FreshProofDialog,
+    HlmButtonImports,
+    HlmInputImports,
+    HlmLabelImports,
+    KeepsSecret,
+    Refusal,
+    Snippet,
+  ],
   providers: [FreshProof, InstallPrincipals],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -57,13 +73,15 @@ type Problem = components['schemas']['Problem'];
             <vb-refusal [problem]="refusal" />
           }
           @if (install.issued(); as issued) {
-            <div class="flex flex-col gap-2 rounded-md border p-4">
+            <div class="flex flex-col gap-2 rounded-md border p-4" [vbKeepsSecret]="shownSecret()">
               <p class="font-medium" i18n>The link for {{ issued.name }} — shown once, here, now</p>
               <vb-snippet
                 [text]="issued.link ?? issued.secret"
                 [names]="said.invitationLink(issued.name)"
               />
-              <p class="text-muted-foreground text-sm" i18n>Leaving this page loses it.</p>
+              <p class="text-muted-foreground text-sm" i18n>
+                Leaving this page loses it, and the page asks before you leave.
+              </p>
             </div>
           }
           <ul class="divide-y rounded-md border">
@@ -222,8 +240,14 @@ type Problem = components['schemas']['Problem'];
     </section>
   `,
 })
-export class Principals implements OnInit {
+export class Principals implements OnInit, ShowsASecret {
   protected readonly install = inject(InstallPrincipals);
+
+  /** The invitation link on screen, said as leaving would lose it. */
+  readonly shownSecret = computed(() => {
+    const issued = this.install.issued();
+    return issued ? invitationLinkSaid(issued.name) : undefined;
+  });
 
   protected readonly said = {
     signUp: signUpSaid,

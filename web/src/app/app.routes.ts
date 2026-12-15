@@ -139,6 +139,7 @@ export const routes: Routes = [
             path: 'principals',
             title: $localize`Principals`,
             loadComponent: () => import('./principals/principals').then((m) => m.Principals),
+            canDeactivate: [asksBeforeLosingASecret],
             data: { trail: $localize`Principals` },
           },
           {
