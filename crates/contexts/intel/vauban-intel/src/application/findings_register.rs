@@ -12,7 +12,7 @@ use super::port::{
     AffectedComponent, FeedsAccessError, FindingsAccess, FindingsRegister, FoundAdvisory,
     RegisterCursor,
 };
-use crate::contract::FindingsUnavailable;
+use crate::contract::{AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable};
 
 #[derive(Debug, thiserror::Error)]
 pub enum FindingsRegisterError {
@@ -26,6 +26,8 @@ pub enum FindingsRegisterError {
     Holdings(#[from] HoldingsError),
     #[error(transparent)]
     Waivers(#[from] WaiversInForceUnavailable),
+    #[error(transparent)]
+    AdvisorySet(#[from] AdvisorySetUnavailable),
 }
 
 /// One advisory of the register.
@@ -40,6 +42,10 @@ pub struct RegisteredAdvisory {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegisterPage {
+    /// The advisory set its findings were matched against.
+    pub advisory_set: i64,
+    /// When the least recently refreshed feed was last refreshed; none before the first sync.
+    pub refreshed_at: Option<OffsetDateTime>,
     pub advisories: Vec<RegisteredAdvisory>,
     /// Where the next page starts; none after the last.
     pub next: Option<RegisterCursor>,
@@ -51,6 +57,7 @@ pub async fn findings_register(
     register: &impl FindingsRegister,
     holdings: &impl ArtefactHoldings,
     waivers: &impl WaiversInForce,
+    advisory_sets: &impl CurrentAdvisorySet,
     caller: &Caller,
     after: Option<&RegisterCursor>,
     limit: usize,
@@ -59,6 +66,8 @@ pub async fn findings_register(
     if !access.may_read(caller).await? {
         return Err(FindingsRegisterError::NotAdministrator);
     }
+    let advisory_set = advisory_sets.version().await?;
+    let refreshed_at = advisory_sets.refreshed_at().await?;
     let found = register.page(after, limit).await?;
     let next = (found.len() == limit)
         .then(|| found.last().map(RegisterCursor::from))
@@ -67,7 +76,12 @@ pub async fn findings_register(
     for found in found {
         advisories.push(registered(register, holdings, waivers, found, now).await?);
     }
-    Ok(RegisterPage { advisories, next })
+    Ok(RegisterPage {
+        advisory_set,
+        refreshed_at,
+        advisories,
+        next,
+    })
 }
 
 async fn registered(

@@ -13,7 +13,7 @@ use vauban_intel::application::port::{
     AffectedComponent, FeedsAccessError, FindingsAccess, FindingsRegister, FoundAdvisory,
     RegisterCursor,
 };
-use vauban_intel::contract::FindingsUnavailable;
+use vauban_intel::contract::{AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable};
 use vauban_intel::infrastructure::http::{FindingsRegisterApi, findings_register_router};
 use vauban_policy_contract::{HeldFinding, WaiversInForce, WaiversInForceUnavailable};
 use vauban_registry::contract::{ArtefactHoldings, Holding, HoldingsError};
@@ -107,6 +107,19 @@ impl FindingsAccess for Administering {
     }
 }
 
+/// Advisory set 12, its feeds last refreshed at 11:46.
+struct Sets;
+
+impl CurrentAdvisorySet for Sets {
+    async fn version(&self) -> Result<i64, AdvisorySetUnavailable> {
+        Ok(12)
+    }
+
+    async fn refreshed_at(&self) -> Result<Option<OffsetDateTime>, AdvisorySetUnavailable> {
+        Ok(Some(datetime!(2026-12-10 11:46 UTC)))
+    }
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -127,6 +140,7 @@ async fn get(
         Found(found),
         Released,
         WaivedInApp,
+        Sets,
         Session,
     ));
     let mut request = Request::get(uri);
@@ -168,6 +182,8 @@ async fn answers_each_advisory_with_the_artefacts_it_affects_and_the_released_ho
     assert_eq!(
         body,
         json!({
+            "advisorySet": 12,
+            "refreshedAt": "2026-12-10T11:46:00Z",
             "advisories": [{
                 "advisory": "GHSA-7fh5-64p2-3v2j",
                 "feed": "GHSA",
@@ -176,6 +192,12 @@ async fn answers_each_advisory_with_the_artefacts_it_affects_and_the_released_ho
                 "affected": 1,
                 "released": 2,
                 "waived": 1,
+                "links": {
+                    "affected": {
+                        "method": "GET",
+                        "href": "/api/advisories/GHSA-7fh5-64p2-3v2j/affected",
+                    },
+                },
             }],
         })
     );

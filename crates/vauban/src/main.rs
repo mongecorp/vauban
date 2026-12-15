@@ -1433,6 +1433,7 @@ async fn web_session(
                 PostgresFindings::new(pool.clone()),
                 PostgresArtefactHoldings::new(pool.clone()),
                 LiveWaivers::new(PostgresWaivers::new(pool.clone())),
+                PostgresAdvisorySets::new(pool.clone()),
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             ),
         ))

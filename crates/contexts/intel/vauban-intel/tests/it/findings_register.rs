@@ -10,7 +10,7 @@ use vauban_intel::application::port::{
     RegisterCursor,
 };
 use vauban_intel::application::{FindingsRegisterError, findings_register};
-use vauban_intel::contract::FindingsUnavailable;
+use vauban_intel::contract::{AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable};
 use vauban_policy_contract::{HeldFinding, WaiversInForce, WaiversInForceUnavailable};
 use vauban_registry::contract::{ArtefactHoldings, Holding, HoldingsError};
 use vauban_storage::contract::Digest;
@@ -116,6 +116,22 @@ impl FindingsAccess for Administering {
     }
 }
 
+const ADVISORY_SET: i64 = 12;
+const REFRESHED_AT: OffsetDateTime = datetime!(2026-12-10 11:46 UTC);
+
+/// The advisory set the register is judged against, and when its feeds were last refreshed.
+struct Sets;
+
+impl CurrentAdvisorySet for Sets {
+    async fn version(&self) -> Result<i64, AdvisorySetUnavailable> {
+        Ok(ADVISORY_SET)
+    }
+
+    async fn refreshed_at(&self) -> Result<Option<OffsetDateTime>, AdvisorySetUnavailable> {
+        Ok(Some(REFRESHED_AT))
+    }
+}
+
 fn someone() -> Caller {
     Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7)))
 }
@@ -131,6 +147,7 @@ async fn page(
         &found,
         &held,
         &waived,
+        &Sets,
         &someone(),
         None,
         limit,
@@ -152,6 +169,7 @@ async fn refuses_whoever_does_not_administer_the_install() {
         &found,
         &Held(vec![]),
         &Waived(vec![]),
+        &Sets,
         &someone(),
         None,
         50,
@@ -235,4 +253,19 @@ async fn leads_nowhere_after_the_last_page() {
     let page = page(found, Held(vec![]), Waived(vec![]), 50).await;
 
     assert_eq!(page.next, None);
+}
+
+#[tokio::test]
+async fn names_the_advisory_set_a_page_is_judged_against() {
+    let found = Found {
+        advisories: vec![found(ADVISORY, 1)],
+        affected: vec![affecting(APP, OPENSSL)],
+    };
+
+    let page = page(found, Held(vec![]), Waived(vec![]), 50).await;
+
+    assert_eq!(
+        (page.advisory_set, page.refreshed_at),
+        (ADVISORY_SET, Some(REFRESHED_AT))
+    );
 }

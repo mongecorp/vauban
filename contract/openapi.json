@@ -6974,6 +6974,7 @@
         "type": "object",
         "description": "A page of the register, and how to read the next.",
         "required": [
+          "advisorySet",
           "advisories"
         ],
         "properties": {
@@ -6982,6 +6983,12 @@
             "items": {
               "$ref": "#/components/schemas/RegisteredAdvisoryView"
             }
+          },
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The advisory set the findings were matched against.",
+            "example": 12
           },
           "next": {
             "oneOf": [
@@ -6992,6 +6999,14 @@
                 "type": "null"
               }
             ]
+          },
+          "refreshedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the least recently refreshed feed was last refreshed; absent before the first sync.",
+            "example": "2026-12-10T11:46:00Z"
           }
         }
       },
@@ -8830,6 +8845,18 @@
           }
         }
       },
+      "RegisteredAdvisoryLinks": {
+        "type": "object",
+        "required": [
+          "affected"
+        ],
+        "properties": {
+          "affected": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "What the advisory affects across the install, artefact by artefact."
+          }
+        }
+      },
       "RegisteredAdvisoryView": {
         "type": "object",
         "description": "An advisory found in at least one artefact.",
@@ -8839,7 +8866,8 @@
           "isFixAvailable",
           "affected",
           "released",
-          "waived"
+          "waived",
+          "links"
         ],
         "properties": {
           "advisory": {
@@ -8860,6 +8888,9 @@
           "isFixAvailable": {
             "type": "boolean",
             "description": "A version that fixes it is published."
+          },
+          "links": {
+            "$ref": "#/components/schemas/RegisteredAdvisoryLinks"
           },
           "released": {
             "type": "integer",

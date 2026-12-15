@@ -1796,7 +1796,18 @@ export interface components {
         /** @description A page of the register, and how to read the next. */
         FindingsRegisterView: {
             advisories: components["schemas"]["RegisteredAdvisoryView"][];
+            /**
+             * Format: int64
+             * @description The advisory set the findings were matched against.
+             * @example 12
+             */
+            advisorySet: number;
             next?: components["schemas"]["Affordance"] | null;
+            /**
+             * @description When the least recently refreshed feed was last refreshed; absent before the first sync.
+             * @example 2026-12-10T11:46:00Z
+             */
+            refreshedAt?: string | null;
         };
         ForeseenRefusalView: {
             advisory?: string | null;
@@ -2394,6 +2405,10 @@ export interface components {
             /** @example team-a/api */
             repository: string;
         };
+        RegisteredAdvisoryLinks: {
+            /** @description What the advisory affects across the install, artefact by artefact. */
+            affected: components["schemas"]["Affordance"];
+        };
         /** @description An advisory found in at least one artefact. */
         RegisteredAdvisoryView: {
             /** @example GHSA-7fh5-64p2-3v2j */
@@ -2408,6 +2423,7 @@ export interface components {
             feed: string;
             /** @description A version that fixes it is published. */
             isFixAvailable: boolean;
+            links: components["schemas"]["RegisteredAdvisoryLinks"];
             /**
              * Format: int64
              * @description The holdings of an affected artefact in a repository declared immutable.

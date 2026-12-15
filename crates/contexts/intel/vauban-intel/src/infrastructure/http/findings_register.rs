@@ -17,34 +17,45 @@ use vauban_identity_contract::Sessions;
 use vauban_policy_contract::WaiversInForce;
 use vauban_registry::contract::ArtefactHoldings;
 
-use super::advisory_feeds::{caller, problem};
+use super::advisory_feeds::{caller, instant, problem};
+use super::affected::AFFECTED;
 use crate::application::port::{FindingsAccess, FindingsRegister, RegisterCursor};
 use crate::application::{FindingsRegisterError, RegisterPage, findings_register};
+use crate::contract::CurrentAdvisorySet;
 
 pub const FINDINGS_REGISTER: &str = "/api/findings";
 
 /// What the register is read from, and who is calling.
-pub struct FindingsRegisterApi<A, R, H, W, S> {
+pub struct FindingsRegisterApi<A, R, H, W, V, S> {
     access: A,
     register: R,
     holdings: H,
     waivers: W,
+    advisory_sets: V,
     sessions: S,
 }
 
-impl<A, R, H, W, S> FindingsRegisterApi<A, R, H, W, S> {
-    pub fn new(access: A, register: R, holdings: H, waivers: W, sessions: S) -> Self {
+impl<A, R, H, W, V, S> FindingsRegisterApi<A, R, H, W, V, S> {
+    pub fn new(
+        access: A,
+        register: R,
+        holdings: H,
+        waivers: W,
+        advisory_sets: V,
+        sessions: S,
+    ) -> Self {
         Self {
             access,
             register,
             holdings,
             waivers,
+            advisory_sets,
             sessions,
         }
     }
 }
 
-type Shared<A, R, H, W, S> = State<Arc<FindingsRegisterApi<A, R, H, W, S>>>;
+type Shared<A, R, H, W, V, S> = State<Arc<FindingsRegisterApi<A, R, H, W, V, S>>>;
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -55,7 +66,15 @@ pub struct RegisterQuery {
 
 /// A page of the register, and how to read the next.
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct FindingsRegisterView {
+    /// The advisory set the findings were matched against.
+    #[schema(example = 12)]
+    advisory_set: i64,
+    /// When the least recently refreshed feed was last refreshed; absent before the first sync.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "2026-12-10T11:46:00Z")]
+    refreshed_at: Option<String>,
     advisories: Vec<RegisteredAdvisoryView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     next: Option<Affordance>,
@@ -84,6 +103,13 @@ pub struct RegisteredAdvisoryView {
     /// The released holdings in which a waiver in force suppresses every finding of it.
     #[schema(example = 1)]
     waived: u64,
+    links: RegisteredAdvisoryLinks,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RegisteredAdvisoryLinks {
+    /// What the advisory affects across the install, artefact by artefact.
+    affected: Affordance,
 }
 
 /// A transition the server offers: the request that takes it.
@@ -109,8 +135,8 @@ pub struct Affordance {
         (status = 503, description = "The register cannot be read for now", body = super::advisory_feeds::Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<A, R, H, W, S>(
-    State(api): Shared<A, R, H, W, S>,
+pub async fn read<A, R, H, W, V, S>(
+    State(api): Shared<A, R, H, W, V, S>,
     Query(query): Query<RegisterQuery>,
     headers: HeaderMap,
 ) -> Response
@@ -119,6 +145,7 @@ where
     R: FindingsRegister,
     H: ArtefactHoldings,
     W: WaiversInForce,
+    V: CurrentAdvisorySet,
     S: Sessions,
 {
     let caller = match caller(&api.sessions, &headers).await {
@@ -142,6 +169,7 @@ where
         &api.register,
         &api.holdings,
         &api.waivers,
+        &api.advisory_sets,
         &caller,
         after.as_ref(),
         PAGE,
@@ -164,10 +192,18 @@ const PAGE: usize = 50;
 
 fn view_of(page: RegisterPage) -> FindingsRegisterView {
     FindingsRegisterView {
+        advisory_set: page.advisory_set,
+        refreshed_at: page.refreshed_at.map(instant),
         advisories: page
             .advisories
             .into_iter()
             .map(|registered| RegisteredAdvisoryView {
+                links: RegisteredAdvisoryLinks {
+                    affected: Affordance {
+                        method: "GET",
+                        href: AFFECTED.replace("{id}", &registered.found.advisory),
+                    },
+                },
                 advisory: registered.found.advisory,
                 feed: registered.found.feed,
                 severity: registered.found.severity,
@@ -220,15 +256,18 @@ fn unavailable() -> Response {
     )
 }
 
-pub fn findings_register_router<A, R, H, W, S>(api: FindingsRegisterApi<A, R, H, W, S>) -> Router
+pub fn findings_register_router<A, R, H, W, V, S>(
+    api: FindingsRegisterApi<A, R, H, W, V, S>,
+) -> Router
 where
     A: FindingsAccess + 'static,
     R: FindingsRegister + 'static,
     H: ArtefactHoldings + 'static,
     W: WaiversInForce + 'static,
+    V: CurrentAdvisorySet + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(FINDINGS_REGISTER, get(read::<A, R, H, W, S>))
+        .route(FINDINGS_REGISTER, get(read::<A, R, H, W, V, S>))
         .with_state(Arc::new(api))
 }
