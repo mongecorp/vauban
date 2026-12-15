@@ -91,6 +91,15 @@ describe('JoinForm', () => {
     return (harness.routeNativeElement?.textContent ?? '').replace(/\s+/g, ' ');
   }
 
+  it('lets the person show the password they are choosing', async () => {
+    const harness = await openedAt('/join#Xk2q-secret');
+
+    document.querySelector<HTMLButtonElement>('button[aria-controls="join-password"]')!.click();
+    harness.detectChanges();
+
+    expect(document.querySelector<HTMLInputElement>('#join-password')!.type).toBe('text');
+  });
+
   it('joins with the secret the link carries and the password chosen, then signs the person in', async () => {
     const harness = await openedAt('/join#Xk2q-secret');
 
