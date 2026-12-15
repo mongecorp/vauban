@@ -99,7 +99,11 @@ async fn the_latest_earlier_verdict_is_the_one_that_counts() {
         },
     )
     .await;
-    kept(&pool, refused(key(&digest, 8))).await;
+    let refused_once_matched_again = VerdictKey {
+        matched_facts_version: 1,
+        ..key(&digest, 8)
+    };
+    kept(&pool, refused(refused_once_matched_again)).await;
     assert_eq!(before(&pool, &digest, 9).await, Some(true));
 }
 
