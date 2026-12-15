@@ -1,6 +1,7 @@
 //! After a waiver or policy change, a change to an artefact's findings, a matching or an unknown
 //! composition, or a repository beginning to enforce policy, `vauban work` judges again what
-//! repositories that enforce policy hold, and judging it again changes nothing.
+//! repositories that enforce policy hold, and a released artefact whose findings changed, and
+//! judging it again changes nothing.
 
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
@@ -46,15 +47,30 @@ fn start_work() -> Running {
 
 /// An artefact held by a repository of its own that enforces policy.
 async fn held_where_policy_is_enforced(pool: &PgPool) -> (String, String) {
+    held_by_a_repository_of_its_own(pool, false, true).await
+}
+
+/// An artefact released by an immutable repository of its own that does not enforce policy.
+async fn released_where_policy_is_not_enforced(pool: &PgPool) -> (String, String) {
+    held_by_a_repository_of_its_own(pool, true, false).await
+}
+
+async fn held_by_a_repository_of_its_own(
+    pool: &PgPool,
+    is_immutable: bool,
+    is_enforcement_enabled: bool,
+) -> (String, String) {
     let repository = format!("rejudged/{}", Uuid::now_v7().simple());
     let digest = format!("sha256:{:0>64}", Uuid::now_v7().simple().to_string());
     let (repository_id, artefact_id) = (Uuid::now_v7(), Uuid::now_v7());
     sqlx::query(
         "INSERT INTO repository (id, name, kind, ecosystem, is_immutable, is_enforcement_enabled)
-         VALUES ($1, $2, 'local', 'oci', false, true)",
+         VALUES ($1, $2, 'local', 'oci', $3, $4)",
     )
     .bind(repository_id)
     .bind(&repository)
+    .bind(is_immutable)
+    .bind(is_enforcement_enabled)
     .execute(pool)
     .await
     .expect("the repository is kept");
@@ -310,6 +326,40 @@ async fn work_judges_an_artefact_where_policy_is_enforced_once_its_findings_chan
 async fn a_change_to_findings_delivered_twice_leaves_the_verdicts_as_they_were() {
     let pool = pool().await;
     let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    findings_changed_of(&pool, &digest).await;
+    let _work = start_work();
+    let first = verdicts_once_judged(&pool, &repository, &digest).await[0].clone();
+
+    let replayed = findings_changed_of(&pool, &digest).await;
+
+    assert!(is_delivered(&pool, replayed).await);
+    assert!(
+        verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .contains(&first)
+    );
+}
+
+#[tokio::test]
+async fn work_judges_a_released_artefact_once_its_findings_change_though_no_maintain_judged_it() {
+    let pool = pool().await;
+    let (repository, digest) = released_where_policy_is_not_enforced(&pool).await;
+    let changed = findings_changed_of(&pool, &digest).await;
+    let _work = start_work();
+
+    assert!(is_delivered(&pool, changed).await);
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_change_to_a_released_artefacts_findings_delivered_twice_leaves_its_verdicts_as_they_were()
+ {
+    let pool = pool().await;
+    let (repository, digest) = released_where_policy_is_not_enforced(&pool).await;
     findings_changed_of(&pool, &digest).await;
     let _work = start_work();
     let first = verdicts_once_judged(&pool, &repository, &digest).await[0].clone();

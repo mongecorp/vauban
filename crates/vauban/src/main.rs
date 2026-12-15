@@ -68,13 +68,13 @@ use vauban_intel::infrastructure::postgres::{
 };
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{
-    PolicyPreviews, RepositoryNames, RepositoryNamesError, UnevaluatedPullLog,
+    PolicyPreviews, ReevaluateReleased, RepositoryNames, RepositoryNamesError, UnevaluatedPullLog,
 };
 use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
-    NewlyEnforcedJudging, PageVerdicts, PreviewPages, PullEnforcement, ReleasedArtefact,
+    NewlyEnforcedJudging, PageVerdicts, PreviewPages, PullEnforcement, ReleasedReevaluation,
     UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers,
-    keep_flushing_unevaluated_pulls, lapse_waivers, reevaluate_released,
+    keep_flushing_unevaluated_pulls, lapse_waivers,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, AdvisorySetChangesApi, DenialsApi, PolicyApi, PolicyPreviewsApi,
@@ -102,7 +102,7 @@ use vauban_registry::application::{
     PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
     keep_flushing, retire_undeclared_repositories,
 };
-use vauban_registry::contract::{ARTEFACT_INGESTED, ArtefactHoldings, ENFORCEMENT_ENABLED};
+use vauban_registry::contract::{ARTEFACT_INGESTED, ENFORCEMENT_ENABLED};
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
@@ -117,7 +117,6 @@ use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::application::port::CacheSignalLog;
 use vauban_storage::application::{CacheSignals, HourlyCacheSignals, keep_flushing_cache_signals};
-use vauban_storage::contract::Digest;
 use vauban_storage::domain::collect_garbage;
 use vauban_storage::infrastructure::blob_ledger::PostgresBlobLedger;
 use vauban_storage::infrastructure::custody::Custody;
@@ -775,7 +774,10 @@ async fn work(
         .subscribe(
             FINDINGS_CHANGED,
             POLICY,
-            FindingsChangedHandler::new(where_enforced_judging(pool.clone())),
+            FindingsChangedHandler::new(
+                where_enforced_judging(pool.clone()),
+                released_reevaluation(pool.clone()),
+            ),
         )
         .subscribe(
             FINDINGS_MATCHED,
@@ -1067,6 +1069,17 @@ type Judging = ArtefactJudging<
     PostgresWaivers,
     NothingVerified,
 >;
+
+/// The released holdings of artefacts whose findings changed, judged at once.
+fn released_reevaluation(
+    pool: PgPool,
+) -> ReleasedReevaluation<PostgresArtefactHoldings, Judging, PostgresReevaluations> {
+    ReleasedReevaluation {
+        holdings: PostgresArtefactHoldings::new(pool.clone()),
+        judging: artefact_judging(pool.clone()),
+        reevaluations: PostgresReevaluations::new(pool),
+    }
+}
 
 /// Artefacts judged again in each repository that enforces policy and holds them.
 fn where_enforced_judging(pool: PgPool) -> WhereEnforcedJudging<PostgresArtefactHoldings, Judging> {
@@ -1910,33 +1923,12 @@ async fn reevaluate_released_artefacts(
     pool: PgPool,
     touched: &[String],
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let digests = touched
-        .iter()
-        .map(|digest| digest.parse())
-        .collect::<Result<Vec<Digest>, _>>()?;
-    let released: Vec<ReleasedArtefact> = PostgresArtefactHoldings::new(pool.clone())
-        .held(&digests)
-        .await?
-        .into_iter()
-        .filter(|holding| holding.is_released)
-        .map(|holding| ReleasedArtefact {
-            repository: holding.repository,
-            authority: holding.authority,
-            digest: holding.digest,
-            pushed_at: holding.pushed_at,
-        })
-        .collect();
-    let reevaluated = reevaluate_released(
-        &artefact_judging(pool.clone()),
-        &PostgresReevaluations::new(pool),
-        &released,
-        OffsetDateTime::now_utc(),
-    )
-    .await?;
+    let reevaluated = released_reevaluation(pool)
+        .reevaluate_released_among(touched, OffsetDateTime::now_utc())
+        .await?;
     println!(
         "vauban maintain: {} released artefacts judged, {} could not be judged",
-        released.len() - reevaluated.unjudged.len(),
-        reevaluated.unjudged.len()
+        reevaluated.judged, reevaluated.unjudged
     );
     Ok(())
 }
