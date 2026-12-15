@@ -9,5 +9,12 @@ pub trait AdvisoryRecords: Send + Sync {
     fn named(
         &self,
         id: &str,
-    ) -> impl Future<Output = Result<Vec<String>, FindingsUnavailable>> + Send;
+    ) -> impl Future<Output = Result<Vec<NamedRecord>, FindingsUnavailable>> + Send;
+}
+
+/// A record an advisory id names, and every other id it stands for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedRecord {
+    pub id: String,
+    pub aliases: Vec<String>,
 }

@@ -11,7 +11,8 @@ use crate::application::port::{
 };
 use crate::contract::{
     AdvisoryRecords, ArtefactFindings, FINDINGS_CHANGED, FINDINGS_MATCHED, FindingsChanged,
-    FindingsCount, FindingsMatched, FindingsUnavailable, MatchedFactsVersions, PublishedFinding,
+    FindingsCount, FindingsMatched, FindingsUnavailable, MatchedFactsVersions, NamedRecord,
+    PublishedFinding,
 };
 use crate::domain::Finding;
 
@@ -454,7 +455,7 @@ impl MatchedFactsVersions for PostgresFindings {
 }
 
 impl AdvisoryRecords for PostgresFindings {
-    async fn named(&self, id: &str) -> Result<Vec<String>, FindingsUnavailable> {
+    async fn named(&self, id: &str) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
         PostgresAdvisoryResolution::new(self.pool.clone())
             .named(id)
             .await

@@ -1585,8 +1585,10 @@ export interface components {
             /** @example 7.8.1 */
             version: string;
         };
-        /** @description What a waiver would suppress. */
+        /** @description What a waiver would cover and suppress. */
         ConsequenceView: {
+            /** @description The records the waiver would cover, which the findings it suppresses carry. */
+            covers: components["schemas"]["CoveredRecordView"][];
             suppressedFindings: number;
         };
         /** @description A waiver considered, before it is granted. */
@@ -1602,6 +1604,15 @@ export interface components {
             component: string;
             /** @example app/node_modules/rxjs/package.json */
             path: string;
+        };
+        /**
+         * @description A record a waiver would cover, and every id it stands for: waiving one of them covers the
+         *     others too.
+         */
+        CoveredRecordView: {
+            alsoKnownAs: string[];
+            /** @example GHSA-2026-aaaa-bbbb */
+            record: string;
         };
         /** @description A live waiver, and the findings of the artefact it covers. */
         CoveringWaiverView: {
@@ -2792,6 +2803,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             justification: string;
+            /** @description The records the advisory named when it was granted, which the findings it covers carry. */
+            records: string[];
             /** @description The repository it was granted in; null once the registry no longer declares it. */
             repository?: string | null;
             revoke?: components["schemas"]["Affordance"] | null;

@@ -6,7 +6,7 @@ mod findings_changed;
 mod findings_matched;
 
 pub use addresses::findings_of;
-pub use advisory_records::AdvisoryRecords;
+pub use advisory_records::{AdvisoryRecords, NamedRecord};
 pub use advisory_set::{
     AdvisorySetChanges, AdvisorySetUnavailable, ChangedAdvisory, CurrentAdvisorySet, SetChanges,
 };

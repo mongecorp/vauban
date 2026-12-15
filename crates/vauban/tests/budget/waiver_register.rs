@@ -22,7 +22,7 @@ use vauban_identity_contract::{
     Sessions,
 };
 use vauban_intel::contract::{
-    AdvisoryRecords, ArtefactFindings, FindingsUnavailable, PublishedFinding,
+    AdvisoryRecords, ArtefactFindings, FindingsUnavailable, NamedRecord, PublishedFinding,
 };
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
 use vauban_policy::infrastructure::AuthorisedWaiverAccess;
@@ -105,8 +105,11 @@ impl ArtefactFindings for Unfound {
 
 /// Every advisory id names its own record and nothing else.
 impl AdvisoryRecords for Unfound {
-    async fn named(&self, id: &str) -> Result<Vec<String>, FindingsUnavailable> {
-        Ok(vec![id.to_owned()])
+    async fn named(&self, id: &str) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        Ok(vec![NamedRecord {
+            id: id.to_owned(),
+            aliases: Vec::new(),
+        }])
     }
 }
 

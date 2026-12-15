@@ -8,7 +8,7 @@ use uuid::Uuid;
 use vauban_intel::application::port::{
     AdvisoryReference, AdvisoryResolution, AdvisorySets, ResolvedAdvisory,
 };
-use vauban_intel::contract::AdvisoryRecords;
+use vauban_intel::contract::{AdvisoryRecords, NamedRecord};
 use vauban_intel::domain::Advisory;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisoryResolution, PostgresAdvisorySets};
 
@@ -190,5 +190,30 @@ async fn another_context_reads_the_records_a_cve_names_across_feeds() {
         .await
         .expect("the records are readable");
 
-    assert_eq!(named, vec![ghsa, dsa]);
+    let ids: Vec<String> = named.into_iter().map(|record| record.id).collect();
+    assert_eq!(ids, vec![ghsa, dsa]);
+}
+
+#[tokio::test]
+async fn a_record_named_by_one_cve_says_every_other_id_it_stands_for() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let feed = unique("feed-a");
+    let waived = format!("CVE-2026-{}", Uuid::now_v7().as_u128() % 10_000_000);
+    let other = format!("CVE-2027-{}", Uuid::now_v7().as_u128() % 10_000_000);
+    let ghsa = unique("GHSA");
+    kept(&pool, &[(&feed, vec![record(&ghsa, &[&waived, &other])])]).await;
+
+    let named = PostgresAdvisoryResolution::new(pool)
+        .named(&waived)
+        .await
+        .expect("the records are readable");
+
+    assert_eq!(
+        named,
+        vec![NamedRecord {
+            id: ghsa,
+            aliases: vec![waived, other],
+        }]
+    );
 }

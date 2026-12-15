@@ -9,7 +9,7 @@ use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditError, AuditEvent, Decision, Outcome, PrincipalId, Resource,
 };
-use vauban_intel::contract::{AdvisoryRecords, FindingsUnavailable};
+use vauban_intel::contract::{AdvisoryRecords, FindingsUnavailable, NamedRecord};
 use vauban_policy::application::port::{Waivers, WaiversError};
 use vauban_policy::application::{
     WaiverError, expiring_waivers, grant_waiver, lapse_waivers, revoke_waiver,
@@ -129,9 +129,13 @@ impl Waivers for Register {
 struct Feeds;
 
 impl AdvisoryRecords for Feeds {
-    async fn named(&self, id: &str) -> Result<Vec<String>, FindingsUnavailable> {
+    async fn named(&self, id: &str) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        let aliasing = |record: &str| NamedRecord {
+            id: record.to_owned(),
+            aliases: vec!["CVE-2026-1234".to_owned()],
+        };
         Ok(match id {
-            "CVE-2026-1234" => vec!["GHSA-aaaa-bbbb-cccc".to_owned(), "DSA-5000-1".to_owned()],
+            "CVE-2026-1234" => vec![aliasing("GHSA-aaaa-bbbb-cccc"), aliasing("DSA-5000-1")],
             _ => Vec::new(),
         })
     }

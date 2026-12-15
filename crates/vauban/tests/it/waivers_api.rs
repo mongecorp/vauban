@@ -20,7 +20,7 @@ use vauban_identity_contract::{
     Sessions,
 };
 use vauban_intel::contract::{
-    AdvisoryRecords, ArtefactFindings, FindingsUnavailable, PublishedFinding,
+    AdvisoryRecords, ArtefactFindings, FindingsUnavailable, NamedRecord, PublishedFinding,
 };
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError, WaiverAccess};
 use vauban_policy::infrastructure::AuthorisedWaiverAccess;
@@ -31,6 +31,8 @@ const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 /// The id people know the advisory by, an alias of the record findings are kept under.
 const ADVISORY: &str = "CVE-2026-1234";
 const RECORD: &str = "GHSA-2026-aaaa-bbbb";
+/// Another CVE the same record stands for.
+const ALSO: &str = "CVE-2026-5678";
 const UNKNOWN: &str = "CVE-2026-0000";
 const OPENSSL: &str = "pkg:deb/debian/openssl@3.0.9-1";
 const ZLIB: &str = "pkg:deb/debian/zlib1g@1.3";
@@ -79,9 +81,12 @@ impl ArtefactFindings for Found {
 }
 
 impl AdvisoryRecords for Found {
-    async fn named(&self, id: &str) -> Result<Vec<String>, FindingsUnavailable> {
+    async fn named(&self, id: &str) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
         Ok(match id {
-            ADVISORY | RECORD => vec![RECORD.to_owned()],
+            ADVISORY | RECORD => vec![NamedRecord {
+                id: RECORD.to_owned(),
+                aliases: vec![ADVISORY.to_owned(), ALSO.to_owned()],
+            }],
             _ => Vec::new(),
         })
     }
@@ -559,4 +564,37 @@ async fn the_review_of_a_waiver_of_an_advisory_no_feed_knows_says_so() {
             json!("No feed knows CVE-2026-0000. Check the id, or wait for the next feed sync.")
         )
     );
+}
+
+#[tokio::test]
+async fn the_review_names_the_records_a_waiver_would_cover_and_every_other_id_they_stand_for() {
+    let install = install().await;
+    let consequence = json!({
+        "advisory": ADVISORY,
+        "scope": { "kind": "artefact", "artefact": install.artefact },
+        "repository": install.repository,
+    });
+
+    let (_, body) = install
+        .send(
+            Method::POST,
+            "/api/waiver-consequences",
+            Some(install.author),
+            Some(consequence),
+        )
+        .await;
+
+    assert_eq!(
+        body["covers"],
+        json!([{ "record": RECORD, "alsoKnownAs": [ADVISORY, ALSO] }])
+    );
+}
+
+#[tokio::test]
+async fn a_granted_waiver_names_the_records_it_covers() {
+    let install = install().await;
+
+    let granted = install.granted().await;
+
+    assert_eq!(granted["records"], json!([RECORD]));
 }

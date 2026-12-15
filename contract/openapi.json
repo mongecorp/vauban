@@ -6343,11 +6343,19 @@
       },
       "ConsequenceView": {
         "type": "object",
-        "description": "What a waiver would suppress.",
+        "description": "What a waiver would cover and suppress.",
         "required": [
+          "covers",
           "suppressedFindings"
         ],
         "properties": {
+          "covers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoveredRecordView"
+            },
+            "description": "The records the waiver would cover, which the findings it suppresses carry."
+          },
           "suppressedFindings": {
             "type": "integer",
             "minimum": 0
@@ -6390,6 +6398,26 @@
           "path": {
             "type": "string",
             "example": "app/node_modules/rxjs/package.json"
+          }
+        }
+      },
+      "CoveredRecordView": {
+        "type": "object",
+        "description": "A record a waiver would cover, and every id it stands for: waiving one of them covers the\nothers too.",
+        "required": [
+          "record",
+          "alsoKnownAs"
+        ],
+        "properties": {
+          "alsoKnownAs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "record": {
+            "type": "string",
+            "example": "GHSA-2026-aaaa-bbbb"
           }
         }
       },
@@ -10029,6 +10057,7 @@
         "required": [
           "id",
           "advisory",
+          "records",
           "scope",
           "justification",
           "grantedAt",
@@ -10061,6 +10090,13 @@
           },
           "justification": {
             "type": "string"
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The records the advisory named when it was granted, which the findings it covers carry."
           },
           "repository": {
             "type": [

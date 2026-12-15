@@ -39,6 +39,7 @@ pub async fn grant_waiver(
 ) -> Result<Uuid, WaiverError> {
     let decision = decide(authorisation, audit, actor, request.authority).await?;
     let records = advisories.named(&request.advisory).await?;
+    let records = records.into_iter().map(|record| record.id).collect();
     let waiver = Waiver::grant(request, now)?.naming(records)?;
     waivers.keep(&waiver, actor).await?;
     record(audit, &decision, AuditCode::WaiverGranted, waiver.id).await?;

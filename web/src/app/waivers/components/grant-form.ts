@@ -10,6 +10,7 @@ import { WaiverRegister } from '../waiver-register.service';
 
 type Affordance = components['schemas']['Affordance'];
 type ConsiderWaiver = components['schemas']['ConsiderWaiver'];
+type CoveredRecordView = components['schemas']['CoveredRecordView'];
 type Problem = components['schemas']['Problem'];
 
 /** How far a waiver reaches: the one finding by default, or every finding in the artefact. */
@@ -18,6 +19,7 @@ type Breadth = 'finding' | 'artefact';
 /** What granting would do, computed by the server before anything is granted. */
 interface Consequence {
   readonly waiver: ConsiderWaiver;
+  readonly covers: CoveredRecordView[];
   readonly suppressedFindings: number;
 }
 
@@ -129,6 +131,9 @@ const DAYS_BEFORE_EXPIRY = 30;
       @if (consequence(); as shown) {
         <div class="flex flex-col gap-2 rounded-md border p-4" aria-live="polite">
           <p class="font-medium">{{ suppresses(shown.suppressedFindings) }}</p>
+          @for (covered of shown.covers; track covered.record) {
+            <p class="text-sm break-all">{{ covering(covered) }}</p>
+          }
           <p i18n>It expires on {{ grantForm.expiresOn().value() }} at 00:00 UTC.</p>
           <p class="text-muted-foreground text-sm" i18n>
             Revoking it ends it at once; either way it stays registered for audit.
@@ -206,7 +211,11 @@ export class GrantForm {
             this.refusal.set(sent.problem);
             return;
           }
-          this.consequence.set({ waiver, suppressedFindings: sent.answer.suppressedFindings });
+          this.consequence.set({
+            waiver,
+            covers: sent.answer.covers,
+            suppressedFindings: sent.answer.suppressedFindings,
+          });
         },
       },
     },
@@ -223,6 +232,14 @@ export class GrantForm {
 
   protected suppresses(findings: number): string {
     return `It would suppress ${findings} finding${findings === 1 ? '' : 's'}.`;
+  }
+
+  protected covering(covered: CoveredRecordView): string {
+    if (covered.alsoKnownAs.length === 0) {
+      return $localize`Covers ${covered.record}:record:.`;
+    }
+    const aliases = covered.alsoKnownAs.join(', ');
+    return $localize`Covers ${covered.record}:record:, also known as ${aliases}:aliases:.`;
   }
 
   protected async grant(consequence: Consequence) {

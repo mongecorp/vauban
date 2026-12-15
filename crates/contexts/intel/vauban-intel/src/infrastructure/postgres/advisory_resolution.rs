@@ -3,7 +3,7 @@
 use sqlx::PgPool;
 
 use crate::application::port::{AdvisoryReference, AdvisoryResolution, ResolvedAdvisory};
-use crate::contract::{AdvisoryRecords, FindingsUnavailable};
+use crate::contract::{AdvisoryRecords, FindingsUnavailable, NamedRecord};
 use crate::domain::spelled_as_feeds_do;
 
 pub struct PostgresAdvisoryResolution {
@@ -44,12 +44,24 @@ impl AdvisoryResolution for PostgresAdvisoryResolution {
 }
 
 impl AdvisoryRecords for PostgresAdvisoryResolution {
-    async fn named(&self, id: &str) -> Result<Vec<String>, FindingsUnavailable> {
-        Ok(self
-            .resolve(id)
-            .await?
+    async fn named(&self, id: &str) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        let id = spelled_as_feeds_do(id);
+        let rows = sqlx::query!(
+            r#"SELECT feed AS "feed!", id AS "id!", aliases AS "aliases!" FROM advisory WHERE id = $1
+               UNION
+               SELECT feed, id, aliases FROM advisory WHERE aliases @> ARRAY[$1]
+               ORDER BY 1, 2"#,
+            id,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| FindingsUnavailable(Box::new(error)))?;
+        Ok(rows
             .into_iter()
-            .map(|resolved| resolved.advisory.id)
+            .map(|row| NamedRecord {
+                id: row.id,
+                aliases: row.aliases,
+            })
             .collect())
     }
 }

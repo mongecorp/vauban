@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use uuid::Uuid;
 use vauban_identity_contract::Caller;
-use vauban_intel::contract::{AdvisoryRecords, ArtefactFindings};
+use vauban_intel::contract::{AdvisoryRecords, ArtefactFindings, NamedRecord};
 
 use super::port::{RepositoryNames, WaiverAccess, WaiverRegister};
 use crate::domain::{RegisteredWaiver, WaiverScope};
@@ -142,9 +142,17 @@ pub async fn authority_named(
         .ok_or_else(|| RegisterError::UnknownRepository(name.to_owned()))
 }
 
-/// How many findings a waiver of `advisory` within `scope` would suppress, by the records
-/// `advisory` names, asked by someone who may waive in the repository it would be granted in.
-/// Counted for a finding or an artefact; a broader scope waits for a read across artefacts.
+/// What a waiver would do before it is granted: the records its advisory names, each with every id
+/// it stands for, and how many findings it would suppress.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Consequence {
+    pub covers: Vec<NamedRecord>,
+    pub suppressed_findings: usize,
+}
+
+/// What a waiver of `advisory` within `scope` would cover and suppress, by the records `advisory`
+/// names, asked by someone who may waive in the repository it would be granted in. Counted for a
+/// finding or an artefact; a broader scope waits for a read across artefacts.
 pub async fn suppressed_findings(
     findings: &(impl ArtefactFindings + AdvisoryRecords),
     access: &impl WaiverAccess,
@@ -152,7 +160,7 @@ pub async fn suppressed_findings(
     authority: Uuid,
     advisory: &str,
     scope: &WaiverScope,
-) -> Result<usize, RegisterError> {
+) -> Result<Consequence, RegisterError> {
     if !access
         .may_waive(caller, authority)
         .await
@@ -175,11 +183,15 @@ pub async fn suppressed_findings(
         return Err(RegisterError::UnknownAdvisory(advisory.to_owned()));
     }
     let found = findings.of(artefact).await.map_err(unavailable)?;
-    Ok(found
+    let suppressed_findings = found
         .iter()
-        .filter(|finding| records.contains(&finding.advisory))
+        .filter(|finding| records.iter().any(|record| record.id == finding.advisory))
         .filter(|finding| component.is_none_or(|component| &finding.component == component))
-        .count())
+        .count();
+    Ok(Consequence {
+        covers: records,
+        suppressed_findings,
+    })
 }
 
 fn name_of(declared: &[(Uuid, String)], authority: Uuid) -> Option<String> {

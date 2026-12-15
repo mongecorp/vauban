@@ -127,6 +127,8 @@ pub struct WaiverView {
     pub id: Uuid,
     #[schema(example = "CVE-2026-1234")]
     pub advisory: String,
+    /// The records the advisory named when it was granted, which the findings it covers carry.
+    pub records: Vec<String>,
     pub scope: ScopeView,
     /// The repository it was granted in; null once the registry no longer declares it.
     pub repository: Option<String>,
@@ -188,11 +190,23 @@ pub struct ConsiderWaiver {
     pub repository: String,
 }
 
-/// What a waiver would suppress.
+/// What a waiver would cover and suppress.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ConsequenceView {
+    /// The records the waiver would cover, which the findings it suppresses carry.
+    pub covers: Vec<CoveredRecordView>,
     pub suppressed_findings: usize,
+}
+
+/// A record a waiver would cover, and every id it stands for: waiving one of them covers the
+/// others too.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CoveredRecordView {
+    #[schema(example = "GHSA-2026-aaaa-bbbb")]
+    pub record: String,
+    pub also_known_as: Vec<String>,
 }
 
 fn problem(status: StatusCode, kind: &str, detail: impl Into<String>) -> Response {
@@ -300,6 +314,7 @@ fn view(visible: VisibleWaiver, now: OffsetDateTime) -> WaiverView {
         }),
         id: waiver.id,
         advisory: waiver.advisory,
+        records: waiver.records,
         scope: waiver.scope.into(),
         repository: visible.repository,
         justification: waiver.justification,
@@ -549,8 +564,16 @@ where
     )
     .await;
     match counted {
-        Ok(suppressed_findings) => Json(ConsequenceView {
-            suppressed_findings,
+        Ok(consequence) => Json(ConsequenceView {
+            covers: consequence
+                .covers
+                .into_iter()
+                .map(|named| CoveredRecordView {
+                    record: named.id,
+                    also_known_as: named.aliases,
+                })
+                .collect(),
+            suppressed_findings: consequence.suppressed_findings,
         })
         .into_response(),
         Err(error) => register_refusal(error),
