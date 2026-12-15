@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
+import { NoMatch } from '@shared/no-match';
 import { Refusal } from '@shared/refusal';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
@@ -10,7 +11,7 @@ import { AuditTable } from './components/audit-table';
 /** Audit: who did what, on whose authority, and how it ended. */
 @Component({
   selector: 'vb-audit',
-  imports: [AuditFilters, AuditTable, HlmButtonImports, HlmSkeletonImports, Refusal],
+  imports: [AuditFilters, AuditTable, HlmButtonImports, HlmSkeletonImports, NoMatch, Refusal],
   providers: [AuditRecords],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -44,9 +45,12 @@ import { AuditTable } from './components/audit-table';
               </div>
             }
           } @else {
-            <p class="text-muted-foreground text-sm" i18n>
-              No record matches these filters. Clear them to see every record.
-            </p>
+            <vb-no-match
+              said="No record matches these filters."
+              i18n-said
+              [clearings]="record.clearings()"
+              (clear)="record.clear($event)"
+            />
           }
         } @else {
           <div class="flex flex-col gap-2" aria-hidden="true">

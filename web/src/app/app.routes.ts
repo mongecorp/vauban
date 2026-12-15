@@ -1,6 +1,9 @@
 import { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
 import { asksBeforeLosingASecret } from '@shared/leave-guard';
-import { admitsTheAuthenticated } from '@core/session/authenticated.guard';
+import {
+  admitsTheAuthenticated,
+  showsTheUnknownInTheFrame,
+} from '@core/session/authenticated.guard';
 
 /** A repository's name, path-like, as the rest of the path: `released/team-a`. */
 function repositoryName(segments: UrlSegment[]): UrlMatchResult | null {
@@ -10,6 +13,8 @@ function repositoryName(segments: UrlSegment[]): UrlMatchResult | null {
   const name = segments.map((segment) => segment.path).join('/');
   return { consumed: segments, posParams: { name: new UrlSegment(name, {}) } };
 }
+
+const noSuchPage = () => import('./no-such-page/no-such-page').then((m) => m.NoSuchPage);
 
 const unbuilt = () =>
   import('./shell/components/unbuilt-screen/unbuilt-screen').then((m) => m.UnbuiltScreen);
@@ -159,6 +164,19 @@ export const routes: Routes = [
           },
         ],
       },
+      {
+        path: '**',
+        title: $localize`No such page`,
+        loadComponent: noSuchPage,
+        data: { trail: $localize`No such page` },
+      },
     ],
+  },
+  {
+    path: '**',
+    canActivate: [showsTheUnknownInTheFrame],
+    loadComponent: () =>
+      import('./identity/pages/authentication').then((m) => m.AuthenticationPage),
+    children: [{ path: '**', title: $localize`No such page`, loadComponent: noSuchPage }],
   },
 ];

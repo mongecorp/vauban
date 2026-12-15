@@ -6,7 +6,11 @@ const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const PASSWORD = process.env['VAUBAN_BOOTSTRAP_PASSWORD'] ?? '';
 
 test.use({
-  refusals: ['403 POST /api/invitations', '403 PUT /api/second-factor-policy'],
+  refusals: [
+    '403 POST /api/invitations',
+    '403 PUT /api/second-factor-policy',
+    '403 PUT /api/sign-up',
+  ],
 });
 
 /** Signs in, opens Principals, and lets five minutes pass, as an administrator coming back to it. */
@@ -54,4 +58,17 @@ test('an administrator signed in more than five minutes ago requires a second fa
   await expect(page.getByText('Required of everyone.')).toBeVisible();
   await page.getByRole('button', { name: 'Leave to each' }).click();
   await expect(page.getByText('Left to each.')).toBeVisible();
+});
+
+test('an administrator signed in more than five minutes ago opens sign-up once they prove it is them', async ({
+  page,
+}) => {
+  await onPrincipalsFiveMinutesLater(page);
+
+  await page.getByRole('button', { name: 'Open sign-up' }).click();
+  await proveItIsThem(page);
+
+  await expect(page.getByText('Sign-up is open.')).toBeVisible();
+  await page.getByRole('button', { name: 'Close sign-up' }).click();
+  await expect(page.getByText('Sign-up is closed.')).toBeVisible();
 });
