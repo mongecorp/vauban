@@ -85,8 +85,20 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
                 Stop enforcing…
               </button>
             }
-            @if (switchNeeds(); as needs) {
-              <p class="text-muted-foreground w-full text-sm">{{ needs }}</p>
+            @if (repository.enforcementSwitchNeeds === 'set-policy') {
+              <p class="text-muted-foreground w-full text-sm">
+                @if (repository.isEnforcementEnabled) {
+                  <ng-container i18n>
+                    Turning enforcement off needs the <strong>set-policy</strong> permission on this
+                    repository.
+                  </ng-container>
+                } @else {
+                  <ng-container i18n>
+                    Turning enforcement on needs the <strong>set-policy</strong> permission on this
+                    repository.
+                  </ng-container>
+                }
+              </p>
             }
           </dd>
           <dt class="text-muted-foreground" i18n>Tags</dt>
@@ -190,16 +202,6 @@ export class Repository {
         : $localize`Not enforced, set by configuration`;
     }
     return repository?.isEnforcementEnabled ? $localize`Enforced` : $localize`Not enforced`;
-  });
-  /** What keeps the person from switching enforcement here, as the server names it. */
-  protected readonly switchNeeds = computed(() => {
-    const repository = this.settings.repository();
-    if (repository?.enforcementSwitchNeeds !== 'set-policy') {
-      return undefined;
-    }
-    return repository.isEnforcementEnabled
-      ? $localize`Turning enforcement off takes the set-policy permission on this repository.`
-      : $localize`Turning enforcement on takes the set-policy permission on this repository.`;
   });
   protected readonly retention = computed(() => retentionOf(this.settings.repository()?.retention));
   protected readonly quota = computed(() => quotaOf(this.settings.repository()?.quota));
