@@ -16,6 +16,6 @@ pub use affected_by::{
 pub use artefact_findings::{ArtefactFindingsError, artefact_findings};
 pub use feed_age::feed_age;
 pub use match_artefact::{ArtefactMatching, match_artefact};
-pub use rebuild_findings::{Rebuilt, rebuild_findings};
+pub use rebuild_findings::{Phase, Rebuilt, rebuild_findings};
 pub use rematch_advisories::{Rematched, rematch_advisories};
 pub use sync_advisories::{SyncError, SyncReport, sync_advisories};

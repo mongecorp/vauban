@@ -1809,6 +1809,12 @@ async fn rebuild_findings_when_asked(
     )
     .await?;
     if let Some(rebuilt) = rebuilt {
+        for phase in &rebuilt.phases {
+            println!(
+                "vauban maintain: findings rebuild {} in {:?}",
+                phase.name, phase.took
+            );
+        }
         println!(
             "vauban maintain: findings rebuilt, {} found",
             rebuilt.findings

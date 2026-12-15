@@ -396,3 +396,20 @@ async fn a_rebuilt_finding_keeps_a_path_holding_a_comma_and_a_quote() {
             .expect("findings are readable");
     assert_eq!(paths, vec![r#"/app/a "quoted", odd/package.json"#]);
 }
+
+#[tokio::test]
+async fn a_rebuild_says_how_long_matching_writing_and_swapping_took() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let (_, corpus) = holding(&package);
+    kept_affecting(&app, &unique("GHSA"), &package).await;
+    requested(&migration).await;
+
+    let rebuilt = rebuilt(&app, &migration, &corpus)
+        .await
+        .expect("the request is answered");
+
+    let phases: Vec<&str> = rebuilt.phases.iter().map(|phase| phase.name).collect();
+    assert_eq!(phases, ["matched", "written", "swapped"]);
+}
