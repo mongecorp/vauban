@@ -55,7 +55,7 @@ fn refused(key: VerdictKey) -> Verdict {
 
 async fn kept(pool: &PgPool, verdict: Verdict) {
     PostgresVerdictCache::new(pool.clone())
-        .keep(&verdict)
+        .keep(&verdict, None)
         .await
         .expect("the verdict is kept");
 }
