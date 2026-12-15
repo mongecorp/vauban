@@ -367,6 +367,7 @@ where
         .with_state(Arc::new(oci))
 }
 
+/// A refusal of a request on `repository` whose access authorisation could not decide.
 fn undecidable(repository: &Repository) -> OciError {
     tracing::error!(
         repository = %repository.name(),
