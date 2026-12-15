@@ -1,6 +1,7 @@
 mod advisory_feeds;
 mod affected_by;
 mod artefact_findings;
+mod exposure_pages;
 mod feed_age;
 mod findings_register;
 mod match_artefact;
@@ -16,6 +17,7 @@ pub use affected_by::{
     FindAffected, PageCursor, Pages, UndeterminedArtefact, UndeterminedCause, UndeterminedGroup,
 };
 pub use artefact_findings::{ArtefactFindingsError, artefact_findings};
+pub use exposure_pages::{ARTEFACTS_AT_A_TIME, ExposurePages};
 pub use feed_age::feed_age;
 pub use findings_register::{
     FindingsRegisterError, RegisterPage, RegisteredAdvisory, findings_register,

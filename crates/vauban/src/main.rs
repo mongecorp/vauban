@@ -54,21 +54,25 @@ use vauban_identity::infrastructure::postgres::{
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
 use vauban_intel::application::{
-    AffectedBy, ArtefactMatching, ExposureRefresh, feed_age, rebuild_findings, rematch_advisories,
-    sync_advisories,
+    AffectedBy, ArtefactMatching, ExposurePages, ExposureRefresh, feed_age, rebuild_findings,
+    rematch_advisories, sync_advisories,
 };
-use vauban_intel::contract::{FINDINGS_CHANGED, FINDINGS_MATCHED};
+use vauban_intel::contract::{
+    EXPOSURE_REBUILD_REQUESTED, FINDINGS_CHANGED, FINDINGS_MATCHED, REPOSITORY_EXPOSURE_PAGE,
+};
 use vauban_intel::infrastructure::authorised_feeds_access::AuthorisedFeedsAccess;
 use vauban_intel::infrastructure::components_extracted::ComponentsExtractedHandler;
 use vauban_intel::infrastructure::exposure_events::{
-    FindingsChangedExposureHandler, HoldingsChangedHandler,
+    ExposureRebuildRequestedHandler, FindingsChangedExposureHandler, HoldingsChangedHandler,
+    RepositoryExposurePageHandler, RepositoryHoldingsChangedHandler,
 };
 use vauban_intel::infrastructure::http::{self as intel_http, AdvisoryFeedsApi};
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::{
-    PostgresAdvisoryRanges, PostgresAdvisoryResolution, PostgresAdvisorySets, PostgresExposures,
-    PostgresFindings, PostgresFindingsRebuilds, PostgresMatchingTurns,
+    PostgresAdvisoryRanges, PostgresAdvisoryResolution, PostgresAdvisorySets,
+    PostgresExposurePages, PostgresExposures, PostgresFindings, PostgresFindingsRebuilds,
+    PostgresMatchingTurns,
 };
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{
@@ -106,6 +110,7 @@ use vauban_registry::application::{
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ArtefactHoldings, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED,
+    REPOSITORY_HOLDINGS_CHANGED,
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
@@ -149,7 +154,10 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
             vec![
                 HOLDINGS_CHANGED.to_owned(),
                 COMPONENTS_EXTRACTED.to_owned(),
+                EXPOSURE_REBUILD_REQUESTED.to_owned(),
+                REPOSITORY_EXPOSURE_PAGE.to_owned(),
                 FINDINGS_CHANGED.to_owned(),
+                REPOSITORY_HOLDINGS_CHANGED.to_owned(),
             ],
         ),
         (
@@ -779,6 +787,21 @@ async fn work(
             HoldingsChangedHandler::new(exposure_refresh(pool.clone())),
         )
         .subscribe(
+            REPOSITORY_HOLDINGS_CHANGED,
+            INTEL,
+            RepositoryHoldingsChangedHandler::new(exposure_pages(pool.clone())),
+        )
+        .subscribe(
+            REPOSITORY_EXPOSURE_PAGE,
+            INTEL,
+            RepositoryExposurePageHandler::new(exposure_pages(pool.clone())),
+        )
+        .subscribe(
+            EXPOSURE_REBUILD_REQUESTED,
+            INTEL,
+            ExposureRebuildRequestedHandler::new(exposure_pages(pool.clone())),
+        )
+        .subscribe(
             COMPOSITION_RECORDED,
             COMPOSITION,
             CompositionRecordedHandler::new(sbom_attachment(custody, pool.clone())),
@@ -1054,6 +1077,20 @@ fn exposure_refresh(pool: PgPool) -> ExposureRefresh<PostgresArtefactHoldings, P
     ExposureRefresh {
         holdings: PostgresArtefactHoldings::new(pool.clone()),
         exposures: PostgresExposures::new(pool),
+    }
+}
+
+type Exposing = ExposurePages<
+    PostgresArtefactHoldings,
+    ExposureRefresh<PostgresArtefactHoldings, PostgresExposures>,
+    PostgresExposurePages,
+>;
+
+fn exposure_pages(pool: PgPool) -> Exposing {
+    ExposurePages {
+        holdings: PostgresArtefactHoldings::new(pool.clone()),
+        exposure: exposure_refresh(pool.clone()),
+        queue: PostgresExposurePages::new(pool),
     }
 }
 

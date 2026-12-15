@@ -4,7 +4,7 @@ use std::future::Future;
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 
-use crate::contract::FindingsUnavailable;
+use crate::contract::{ExposureRebuildRequested, FindingsUnavailable, RepositoryExposurePage};
 use crate::domain::{Advisory, AdvisoryRange, Finding, HeldCount};
 
 /// Where advisories are kept, one advisory set after another: each sync commits one.
@@ -259,6 +259,66 @@ impl<R: RefreshExposure> RefreshExposure for &R {
         digest: &str,
     ) -> impl Future<Output = Result<(), ExposureError>> + Send {
         (**self).refresh_exposure(digest)
+    }
+}
+
+/// Exposure's in-port for many artefacts at once, a page at a time.
+pub trait RefreshExposurePages: Send + Sync {
+    /// Refreshes a page of what the repository holds, and asks for the next if there may be one.
+    fn refresh_repository(
+        &self,
+        page: &RepositoryExposurePage,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send;
+
+    /// Refreshes a page of every held artefact, and asks for the next if there may be one.
+    fn rebuild(
+        &self,
+        page: &ExposureRebuildRequested,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send;
+}
+
+impl<P: RefreshExposurePages> RefreshExposurePages for &P {
+    fn refresh_repository(
+        &self,
+        page: &RepositoryExposurePage,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send {
+        (**self).refresh_repository(page)
+    }
+
+    fn rebuild(
+        &self,
+        page: &ExposureRebuildRequested,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send {
+        (**self).rebuild(page)
+    }
+}
+
+/// Where the next page of refreshing is asked for.
+pub trait ExposurePageQueue: Send + Sync {
+    fn continue_repository(
+        &self,
+        next: &RepositoryExposurePage,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send;
+
+    fn continue_rebuild(
+        &self,
+        next: &ExposureRebuildRequested,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send;
+}
+
+impl<Q: ExposurePageQueue> ExposurePageQueue for &Q {
+    fn continue_repository(
+        &self,
+        next: &RepositoryExposurePage,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send {
+        (**self).continue_repository(next)
+    }
+
+    fn continue_rebuild(
+        &self,
+        next: &ExposureRebuildRequested,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send {
+        (**self).continue_rebuild(next)
     }
 }
 

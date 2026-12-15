@@ -10,6 +10,8 @@ mod artefact_findings_api;
 mod artefact_matching;
 mod components_extracted;
 mod exposure_events;
+mod exposure_page_queue;
+mod exposure_pages;
 mod feed_age;
 mod findings_published;
 mod findings_rebuild;
