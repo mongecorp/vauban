@@ -101,6 +101,9 @@ impl Waivers for Register {
         }
         Ok(2)
     }
+    async fn current(&self, _: OffsetDateTime) -> Result<(i64, Vec<Waiver>), WaiversError> {
+        unreachable!("only judging reads the waivers with their version")
+    }
     async fn live(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
         Ok(self.kept())
     }

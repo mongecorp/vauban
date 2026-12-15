@@ -99,6 +99,9 @@ impl Waivers for Register {
         unreachable!("reading verdict states revokes no waiver")
     }
 
+    async fn current(&self, _: OffsetDateTime) -> Result<(i64, Vec<Waiver>), WaiversError> {
+        unreachable!("only judging reads the waivers with their version")
+    }
     async fn live(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
         unreachable!("a verdict key reads the waiver-set version only")
     }

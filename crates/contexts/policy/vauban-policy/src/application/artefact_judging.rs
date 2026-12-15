@@ -14,7 +14,7 @@ use super::port::{
 use super::pull_enforcement::refusal;
 use crate::domain::{
     ArtefactFacts, Decision, Finding, Judged, Policy, Severity, UnevaluableReason, Verdict,
-    VerdictKey,
+    VerdictKey, Waiver,
 };
 use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
 
@@ -47,7 +47,8 @@ where
 {
     /// The verdict cached under the current key, or the one judged now and kept there. The key is
     /// read before the inputs, so a verdict judged on newer inputs lands under an older key, which
-    /// is already unreachable; but for the policy, whose version it is judged by.
+    /// is already unreachable; but for the policy and the waiver set, whose versions it is judged
+    /// by.
     pub async fn judge(
         &self,
         repository: &str,
@@ -84,13 +85,17 @@ where
         now: OffsetDateTime,
     ) -> Result<(Verdict, Option<OffsetDateTime>), JudgingError> {
         let (policy_version, policy) = self.policies.current().await.map_err(failed)?;
+        let (waiver_set_version, waivers) = self.waivers.current(now).await.map_err(failed)?;
         let key = VerdictKey {
             policy_version,
+            waiver_set_version,
             ..key
         };
         let inherited = policy.for_repository(repository);
         let Some(facts) = self
-            .facts(&inherited, repository, authority, digest, pushed_at, now)
+            .facts(
+                &inherited, waivers, repository, authority, digest, pushed_at,
+            )
             .await?
         else {
             let unknown = Verdict::Unevaluable {
@@ -106,11 +111,11 @@ where
     async fn facts(
         &self,
         inherited: &Policy,
+        waivers: Vec<Waiver>,
         repository: &str,
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
-        now: OffsetDateTime,
     ) -> Result<Option<ArtefactFacts>, JudgingError> {
         let artefact = digest.to_string();
         let Some(composition) = self.compositions.quality(&artefact).await.map_err(failed)? else {
@@ -128,7 +133,7 @@ where
         Ok(Some(ArtefactFacts {
             repository: repository.to_owned(),
             authority,
-            waivers: self.waivers.live(now).await.map_err(failed)?,
+            waivers,
             composition,
             findings: self
                 .findings

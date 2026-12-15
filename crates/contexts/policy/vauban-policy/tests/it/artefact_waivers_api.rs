@@ -117,6 +117,9 @@ impl Waivers for Live {
         unreachable!("reading an artefact's waivers revokes none")
     }
 
+    async fn current(&self, _: OffsetDateTime) -> Result<(i64, Vec<Waiver>), WaiversError> {
+        unreachable!("only judging reads the waivers with their version")
+    }
     async fn live(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
         Ok(self.0.clone())
     }
