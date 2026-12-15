@@ -1,12 +1,13 @@
-//! After a waiver or policy change, a change to an artefact's findings, or a repository beginning
-//! to enforce policy, `vauban work` judges again what repositories that enforce policy hold, and
-//! judging it again changes nothing.
+//! After a waiver or policy change, a change to an artefact's findings, a matching or an unknown
+//! composition, or a repository beginning to enforce policy, `vauban work` judges again what
+//! repositories that enforce policy hold, and judging it again changes nothing.
 
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 use sqlx::PgPool;
 use uuid::Uuid;
+use vauban_composition::contract::{CompositionQuality, CompositionUndetermined, UnknownReason};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const JUDGED_WITHIN: Duration = Duration::from_secs(60);
@@ -94,6 +95,22 @@ async fn waivers_changed_from(pool: &PgPool, repository: &str) -> Uuid {
     id
 }
 
+/// What the upgrade to findings revisions queues, due before any other test's event: a policy
+/// change with no page judged yet.
+async fn judged_again_after_upgrade(pool: &PgPool) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'verdict_inputs.changed', jsonb_build_object('input', 'policy', 'version', 1),
+                 '-infinity')",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .expect("the event is enqueued");
+    id
+}
+
 /// That the findings of `digest` changed, due before any other test's event; answers its id.
 async fn findings_changed_of(pool: &PgPool, digest: &str) -> Uuid {
     let id = Uuid::now_v7();
@@ -104,6 +121,45 @@ async fn findings_changed_of(pool: &PgPool, digest: &str) -> Uuid {
     )
     .bind(id)
     .bind(digest)
+    .execute(pool)
+    .await
+    .expect("the event is enqueued");
+    id
+}
+
+/// That `digest` was matched, due before any other test's event; answers its id.
+async fn findings_matched_of(pool: &PgPool, digest: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'findings.matched', jsonb_build_object('artefacts', jsonb_build_array($2::text)),
+                 '-infinity')",
+    )
+    .bind(id)
+    .bind(digest)
+    .execute(pool)
+    .await
+    .expect("the event is enqueued");
+    id
+}
+
+/// That the composition of `digest` is unknown, due before any other test's event; answers its id.
+async fn composition_unknown_of(pool: &PgPool, repository: &str, digest: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    let undetermined = CompositionUndetermined {
+        repository: repository.to_owned(),
+        digest: digest.to_owned(),
+        facts_version: 1,
+        quality: CompositionQuality::Unknown {
+            reason: UnknownReason::NoPackageDatabase,
+        },
+    };
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'composition.undetermined', $2, '-infinity')",
+    )
+    .bind(id)
+    .bind(sqlx::types::Json(undetermined))
     .execute(pool)
     .await
     .expect("the event is enqueued");
@@ -236,6 +292,36 @@ async fn a_change_to_findings_delivered_twice_leaves_the_verdicts_as_they_were()
 }
 
 #[tokio::test]
+async fn work_judges_an_artefact_where_policy_is_enforced_once_it_is_matched() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let matched = findings_matched_of(&pool, &digest).await;
+    let _work = start_work();
+
+    assert!(is_delivered(&pool, matched).await);
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn work_judges_an_artefact_where_policy_is_enforced_once_its_composition_is_unknown() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let unknown = composition_unknown_of(&pool, &repository, &digest).await;
+    let _work = start_work();
+
+    assert!(is_delivered(&pool, unknown).await);
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test]
 async fn work_judges_what_a_repository_already_holds_once_it_enforces_policy() {
     let pool = pool().await;
     let (repository, digest) = held_where_policy_is_enforced(&pool).await;
@@ -265,5 +351,20 @@ async fn enforcement_enabled_delivered_twice_leaves_the_verdicts_as_they_were() 
         verdicts_once_judged(&pool, &repository, &digest)
             .await
             .contains(&first)
+    );
+}
+
+#[tokio::test]
+async fn work_judges_what_a_repository_already_enforcing_holds_once_the_upgrade_asks() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let asked = judged_again_after_upgrade(&pool).await;
+    let _work = start_work();
+
+    assert!(is_delivered(&pool, asked).await);
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty()
     );
 }
