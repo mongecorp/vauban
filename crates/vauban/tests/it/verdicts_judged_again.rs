@@ -14,19 +14,23 @@ async fn pool() -> PgPool {
 }
 
 /// Verdicts, findings revisions and an outbox of this transaction's own: one artefact matched at
-/// revision 5 and judged on it, and one never matched, judged at revision 0.
+/// a revision the sequence already gave and judged on it, and one never matched, judged at
+/// revision 0.
 async fn verdicts_of_its_own(transaction: &mut PgConnection) {
     sqlx::raw_sql(
         "CREATE TEMPORARY TABLE verdict (LIKE verdict INCLUDING ALL) ON COMMIT DROP;
          CREATE TEMPORARY TABLE findings_matched (LIKE findings_matched INCLUDING ALL)
              ON COMMIT DROP;
          CREATE TEMPORARY TABLE outbox (LIKE outbox INCLUDING ALL) ON COMMIT DROP;
-         INSERT INTO findings_matched (artefact_digest, facts_version) VALUES ('sha256:matched', 5);
+         INSERT INTO findings_matched (artefact_digest, facts_version)
+         VALUES ('sha256:matched', nextval('findings_revision'));
          INSERT INTO verdict (repository, artefact_digest, artefact_facts_version,
                               matched_facts_version, policy_version, advisory_set_version,
                               waiver_set_version, state)
-         VALUES ('team/app', 'sha256:matched', 1, 5, 1, 1, 1, 'compliant'),
-                ('team/app', 'sha256:never-matched', 1, 0, 1, 1, 1, 'compliant');",
+         SELECT 'team/app', 'sha256:matched', 1, facts_version, 1, 1, 1, 'compliant'
+           FROM findings_matched
+         UNION ALL
+         SELECT 'team/app', 'sha256:never-matched', 1, 0, 1, 1, 1, 'compliant';",
     )
     .execute(transaction)
     .await
