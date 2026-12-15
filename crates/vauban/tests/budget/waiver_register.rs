@@ -68,6 +68,36 @@ async fn taken_out(migration: &PgPool, authority: Uuid) {
         .expect("the budget's waivers are taken out");
 }
 
+async fn database_now(pool: &PgPool) -> OffsetDateTime {
+    sqlx::query_scalar("SELECT now()")
+        .fetch_one(pool)
+        .await
+        .expect("the database tells the time")
+}
+
+/// The waiver-set changes the budget's grants announced: no other budget reads them.
+async fn announced_since(pool: &PgPool, since: OffsetDateTime) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM outbox WHERE topic = 'verdict_inputs.changed'
+         AND payload->>'input' = 'waiver_set' AND enqueued_at >= $1",
+    )
+    .bind(since)
+    .fetch_one(pool)
+    .await
+    .expect("the outbox is readable")
+}
+
+async fn announcements_taken_out(pool: &PgPool, since: OffsetDateTime) {
+    sqlx::query(
+        "DELETE FROM outbox WHERE topic = 'verdict_inputs.changed'
+         AND payload->>'input' = 'waiver_set' AND enqueued_at >= $1",
+    )
+    .bind(since)
+    .execute(pool)
+    .await
+    .expect("the budget's announcements are taken out");
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -177,6 +207,7 @@ async fn a_waiver_is_granted_within_the_interactive_write_budget_beside_a_large_
     let pool = connected("DATABASE_URL", APP).await;
     let migration = connected("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
     let authority = Uuid::now_v7();
+    let since = database_now(&pool).await;
     a_large_register(&migration).await;
     let (app, author, repository) = waivers_api(&pool, authority).await;
     let mut granted = Vec::new();
@@ -190,6 +221,7 @@ async fn a_waiver_is_granted_within_the_interactive_write_budget_beside_a_large_
         granted.push((started.elapsed(), response.status()));
     }
     taken_out(&migration, authority).await;
+    announcements_taken_out(&pool, since).await;
     granted.sort();
     let p95 = granted[granted.len() * 95 / 100].0;
     assert!(
@@ -199,6 +231,7 @@ async fn a_waiver_is_granted_within_the_interactive_write_budget_beside_a_large_
         "{granted:?}"
     );
     assert!(p95 < GRANT_BUDGET, "p95 {p95:?}");
+    assert_eq!(announced_since(&pool, since).await, 0);
 }
 
 #[tokio::test]
