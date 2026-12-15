@@ -15,6 +15,9 @@ use crate::domain::Decision;
 /// How many holdings a page of a preview judges, each input read once for them all.
 pub const PREVIEW_PAGE: usize = 500;
 
+/// How many holdings the first page of a preview judges.
+pub const FIRST_PREVIEW_PAGE: usize = 25;
+
 /// Judges a draft's preview a page at a time, as a pull would judge each holding, keeping no
 /// verdict.
 pub struct PreviewPages<N, H, P, J, Q, S> {
@@ -47,15 +50,20 @@ where
         if preview.is_complete || preview.is_superseded || preview.after != from {
             return Ok(());
         }
+        let page_size = if from.is_none() {
+            FIRST_PREVIEW_PAGE
+        } else {
+            PREVIEW_PAGE
+        };
         let held = self
             .holdings
-            .held_after(from.as_ref(), PREVIEW_PAGE)
+            .held_after(from.as_ref(), page_size)
             .await
             .map_err(unavailable)?;
         let judged = PreviewProgress {
             counted: self.counted(&preview, &held, now).await?,
             after: held.last().map(HoldingCursor::from).or(from.clone()),
-            is_complete: held.len() < PREVIEW_PAGE,
+            is_complete: held.len() < page_size,
             ..preview
         };
         self.previews.record(from.as_ref(), &judged).await

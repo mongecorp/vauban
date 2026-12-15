@@ -45,7 +45,7 @@ pub use policy_change::{
     PolicyChangeError, PolicyInForce, change_policy, policy_in_force, rules_inherited_by,
 };
 pub use policy_text::{ImportError, export_policy, import_policy};
-pub use preview_pages::{PREVIEW_PAGE, PreviewPages};
+pub use preview_pages::{FIRST_PREVIEW_PAGE, PREVIEW_PAGE, PreviewPages};
 pub use pull_enforcement::PullEnforcement;
 pub use released_reevaluation::{Reevaluated, ReleasedArtefact, reevaluate_released};
 pub use unevaluated_pulls::{

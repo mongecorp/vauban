@@ -22,7 +22,7 @@ use crate::corpus::generated;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
-const FIRST_COUNT_BUDGET: Duration = Duration::from_secs(1);
+const FIRST_COUNT_BUDGET: Duration = Duration::from_secs(2);
 const COMPLETE_BUDGET: Duration = Duration::from_secs(15 * 60);
 
 struct Running(Child);

@@ -17,7 +17,8 @@ use vauban_policy::application::port::{
     RepositoryNames, RepositoryNamesError,
 };
 use vauban_policy::application::{
-    DraftPreview, DraftPreviewError, JudgingError, PREVIEW_PAGE, PreviewPages, PreviewProgress,
+    DraftPreview, DraftPreviewError, FIRST_PREVIEW_PAGE, JudgingError, PREVIEW_PAGE, PreviewPages,
+    PreviewProgress,
 };
 use vauban_policy::domain::{
     AuthoredRule, Decision, Denial, Policy, Rule, Severity, UnevaluableReason,
@@ -563,15 +564,47 @@ async fn a_started_preview_states_the_draft_s_rules_as_they_would_be_put_in_forc
     );
 }
 
-#[tokio::test]
-async fn what_is_held_beyond_a_page_is_counted_by_the_next_and_the_last_completes_the_preview() {
-    let names: Vec<String> = (0..=PREVIEW_PAGE).map(|n| n.to_string()).collect();
-    let judging = refusing_everything(&names);
-    let kept = Kept::default();
-    let started = starting(&kept)
+/// A preview started, and the first page it asks for.
+async fn started_with_its_first_page(kept: &Kept) -> (Uuid, PolicyPreviewPage) {
+    let started = starting(kept)
         .start(&bob(), &draft(), AT)
         .await
         .expect("a readable draft");
+    let first = kept.next_page().expect("the first page asked for");
+    (started.preview.id, first)
+}
+
+fn named(held: usize) -> Vec<String> {
+    (0..held).map(|n| n.to_string()).collect()
+}
+
+#[tokio::test]
+async fn the_first_page_judges_25_holdings_so_a_count_comes_at_once() {
+    let names = named(PREVIEW_PAGE);
+    let judging = refusing_everything(&names);
+    let kept = Kept::default();
+    let (id, first) = started_with_its_first_page(&kept).await;
+
+    pages(
+        declared(),
+        holdings(names.iter().map(|name| holding(HUB, name, false)).collect()),
+        Pulls(vec![]),
+        &judging,
+        &kept,
+    )
+    .judge(&first, AT)
+    .await
+    .expect("every input is readable");
+
+    assert_eq!(read(&kept, id).await.counted.refused, 25);
+}
+
+#[tokio::test]
+async fn later_pages_judge_a_full_page_and_the_last_completes_the_preview() {
+    let names = named(FIRST_PREVIEW_PAGE + PREVIEW_PAGE + 1);
+    let judging = refusing_everything(&names);
+    let kept = Kept::default();
+    let (id, first) = started_with_its_first_page(&kept).await;
     let pages = pages(
         declared(),
         holdings(names.iter().map(|name| holding(HUB, name, false)).collect()),
@@ -580,23 +613,32 @@ async fn what_is_held_beyond_a_page_is_counted_by_the_next_and_the_last_complete
         &kept,
     );
 
-    let first = kept.next_page().expect("the first page asked for");
     pages
         .judge(&first, AT)
         .await
         .expect("every input is readable");
-    let after_one = read(&kept, started.preview.id).await;
+    let second = kept.next_page().expect("the second page asked for");
+    pages
+        .judge(&second, AT)
+        .await
+        .expect("every input is readable");
+    let after_two = read(&kept, id).await;
     judge_every_page(&pages, &kept).await;
-    let after_all = read(&kept, started.preview.id).await;
+    let after_all = read(&kept, id).await;
 
     assert_eq!(
         (
-            after_one.counted.refused,
-            after_one.is_complete,
+            after_two.counted.refused,
+            after_two.is_complete,
             after_all.counted.refused,
             after_all.is_complete
         ),
-        (500, false, 501, true)
+        (
+            (FIRST_PREVIEW_PAGE + PREVIEW_PAGE) as u64,
+            false,
+            names.len() as u64,
+            true
+        )
     );
 }
 
