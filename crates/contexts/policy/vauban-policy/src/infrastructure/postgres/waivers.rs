@@ -1,6 +1,6 @@
 //! The waiver register kept in PostgreSQL, one waiver-set version per change.
 
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::PrincipalId;
@@ -39,10 +39,7 @@ struct WaiverRow {
 
 impl Waivers for PostgresWaivers {
     async fn current_version(&self) -> Result<i64, WaiversError> {
-        sqlx::query_scalar!(r#"SELECT coalesce(max(version), 0) AS "version!" FROM waiver_set"#)
-            .fetch_one(&self.pool)
-            .await
-            .map_err(unavailable)
+        version_in(&self.pool).await
     }
 
     async fn keep(&self, waiver: &Waiver, granted_by: PrincipalId) -> Result<i64, WaiversError> {
@@ -106,20 +103,20 @@ impl Waivers for PostgresWaivers {
         Ok(version)
     }
 
+    async fn current(&self, now: OffsetDateTime) -> Result<(i64, Vec<Waiver>), WaiversError> {
+        let mut snapshot = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *snapshot)
+            .await
+            .map_err(unavailable)?;
+        let version = version_in(&mut *snapshot).await?;
+        let live = live_in(&mut *snapshot, now).await?;
+        snapshot.commit().await.map_err(unavailable)?;
+        Ok((version, live))
+    }
+
     async fn live(&self, now: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
-        let rows = sqlx::query_as!(
-            WaiverRow,
-            "SELECT id, advisory, scope, artefact, repository, component, authority, justification,
-                    granted_at, expires_at
-             FROM waiver
-             WHERE revoked_at IS NULL AND lapsed_at IS NULL AND expires_at > $1
-             ORDER BY expires_at, id",
-            now,
-        )
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        rows.into_iter().map(waiver_of).collect()
+        live_in(&self.pool, now).await
     }
 
     async fn lapse(&self, now: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
@@ -231,6 +228,32 @@ fn registered_of(row: RegisteredRow) -> Result<RegisteredWaiver, WaiversError> {
         expires_at: row.expires_at,
     })?;
     Ok(RegisteredWaiver { waiver, ended })
+}
+
+async fn version_in(executor: impl PgExecutor<'_>) -> Result<i64, WaiversError> {
+    sqlx::query_scalar!(r#"SELECT coalesce(max(version), 0) AS "version!" FROM waiver_set"#)
+        .fetch_one(executor)
+        .await
+        .map_err(unavailable)
+}
+
+async fn live_in(
+    executor: impl PgExecutor<'_>,
+    now: OffsetDateTime,
+) -> Result<Vec<Waiver>, WaiversError> {
+    let rows = sqlx::query_as!(
+        WaiverRow,
+        "SELECT id, advisory, scope, artefact, repository, component, authority, justification,
+                granted_at, expires_at
+         FROM waiver
+         WHERE revoked_at IS NULL AND lapsed_at IS NULL AND expires_at > $1
+         ORDER BY expires_at, id",
+        now,
+    )
+    .fetch_all(executor)
+    .await
+    .map_err(unavailable)?;
+    rows.into_iter().map(waiver_of).collect()
 }
 
 /// Changes to the register take turns, so each takes the next version.

@@ -123,6 +123,12 @@ pub trait Waivers: Send + Sync {
         at: OffsetDateTime,
     ) -> impl Future<Output = Result<i64, WaiversError>> + Send;
 
+    /// The waiver-set version and the waivers in force at `now` under it, read as one.
+    fn current(
+        &self,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<(i64, Vec<Waiver>), WaiversError>> + Send;
+
     /// The waivers in force at `now`: neither revoked nor lapsed nor expired.
     fn live(
         &self,
