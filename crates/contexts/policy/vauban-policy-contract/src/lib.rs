@@ -14,5 +14,7 @@ pub use enforcement::{
     Refusal, RefusalKind, Unevaluable,
 };
 pub use impact::{Impact, ImpactPreview, PreviewUnavailable, RuleCount};
-pub use verdict_inputs::{ChangedInput, JudgedUpTo, VERDICT_INPUTS_CHANGED, VerdictInputsChanged};
+pub use verdict_inputs::{
+    ChangedInput, JUDGING_UPGRADED, JudgedUpTo, VERDICT_INPUTS_CHANGED, VerdictInputsChanged,
+};
 pub use verdict_states::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
