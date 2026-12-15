@@ -5,6 +5,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolCopyExt;
 
 use crate::application::port::{FindingsRebuilds, MatchingError};
+use crate::contract::{FINDINGS_REBUILT, FindingsRebuilt};
 use crate::domain::Finding;
 
 pub struct PostgresFindingsRebuilds {
@@ -89,11 +90,19 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
              ALTER TABLE advisory_summary
                  RENAME CONSTRAINT advisory_summary_next_pkey TO advisory_summary_pkey;
              ALTER INDEX advisory_summary_next_widest RENAME TO advisory_summary_widest;
-             GRANT SELECT, INSERT, UPDATE, DELETE ON advisory_summary TO vauban_app;",
+             GRANT SELECT, INSERT, UPDATE, DELETE ON advisory_summary TO vauban_app;
+             INSERT INTO findings_matched (artefact_digest, facts_version)
+             SELECT artefact_digest, nextval('findings_revision')
+               FROM (SELECT artefact_digest FROM findings_matched
+                     UNION SELECT artefact_digest FROM finding) AS rebuilt
+             ON CONFLICT (artefact_digest) DO UPDATE SET facts_version = EXCLUDED.facts_version;",
         )
         .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
+        vauban_outbox::enqueue(&mut transaction, FINDINGS_REBUILT, &FindingsRebuilt {})
+            .await
+            .map_err(|error| MatchingError::Unavailable(Box::new(error)))?;
         sqlx::query(
             "UPDATE findings_rebuild SET rebuilt_at = now()
              WHERE id <= $1 AND rebuilt_at IS NULL",
