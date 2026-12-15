@@ -56,6 +56,7 @@ function impact(overrides: object = {}) {
     rules: [SIGNED],
     isComplete: true,
     isSuperseded: false,
+    isStalled: false,
     links: { self: PREVIEWED },
     ...overrides,
   };
@@ -391,6 +392,42 @@ describe('Policies', () => {
         'These counts stopped where they are: another preview started.',
       );
       server.expectNone({ method: 'GET', url: PREVIEWED.href });
+    });
+
+    it('says the counts have not moved once a minute passes without a page, and reads them more slowly', async () => {
+      const fixture = await opened();
+      await drafted(fixture, JUDGING);
+
+      await reread(fixture, impact({ judged: 10, refused: 2, isComplete: false, isStalled: true }));
+      await vi.advanceTimersByTimeAsync(5_000);
+      server.expectNone({ method: 'GET', url: PREVIEWED.href });
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      const status = document.querySelector('[role="dialog"] [role="status"]')?.textContent ?? '';
+      expect(dialog()).toContain('So far, this draft would refuse 2 of the 10 artefacts judged');
+      expect(status).toContain(
+        'These counts have not moved for a minute. They refine again if counting resumes.',
+      );
+      expect(status).not.toContain('Still judging');
+      server.expectOne({ method: 'GET', url: PREVIEWED.href }).flush(impact(), OK);
+      await settled(fixture);
+    });
+
+    it('refines the counts again once a stalled preview moves on', async () => {
+      const fixture = await opened();
+      await drafted(fixture, JUDGING);
+      await reread(fixture, impact({ judged: 10, refused: 2, isComplete: false, isStalled: true }));
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      server
+        .expectOne({ method: 'GET', url: PREVIEWED.href })
+        .flush(impact({ judged: 30, refused: 5, isComplete: false }), OK);
+      await settled(fixture);
+
+      const status = document.querySelector('[role="dialog"] [role="status"]')?.textContent ?? '';
+      expect(dialog()).toContain('So far, this draft would refuse 5 of the 30 artefacts judged');
+      expect(status).toContain('Still judging what the repositories hold');
+      await reread(fixture, impact());
     });
 
     it('keeps the draft open to adjusting while the counts refine', async () => {

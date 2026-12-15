@@ -2175,6 +2175,8 @@ export interface components {
             advisorySet: number;
             /** @description Every holding is judged: the counts are final. */
             isComplete: boolean;
+            /** @description Still being judged, yet no page has been kept for a minute; counting may still resume. */
+            isStalled: boolean;
             /** @description A newer draft is previewed instead: the counts stay as they are. */
             isSuperseded: boolean;
             /** Format: int64 */

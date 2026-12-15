@@ -36,12 +36,13 @@ impl PolicyPreviews for PostgresPolicyPreviews {
         .await
         .map_err(unavailable)?;
         sqlx::query!(
-            "INSERT INTO policy_preview (id, draft, author, started_at, advisory_set)
-             VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO policy_preview (id, draft, author, started_at, progressed_at, advisory_set)
+             VALUES ($1, $2, $3, $4, $5, $6)",
             preview.id,
             preview.draft,
             preview.author,
             preview.started_at,
+            preview.progressed_at,
             preview.advisory_set,
         )
         .execute(&mut *transaction)
@@ -53,7 +54,8 @@ impl PolicyPreviews for PostgresPolicyPreviews {
 
     async fn find(&self, id: Uuid) -> Result<Option<PreviewProgress>, PreviewUnavailable> {
         let row = sqlx::query!(
-            r#"SELECT draft, author, started_at, advisory_set, after_repository, after_digest,
+            r#"SELECT draft, author, started_at, progressed_at, advisory_set, after_repository,
+                      after_digest,
                       judged, refused,
                       refused_by_rule AS "refused_by_rule: Json<BTreeMap<String, i64>>",
                       refused_by_repository AS "refused_by_repository: Json<BTreeMap<String, i64>>",
@@ -71,6 +73,7 @@ impl PolicyPreviews for PostgresPolicyPreviews {
                 draft: row.draft,
                 author: row.author,
                 started_at: row.started_at,
+                progressed_at: row.progressed_at,
                 advisory_set: row.advisory_set,
                 counted: PreviewCount {
                     judged: count(row.judged)?,
@@ -116,7 +119,8 @@ impl PolicyPreviews for PostgresPolicyPreviews {
             "UPDATE policy_preview
                 SET after_repository = $4, after_digest = $5, judged = $6, refused = $7,
                     refused_by_rule = $8, refused_by_repository = $9, served_unevaluated = $10,
-                    pulled_recently = $11, released = $12, neither = $13, is_complete = $14
+                    pulled_recently = $11, released = $12, neither = $13, is_complete = $14,
+                    progressed_at = $15
               WHERE id = $1 AND NOT is_complete AND NOT is_superseded
                 AND after_repository IS NOT DISTINCT FROM $2
                 AND after_digest IS NOT DISTINCT FROM $3",
@@ -134,6 +138,7 @@ impl PolicyPreviews for PostgresPolicyPreviews {
             stored(counted.released)?,
             stored(counted.neither)?,
             judged.is_complete,
+            judged.progressed_at,
         )
         .execute(&mut *transaction)
         .await
