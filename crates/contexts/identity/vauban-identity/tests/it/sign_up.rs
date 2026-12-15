@@ -352,7 +352,7 @@ async fn a_short_password_is_refused_with_the_rule_as_the_field_states_it() {
     let install = install().await;
     install.opened().await;
 
-    let requested = install.request(&a_name(), "password123").await;
+    let requested = install.request(&a_name(), &"violet ".repeat(2)).await;
 
     assert_eq!(requested.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
