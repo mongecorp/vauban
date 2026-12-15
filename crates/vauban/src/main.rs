@@ -92,7 +92,7 @@ use vauban_policy::infrastructure::{
     FindingsMatchedHandler, NothingVerified, PolicyPreviewPageHandler, VerdictInputsChangedHandler,
 };
 use vauban_policy_contract::{
-    ENFORCED_REPOSITORY_JUDGING, POLICY_PREVIEW_PAGE, VERDICT_INPUTS_CHANGED,
+    ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE, VERDICT_INPUTS_CHANGED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
@@ -153,6 +153,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 ENFORCED_REPOSITORY_JUDGING.to_owned(),
                 FINDINGS_CHANGED.to_owned(),
                 FINDINGS_MATCHED.to_owned(),
+                JUDGING_UPGRADED.to_owned(),
                 POLICY_PREVIEW_PAGE.to_owned(),
                 ENFORCEMENT_ENABLED.to_owned(),
                 VERDICT_INPUTS_CHANGED.to_owned(),
@@ -781,7 +782,16 @@ async fn work(
             VerdictInputsChangedHandler::new(HeldRejudging {
                 holdings: PostgresArtefactHoldings::new(pool.clone()),
                 judging: artefact_judging(pool.clone()),
-                pages: PostgresRejudgingPages::new(pool.clone()),
+                pages: PostgresRejudgingPages::new(pool.clone(), VERDICT_INPUTS_CHANGED),
+            }),
+        )
+        .subscribe(
+            JUDGING_UPGRADED,
+            POLICY,
+            VerdictInputsChangedHandler::new(HeldRejudging {
+                holdings: PostgresArtefactHoldings::new(pool.clone()),
+                judging: artefact_judging(pool.clone()),
+                pages: PostgresRejudgingPages::new(pool.clone(), JUDGING_UPGRADED),
             }),
         )
         .subscribe(
