@@ -42,7 +42,11 @@ import { SecondStep } from '../second-step.service';
             </hlm-field>
             <hlm-field class="mt-4">
               <button hlmBtn type="submit" [disabled]="codeForm().submitting()">
-                {{ codeForm().submitting() ? 'Verifying…' : 'Verify' }}
+                @if (codeForm().submitting()) {
+                  <ng-container i18n>Verifying…</ng-container>
+                } @else {
+                  <ng-container i18n>Verify</ng-container>
+                }
               </button>
             </hlm-field>
           </form>
@@ -56,7 +60,11 @@ import { SecondStep } from '../second-step.service';
               [disabled]="isAskingThePasskey()"
               (click)="proveWithPasskey(usePasskey)"
             >
-              {{ isAskingThePasskey() ? 'Waiting for your passkey…' : 'Use a passkey' }}
+              @if (isAskingThePasskey()) {
+                <ng-container i18n>Waiting for your passkey…</ng-container>
+              } @else {
+                <ng-container i18n>Use a passkey</ng-container>
+              }
             </button>
             @if (passkeyRefusal(); as refusal) {
               <p role="alert" class="text-destructive text-sm">{{ refusal }}</p>
@@ -88,7 +96,11 @@ import { SecondStep } from '../second-step.service';
           </hlm-field>
           <hlm-field class="mt-4">
             <button hlmBtn variant="outline" type="submit" [disabled]="recoveryForm().submitting()">
-              {{ recoveryForm().submitting() ? 'Checking…' : 'Use recovery code' }}
+              @if (recoveryForm().submitting()) {
+                <ng-container i18n>Checking…</ng-container>
+              } @else {
+                <ng-container i18n>Use recovery code</ng-container>
+              }
             </button>
           </hlm-field>
         </form>

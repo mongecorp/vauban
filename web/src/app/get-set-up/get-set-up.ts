@@ -34,7 +34,7 @@ import { OwnTokens } from './own-tokens.service';
           @if (own.minted(); as minted) {
             <div class="flex flex-col gap-2 rounded-md border p-4" [vbKeepsSecret]="shownSecret()">
               <p class="font-medium" i18n>{{ minted.token.name }} — shown once, here, now</p>
-              <vb-snippet [text]="minted.secret" [names]="'the token ' + minted.token.name" />
+              <vb-snippet [text]="minted.secret" [names]="shownSecret()!" />
               <p class="text-muted-foreground text-sm" i18n>
                 Leaving this page loses it, and the page asks before you leave.
               </p>
