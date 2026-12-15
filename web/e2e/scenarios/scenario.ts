@@ -121,6 +121,19 @@ export function syncAdvisory(record: { id: string }): void {
   ]);
 }
 
+/** Leaves sign-up open or closed, whatever an earlier scenario left, as an administrator does. */
+export async function signUpLeft(page: Page, state: 'open' | 'closed'): Promise<void> {
+  await page.goto('/supply/settings/principals');
+  await expect(page.getByText(/^Sign-up is (open|closed)\.$/)).toBeVisible();
+  const toggle = page.getByRole('button', {
+    name: state === 'open' ? 'Open sign-up' : 'Close sign-up',
+  });
+  if (await toggle.isVisible()) {
+    await toggle.click();
+  }
+  await expect(page.getByText(`Sign-up is ${state}.`)).toBeVisible();
+}
+
 /** Where the scenarios' docker client keeps its logins, apart from the machine's own. */
 const DOCKER_CONFIG = mkdtempSync(join(tmpdir(), 'scenarios-docker-'));
 
@@ -149,6 +162,23 @@ export function letFiveMinutesPass(principal: string): void {
     `UPDATE session SET second_step_at = now() - interval '6 minutes'
        WHERE principal_id = (SELECT id FROM principal WHERE name = '${principal}')`,
   ]);
+}
+
+/** Waits until work has delivered everything published so far, whatever its topic. */
+export async function untilWorkHasCaughtUp(): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        execFileSync('psql', [
+          process.env['DATABASE_URL'] ?? '',
+          '-tAc',
+          'SELECT count(*) FROM outbox',
+        ])
+          .toString()
+          .trim(),
+      { timeout: 60_000 },
+    )
+    .toBe('0');
 }
 
 /** Waits until work has judged again after every policy or waiver change published so far. */

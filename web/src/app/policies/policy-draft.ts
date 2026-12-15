@@ -30,6 +30,8 @@ export class PolicyDraft implements OnDestroy {
   readonly impact = signal<PolicyPreviewView | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
   readonly saveRefusal = signal<Problem | undefined>(undefined);
+  /** Why the preview's counts stopped before it was complete. */
+  readonly stoppedBy = signal<Problem | undefined>(undefined);
   /** Why the draft could not be read, while the rules shown stay the version in force. */
   readonly draftRefusal = signal<Problem | undefined>(undefined);
   private reread: ReturnType<typeof setTimeout> | undefined;
@@ -64,6 +66,7 @@ export class PolicyDraft implements OnDestroy {
       return;
     }
     this.draftRefusal.set(undefined);
+    this.stoppedBy.set(undefined);
     try {
       this.follow(await firstValueFrom(this.server.preview(offered, this.draft())));
     } catch (refusal) {
@@ -88,7 +91,7 @@ export class PolicyDraft implements OnDestroy {
         this.follow(read);
       }
     } catch (refusal) {
-      this.saveRefusal.set(problemOf(refusal));
+      this.stoppedBy.set(problemOf(refusal));
     }
   }
 
@@ -115,6 +118,7 @@ export class PolicyDraft implements OnDestroy {
     clearTimeout(this.reread);
     this.impact.set(undefined);
     this.saveRefusal.set(undefined);
+    this.stoppedBy.set(undefined);
   }
 }
 

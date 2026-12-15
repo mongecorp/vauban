@@ -24,7 +24,9 @@ use crate::application::{
     HeldSession, InvitationError, Invitations, PasswordChoice, Passwords, PendingInvitation,
     PendingSessions, RequiredEnrolment, SecondFactorPolicy, Sessions, SignInThrottle,
 };
-use crate::domain::{Password, PrincipalName, WeakPassword};
+use crate::domain::{
+    LONGEST_PASSWORD, Password, PrincipalName, SHORTEST_CHOSEN_PASSWORD, WeakPassword,
+};
 
 pub const INVITATIONS: &str = "/api/invitations";
 pub const INVITATION: &str = "/api/invitations/{name}";
@@ -149,11 +151,11 @@ fn refused(error: InvitationError) -> Response {
     Problem::new(status, kind, detail).into_response()
 }
 
-fn name_invalid() -> Problem {
+pub(super) fn name_invalid() -> Problem {
     Problem::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         "name-invalid",
-        "A name is lowercase letters, digits, `.`, `_` or `-`.",
+        "A name uses only lowercase letters, digits, dots, underscores and hyphens, starting with a letter or a digit.",
     )
 }
 
@@ -411,7 +413,20 @@ pub(super) fn weak_password(weak: WeakPassword) -> Response {
         WeakPassword::Guessable { .. } => "password-guessable",
         WeakPassword::Breached => "password-breached",
     };
-    let detail = weak.to_string();
+    let detail = match &weak {
+        WeakPassword::TooShort => format!(
+            "Too short: at least {SHORTEST_CHOSEN_PASSWORD} characters. A few words you will remember work well."
+        ),
+        WeakPassword::TooLong => {
+            format!("Too long: at most {LONGEST_PASSWORD} bytes. A shorter password will do.")
+        }
+        WeakPassword::Guessable { .. } => {
+            "This password would be among the first an attacker tries.".to_owned()
+        }
+        WeakPassword::Breached => {
+            "This password appears in a known data breach. Choose another.".to_owned()
+        }
+    };
     let suggestions = match weak {
         WeakPassword::Guessable { suggestions } => suggestions,
         WeakPassword::TooShort | WeakPassword::TooLong | WeakPassword::Breached => Vec::new(),

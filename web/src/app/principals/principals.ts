@@ -1,20 +1,48 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  OnInit,
+  signal,
+} from '@angular/core';
 import { components } from '@contract';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
+import { KeepsSecret, ShowsASecret } from '@shared/leave-guard';
 import { Refusal } from '@shared/refusal';
 import { Snippet } from '@shared/snippet';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmLabelImports } from '@spartan-ng/helm/label';
 import { InstallPrincipals } from './install-principals';
+import {
+  approveSaid,
+  declineSaid,
+  invitationLinkSaid,
+  policyChangeSaid,
+  policySaid,
+  principalKindSaid,
+  resetFactorsSaid,
+  signUpSaid,
+  signUpSwitchSaid,
+  withdrawSaid,
+} from './words';
 
 type Problem = components['schemas']['Problem'];
 
 /** Principals: who joins the install, and how everyone signs in. */
 @Component({
   selector: 'vb-principals',
-  imports: [FreshProofDialog, HlmButtonImports, HlmInputImports, HlmLabelImports, Refusal, Snippet],
+  imports: [
+    FreshProofDialog,
+    HlmButtonImports,
+    HlmInputImports,
+    HlmLabelImports,
+    KeepsSecret,
+    Refusal,
+    Snippet,
+  ],
   providers: [FreshProof, InstallPrincipals],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -45,13 +73,15 @@ type Problem = components['schemas']['Problem'];
             <vb-refusal [problem]="refusal" />
           }
           @if (install.issued(); as issued) {
-            <div class="flex flex-col gap-2 rounded-md border p-4">
+            <div class="flex flex-col gap-2 rounded-md border p-4" [vbKeepsSecret]="shownSecret()">
               <p class="font-medium" i18n>The link for {{ issued.name }} — shown once, here, now</p>
               <vb-snippet
                 [text]="issued.link ?? issued.secret"
-                [names]="'the invitation link for ' + issued.name"
+                [names]="said.invitationLink(issued.name)"
               />
-              <p class="text-muted-foreground text-sm" i18n>Leaving this page loses it.</p>
+              <p class="text-muted-foreground text-sm" i18n>
+                Leaving this page loses it, and the page asks before you leave.
+              </p>
             </div>
           }
           <ul class="divide-y rounded-md border">
@@ -63,7 +93,7 @@ type Problem = components['schemas']['Problem'];
                   variant="outline"
                   size="sm"
                   type="button"
-                  [attr.aria-label]="'Withdraw the invitation for ' + invitation.name"
+                  [attr.aria-label]="said.withdraw(invitation.name)"
                   (click)="settle(inviteRefusal, install.withdraw(invitation))"
                   i18n
                 >
@@ -82,7 +112,7 @@ type Problem = components['schemas']['Problem'];
             Sign-up
           </h2>
           <div class="flex flex-wrap items-center gap-3">
-            <p>{{ signUp.isOpen ? 'Sign-up is open.' : 'Sign-up is closed.' }}</p>
+            <p>{{ said.signUp(signUp.isOpen) }}</p>
             <button
               hlmBtn
               variant="outline"
@@ -90,7 +120,7 @@ type Problem = components['schemas']['Problem'];
               type="button"
               (click)="settle(signUpRefusal, install.switchSignUp(signUp))"
             >
-              {{ signUp.isOpen ? 'Close sign-up' : 'Open sign-up' }}
+              {{ said.signUpSwitch(signUp.isOpen) }}
             </button>
           </div>
           @if (signUpRefusal(); as refusal) {
@@ -105,7 +135,7 @@ type Problem = components['schemas']['Problem'];
                     hlmBtn
                     size="sm"
                     type="button"
-                    [attr.aria-label]="'Approve ' + request.name"
+                    [attr.aria-label]="said.approve(request.name)"
                     (click)="settle(signUpRefusal, install.approve(request))"
                     i18n
                   >
@@ -116,7 +146,7 @@ type Problem = components['schemas']['Problem'];
                     variant="outline"
                     size="sm"
                     type="button"
-                    [attr.aria-label]="'Decline ' + request.name"
+                    [attr.aria-label]="said.decline(request.name)"
                     (click)="settle(signUpRefusal, install.decline(request))"
                     i18n
                   >
@@ -140,7 +170,7 @@ type Problem = components['schemas']['Problem'];
             Second factors
           </h2>
           <div class="flex flex-wrap items-center gap-3">
-            <p>{{ policy.isRequired ? 'Required of everyone.' : 'Left to each.' }}</p>
+            <p>{{ said.policy(policy.isRequired) }}</p>
             <button
               hlmBtn
               variant="outline"
@@ -148,7 +178,7 @@ type Problem = components['schemas']['Problem'];
               type="button"
               (click)="settle(policyRefusal, install.changePolicy(policy, !policy.isRequired))"
             >
-              {{ policy.isRequired ? 'Leave to each' : 'Require of everyone' }}
+              {{ said.policyChange(policy.isRequired) }}
             </button>
           </div>
           @if (policyRefusal(); as refusal) {
@@ -173,7 +203,7 @@ type Problem = components['schemas']['Problem'];
                 <span>
                   {{ principal.name }}
                   <span class="text-muted-foreground">
-                    {{ principal.kind === 'service' ? 'service account' : 'person' }}
+                    {{ said.principalKind(principal.kind) }}
                   </span>
                 </span>
                 @if (principal.affordances.resetFactors) {
@@ -182,7 +212,7 @@ type Problem = components['schemas']['Problem'];
                     variant="outline"
                     size="sm"
                     type="button"
-                    [attr.aria-label]="'Reset second factors of ' + principal.name"
+                    [attr.aria-label]="said.resetFactors(principal.name)"
                     (click)="settle(principalRefusal, install.resetFactors(principal))"
                     i18n
                   >
@@ -210,8 +240,27 @@ type Problem = components['schemas']['Problem'];
     </section>
   `,
 })
-export class Principals implements OnInit {
+export class Principals implements OnInit, ShowsASecret {
   protected readonly install = inject(InstallPrincipals);
+
+  /** The invitation link on screen, said as leaving would lose it. */
+  readonly shownSecret = computed(() => {
+    const issued = this.install.issued();
+    return issued ? invitationLinkSaid(issued.name) : undefined;
+  });
+
+  protected readonly said = {
+    signUp: signUpSaid,
+    signUpSwitch: signUpSwitchSaid,
+    policy: policySaid,
+    policyChange: policyChangeSaid,
+    principalKind: principalKindSaid,
+    withdraw: withdrawSaid,
+    approve: approveSaid,
+    decline: declineSaid,
+    resetFactors: resetFactorsSaid,
+    invitationLink: invitationLinkSaid,
+  };
 
   protected readonly inviteRefusal = signal<Problem | undefined>(undefined);
   protected readonly signUpRefusal = signal<Problem | undefined>(undefined);
