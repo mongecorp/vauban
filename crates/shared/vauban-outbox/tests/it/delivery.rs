@@ -692,24 +692,22 @@ async fn leaves_an_event_nobody_subscribes_to_pending_within_its_grace() {
 }
 
 #[tokio::test]
-async fn never_parks_an_event_its_worker_subscribes_to_however_long_it_waited() {
+async fn never_parks_an_event_once_a_subscriber_has_its_delivery_however_long_it_then_waits() {
     let pool = pool().await;
     let topic = unique_topic();
-    let recording = Recording::default();
-    let worker = Worker::new(pool.clone(), LEASE)
-        .parking_unsubscribed_after(Duration::from_secs(1))
-        .subscribe(&topic, SUBSCRIBER, recording.clone());
-    enqueue(&pool, &topic, json!({ "digest": "sha256:old" })).await;
-    enqueued_ago(&pool, &topic, Duration::from_secs(2)).await;
+    let subscribed = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Failing);
+    let another = Worker::new(pool.clone(), LEASE).subscribe(
+        &unique_topic(),
+        SUBSCRIBER,
+        Recording::default(),
+    );
+    enqueue(&pool, &topic, json!({})).await;
+    subscribed.deliver_next().await.unwrap();
+    enqueued_ago(&pool, &topic, LONGER_THAN_THE_GRACE).await;
 
-    assert_eq!(
-        worker.deliver_next().await.unwrap(),
-        Some(Delivered::Handled)
-    );
-    assert_eq!(
-        recording.received(),
-        vec![json!({ "digest": "sha256:old" })]
-    );
+    another.deliver_next().await.unwrap();
+
+    assert!(!is_parked(&pool, &topic).await);
 }
 
 #[tokio::test]
