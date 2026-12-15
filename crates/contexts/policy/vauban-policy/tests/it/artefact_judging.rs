@@ -173,6 +173,21 @@ impl Policies for Install {
     }
 }
 
+/// The policy in force, saved as version 2 after the verdict key read version 1.
+struct SavedMeanwhile(Policy);
+
+impl Policies for SavedMeanwhile {
+    async fn current(&self) -> Result<(i64, Policy), PoliciesError> {
+        Ok((key().policy_version + 1, self.0.clone()))
+    }
+    async fn current_version(&self) -> Result<i64, PoliciesError> {
+        unreachable!("the verdict key reads the policy version")
+    }
+    async fn supersede(&self, _: i64, _: &Policy) -> Result<i64, PoliciesError> {
+        unreachable!("{NEVER}")
+    }
+}
+
 struct Register(Vec<Waiver>);
 
 impl Waivers for Register {
@@ -678,4 +693,26 @@ async fn a_pull_judged_under_a_licence_rule_reads_its_occurrences() {
         judging.compositions.occurrences_read.load(Ordering::SeqCst),
         1
     );
+}
+
+#[tokio::test]
+async fn a_verdict_is_kept_under_the_version_of_the_policy_it_was_judged_by() {
+    let cache = Cache::default();
+    let judging = ArtefactJudging {
+        keys: Keys,
+        cache: &cache,
+        compositions: Compositions::of(Some(CompositionQuality::Complete)),
+        findings: Findings(Ok(vec![])),
+        advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
+        policies: SavedMeanwhile(above_high()),
+        waivers: Register(vec![]),
+        provenance: Unsigned,
+    };
+
+    let verdict = judging
+        .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(verdict.key().policy_version, key().policy_version + 1);
 }
