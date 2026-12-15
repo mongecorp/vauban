@@ -2409,6 +2409,12 @@ export interface components {
             /** @example oci */
             ecosystem: string;
             /**
+             * @description The permission the caller lacks to switch its enforcement from the screen; absent when
+             *     they may, or when its configuration names its enforcement.
+             * @example set-policy
+             */
+            enforcementSwitchNeeds?: string | null;
+            /**
              * @description Whether the repository's configuration says if it enforces policy, which the screen then
              *     cannot switch.
              */

@@ -131,6 +131,11 @@ pub struct RepositoryView {
     /// Whether the repository's configuration says if it enforces policy, which the screen then
     /// cannot switch.
     is_enforcement_declared: bool,
+    /// The permission the caller lacks to switch its enforcement from the screen; absent when
+    /// they may, or when its configuration names its enforcement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "set-policy")]
+    enforcement_switch_needs: Option<&'static str>,
     /// No longer declared: kept as it was, read-only, until declared again.
     is_retired: bool,
     is_immutable: bool,
@@ -327,6 +332,7 @@ impl From<RepositorySettings> for RepositoryView {
             ecosystem: ecosystem_text(repository.ecosystem()),
             is_enforcement_enabled: repository.is_enforcement_enabled(),
             is_enforcement_declared: rules.enforcement.is_some(),
+            enforcement_switch_needs: settings.needs_set_policy_to_switch.then_some("set-policy"),
             is_retired: repository.is_retired(),
             is_immutable: rules.is_immutable,
             retention: RepositoryRetentionView {
