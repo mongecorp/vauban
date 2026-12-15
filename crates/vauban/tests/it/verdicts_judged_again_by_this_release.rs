@@ -6,7 +6,7 @@ use sqlx::{PgConnection, PgPool};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const JUDGED_AGAIN: &str =
-    include_str!("../../../../migrations/20261227100000_verdicts_judged_again_by_this_release.sql");
+    include_str!("../../../../migrations/20261228100000_verdicts_judged_again_by_this_release.sql");
 /// Every topic the previous release's `work` subscribes to.
 const PREVIOUS_RELEASE_TOPICS: [&str; 9] = [
     "artefact.ingested",
