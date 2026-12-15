@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { FrameStateService } from './frame-state.service';
 
 type FrameView = components['schemas']['FrameView'];
+type GettingStarted = components['schemas']['GettingStarted'];
 
 const POLL_INTERVAL_MS = 30_000;
 const OVERVIEW = '/supply';
@@ -31,6 +32,14 @@ export class FrameState {
   stop(): void {
     this.document.removeEventListener('visibilitychange', this.followVisibility);
     this.pause();
+  }
+
+  /** The progress Get started just read, so the rail beside it never says less. */
+  followGettingStarted(progress: GettingStarted): void {
+    this.read.update(
+      (view) =>
+        view && { ...view, gettingStarted: progress.done < progress.of ? progress : undefined },
+    );
   }
 
   private readonly followVisibility = () => {
