@@ -5,6 +5,7 @@ import { ApiHome } from '@core/api-home/api-home';
 import { Session } from '@core/session/session';
 import { spoken } from '@shared/spoken';
 import { firstValueFrom } from 'rxjs';
+import { FrameState } from '../shell/frame-state';
 import { GetStartedService } from './get-started.service';
 
 type GettingStartedView = components['schemas']['GettingStartedView'];
@@ -25,6 +26,7 @@ export class InstallProgress {
   private readonly server = inject(GetStartedService);
   private readonly home = inject(ApiHome);
   private readonly session = inject(Session);
+  private readonly frame = inject(FrameState, { optional: true });
   private readonly read = signal<GettingStartedView | undefined>(undefined);
 
   readonly refusal = signal<Problem | undefined>(undefined);
@@ -75,6 +77,7 @@ export class InstallProgress {
     }
     try {
       this.read.set(await firstValueFrom(this.server.read(offered)));
+      this.frame?.followGettingStarted({ done: this.done(), of: this.of() });
     } catch (refusal) {
       this.refusal.set(problemOf(refusal));
     }

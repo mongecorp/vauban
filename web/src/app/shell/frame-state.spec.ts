@@ -171,4 +171,25 @@ describe('FrameState', () => {
 
     expect(TestBed.inject(Router).url).toBe('/supply');
   });
+
+  it('shows the progress Get started read beside it, without reading the frame again', async () => {
+    await served({ frame: FRAME });
+    frame.start();
+    await answered();
+
+    frame.followGettingStarted({ done: 4, of: 5 });
+
+    expect(frame.view()?.gettingStarted).toEqual({ done: 4, of: 5 });
+    server.expectNone(FRAME.href);
+  });
+
+  it('drops the progress once Get started reads every step done', async () => {
+    await served({ frame: FRAME });
+    frame.start();
+    await answered();
+
+    frame.followGettingStarted({ done: 5, of: 5 });
+
+    expect(frame.view()?.gettingStarted).toBeUndefined();
+  });
 });
