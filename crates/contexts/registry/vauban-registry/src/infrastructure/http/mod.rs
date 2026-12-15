@@ -367,8 +367,6 @@ where
         .with_state(Arc::new(oci))
 }
 
-/// The distribution base: answered once the client holds a bearer token, anonymous or not, so a
-/// client that holds none is sent for one.
 fn undecidable(repository: &Repository) -> OciError {
     tracing::error!(
         repository = %repository.name(),
@@ -377,6 +375,8 @@ fn undecidable(repository: &Repository) -> OciError {
     OciError::AccessUndecidable
 }
 
+/// The distribution base: answered once the client holds a bearer token, anonymous or not, so a
+/// client that holds none is sent for one.
 async fn version_check<R, M, S, T, G: RepositoryAccess, E: Enforcement>(
     State(oci): State<Shared<R, M, S, T, G, E>>,
     headers: HeaderMap,
