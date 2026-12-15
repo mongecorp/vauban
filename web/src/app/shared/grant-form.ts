@@ -129,7 +129,8 @@ const DAYS_BEFORE_EXPIRY = 30;
       </hlm-field>
       @if (consequence(); as shown) {
         <div class="flex flex-col gap-2 rounded-md border p-4" aria-live="polite">
-          <p class="font-medium">{{ suppresses(shown.suppressedFindings) }}</p>
+          <!-- prettier-ignore -->
+          <p class="font-medium" i18n="@@waiver.suppresses">{shown.suppressedFindings, plural, =0 {It would suppress no finding.} =1 {It would suppress 1 finding.} other {It would suppress {{ shown.suppressedFindings }} findings.}}</p>
           <p i18n>It expires on {{ grantForm.expiresOn().value() }} at 00:00 UTC.</p>
           <p class="text-muted-foreground text-sm" i18n>
             Revoking it ends it at once; either way it stays registered for audit.
@@ -220,10 +221,6 @@ export class GrantForm {
   protected widen(breadth: Breadth) {
     this.breadth.set(breadth);
     this.change.emit();
-  }
-
-  protected suppresses(findings: number): string {
-    return `It would suppress ${findings} finding${findings === 1 ? '' : 's'}.`;
   }
 
   protected granted(consequence: Consequence) {
