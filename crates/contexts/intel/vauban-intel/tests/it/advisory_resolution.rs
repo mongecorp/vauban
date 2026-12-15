@@ -8,6 +8,7 @@ use uuid::Uuid;
 use vauban_intel::application::port::{
     AdvisoryReference, AdvisoryResolution, AdvisorySets, ResolvedAdvisory,
 };
+use vauban_intel::contract::AdvisoryRecords;
 use vauban_intel::domain::Advisory;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisoryResolution, PostgresAdvisorySets};
 
@@ -166,4 +167,28 @@ async fn never_marks_a_record_whose_withdrawal_is_null_as_withdrawn() {
     kept(&pool, &[(&feed, vec![record])]).await;
 
     assert_eq!(resolved(&pool, &ghsa).await, vec![reference(&feed, &ghsa)]);
+}
+
+#[tokio::test]
+async fn another_context_reads_the_records_a_cve_names_across_feeds() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (github, debian) = (unique("feed-a"), unique("feed-b"));
+    let cve = format!("CVE-2026-{}", Uuid::now_v7().as_u128() % 10_000_000);
+    let (ghsa, dsa) = (unique("GHSA"), unique("DSA"));
+    kept(
+        &pool,
+        &[
+            (&github, vec![record(&ghsa, &[&cve])]),
+            (&debian, vec![record(&dsa, &[&cve])]),
+        ],
+    )
+    .await;
+
+    let named = PostgresAdvisoryResolution::new(pool)
+        .named(&cve)
+        .await
+        .expect("the records are readable");
+
+    assert_eq!(named, vec![ghsa, dsa]);
 }

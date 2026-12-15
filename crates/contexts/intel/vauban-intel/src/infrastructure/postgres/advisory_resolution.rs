@@ -3,7 +3,7 @@
 use sqlx::PgPool;
 
 use crate::application::port::{AdvisoryReference, AdvisoryResolution, ResolvedAdvisory};
-use crate::contract::FindingsUnavailable;
+use crate::contract::{AdvisoryRecords, FindingsUnavailable};
 use crate::domain::spelled_as_feeds_do;
 
 pub struct PostgresAdvisoryResolution {
@@ -39,6 +39,17 @@ impl AdvisoryResolution for PostgresAdvisoryResolution {
                 },
                 is_withdrawn: row.is_withdrawn,
             })
+            .collect())
+    }
+}
+
+impl AdvisoryRecords for PostgresAdvisoryResolution {
+    async fn named(&self, id: &str) -> Result<Vec<String>, FindingsUnavailable> {
+        Ok(self
+            .resolve(id)
+            .await?
+            .into_iter()
+            .map(|resolved| resolved.advisory.id)
             .collect())
     }
 }

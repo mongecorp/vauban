@@ -4,13 +4,14 @@ use std::collections::{BTreeMap, HashMap};
 
 use sqlx::PgPool;
 
+use super::PostgresAdvisoryResolution;
 use crate::application::port::{
     AdvisoryReference, AffectedArtefacts, ArtefactFound, Findings, FindingsByAdvisory,
     MatchingError,
 };
 use crate::contract::{
-    ArtefactFindings, FINDINGS_CHANGED, FINDINGS_MATCHED, FindingsChanged, FindingsCount,
-    FindingsMatched, FindingsUnavailable, MatchedFactsVersions, PublishedFinding,
+    AdvisoryRecords, ArtefactFindings, FINDINGS_CHANGED, FINDINGS_MATCHED, FindingsChanged,
+    FindingsCount, FindingsMatched, FindingsUnavailable, MatchedFactsVersions, PublishedFinding,
 };
 use crate::domain::Finding;
 
@@ -425,5 +426,13 @@ impl MatchedFactsVersions for PostgresFindings {
             .iter()
             .map(|digest| matched.get(digest).copied().unwrap_or(0))
             .collect())
+    }
+}
+
+impl AdvisoryRecords for PostgresFindings {
+    async fn named(&self, id: &str) -> Result<Vec<String>, FindingsUnavailable> {
+        PostgresAdvisoryResolution::new(self.pool.clone())
+            .named(id)
+            .await
     }
 }

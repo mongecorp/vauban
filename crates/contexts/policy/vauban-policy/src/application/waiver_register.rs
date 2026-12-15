@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use uuid::Uuid;
 use vauban_identity_contract::Caller;
-use vauban_intel::contract::ArtefactFindings;
+use vauban_intel::contract::{AdvisoryRecords, ArtefactFindings};
 
 use super::port::{RepositoryNames, WaiverAccess, WaiverRegister};
 use crate::domain::{RegisteredWaiver, WaiverScope};
@@ -25,6 +25,8 @@ pub enum RegisterError {
     NotWaivable,
     #[error("what a waiver of that scope would suppress is not counted yet")]
     NotCounted,
+    #[error("the advisory names no advisory Vauban knows")]
+    UnknownAdvisory,
     #[error("the waiver register is unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -140,11 +142,11 @@ pub async fn authority_named(
         .ok_or_else(|| RegisterError::UnknownRepository(name.to_owned()))
 }
 
-/// How many findings a waiver of `advisory` within `scope` would suppress, asked by someone who
-/// may waive in the repository it would be granted in. Counted for a finding or an artefact; a
-/// broader scope waits for a read across artefacts.
+/// How many findings a waiver of `advisory` within `scope` would suppress, by the records
+/// `advisory` names, asked by someone who may waive in the repository it would be granted in.
+/// Counted for a finding or an artefact; a broader scope waits for a read across artefacts.
 pub async fn suppressed_findings(
-    findings: &impl ArtefactFindings,
+    findings: &(impl ArtefactFindings + AdvisoryRecords),
     access: &impl WaiverAccess,
     caller: &Caller,
     authority: Uuid,
@@ -168,10 +170,14 @@ pub async fn suppressed_findings(
             return Err(RegisterError::NotCounted);
         }
     };
+    let records = findings.named(advisory).await.map_err(unavailable)?;
+    if records.is_empty() {
+        return Err(RegisterError::UnknownAdvisory);
+    }
     let found = findings.of(artefact).await.map_err(unavailable)?;
     Ok(found
         .iter()
-        .filter(|finding| finding.advisory == advisory)
+        .filter(|finding| records.contains(&finding.advisory))
         .filter(|finding| component.is_none_or(|component| &finding.component == component))
         .count())
 }

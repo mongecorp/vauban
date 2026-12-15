@@ -24,6 +24,7 @@ impl PostgresWaivers {
 struct WaiverRow {
     id: Uuid,
     advisory: String,
+    records: Option<Vec<String>>,
     scope: String,
     artefact: Option<String>,
     repository: Option<String>,
@@ -47,11 +48,12 @@ impl Waivers for PostgresWaivers {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         sqlx::query!(
             "INSERT INTO waiver
-               (id, advisory, scope, artefact, repository, component, authority,
+               (id, advisory, records, scope, artefact, repository, component, authority,
                 justification, granted_by, granted_at, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
             waiver.id,
             waiver.advisory,
+            &waiver.records,
             scope,
             artefact,
             repository,
@@ -98,7 +100,7 @@ impl Waivers for PostgresWaivers {
     async fn live(&self, now: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
         let rows = sqlx::query_as!(
             WaiverRow,
-            "SELECT id, advisory, scope, artefact, repository, component, authority, justification,
+            "SELECT id, advisory, records, scope, artefact, repository, component, authority, justification,
                     granted_at, expires_at
              FROM waiver
              WHERE revoked_at IS NULL AND lapsed_at IS NULL AND expires_at > $1
@@ -117,7 +119,7 @@ impl Waivers for PostgresWaivers {
             WaiverRow,
             "UPDATE waiver SET lapsed_at = $1
              WHERE revoked_at IS NULL AND lapsed_at IS NULL AND expires_at <= $1
-             RETURNING id, advisory, scope, artefact, repository, component, authority, justification,
+             RETURNING id, advisory, records, scope, artefact, repository, component, authority, justification,
                        granted_at, expires_at",
             now,
         )
@@ -139,7 +141,7 @@ impl Waivers for PostgresWaivers {
         let horizon = now + window;
         let rows = sqlx::query_as!(
             WaiverRow,
-            "SELECT id, advisory, scope, artefact, repository, component, authority, justification,
+            "SELECT id, advisory, records, scope, artefact, repository, component, authority, justification,
                     granted_at, expires_at
              FROM waiver
              WHERE revoked_at IS NULL AND lapsed_at IS NULL
@@ -159,7 +161,7 @@ impl WaiverRegister for PostgresWaivers {
     async fn register(&self) -> Result<Vec<RegisteredWaiver>, WaiversError> {
         let rows = sqlx::query_as!(
             RegisteredRow,
-            "SELECT id, advisory, scope, artefact, repository, component, authority, justification,
+            "SELECT id, advisory, records, scope, artefact, repository, component, authority, justification,
                     granted_at, expires_at, revoked_at, lapsed_at
              FROM waiver
              ORDER BY granted_at DESC, id"
@@ -173,7 +175,7 @@ impl WaiverRegister for PostgresWaivers {
     async fn registered(&self, id: Uuid) -> Result<Option<RegisteredWaiver>, WaiversError> {
         let row = sqlx::query_as!(
             RegisteredRow,
-            "SELECT id, advisory, scope, artefact, repository, component, authority, justification,
+            "SELECT id, advisory, records, scope, artefact, repository, component, authority, justification,
                     granted_at, expires_at, revoked_at, lapsed_at
              FROM waiver
              WHERE id = $1",
@@ -189,6 +191,7 @@ impl WaiverRegister for PostgresWaivers {
 struct RegisteredRow {
     id: Uuid,
     advisory: String,
+    records: Option<Vec<String>>,
     scope: String,
     artefact: Option<String>,
     repository: Option<String>,
@@ -210,6 +213,7 @@ fn registered_of(row: RegisteredRow) -> Result<RegisteredWaiver, WaiversError> {
     let waiver = waiver_of(WaiverRow {
         id: row.id,
         advisory: row.advisory,
+        records: row.records,
         scope: row.scope,
         artefact: row.artefact,
         repository: row.repository,
@@ -284,6 +288,7 @@ fn waiver_of(row: WaiverRow) -> Result<Waiver, WaiversError> {
     };
     Ok(Waiver {
         id: row.id,
+        records: row.records.unwrap_or_else(|| vec![row.advisory.clone()]),
         advisory: row.advisory,
         scope,
         authority: row.authority,

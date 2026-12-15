@@ -19,14 +19,19 @@ use vauban_identity_contract::{
     Action, Audit, AuditError, AuditEvent, Caller, Decision, IdentityError, PrincipalId, Resource,
     Sessions,
 };
-use vauban_intel::contract::{ArtefactFindings, FindingsUnavailable, PublishedFinding};
+use vauban_intel::contract::{
+    AdvisoryRecords, ArtefactFindings, FindingsUnavailable, PublishedFinding,
+};
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError, WaiverAccess};
 use vauban_policy::infrastructure::AuthorisedWaiverAccess;
 use vauban_policy::infrastructure::http::{WaiversApi, waivers_router};
 use vauban_policy::infrastructure::postgres::PostgresWaivers;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+/// The id people know the advisory by, an alias of the record findings are kept under.
 const ADVISORY: &str = "CVE-2026-1234";
+const RECORD: &str = "GHSA-2026-aaaa-bbbb";
+const UNKNOWN: &str = "CVE-2026-0000";
 const OPENSSL: &str = "pkg:deb/debian/openssl@3.0.9-1";
 const ZLIB: &str = "pkg:deb/debian/zlib1g@1.3";
 
@@ -73,6 +78,15 @@ impl ArtefactFindings for Found {
     }
 }
 
+impl AdvisoryRecords for Found {
+    async fn named(&self, id: &str) -> Result<Vec<String>, FindingsUnavailable> {
+        Ok(match id {
+            ADVISORY | RECORD => vec![RECORD.to_owned()],
+            _ => Vec::new(),
+        })
+    }
+}
+
 struct Unrecorded;
 
 impl Audit for Unrecorded {
@@ -83,7 +97,7 @@ impl Audit for Unrecorded {
 
 fn finding(component: &str, path: &str) -> PublishedFinding {
     PublishedFinding {
-        advisory: ADVISORY.to_owned(),
+        advisory: RECORD.to_owned(),
         feed: "osv".to_owned(),
         component: component.to_owned(),
         path: path.to_owned(),
@@ -487,4 +501,63 @@ async fn a_credential_scoped_short_of_waive_is_offered_nowhere_to_grant() {
     let scoped = access.waivable(&reading_only).await.unwrap();
 
     assert_eq!((unscoped, scoped), (vec![authority], vec![]));
+}
+
+#[tokio::test]
+async fn refuses_a_waiver_of_an_advisory_no_feed_knows_with_what_to_do() {
+    let install = install().await;
+    let unknown = json!({
+        "advisory": UNKNOWN,
+        "scope": { "kind": "repository", "repository": install.repository },
+        "repository": install.repository,
+        "justification": "Not reachable from the service",
+        "expiresAt": in_days(30),
+    });
+
+    let (status, body) = install
+        .send(
+            Method::POST,
+            "/api/waivers",
+            Some(install.author),
+            Some(unknown),
+        )
+        .await;
+
+    assert_eq!(
+        (status, body["type"].clone(), body["detail"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("urn:vauban:problem:waiver-advisory-unknown"),
+            json!(
+                "This id names no advisory Vauban knows. Check the id, or wait for the next feed sync."
+            )
+        )
+    );
+}
+
+#[tokio::test]
+async fn the_review_of_a_waiver_of_an_advisory_no_feed_knows_says_so() {
+    let install = install().await;
+    let consequence = json!({
+        "advisory": UNKNOWN,
+        "scope": { "kind": "artefact", "artefact": install.artefact },
+        "repository": install.repository,
+    });
+
+    let (status, body) = install
+        .send(
+            Method::POST,
+            "/api/waiver-consequences",
+            Some(install.author),
+            Some(consequence),
+        )
+        .await;
+
+    assert_eq!(
+        (status, body["type"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("urn:vauban:problem:waiver-advisory-unknown")
+        )
+    );
 }

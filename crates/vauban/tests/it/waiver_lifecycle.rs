@@ -9,11 +9,12 @@ use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditError, AuditEvent, Decision, Outcome, PrincipalId, Resource,
 };
+use vauban_intel::contract::{AdvisoryRecords, FindingsUnavailable};
 use vauban_policy::application::port::{Waivers, WaiversError};
 use vauban_policy::application::{
     WaiverError, expiring_waivers, grant_waiver, lapse_waivers, revoke_waiver,
 };
-use vauban_policy::domain::{Waiver, WaiverRequest, WaiverScope};
+use vauban_policy::domain::{InvalidWaiver, Waiver, WaiverRequest, WaiverScope};
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
@@ -123,6 +124,19 @@ impl Waivers for Register {
     }
 }
 
+/// What feeds know: `CVE-2026-1234` is aliased by one record in each of two feeds; nothing else is
+/// known.
+struct Feeds;
+
+impl AdvisoryRecords for Feeds {
+    async fn named(&self, id: &str) -> Result<Vec<String>, FindingsUnavailable> {
+        Ok(match id {
+            "CVE-2026-1234" => vec!["GHSA-aaaa-bbbb-cccc".to_owned(), "DSA-5000-1".to_owned()],
+            _ => Vec::new(),
+        })
+    }
+}
+
 fn request(repository: Uuid, now: OffsetDateTime) -> WaiverRequest {
     WaiverRequest {
         advisory: "CVE-2026-1234".to_owned(),
@@ -144,6 +158,7 @@ async fn a_principal_with_authority_to_waive_grants_it_and_the_grant_is_audited(
         &LocalAuthorisation::new(grants),
         &audit,
         &register,
+        &Feeds,
         author,
         request(repository, now),
         now,
@@ -170,6 +185,7 @@ async fn a_principal_without_authority_is_refused_and_the_refusal_is_audited() {
         &LocalAuthorisation::new(grants().await),
         &audit,
         &register,
+        &Feeds,
         stranger,
         request(repository, now),
         now,
@@ -198,6 +214,7 @@ async fn an_unjustified_waiver_is_refused_before_anything_is_kept() {
         &LocalAuthorisation::new(grants),
         &Recording::default(),
         &register,
+        &Feeds,
         author,
         unjustified,
         now,
@@ -217,6 +234,7 @@ async fn revoking_a_waiver_is_audited_with_the_waiver_it_revokes() {
         &authorisation,
         &audit,
         &register,
+        &Feeds,
         author,
         request(repository, now),
         now,
@@ -255,6 +273,7 @@ async fn a_lapsed_waiver_is_audited_as_the_system_permitted_to_lapse_it() {
         &authorisation,
         &audit,
         &register,
+        &Feeds,
         author,
         request(repository, now),
         now,
@@ -284,6 +303,7 @@ async fn a_waiver_within_its_notice_of_expiry_is_listed_as_expiring() {
         &LocalAuthorisation::new(grants),
         &Recording::default(),
         &register,
+        &Feeds,
         author,
         request(repository, now),
         now,
@@ -297,4 +317,64 @@ async fn a_waiver_within_its_notice_of_expiry_is_listed_as_expiring() {
         expiring.iter().map(|waiver| waiver.id).collect::<Vec<_>>(),
         vec![granted]
     );
+}
+
+#[tokio::test]
+async fn a_waiver_asked_for_by_an_alias_is_kept_for_the_records_it_names() {
+    let (grants, register) = (grants().await, Register::default());
+    let (repository, now) = (repository(), OffsetDateTime::now_utc());
+    let author = waiver_author(&grants, repository).await;
+
+    grant_waiver(
+        &LocalAuthorisation::new(grants),
+        &Recording::default(),
+        &register,
+        &Feeds,
+        author,
+        request(repository, now),
+        now,
+    )
+    .await
+    .expect("a waiver of a known advisory is granted");
+
+    let kept: Vec<Vec<String>> = register
+        .kept()
+        .into_iter()
+        .map(|waiver| waiver.records)
+        .collect();
+    assert_eq!(
+        kept,
+        [vec![
+            "GHSA-aaaa-bbbb-cccc".to_owned(),
+            "DSA-5000-1".to_owned()
+        ]]
+    );
+}
+
+#[tokio::test]
+async fn a_waiver_of_an_advisory_no_feed_knows_is_refused() {
+    let (grants, register) = (grants().await, Register::default());
+    let (repository, now) = (repository(), OffsetDateTime::now_utc());
+    let author = waiver_author(&grants, repository).await;
+    let unknown = WaiverRequest {
+        advisory: "CVE-2026-12345".to_owned(),
+        ..request(repository, now)
+    };
+
+    let refused = grant_waiver(
+        &LocalAuthorisation::new(grants),
+        &Recording::default(),
+        &register,
+        &Feeds,
+        author,
+        unknown,
+        now,
+    )
+    .await;
+
+    assert!(matches!(
+        refused,
+        Err(WaiverError::Invalid(InvalidWaiver::UnknownAdvisory))
+    ));
+    assert_eq!(register.kept(), []);
 }

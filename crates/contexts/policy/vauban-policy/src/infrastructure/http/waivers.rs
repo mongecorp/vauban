@@ -14,7 +14,7 @@ use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 use vauban_identity_contract::{Audit, Authorisation, Caller, Sessions};
-use vauban_intel::contract::ArtefactFindings;
+use vauban_intel::contract::{AdvisoryRecords, ArtefactFindings};
 
 use super::denials::{Affordance, Problem};
 use crate::application::port::{RepositoryNames, WaiverAccess, WaiverRegister, Waivers};
@@ -242,6 +242,11 @@ fn register_refusal(error: RegisterError) -> Response {
             "consequence-not-counted",
             "What a waiver of that scope would suppress is not counted yet.",
         ),
+        RegisterError::UnknownAdvisory => problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "waiver-advisory-unknown",
+            "This id names no advisory Vauban knows. Check the id, or wait for the next feed sync.",
+        ),
         RegisterError::Unavailable(_) => unavailable(),
     }
 }
@@ -258,6 +263,11 @@ fn waiver_refusal(error: WaiverError) -> Response {
             StatusCode::UNPROCESSABLE_ENTITY,
             "waiver-beyond-cap",
             "A waiver may last 90 days at most.",
+        ),
+        WaiverError::Invalid(InvalidWaiver::UnknownAdvisory) => problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "waiver-advisory-unknown",
+            "This id names no advisory Vauban knows. Check the id, or wait for the next feed sync.",
         ),
         WaiverError::Invalid(InvalidWaiver::AlreadyExpired) => problem(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -385,6 +395,7 @@ where
     W: Waivers + WaiverRegister,
     A: WaiverAccess,
     N: RepositoryNames,
+    F: AdvisoryRecords,
     Z: Authorisation,
     U: Audit,
     S: Sessions,
@@ -415,6 +426,7 @@ where
         &api.authorisation,
         &api.audit,
         &api.waivers,
+        &api.findings,
         caller.principal(),
         request,
         now,
@@ -512,7 +524,7 @@ pub async fn consequence<W, A, N, F, Z, U, S>(
 where
     A: WaiverAccess,
     N: RepositoryNames,
-    F: ArtefactFindings,
+    F: ArtefactFindings + AdvisoryRecords,
     S: Sessions,
 {
     let Some(caller) = caller(&api.sessions, &headers).await else {
@@ -546,7 +558,7 @@ where
     W: Waivers + WaiverRegister + 'static,
     A: WaiverAccess + 'static,
     N: RepositoryNames + 'static,
-    F: ArtefactFindings + 'static,
+    F: ArtefactFindings + AdvisoryRecords + 'static,
     Z: Authorisation + 'static,
     U: Audit + 'static,
     S: Sessions + 'static,
