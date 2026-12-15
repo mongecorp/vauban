@@ -124,10 +124,8 @@ where
 {
     let repository = oci.readable(name, who).await?;
     let (digest, media_type, blob, holder) = locate(oci, who, &repository, reference).await?;
-    if repository.is_enforcement_enabled() {
-        judged(oci, &repository, &digest).await?;
-    }
-    oci.pulled.record(holder, digest.clone());
+    judged_where_enforced(oci, &repository, &holder, &digest).await?;
+    oci.pulled.record(holder.name().clone(), digest.clone());
     let mut bytes = Vec::new();
     let mut content = blob.content;
     tokio::io::AsyncReadExt::read_to_end(&mut content, &mut bytes)
@@ -192,7 +190,7 @@ where
 }
 
 /// A manifest found: its digest, media type and bytes, and the repository that holds it.
-type Located = (Digest, String, Blob, RepositoryName);
+type Located = (Digest, String, Blob, Repository);
 
 async fn locate<R, M, S, T, G, E>(
     oci: &Oci<R, M, S, T, G, E>,
@@ -214,10 +212,27 @@ where
     locate_in(oci, repository, reference).await
 }
 
+/// Asks policy whether a manifest may be served, for the repository requested and the one holding
+/// it, each that enforces policy.
+pub(super) async fn judged_where_enforced<R, M, S, T, G, E: Enforcement>(
+    oci: &Oci<R, M, S, T, G, E>,
+    requested: &Repository,
+    holder: &Repository,
+    digest: &Digest,
+) -> Result<(), OciError> {
+    if requested.is_enforcement_enabled() {
+        judged(oci, requested, digest).await?;
+    }
+    if holder.name() != requested.name() && holder.is_enforcement_enabled() {
+        judged(oci, holder, digest).await?;
+    }
+    Ok(())
+}
+
 /// Asks policy whether a manifest read from a repository that enforces it may be served; it fails
 /// open. A HEAD is never asked: its answer carries no body, so a refusal there would reach
 /// the client without its reason.
-pub(super) async fn judged<R, M, S, T, G, E: Enforcement>(
+async fn judged<R, M, S, T, G, E: Enforcement>(
     oci: &Oci<R, M, S, T, G, E>,
     repository: &Repository,
     digest: &Digest,
@@ -302,7 +317,7 @@ where
     };
     let blob = oci.store.get(&digest).await.map_err(unavailable)?;
     let blob = blob.ok_or(OciError::ManifestUnknown)?;
-    Ok((digest, media_type, blob, repository.name().clone()))
+    Ok((digest, media_type, blob, repository.clone()))
 }
 
 fn described(digest: &Digest, media_type: String, size: u64) -> [(header::HeaderName, String); 3] {

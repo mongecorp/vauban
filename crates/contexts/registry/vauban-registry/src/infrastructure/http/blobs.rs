@@ -294,13 +294,7 @@ where
     if !is_a_manifest {
         return Ok(());
     }
-    if requested.is_enforcement_enabled() {
-        manifests::judged(oci, requested, digest).await?;
-    }
-    if holder.name() != requested.name() && holder.is_enforcement_enabled() {
-        manifests::judged(oci, holder, digest).await?;
-    }
-    Ok(())
+    manifests::judged_where_enforced(oci, requested, holder, digest).await
 }
 
 async fn holds<R, M: Manifests, S, T, G, E>(
