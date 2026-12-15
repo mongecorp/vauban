@@ -52,13 +52,21 @@ SELECT digest, 1 FROM artefact WHERE digest LIKE 'sha256:0000%'"#,
     (
         "artefact components",
         r#"
+SET maintenance_work_mem = '1GB';
+ALTER TABLE artefact_component DROP CONSTRAINT artefact_component_component_id_fkey;
+ALTER TABLE artefact_component DROP CONSTRAINT artefact_component_pkey;
+DROP INDEX artefact_component_reverse;
 INSERT INTO artefact_component (artefact_digest, component_id, path, layer_digest)
-SELECT format('sha256:%s', lpad(to_hex(artefact), 64, '0')),
+SELECT DISTINCT format('sha256:%s', lpad(to_hex(artefact), 64, '0')),
        1000000000 + ((artefact * 7 + slot * 2503) % artefacts) * 4 + (artefact + slot) % 4,
        format('/app/node_modules/scale-p%s/package.json', (artefact * 7 + slot * 2503) % artefacts),
        format('sha256:%s', repeat('1', 64))
-FROM scale, generate_series(0, artefacts - 1) AS artefact, generate_series(0, 199) AS slot
-ON CONFLICT DO NOTHING"#,
+FROM scale, generate_series(0, artefacts - 1) AS artefact, generate_series(0, 199) AS slot;
+ALTER TABLE artefact_component ADD CONSTRAINT artefact_component_pkey
+    PRIMARY KEY (artefact_digest, component_id, path);
+CREATE INDEX artefact_component_reverse ON artefact_component (component_id, artefact_digest, path);
+ALTER TABLE artefact_component ADD CONSTRAINT artefact_component_component_id_fkey
+    FOREIGN KEY (component_id) REFERENCES component (id)"#,
     ),
     (
         "released repository",
