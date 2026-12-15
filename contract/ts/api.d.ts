@@ -1238,7 +1238,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** How many findings a waiver would suppress, asked before granting it. */
+        /** What a waiver would cover and how many findings it would suppress, asked before granting it. */
         post: operations["consequence"];
         delete?: never;
         options?: never;
@@ -1589,7 +1589,8 @@ export interface components {
         ConsequenceView: {
             /** @description The records the waiver would cover, which the findings it suppresses carry. */
             covers: components["schemas"]["CoveredRecordView"][];
-            suppressedFindings: number;
+            /** @description Absent for a scope broader than an artefact, whose findings are not counted yet. */
+            suppressedFindings?: number | null;
         };
         /** @description A waiver considered, before it is granted. */
         ConsiderWaiver: {
@@ -7027,7 +7028,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The findings it would suppress */
+            /** @description The records it would cover and the findings it would suppress */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7045,7 +7046,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No declared repository has that name, or a scope whose consequence is not counted yet */
+            /** @description No declared repository has that name, or no feed knows the advisory */
             422: {
                 headers: {
                     [name: string]: unknown;

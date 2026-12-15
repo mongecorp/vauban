@@ -196,7 +196,9 @@ pub struct ConsiderWaiver {
 pub struct ConsequenceView {
     /// The records the waiver would cover, which the findings it suppresses carry.
     pub covers: Vec<CoveredRecordView>,
-    pub suppressed_findings: usize,
+    /// Absent for a scope broader than an artefact, whose findings are not counted yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suppressed_findings: Option<usize>,
 }
 
 /// A record a waiver would cover, and every id it stands for: waiving one of them covers the
@@ -251,11 +253,6 @@ fn register_refusal(error: RegisterError) -> Response {
     match error {
         RegisterError::UnknownRepository(_) => unknown_repository(),
         RegisterError::NotWaivable => refused(),
-        RegisterError::NotCounted => problem(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "consequence-not-counted",
-            "What a waiver of that scope would suppress is not counted yet.",
-        ),
         RegisterError::UnknownAdvisory(advisory) => unknown_advisory(&advisory),
         RegisterError::Unavailable(_) => unavailable(),
     }
@@ -521,18 +518,19 @@ where
     }
 }
 
-/// How many findings a waiver would suppress, asked before granting it.
+/// What a waiver would cover and how many findings it would suppress, asked before granting it.
 #[utoipa::path(
     post,
     path = CONSEQUENCES,
     tag = "waivers",
     request_body = ConsiderWaiver,
     responses(
-        (status = 200, description = "The findings it would suppress", body = ConsequenceView),
+        (status = 200, description = "The records it would cover and the findings it would suppress",
+         body = ConsequenceView),
         (status = 403, description = "The caller may not waive in that repository", body = Problem,
          content_type = "application/problem+json"),
-        (status = 422, description = "No declared repository has that name, or a scope whose \
-         consequence is not counted yet", body = Problem, content_type = "application/problem+json")
+        (status = 422, description = "No declared repository has that name, or no feed knows the \
+         advisory", body = Problem, content_type = "application/problem+json")
     )
 )]
 pub async fn consequence<W, A, N, F, Z, U, S>(

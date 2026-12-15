@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  inject,
+  input,
+  LOCALE_ID,
+  signal,
+} from '@angular/core';
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
@@ -10,6 +17,7 @@ import { WaiverRegister } from '../waiver-register.service';
 
 type Affordance = components['schemas']['Affordance'];
 type ConsiderWaiver = components['schemas']['ConsiderWaiver'];
+type ConsequenceView = components['schemas']['ConsequenceView'];
 type CoveredRecordView = components['schemas']['CoveredRecordView'];
 type Problem = components['schemas']['Problem'];
 
@@ -20,7 +28,7 @@ type Breadth = 'finding' | 'artefact';
 interface Consequence {
   readonly waiver: ConsiderWaiver;
   readonly covers: CoveredRecordView[];
-  readonly suppressedFindings: number;
+  readonly suppressedFindings: ConsequenceView['suppressedFindings'];
 }
 
 const DAYS_BEFORE_EXPIRY = 30;
@@ -130,7 +138,9 @@ const DAYS_BEFORE_EXPIRY = 30;
       </hlm-field>
       @if (consequence(); as shown) {
         <div class="flex flex-col gap-2 rounded-md border p-4" aria-live="polite">
-          <p class="font-medium">{{ suppresses(shown.suppressedFindings) }}</p>
+          @if (typeof shown.suppressedFindings === 'number') {
+            <p class="font-medium">{{ suppresses(shown.suppressedFindings) }}</p>
+          }
           @for (covered of shown.covers; track covered.record) {
             <p class="text-sm break-all">{{ covering(covered) }}</p>
           }
@@ -170,6 +180,7 @@ const DAYS_BEFORE_EXPIRY = 30;
 })
 export class GrantForm {
   private readonly register = inject(WaiverRegister);
+  private readonly locale = inject(LOCALE_ID);
 
   public readonly grantOffered = input.required<Affordance>();
   public readonly consequenceOffered = input.required<Affordance>();
@@ -238,7 +249,9 @@ export class GrantForm {
     if (covered.alsoKnownAs.length === 0) {
       return $localize`Covers ${covered.record}:record:.`;
     }
-    const aliases = covered.alsoKnownAs.join(', ');
+    const aliases = new Intl.ListFormat(this.locale, { type: 'conjunction' }).format(
+      covered.alsoKnownAs,
+    );
     return $localize`Covers ${covered.record}:record:, also known as ${aliases}:aliases:.`;
   }
 

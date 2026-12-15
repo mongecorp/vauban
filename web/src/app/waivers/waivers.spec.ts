@@ -243,7 +243,7 @@ describe('Waivers', () => {
     await reviewed(fixture);
 
     expect(text(fixture)).toContain(
-      'Covers GHSA-2026-aaaa-bbbb, also known as CVE-2026-9999, CVE-2026-5678.',
+      'Covers GHSA-2026-aaaa-bbbb, also known as CVE-2026-9999 and CVE-2026-5678.',
     );
   });
 

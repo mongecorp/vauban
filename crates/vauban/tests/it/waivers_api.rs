@@ -83,7 +83,7 @@ impl ArtefactFindings for Found {
 impl AdvisoryRecords for Found {
     async fn named(&self, id: &str) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
         Ok(match id {
-            ADVISORY | RECORD => vec![NamedRecord {
+            ADVISORY | ALSO | RECORD => vec![NamedRecord {
                 id: RECORD.to_owned(),
                 aliases: vec![ADVISORY.to_owned(), ALSO.to_owned()],
             }],
@@ -459,7 +459,7 @@ async fn counts_the_findings_a_finding_waiver_would_suppress() {
 }
 
 #[tokio::test]
-async fn a_repository_waiver_s_consequence_is_not_counted_yet() {
+async fn a_repository_waiver_s_review_names_the_records_it_would_cover_without_a_count() {
     let install = install().await;
     let consequence = json!({
         "advisory": ADVISORY,
@@ -477,10 +477,10 @@ async fn a_repository_waiver_s_consequence_is_not_counted_yet() {
         .await;
 
     assert_eq!(
-        (status, body["type"].clone()),
+        (status, body),
         (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            json!("urn:vauban:problem:consequence-not-counted")
+            StatusCode::OK,
+            json!({ "covers": [{ "record": RECORD, "alsoKnownAs": [ADVISORY, ALSO] }] })
         )
     );
 }
@@ -587,6 +587,30 @@ async fn the_review_names_the_records_a_waiver_would_cover_and_every_other_id_th
     assert_eq!(
         body["covers"],
         json!([{ "record": RECORD, "alsoKnownAs": [ADVISORY, ALSO] }])
+    );
+}
+
+#[tokio::test]
+async fn the_review_lists_the_id_asked_for_first_among_the_other_ids() {
+    let install = install().await;
+    let consequence = json!({
+        "advisory": ALSO,
+        "scope": { "kind": "artefact", "artefact": install.artefact },
+        "repository": install.repository,
+    });
+
+    let (_, body) = install
+        .send(
+            Method::POST,
+            "/api/waiver-consequences",
+            Some(install.author),
+            Some(consequence),
+        )
+        .await;
+
+    assert_eq!(
+        body["covers"],
+        json!([{ "record": RECORD, "alsoKnownAs": [ALSO, ADVISORY] }])
     );
 }
 
