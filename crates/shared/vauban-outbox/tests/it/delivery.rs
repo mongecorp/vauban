@@ -755,3 +755,46 @@ async fn an_event_on_a_topic_only_the_next_release_subscribes_to_is_delivered_on
         vec![json!({ "digest": "sha256:new" })]
     );
 }
+
+async fn enqueue_at(pool: &PgPool, topic: &str, due: time::OffsetDateTime) {
+    let mut transaction = pool.begin().await.expect("a transaction opens");
+    vauban_outbox::enqueue_at(&mut transaction, topic, &json!({}), due)
+        .await
+        .expect("the event is enqueued");
+    transaction.commit().await.expect("the transaction commits");
+}
+
+#[tokio::test]
+async fn an_event_enqueued_for_later_is_not_delivered_before_then() {
+    let pool = pool().await;
+    let topic = unique_topic();
+    let recording = Recording::default();
+    let worker = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, recording.clone());
+    enqueue_at(
+        &pool,
+        &topic,
+        time::OffsetDateTime::now_utc() + time::Duration::hours(1),
+    )
+    .await;
+
+    assert_eq!(worker.deliver_next().await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn an_event_enqueued_for_later_is_delivered_once_due() {
+    let pool = pool().await;
+    let topic = unique_topic();
+    let recording = Recording::default();
+    let worker = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, recording.clone());
+    enqueue_at(
+        &pool,
+        &topic,
+        time::OffsetDateTime::now_utc() + time::Duration::hours(1),
+    )
+    .await;
+    make_due(&pool, &topic).await;
+
+    worker.deliver_next().await.unwrap();
+
+    assert_eq!(recording.received(), [json!({})]);
+}
