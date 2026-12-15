@@ -9,10 +9,10 @@ pub struct FindingsChanged {
     pub artefacts: Vec<String>,
 }
 
-/// The composition facts version each artefact's findings were matched against, as verdicts are
-/// keyed on it.
+/// Each artefact's findings revision, which moves whenever a matching changes its findings, as
+/// verdicts are keyed on it.
 pub trait MatchedFactsVersions: Send + Sync {
-    /// One version per digest, in the order asked; 0 for an artefact never matched.
+    /// One revision per digest, in the order asked; 0 for an artefact whose findings never changed.
     fn matched_facts_versions(
         &self,
         digests: &[String],

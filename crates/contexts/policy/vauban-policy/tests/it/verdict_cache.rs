@@ -214,7 +214,7 @@ async fn a_new_policy_version_makes_the_old_verdict_unreachable() {
 }
 
 #[tokio::test]
-async fn a_new_advisory_set_makes_the_old_verdict_unreachable() {
+async fn a_verdict_is_still_found_once_a_new_advisory_set_left_its_findings_as_they_were() {
     let pool = pool().await;
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
@@ -226,7 +226,29 @@ async fn a_new_advisory_set_makes_the_old_verdict_unreachable() {
         advisory_set_version: key.advisory_set_version + 1,
         ..key.clone()
     };
-    assert_eq!(cache.find(&newer).await.unwrap(), None);
+
+    let found = cache.find(&newer).await.unwrap();
+
+    assert_eq!(found, Some(Verdict::Compliant { key: newer }));
+}
+
+#[tokio::test]
+async fn a_verdict_state_is_still_read_once_a_new_advisory_set_left_its_findings_as_they_were() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    cache
+        .keep(&Verdict::Compliant { key: key.clone() })
+        .await
+        .unwrap();
+    let newer = VerdictKey {
+        advisory_set_version: key.advisory_set_version + 1,
+        ..key
+    };
+
+    let states = cache.states(&[newer]).await.unwrap();
+
+    assert_eq!(states, [Some(VerdictState::Compliant)]);
 }
 
 #[tokio::test]

@@ -29,7 +29,7 @@ impl Findings for PostgresFindings {
     async fn replace(
         &self,
         digest: &str,
-        facts_version: i64,
+        _: i64,
         findings: &[Finding],
     ) -> Result<(), MatchingError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
@@ -55,23 +55,10 @@ impl Findings for PostgresFindings {
         let after = advisories_of(&mut transaction, digest).await?;
         count_in(&mut transaction, &missing_from(&after, &before)).await?;
         count_out(&mut transaction, &missing_from(&before, &after)).await?;
-        sqlx::query!(
-            "INSERT INTO findings_matched (artefact_digest, facts_version) VALUES ($1, $2)
-             ON CONFLICT (artefact_digest)
-             DO UPDATE SET facts_version = greatest(findings_matched.facts_version, $2)",
-            digest,
-            facts_version,
-        )
-        .execute(&mut *transaction)
-        .await
-        .map_err(unavailable)?;
-        publish(&mut transaction, &changed_artefacts(removed, findings)).await?;
-        let matched = FindingsMatched {
-            artefacts: vec![digest.to_owned()],
-        };
-        vauban_outbox::enqueue(&mut transaction, FINDINGS_MATCHED, &matched)
-            .await
-            .map_err(|error| MatchingError::Unavailable(Box::new(error)))?;
+        let changed = changed_artefacts(removed, findings);
+        revise(&mut transaction, &changed).await?;
+        publish(&mut transaction, &changed).await?;
+        publish_matched(&mut transaction, &[digest.to_owned()]).await?;
         transaction.commit().await.map_err(unavailable)
     }
 }
@@ -102,7 +89,9 @@ impl FindingsByAdvisory for PostgresFindings {
         insert(&mut transaction, findings).await?;
         recount(&mut transaction, &feeds, &ids).await?;
         let changed = changed_artefacts(removed, findings);
+        revise(&mut transaction, &changed).await?;
         publish(&mut transaction, &changed).await?;
+        publish_matched(&mut transaction, &changed).await?;
         transaction.commit().await.map_err(unavailable)?;
         Ok(changed)
     }
@@ -135,6 +124,41 @@ fn changed_artefacts(removed: Vec<Finding>, kept: &[Finding]) -> Vec<String> {
             (before != after).then_some(digest)
         })
         .collect()
+}
+
+/// Gives each artefact whose findings changed a fresh findings revision, so a verdict judged on
+/// its findings before is not found again.
+async fn revise(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    artefacts: &[String],
+) -> Result<(), MatchingError> {
+    sqlx::query!(
+        "INSERT INTO findings_matched (artefact_digest, facts_version)
+         SELECT artefact_digest, nextval('findings_revision')
+           FROM unnest($1::text[]) AS changed (artefact_digest)
+         ON CONFLICT (artefact_digest) DO UPDATE SET facts_version = EXCLUDED.facts_version",
+        artefacts,
+    )
+    .execute(&mut **transaction)
+    .await
+    .map(|_| ())
+    .map_err(|error| MatchingError::Unavailable(Box::new(error)))
+}
+
+/// Says these artefacts were matched again, so policy judges them where it is enforced.
+async fn publish_matched(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    artefacts: &[String],
+) -> Result<(), MatchingError> {
+    if artefacts.is_empty() {
+        return Ok(());
+    }
+    let matched = FindingsMatched {
+        artefacts: artefacts.to_vec(),
+    };
+    vauban_outbox::enqueue(transaction, FINDINGS_MATCHED, &matched)
+        .await
+        .map_err(|error| MatchingError::Unavailable(Box::new(error)))
 }
 
 async fn publish(
