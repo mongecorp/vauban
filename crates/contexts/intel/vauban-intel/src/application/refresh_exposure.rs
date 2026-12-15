@@ -14,12 +14,14 @@ pub struct ExposureRefresh<H, E> {
 
 impl<H: ArtefactHoldings, E: Exposures> RefreshExposure for ExposureRefresh<H, E> {
     async fn refresh_exposure(&self, digest: &str) -> Result<(), ExposureError> {
-        let held = self.holdings.held(&[digest.parse::<Digest>()?]).await?;
-        self.exposures.refresh(digest, &counted(&held)).await
+        self.exposures
+            .refresh(&digest.parse::<Digest>()?, &self.holdings)
+            .await
     }
 }
 
-fn counted(held: &[Holding]) -> BTreeMap<uuid::Uuid, HeldCount> {
+/// The holdings, counted by the authority they are under.
+pub fn counted_by_authority(held: &[Holding]) -> BTreeMap<uuid::Uuid, HeldCount> {
     let mut counts: BTreeMap<uuid::Uuid, HeldCount> = BTreeMap::new();
     for holding in held {
         let count = counts.entry(holding.authority).or_default();

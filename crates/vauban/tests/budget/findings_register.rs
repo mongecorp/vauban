@@ -3,21 +3,21 @@
 //! across the install and for a reader of ten authorities, within the list's budget; and an
 //! artefact found in 500 advisories refreshed within the refresh budget.
 
-use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_intel::application::port::{Exposures, FindingsRegister, RegisterCursor, RegisterScope};
-use vauban_intel::domain::HeldCount;
 use vauban_intel::infrastructure::postgres::{PostgresExposures, PostgresFindings};
+use vauban_registry::contract::{ArtefactHoldings, Holding, HoldingsError};
+use vauban_storage::contract::Digest;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 const LIST_BUDGET: Duration = Duration::from_millis(300);
 const REFRESH_BUDGET: Duration = Duration::from_secs(1);
 const PAGE: usize = 50;
-const HOT: &str = "sha256:exposure-budget-hot";
+const HOT: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000ba5";
 
 async fn connected(setting: &str, default: &str) -> PgPool {
     let url = std::env::var(setting).unwrap_or_else(|_| default.to_owned());
@@ -59,7 +59,7 @@ async fn a_large_register() {
          ON CONFLICT DO NOTHING",
         "INSERT INTO finding (artefact_digest, component_purl, path, feed, advisory_id, severity,
                               fixed_version)
-         SELECT 'sha256:exposure-budget-hot', 'pkg:npm/budget@1.0.0', '/hot/' || n,
+         SELECT 'sha256:0000000000000000000000000000000000000000000000000000000000000ba5', 'pkg:npm/budget@1.0.0', '/hot/' || n,
                 'exposure-budget', 'EXPOSURE-' || n, 'HIGH', NULL
            FROM generate_series(0, 499) AS n
          ON CONFLICT DO NOTHING",
@@ -73,7 +73,7 @@ async fn a_large_register() {
           GROUP BY 1, 2",
         "INSERT INTO exposed_advisory (digest, feed, advisory_id)
          SELECT DISTINCT artefact_digest, feed, advisory_id FROM finding
-          WHERE feed = 'exposure-budget' AND artefact_digest <> 'sha256:exposure-budget-hot'",
+          WHERE feed = 'exposure-budget' AND artefact_digest <> 'sha256:0000000000000000000000000000000000000000000000000000000000000ba5'",
         "INSERT INTO advisory_exposure (feed, advisory_id, authority, affected, released)
          SELECT exposed.feed, exposed.advisory_id, held.authority, sum(held.holdings),
                 sum(held.released_holdings)
@@ -176,28 +176,43 @@ async fn pages_of_the_register_for_a_reader_are_read_within_the_list_budget() {
     assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
 }
 
-/// The artefact held once, or once more under another authority.
-fn held(is_held_twice: bool) -> BTreeMap<Uuid, HeldCount> {
-    let once = HeldCount {
-        holdings: 1,
-        released: 1,
-    };
-    let mut held = BTreeMap::from([(authority(0), once)]);
-    if is_held_twice {
-        held.insert(authority(1), once);
+/// The registry, holding the artefact once, or once more under another authority.
+struct Hot {
+    is_held_twice: bool,
+}
+
+impl ArtefactHoldings for Hot {
+    async fn held(&self, digests: &[Digest]) -> Result<Vec<Holding>, HoldingsError> {
+        let holding = |n: u32| Holding {
+            digest: digests[0].clone(),
+            repository: format!("budget/hot-{n}"),
+            authority: authority(n),
+            is_released: true,
+            pushed_at: time::OffsetDateTime::UNIX_EPOCH,
+        };
+        Ok(if self.is_held_twice {
+            vec![holding(0), holding(1)]
+        } else {
+            vec![holding(0)]
+        })
     }
-    held
 }
 
 #[tokio::test]
 async fn an_artefact_found_in_500_advisories_is_refreshed_within_the_refresh_budget() {
     a_large_register().await;
     let exposures = PostgresExposures::new(connected("DATABASE_URL", APP).await);
+    let hot: Digest = HOT.parse().expect("a sha256 digest");
     let mut took = Vec::new();
     for change in 0..20 {
         let started = Instant::now();
         exposures
-            .refresh(HOT, &held(change % 2 == 0))
+            .refresh(
+                &hot,
+                &Hot {
+                    is_held_twice: change % 2 == 0,
+                },
+            )
             .await
             .expect("the artefact is refreshed");
         took.push(started.elapsed());

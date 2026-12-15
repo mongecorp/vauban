@@ -419,3 +419,52 @@ async fn drifted(pool: &PgPool, advisory: &str) {
             .expect("the drift is kept");
     }
 }
+
+/// The registry as it stood when first asked: it answers `held` only once let go.
+struct HeldUntilLetGo {
+    held: Vec<Holding>,
+    asked: tokio::sync::Notify,
+    let_go: tokio::sync::Notify,
+}
+
+impl ArtefactHoldings for &HeldUntilLetGo {
+    async fn held(&self, digests: &[Digest]) -> Result<Vec<Holding>, HoldingsError> {
+        self.asked.notify_one();
+        self.let_go.notified().await;
+        Held(self.held.clone()).held(digests).await
+    }
+}
+
+#[tokio::test]
+async fn a_refresh_that_read_the_holdings_earlier_does_not_overwrite_a_later_one() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (digest, advisory) = (unique_digest(), unique_advisory());
+    let authority = Uuid::now_v7();
+    found(&pool, &digest, &[&advisory]).await;
+    let earlier = HeldUntilLetGo {
+        held: vec![holding(&digest, "team/app", authority, false)],
+        asked: tokio::sync::Notify::new(),
+        let_go: tokio::sync::Notify::new(),
+    };
+    let later = vec![holding(&digest, "team/app", authority, true)];
+    let reading_earlier = ExposureRefresh {
+        holdings: &earlier,
+        exposures: PostgresExposures::new(pool.clone()),
+    };
+
+    let (first, second) = tokio::join!(reading_earlier.refresh_exposure(&digest), async {
+        earlier.asked.notified().await;
+        let refreshed = tokio::spawn({
+            let (pool, digest) = (pool.clone(), digest.clone());
+            async move { refreshing(&pool, later).refresh_exposure(&digest).await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        earlier.let_go.notify_one();
+        refreshed.await.expect("the later refresh runs")
+    });
+
+    first.unwrap();
+    second.unwrap();
+    assert_eq!(exposure(&pool, &advisory).await, [(authority, 1, 1)]);
+}

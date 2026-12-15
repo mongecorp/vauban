@@ -4,6 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::{PgConnection, PgPool};
 
+use vauban_registry::contract::ArtefactHoldings;
+use vauban_storage::contract::Digest;
+
+use crate::application::counted_by_authority;
 use crate::application::port::{ExposureError, Exposures};
 use crate::domain::{AdvisoryKey, ArtefactExposure, ExposureChange, HeldCount};
 
@@ -20,9 +24,11 @@ impl PostgresExposures {
 impl Exposures for PostgresExposures {
     async fn refresh(
         &self,
-        digest: &str,
-        held: &BTreeMap<uuid::Uuid, HeldCount>,
+        digest: &Digest,
+        holdings: &impl ArtefactHoldings,
     ) -> Result<(), ExposureError> {
+        let digest = digest.to_string();
+        let digest = digest.as_str();
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         sqlx::query!(
             "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))",
@@ -38,6 +44,7 @@ impl Exposures for PostgresExposures {
         .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
+        let held = counted_by_authority(&holdings.held(&[digest.parse()?]).await?);
         let before = counted_before(&mut transaction, digest).await?;
         let now = ArtefactExposure {
             advisories: if held.is_empty() {
@@ -45,7 +52,7 @@ impl Exposures for PostgresExposures {
             } else {
                 found_in(&mut transaction, digest).await?
             },
-            held: held.clone(),
+            held,
         };
         if before == now {
             return Ok(());

@@ -1,11 +1,13 @@
-use std::collections::BTreeMap;
 use std::future::Future;
 
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 
 use crate::contract::{ExposureRebuildRequested, FindingsUnavailable, RepositoryExposurePage};
-use crate::domain::{Advisory, AdvisoryRange, Finding, HeldCount};
+use vauban_registry::contract::ArtefactHoldings;
+use vauban_storage::contract::Digest;
+
+use crate::domain::{Advisory, AdvisoryRange, Finding};
 
 /// Where advisories are kept, one advisory set after another: each sync commits one.
 pub trait AdvisorySets: Send + Sync {
@@ -226,12 +228,13 @@ impl<M: MatchArtefact> MatchArtefact for &M {
 
 /// What each advisory reaches, kept an artefact at a time.
 pub trait Exposures: Send + Sync {
-    /// Counts `held`, the artefact's holdings by authority, toward the advisories found in it now,
-    /// in place of what it counted before: refreshing it again changes nothing.
+    /// Counts the artefact's holdings, by authority, toward the advisories found in it now, in
+    /// place of what it counted before, both read once no other refresh of it is under way:
+    /// refreshing it again changes nothing.
     fn refresh(
         &self,
-        digest: &str,
-        held: &BTreeMap<uuid::Uuid, HeldCount>,
+        digest: &Digest,
+        holdings: &impl ArtefactHoldings,
     ) -> impl Future<Output = Result<(), ExposureError>> + Send;
 
     /// Counts again what every advisory reaches from what each artefact last counted toward it,
@@ -242,10 +245,10 @@ pub trait Exposures: Send + Sync {
 impl<E: Exposures> Exposures for &E {
     fn refresh(
         &self,
-        digest: &str,
-        held: &BTreeMap<uuid::Uuid, HeldCount>,
+        digest: &Digest,
+        holdings: &impl ArtefactHoldings,
     ) -> impl Future<Output = Result<(), ExposureError>> + Send {
-        (**self).refresh(digest, held)
+        (**self).refresh(digest, holdings)
     }
 
     fn recount(&self) -> impl Future<Output = Result<(), ExposureError>> + Send {

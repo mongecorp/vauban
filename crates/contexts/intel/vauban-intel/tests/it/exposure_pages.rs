@@ -1,7 +1,6 @@
 //! Refreshing what many artefacts count toward, a page at a time: those of a repository whose
 //! release rule changed, and every held artefact.
 
-use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use time::OffsetDateTime;
@@ -11,10 +10,11 @@ use vauban_intel::application::port::{
 };
 use vauban_intel::application::{ARTEFACTS_AT_A_TIME, ExposurePages};
 use vauban_intel::contract::{ExposureRebuildRequested, RebuiltUpTo, RepositoryExposurePage};
-use vauban_intel::domain::HeldCount;
 use vauban_registry::contract::{
-    Holding, HoldingCursor, HoldingsByRepository, HoldingsError, RepositoryHoldings,
+    ArtefactHoldings, Holding, HoldingCursor, HoldingsByRepository, HoldingsError,
+    RepositoryHoldings,
 };
+use vauban_storage::contract::Digest;
 
 fn digest(position: usize) -> String {
     format!("sha256:{position:064x}")
@@ -110,7 +110,7 @@ impl ExposurePageQueue for Queued {
 struct Recounted(Mutex<usize>);
 
 impl Exposures for Recounted {
-    async fn refresh(&self, _: &str, _: &BTreeMap<Uuid, HeldCount>) -> Result<(), ExposureError> {
+    async fn refresh(&self, _: &Digest, _: &impl ArtefactHoldings) -> Result<(), ExposureError> {
         Ok(())
     }
 
