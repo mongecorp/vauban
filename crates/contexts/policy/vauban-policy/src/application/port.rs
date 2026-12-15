@@ -238,12 +238,14 @@ pub trait RejudgeHeld: Send + Sync {
     ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
 }
 
-/// Takes out every waiver expired by `now`: the waivers it took out.
+/// Takes out every waiver expired by `now`: whether `reached`, the waiver whose expiry came, is
+/// out of force after.
 pub trait LapseWaivers: Send + Sync {
     fn lapse(
         &self,
+        reached: Uuid,
         now: OffsetDateTime,
-    ) -> impl Future<Output = Result<Vec<Waiver>, WaiverError>> + Send;
+    ) -> impl Future<Output = Result<bool, WaiverError>> + Send;
 }
 
 /// Where the next page of a re-judging is asked for.

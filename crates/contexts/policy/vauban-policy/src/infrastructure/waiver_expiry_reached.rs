@@ -25,16 +25,18 @@ impl<L: LapseWaivers> Handler for WaiverExpiryReachedHandler<L> {
             let reached = WaiverExpiryReached::deserialize(payload).map_err(|error| {
                 Failure::new(format!("not a waiver.expiry_reached event: {error}"))
             })?;
-            let lapsed = self
+            let is_out_of_force = self
                 .lapsing
-                .lapse(OffsetDateTime::now_utc())
+                .lapse(reached.waiver, OffsetDateTime::now_utc())
                 .await
                 .map_err(|failure| Failure::new(failure.to_string()))?;
-            tracing::info!(
-                waiver = %reached.waiver,
-                lapsed = lapsed.len(),
-                "expired waivers lapsed"
-            );
+            if !is_out_of_force {
+                return Err(Failure::new(format!(
+                    "waiver {} is still in force by this clock",
+                    reached.waiver
+                )));
+            }
+            tracing::info!(waiver = %reached.waiver, "expired waivers lapsed");
             Ok(())
         })
     }

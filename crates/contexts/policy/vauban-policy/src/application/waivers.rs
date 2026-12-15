@@ -5,7 +5,7 @@ use vauban_identity_contract::{
     Outcome, PrincipalId, Resource,
 };
 
-use super::port::{LapseWaivers, Waivers, WaiversError};
+use super::port::{LapseWaivers, WaiverRegister, Waivers, WaiversError};
 use crate::domain::{InvalidWaiver, Waiver, WaiverRequest};
 
 #[derive(Debug, thiserror::Error)]
@@ -81,9 +81,13 @@ pub struct WaiverLapsing<Z, A, W> {
     pub waivers: W,
 }
 
-impl<Z: Authorisation, A: Audit, W: Waivers> LapseWaivers for WaiverLapsing<Z, A, W> {
-    async fn lapse(&self, now: OffsetDateTime) -> Result<Vec<Waiver>, WaiverError> {
-        lapse_waivers(&self.authorisation, &self.audit, &self.waivers, now).await
+impl<Z: Authorisation, A: Audit, W: Waivers + WaiverRegister> LapseWaivers
+    for WaiverLapsing<Z, A, W>
+{
+    async fn lapse(&self, reached: Uuid, now: OffsetDateTime) -> Result<bool, WaiverError> {
+        lapse_waivers(&self.authorisation, &self.audit, &self.waivers, now).await?;
+        let registered = self.waivers.registered(reached).await?;
+        Ok(registered.is_none_or(|kept| kept.ended.is_some()))
     }
 }
 
