@@ -81,6 +81,25 @@ describe('SignupForm', () => {
     expect(text(fixture)).not.toContain('GitHub');
   });
 
+  it('says an administrator approves each request before you can sign in', async () => {
+    const fixture = await opened();
+
+    expect(text(fixture)).toContain(
+      'An administrator approves each request before you can sign in.',
+    );
+  });
+
+  it('reads Asking… while the request is sent', async () => {
+    const fixture = await opened();
+
+    const request = await asked(fixture);
+
+    const submit = element(fixture).querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(submit.textContent?.trim()).toBe('Asking…');
+    request.flush(null, ACCEPTED);
+    await settled(fixture);
+  });
+
   it('files the request the server offers, and says an administrator approves it', async () => {
     const fixture = await opened();
 

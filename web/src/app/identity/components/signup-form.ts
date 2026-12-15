@@ -28,7 +28,7 @@ import { SignUpRefusal, SignUpRequest } from '../sign-up-request';
       <div class="flex flex-col items-center gap-1 text-center">
         <h1 class="text-2xl font-bold" i18n>Ask for an account</h1>
         <p class="text-muted-foreground text-sm text-balance" i18n>
-          An administrator approves each request before it can sign in.
+          An administrator approves each request before you can sign in.
         </p>
       </div>
       @if (isFiled()) {
@@ -74,8 +74,12 @@ import { SignUpRefusal, SignUpRequest } from '../sign-up-request';
                 }
               </div>
             }
-            <button hlmBtn type="submit" [disabled]="signUpForm().submitting()" i18n>
-              Ask for an account
+            <button hlmBtn type="submit" [disabled]="signUpForm().submitting()">
+              @if (signUpForm().submitting()) {
+                <ng-container i18n>Asking…</ng-container>
+              } @else {
+                <ng-container i18n>Ask for an account</ng-container>
+              }
             </button>
           </hlm-field-group>
         </form>
