@@ -397,3 +397,21 @@ async fn work_judges_what_an_enforcing_repository_holds_once_the_findings_are_re
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn findings_rebuilt_delivered_twice_leaves_the_verdicts_as_they_were() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    findings_rebuilt(&pool).await;
+    let _work = start_work();
+    let first = verdicts_once_judged(&pool, &repository, &digest).await[0].clone();
+
+    let replayed = findings_rebuilt(&pool).await;
+
+    assert!(is_delivered(&pool, replayed).await);
+    assert!(
+        verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .contains(&first)
+    );
+}
