@@ -1,10 +1,11 @@
 //! A synthetic corpus, generated in the database: `artefacts` artefacts of 200 npm components
 //! each, drawn from as many packages of four versions; as many advisories, three ranges each,
-//! that affect half of a package's versions; and one artefact in ten released.
+//! that affect half of a package's versions; the findings they make, kept as matching keeps them;
+//! and one artefact in ten released.
 
 use std::time::Instant;
 
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgPool;
 
 /// The feed the generated advisories are kept under, and a sync's bundle names.
 pub const FEED: &str = "scale";
@@ -19,7 +20,7 @@ pub fn artefacts() -> i64 {
 
 /// What is generated, in order, each step reading the scale from the temporary table `scale` the
 /// same connection fills first.
-const STEPS: [(&str, &str); 11] = [
+const STEPS: [(&str, &str); 14] = [
     (
         "components",
         r#"
@@ -105,6 +106,36 @@ SELECT 'scale', format('SCALE-%s', advisory), 'npm',
 FROM scale, generate_series(0, artefacts - 1) AS advisory, generate_series(0, 2) AS range"#,
     ),
     (
+        "findings",
+        r#"
+SET maintenance_work_mem = '1GB';
+ALTER TABLE finding DROP CONSTRAINT finding_pkey;
+DROP INDEX finding_advisory;
+INSERT INTO finding (artefact_digest, component_purl, path, feed, advisory_id, severity,
+                     fixed_version)
+SELECT ac.artefact_digest, c.purl, ac.path, r.feed, r.advisory_id, a.severity, r.fixed
+FROM artefact_component ac
+JOIN component c ON c.id = ac.component_id
+JOIN advisory_range r ON r.feed = 'scale' AND r.package = c.name AND c.version < r.fixed
+JOIN advisory a ON a.feed = r.feed AND a.id = r.advisory_id;
+ALTER TABLE finding ADD CONSTRAINT finding_pkey
+    PRIMARY KEY (artefact_digest, component_purl, path, feed, advisory_id);
+CREATE INDEX finding_advisory ON finding (feed, advisory_id)"#,
+    ),
+    (
+        "advisory summaries",
+        r#"
+INSERT INTO advisory_summary (feed, advisory_id, affected)
+SELECT feed, advisory_id, count(DISTINCT artefact_digest) FROM finding
+WHERE feed = 'scale' GROUP BY feed, advisory_id"#,
+    ),
+    (
+        "matched artefacts",
+        r#"
+INSERT INTO findings_matched (artefact_digest, facts_version)
+SELECT artefact_digest, nextval('findings_revision') FROM artefact_composition"#,
+    ),
+    (
         "statistics",
         r#"
 ANALYZE"#,
@@ -133,37 +164,19 @@ pub async fn generated(migration: &PgPool) {
     for (step, statement) in STEPS {
         let step_started = Instant::now();
         eprintln!("corpus: generating the {step}");
-        sqlx::raw_sql(statement)
+        let rows = sqlx::raw_sql(statement)
             .execute(&mut *connection)
             .await
-            .expect("the corpus is generated");
+            .expect("the corpus is generated")
+            .rows_affected();
         eprintln!(
-            "corpus: generated the {step} in {:?}",
+            "corpus: generated the {step}, {rows} rows, in {:?}",
             step_started.elapsed()
         );
     }
     eprintln!(
         "corpus: generated {} artefacts in {:?}",
         artefacts(),
-        started.elapsed()
-    );
-    affecting(&mut connection).await;
-}
-
-/// Prints how many findings the generated advisories make in the generated artefacts: their
-/// ranges affect the versions before `1.0.2`.
-async fn affecting(connection: &mut PgConnection) {
-    let started = Instant::now();
-    let findings: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM artefact_component ac
-         JOIN component c ON c.id = ac.component_id
-         JOIN advisory_range r ON r.feed = 'scale' AND r.package = c.name AND c.version < r.fixed",
-    )
-    .fetch_one(connection)
-    .await
-    .expect("the generated findings are counted");
-    eprintln!(
-        "corpus: the advisories make {findings} findings, counted in {:?}",
         started.elapsed()
     );
 }
