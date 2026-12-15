@@ -33,8 +33,22 @@ tester.run('text-outside-localize', textOutsideLocalize, {
     },
     { name: 'an empty label', code: "const r = { label: '' };" },
     { name: 'a label made only of a value', code: 'const r = { label: `${name}` };' },
+    { name: 'a path joined to a value', code: "const s = '/api/advisories/' + id;" },
+    { name: 'classes joined to a value', code: "const s = 'text-' + tone;" },
+    { name: 'a sum', code: "const n = 'sha256:'.length + 12;" },
+    { name: 'values joined without text', code: 'const s = first.toUpperCase() + rest;' },
   ],
   invalid: [
+    {
+      name: 'a sentence joined to a value',
+      code: "const s = 'Refused ' + count + ' pulls since yesterday.';",
+      errors: reported,
+    },
+    {
+      name: 'a label joined to a value',
+      code: "const r = { label: 'Copy ' + name };",
+      errors: reported,
+    },
     { name: 'a sentence in quotes', code: "const s = 'No artefacts yet.';", errors: reported },
     { name: 'a capitalised label', code: "const s = 'Find affected';", errors: reported },
     {
