@@ -1,6 +1,6 @@
 import { Browser, Page } from '@playwright/test';
 import { signInAs, signInAsOperator } from '../principal';
-import { expect, expectAccessible, test } from './scenario';
+import { expect, expectAccessible, signUpLeft, test } from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 
@@ -16,9 +16,7 @@ async function approvedPerson(
   await expect(
     administrator.getByRole('button', { name: `Signed in as ${OPERATOR}` }),
   ).toBeVisible();
-  await administrator.goto('/supply/settings/principals');
-  await administrator.getByRole('button', { name: 'Open sign-up' }).click();
-  await expect(administrator.getByText('Sign-up is open.')).toBeVisible();
+  await signUpLeft(administrator, 'open');
 
   await page.goto('/signup');
   await page.getByRole('textbox', { name: /name/i }).fill(person.name);
@@ -32,8 +30,7 @@ async function approvedPerson(
   await administrator.reload();
   await administrator.getByRole('button', { name: `Approve ${person.name}` }).click();
   await expect(administrator.getByRole('button', { name: `Approve ${person.name}` })).toBeHidden();
-  await administrator.getByRole('button', { name: 'Close sign-up' }).click();
-  await expect(administrator.getByText('Sign-up is closed.')).toBeVisible();
+  await signUpLeft(administrator, 'closed');
   await administrator.context().close();
   return person;
 }

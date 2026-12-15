@@ -1,6 +1,6 @@
 import { Page } from '@playwright/test';
 import { signInAsOperator } from '../principal';
-import { expect, expectAccessible, letFiveMinutesPass, test } from './scenario';
+import { expect, expectAccessible, letFiveMinutesPass, signUpLeft, test } from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const PASSWORD = process.env['VAUBAN_BOOTSTRAP_PASSWORD'] ?? '';
@@ -13,12 +13,15 @@ test.use({
   ],
 });
 
-/** Signs in, opens Principals, and lets five minutes pass, as an administrator coming back to it. */
+/**
+ * Signs in, opens Principals with sign-up closed, and lets five minutes pass, as an administrator
+ * coming back to it.
+ */
 async function onPrincipalsFiveMinutesLater(page: Page): Promise<void> {
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-  await page.goto('/supply/settings/principals');
+  await signUpLeft(page, 'closed');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Principals');
   letFiveMinutesPass(OPERATOR);
 }
