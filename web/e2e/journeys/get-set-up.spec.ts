@@ -43,6 +43,7 @@ test('leaving while a minted secret is on screen asks first, and staying keeps i
   await expect(
     page.getByText('Leaving this page loses it, and the page asks before you leave.'),
   ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create token' })).toBeEnabled();
   expect(await accessibilityViolations(page), 'AXE violations on a shown secret').toEqual([]);
 
   const asked: string[] = [];
