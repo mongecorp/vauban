@@ -157,6 +157,14 @@ test('the shell is served with a policy that holds styles to the nonce it names'
   expect(served.styleSrc).toContain(`'nonce-${served.named}'`);
 });
 
+test('each request for the shell is served a nonce of its own', async ({ page }) => {
+  const first = await servedStylePolicy(page, '/supply');
+  const second = await servedStylePolicy(page, '/supply');
+
+  expect(first.named).not.toBeNull();
+  expect(second.named).not.toBe(first.named);
+});
+
 test('a frame injected into the page is not loaded', async ({ page }) => {
   const violations = await violationsOf(page);
   await page.route('**/login', async (route) => {
