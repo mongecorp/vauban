@@ -4,6 +4,7 @@ mod artefact_placements;
 mod attach_referrer;
 mod held_artefacts;
 mod ingest_activity;
+mod readable_authorities;
 mod registry_progress;
 
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,7 @@ pub use artefact_placements::{ArtefactPlacements, Placement, PlacementsError};
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
 pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable};
 pub use ingest_activity::{IngestActivity, IngestActivityUnavailable};
+pub use readable_authorities::{ReadableAuthorities, ReadableAuthoritiesUnavailable};
 pub use registry_progress::{Progress, ProgressUnavailable, RegistryProgress};
 
 /// The outbox topic of [`EnforcementEnabled`].
