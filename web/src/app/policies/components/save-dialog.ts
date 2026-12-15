@@ -37,7 +37,7 @@ type Problem = components['schemas']['Problem'];
             <p role="status" class="text-muted-foreground text-sm">
               @if (impact.isSuperseded) {
                 <ng-container i18n
-                  >These counts stopped: a newer draft is being previewed.</ng-container
+                  >These counts stopped where they are: another preview started.</ng-container
                 >
               } @else if (stoppedBy(); as stopped) {
                 <ng-container i18n

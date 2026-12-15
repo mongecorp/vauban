@@ -380,7 +380,7 @@ describe('Policies', () => {
       server.expectNone({ method: 'GET', url: PREVIEWED.href });
     });
 
-    it('says the counts stopped once a newer draft is previewed instead', async () => {
+    it('says the counts stopped where they are once another preview starts', async () => {
       const fixture = await opened();
       await drafted(fixture, JUDGING);
 
@@ -388,7 +388,7 @@ describe('Policies', () => {
       await vi.advanceTimersByTimeAsync(5_000);
 
       expect(document.querySelector('[role="dialog"] [role="status"]')?.textContent).toContain(
-        'These counts stopped: a newer draft is being previewed.',
+        'These counts stopped where they are: another preview started.',
       );
       server.expectNone({ method: 'GET', url: PREVIEWED.href });
     });
