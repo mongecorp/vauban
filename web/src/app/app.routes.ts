@@ -1,5 +1,8 @@
 import { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
-import { admitsTheAuthenticated } from '@core/session/authenticated.guard';
+import {
+  admitsTheAuthenticated,
+  showsTheUnknownInTheFrame,
+} from '@core/session/authenticated.guard';
 
 /** A repository's name, path-like, as the rest of the path: `released/team-a`. */
 function repositoryName(segments: UrlSegment[]): UrlMatchResult | null {
@@ -9,6 +12,8 @@ function repositoryName(segments: UrlSegment[]): UrlMatchResult | null {
   const name = segments.map((segment) => segment.path).join('/');
   return { consumed: segments, posParams: { name: new UrlSegment(name, {}) } };
 }
+
+const noSuchPage = () => import('./no-such-page/no-such-page').then((m) => m.NoSuchPage);
 
 const unbuilt = () =>
   import('./shell/components/unbuilt-screen/unbuilt-screen').then((m) => m.UnbuiltScreen);
@@ -22,121 +27,154 @@ export const routes: Routes = [
   {
     path: 'supply',
     canActivate: [admitsTheAuthenticated],
-    data: { trail: 'Supply' },
+    data: { trail: $localize`Supply` },
     loadComponent: () => import('./shell/frame').then((m) => m.Frame),
     children: [
       {
         path: 'start',
-        title: 'Get started',
+        title: $localize`Get started`,
         loadComponent: () => import('./get-started/get-started').then((m) => m.GetStarted),
-        data: { trail: 'Get started' },
+        data: { trail: $localize`Get started` },
       },
       {
         path: '',
-        title: 'Overview',
+        title: $localize`Overview`,
         loadComponent: () => import('./overview/overview').then((m) => m.Overview),
+        data: { trail: $localize`Overview` },
       },
       {
         path: 'artefacts',
-        title: 'Artefacts',
+        title: $localize`Artefacts`,
         loadComponent: () => import('./artefacts/artefacts').then((m) => m.Artefacts),
-        data: { trail: 'Artefacts' },
+        data: { trail: $localize`Artefacts` },
       },
       {
         path: 'artefacts/:digest',
-        title: 'Artefact',
+        title: $localize`Artefact`,
         loadComponent: () => import('./artefacts/artefact').then((m) => m.Artefact),
-        data: { trail: 'Artefact' },
+        data: { trail: $localize`Artefact` },
       },
       {
         path: 'affected',
-        title: 'Find affected',
-        loadComponent: unbuilt,
-        data: { trail: 'Find affected', heading: 'Find affected', question: 'What is affected?' },
+        title: $localize`Find affected`,
+        loadComponent: () => import('./affected/find-affected').then((m) => m.FindAffected),
+        data: { trail: $localize`Find affected` },
+      },
+      {
+        path: 'affected/:id',
+        title: $localize`Affected`,
+        loadComponent: () => import('./affected/affected').then((m) => m.Affected),
+        data: { trail: $localize`Affected` },
       },
       {
         path: 'findings',
-        title: 'Findings',
+        title: $localize`Findings`,
         loadComponent: unbuilt,
-        data: { trail: 'Findings', heading: 'Findings' },
+        data: { trail: $localize`Findings`, heading: $localize`Findings` },
       },
       {
         path: 'policies',
-        title: 'Policies',
+        title: $localize`Policies`,
         loadComponent: () => import('./policies/policies').then((m) => m.Policies),
-        data: { trail: 'Policies' },
+        data: { trail: $localize`Policies` },
+      },
+      {
+        path: 'advisories/:version',
+        title: $localize`Advisory set`,
+        loadComponent: () => import('./advisory-set/advisory-set').then((m) => m.AdvisorySet),
+        data: { trail: $localize`Advisory set` },
       },
       {
         path: 'denials/:reference',
-        title: 'Denial',
+        title: $localize`Denial`,
         loadComponent: () => import('./denials/denial').then((m) => m.Denial),
-        data: { trail: 'Denial' },
+        data: { trail: $localize`Denial` },
       },
       {
         path: 'waivers',
-        title: 'Waivers',
+        title: $localize`Waivers`,
         loadComponent: () => import('./waivers/waivers').then((m) => m.Waivers),
-        data: { trail: 'Waivers' },
+        data: { trail: $localize`Waivers` },
       },
       {
         path: 'repositories',
-        data: { trail: 'Repositories' },
+        data: { trail: $localize`Repositories` },
         children: [
           {
             path: '',
-            title: 'Repositories',
+            title: $localize`Repositories`,
             loadComponent: () => import('./repositories/repositories').then((m) => m.Repositories),
           },
           {
             matcher: repositoryName,
-            title: 'Repository',
+            title: $localize`Repository`,
             loadComponent: () => import('./repositories/repository').then((m) => m.Repository),
-            data: { trail: 'Repository' },
+            data: { trail: $localize`Repository` },
           },
         ],
       },
       {
         path: 'audit',
-        title: 'Audit',
+        title: $localize`Audit`,
         loadComponent: () => import('./audit/audit').then((m) => m.Audit),
-        data: { trail: 'Audit' },
+        data: { trail: $localize`Audit` },
       },
       {
         path: 'settings',
-        data: { trail: 'Settings' },
+        data: { trail: $localize`Settings` },
         children: [
           {
             path: '',
-            title: 'Settings',
+            title: $localize`Settings`,
             loadComponent: () => import('./settings/settings').then((m) => m.Settings),
           },
           {
             path: 'feeds',
-            title: 'Feeds',
+            title: $localize`Feeds`,
             loadComponent: () => import('./feeds/feeds').then((m) => m.Feeds),
-            data: { trail: 'Feeds' },
+            data: { trail: $localize`Feeds` },
           },
           {
             path: 'principals',
-            title: 'Principals',
+            title: $localize`Principals`,
             loadComponent: () => import('./principals/principals').then((m) => m.Principals),
-            data: { trail: 'Principals' },
+            data: { trail: $localize`Principals` },
           },
           {
             path: 'second-factors',
-            title: 'Your second factors',
+            title: $localize`Your second factors`,
             loadComponent: () =>
               import('./second-factors/second-factors').then((m) => m.SecondFactors),
-            data: { trail: 'Second factors' },
+            data: { trail: $localize`Second factors` },
+          },
+          {
+            path: 'storage',
+            title: $localize`Storage and cache`,
+            loadComponent: () =>
+              import('./storage-and-cache/storage-and-cache').then((m) => m.StorageAndCache),
+            data: { trail: $localize`Storage and cache` },
           },
           {
             path: 'tokens',
-            title: 'Get set up',
+            title: $localize`Get set up`,
             loadComponent: () => import('./get-set-up/get-set-up').then((m) => m.GetSetUp),
-            data: { trail: 'Get set up' },
+            data: { trail: $localize`Get set up` },
           },
         ],
       },
+      {
+        path: '**',
+        title: $localize`No such page`,
+        loadComponent: noSuchPage,
+        data: { trail: $localize`No such page` },
+      },
     ],
+  },
+  {
+    path: '**',
+    canActivate: [showsTheUnknownInTheFrame],
+    loadComponent: () =>
+      import('./identity/pages/authentication').then((m) => m.AuthenticationPage),
+    children: [{ path: '**', title: $localize`No such page`, loadComponent: noSuchPage }],
   },
 ];

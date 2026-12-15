@@ -198,6 +198,34 @@ async fn administering(
     Ok(decision)
 }
 
+/// What a token would reach: of what its owner reaches, only what its scope names, if it names any.
+pub fn token_reach(
+    reachable: Vec<Reachable>,
+    scope: Option<&[(String, Action)]>,
+) -> Vec<Reachable> {
+    let Some(scope) = scope else {
+        return reachable;
+    };
+    reachable
+        .into_iter()
+        .filter_map(|reachable| {
+            let actions: Vec<_> = reachable
+                .actions
+                .into_iter()
+                .filter(|action| {
+                    scope.iter().any(|(repository, named)| {
+                        *repository == reachable.repository && named == action
+                    })
+                })
+                .collect();
+            (!actions.is_empty()).then_some(Reachable {
+                repository: reachable.repository,
+                actions,
+            })
+        })
+        .collect()
+}
+
 /// The declared repositories the principal may read or write, by name, as reached on each
 /// repository's authority.
 pub async fn reachable_repositories(

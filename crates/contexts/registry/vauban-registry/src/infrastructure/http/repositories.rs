@@ -13,7 +13,7 @@ use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Caller, Sessions};
-use vauban_policy_contract::inherited_rules_of;
+use vauban_policy_contract::{POLICY, inherited_rules_of};
 
 use super::enforcement::REPOSITORY_ENFORCEMENT_ROOT;
 use crate::application::port::{PolicySetting, Repositories, RepositoryReading, RepositoryUsage};
@@ -72,6 +72,9 @@ pub struct RepositoryLinks {
     /// does.
     #[serde(skip_serializing_if = "Option::is_none")]
     disable_enforcement: Option<Affordance>,
+    /// The policy to adjust before enabling enforcement: offered with `enableEnforcement`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    adjust_policy: Option<Affordance>,
     /// The rules of the policy in force the repository inherits: offered on its settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     inherited_rules: Option<Affordance>,
@@ -250,6 +253,7 @@ fn links(repository: &Repository) -> RepositoryLinks {
         },
         enforcement_impact: None,
         enable_enforcement: None,
+        adjust_policy: None,
         disable_enforcement: None,
         inherited_rules: None,
     }
@@ -289,6 +293,10 @@ fn enforcement_links(repository: &Repository) -> RepositoryLinks {
         enable_enforcement: Some(Affordance {
             method: "PUT",
             href,
+        }),
+        adjust_policy: Some(Affordance {
+            method: "GET",
+            href: POLICY.to_owned(),
         }),
         ..links(repository)
     }

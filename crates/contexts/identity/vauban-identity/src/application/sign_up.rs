@@ -34,12 +34,14 @@ pub enum SignUpAdministrationError {
 pub async fn switch_sign_up(
     sign_ups: &impl SignUps,
     authorisation: &impl Authorisation,
-    caller: PrincipalId,
+    audit: &impl Audit,
+    session: &HeldSession,
     is_open: bool,
 ) -> Result<(), SignUpAdministrationError> {
-    administering(authorisation, caller).await?;
+    let decision = administering(authorisation, session.principal.id).await?;
+    refuse_unless_fresh(session, &decision, audit).await?;
     if is_open {
-        sign_ups.open(caller).await?;
+        sign_ups.open(session.principal.id).await?;
     } else {
         sign_ups.close().await?;
     }

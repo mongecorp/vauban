@@ -18,6 +18,7 @@ fn key() -> VerdictKey {
         repository: "team/app".to_owned(),
         artefact_digest: format!("sha256:{}", "ab".repeat(32)),
         artefact_facts_version: 1,
+        matched_facts_version: 0,
         policy_version: 1,
         advisory_set_version: 1,
         waiver_set_version: 1,

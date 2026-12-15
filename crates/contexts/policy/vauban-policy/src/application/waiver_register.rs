@@ -41,28 +41,64 @@ pub async fn readable_waivers(
     caller: &Caller,
 ) -> Result<Vec<VisibleWaiver>, RegisterError> {
     let declared = names.declared().await.map_err(unavailable)?;
-    let mut visible = Vec::new();
-    for registered in register.register().await.map_err(unavailable)? {
-        let authority = registered.waiver.authority;
-        if !access
-            .may_read(caller, authority)
-            .await
-            .map_err(unavailable)?
-        {
-            continue;
-        }
-        let may_revoke = registered.ended.is_none()
-            && access
-                .may_waive(caller, authority)
-                .await
-                .map_err(unavailable)?;
-        visible.push(VisibleWaiver {
-            repository: name_of(&declared, authority),
-            registered,
-            may_revoke,
-        });
-    }
-    Ok(visible)
+    let registered = register.register().await.map_err(unavailable)?;
+    visible_among(access, &declared, caller, registered).await
+}
+
+/// The registered waiver `id`, if `caller` may read its repository.
+pub async fn readable_waiver(
+    register: &impl WaiverRegister,
+    access: &impl WaiverAccess,
+    names: &impl RepositoryNames,
+    caller: &Caller,
+    id: Uuid,
+) -> Result<Option<VisibleWaiver>, RegisterError> {
+    let Some(registered) = register.registered(id).await.map_err(unavailable)? else {
+        return Ok(None);
+    };
+    let declared = names.declared().await.map_err(unavailable)?;
+    let visible = visible_among(access, &declared, caller, vec![registered]).await?;
+    Ok(visible.into_iter().next())
+}
+
+/// Those of `registered` the caller may read, each repository asked about once.
+async fn visible_among(
+    access: &impl WaiverAccess,
+    declared: &[(Uuid, String)],
+    caller: &Caller,
+    registered: Vec<RegisteredWaiver>,
+) -> Result<Vec<VisibleWaiver>, RegisterError> {
+    let authorities = distinct(registered.iter().map(|kept| kept.waiver.authority));
+    let readable = access
+        .readable_among(caller, &authorities)
+        .await
+        .map_err(unavailable)?;
+    let in_force = distinct(
+        registered
+            .iter()
+            .filter(|kept| kept.ended.is_none() && readable.contains(&kept.waiver.authority))
+            .map(|kept| kept.waiver.authority),
+    );
+    let waivable = access
+        .waivable_among(caller, &in_force)
+        .await
+        .map_err(unavailable)?;
+    Ok(registered
+        .into_iter()
+        .filter(|kept| readable.contains(&kept.waiver.authority))
+        .map(|kept| {
+            let authority = kept.waiver.authority;
+            VisibleWaiver {
+                repository: name_of(declared, authority),
+                may_revoke: kept.ended.is_none() && waivable.contains(&authority),
+                registered: kept,
+            }
+        })
+        .collect())
+}
+
+fn distinct(authorities: impl Iterator<Item = Uuid>) -> Vec<Uuid> {
+    authorities.collect::<HashSet<_>>().into_iter().collect()
 }
 
 /// The declared repositories the caller may waive in, by name.

@@ -206,7 +206,7 @@ async fn leaves_the_findings_of_advisories_the_set_did_not_change_alone() {
         fixed_version: None,
     };
     PostgresFindings::new(pool.clone())
-        .replace(&artefact, &[kept])
+        .replace(&artefact, 1, &[kept])
         .await
         .expect("the finding is kept");
     committed(
@@ -444,6 +444,18 @@ impl ArtefactCompositions for Recorded {
     async fn facts_version(&self, _: &str) -> Result<i64, ReadModelError> {
         Ok(1)
     }
+    async fn quality_among(
+        &self,
+        _: &[String],
+    ) -> Result<std::collections::HashMap<String, CompositionQuality>, ReadModelError> {
+        unreachable!("a page of artefacts is not composed here")
+    }
+    async fn occurrences_among(
+        &self,
+        _: &[String],
+    ) -> Result<std::collections::HashMap<String, Vec<Occurrence>>, ReadModelError> {
+        unreachable!("a page of artefacts is not composed here")
+    }
 }
 
 /// The corpus as a delta reads it while the artefact it holds is being recorded: the first read
@@ -487,7 +499,7 @@ impl PackageOccurrences for RecordedDuringTheRead {
         let digest = self.holding.artefact_digest.clone();
         let ingest = tokio::spawn(async move {
             matching
-                .match_artefact(&digest)
+                .match_artefact(&digest, 1)
                 .await
                 .expect("matching at ingest reads its inputs");
         });

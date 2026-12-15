@@ -37,9 +37,9 @@ import { GET_STARTED, QUESTIONS, RailEntry, WORKING_SURFACES } from '../../navig
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <nav aria-label="Supply">
+    <nav aria-label="Supply" i18n-aria-label>
       <div hlmSidebarGroup>
-        <div hlmSidebarGroupLabel class="tracking-wide uppercase">Supply</div>
+        <div hlmSidebarGroupLabel class="tracking-wide uppercase" i18n>Supply</div>
         @if (frame.view()?.gettingStarted; as progress) {
           <ul hlmSidebarMenu>
             <ng-container
@@ -47,8 +47,8 @@ import { GET_STARTED, QUESTIONS, RailEntry, WORKING_SURFACES } from '../../navig
                 railEntry;
                 context: {
                   $implicit: getStarted,
-                  count: progress.done + ' of ' + progress.of,
-                  meaning: 'steps done',
+                  count: stepsOf(progress.done, progress.of),
+                  meaning: stepsDone,
                 }
               "
             />
@@ -115,6 +115,10 @@ export class Rail {
   protected countOf(entry: RailEntry): number | null | undefined {
     return entry.count && this.frame.view()?.[entry.count.of];
   }
+  protected stepsOf(done: number, of: number): string {
+    return $localize`${done}:done: of ${of}:of:`;
+  }
+  protected readonly stepsDone = $localize`steps done`;
   protected readonly questions: readonly RailEntry[] = QUESTIONS;
   protected readonly workingSurfaces: readonly RailEntry[] = WORKING_SURFACES;
 }

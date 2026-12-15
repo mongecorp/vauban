@@ -43,6 +43,8 @@ registry:
     bucket: vauban
     credentialsSecret:
       name: vauban-s3
+  upstreamCredentialsSecret:
+    name: vauban-upstream
   cacheMemorySize: 67108864
   cacheDiskSize: 1073741824
 
@@ -76,6 +78,8 @@ ingress:
     cert-manager.io/cluster-issuer: letsencrypt
 
 maintain:
+  gcGraceSeconds: 3600
+  auditRetentionMonths: 24
   advisories:
     feeds: [Debian, Alpine, npm, Maven]
     mirrorClaim: vauban-advisory-mirror

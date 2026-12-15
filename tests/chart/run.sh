@@ -87,7 +87,7 @@ expect "the node reserves the cache's disk before scheduling serve" \
 expect "the kubelet never evicts serve for a full cache" \
   "$serve | .containers[0].resources.limits[\"ephemeral-storage\"]" 1207959552
 expect "serve claims no cache volume without a disk cache" \
-  "$serve | .volumes" null --set registry.cacheDiskSize=0
+  "$serve | .volumes" null --set registry.cacheDiskSize=0 --set registry.upstreamCredentialsSecret.name=
 
 expect "serve outlasts a large layer over a slow client" "$serve | .terminationGracePeriodSeconds" 1800
 
@@ -221,5 +221,60 @@ for image in vauban vauban-web; do
     failures=$((failures + 1))
   fi
 done
+
+# The install the chart's README walks through: its example, and every Secret it names created there.
+example="$chart/vauban/examples/first-install.yaml"
+guide="$chart/vauban/README.md"
+if example_rendered=$(helm template vauban "$chart/vauban" --values "$example" 2>&1); then
+  echo "ok   the first-install example renders on its own"
+  for secret in $(yq -r '.. | (.secretKeyRef?.name, .secretName?) | select(. != null)' <<<"$example_rendered" | grep -vxF -- '---' | sort -u); do
+    if grep -qE "create secret [a-z]+ ${secret}( |\\|$)" "$guide" 2>/dev/null; then
+      echo "ok   the guide creates ${secret}, which the example names"
+    else
+      echo "FAIL the guide never creates ${secret}, which the example names"; failures=$((failures + 1))
+    fi
+  done
+else
+  echo "FAIL the first-install example did not render: $example_rendered"; failures=$((failures + 1))
+fi
+
+rollout='select(.kind == "Deployment" and .metadata.name == "vauban-serve") | .spec.strategy.rollingUpdate'
+expect "an upgrade replaces serve's pods without lowering the number ready" "$rollout.maxUnavailable" 0
+expect "an upgrade starts one new serve pod at a time" "$rollout.maxSurge" 1
+
+# The declaration is applied once per release, by a Job after the rollout, never by serve's pods.
+declare_job='select(.kind == "Job" and .metadata.name == "vauban-declare")'
+declare="$declare_job | .spec.template.spec"
+expect "serve never carries the repository list" "$(env "$serve" VAUBAN_REPOSITORIES) | .name" ""
+expect "a Job applies the declaration after every install and upgrade" \
+  "$declare_job | .metadata.annotations[\"helm.sh/hook\"]" post-install,post-upgrade
+expect "a failed declaration Job is kept, so its log can be read" \
+  "$declare_job | .metadata.annotations[\"helm.sh/hook-delete-policy\"]" before-hook-creation,hook-succeeded
+expect "the Job applies the declaration and nothing else" "$declare | .containers[0].args[1]" --apply-declaration
+expect "the Job is given the declared repositories, comma-separated" \
+  "$(env "$declare" VAUBAN_REPOSITORIES) | .value" "releases;immutable;read=ci;write=ci,dockerhub=registry-1.docker.io;anonymous-read"
+expect "the Job declares as the application role" "$(env "$declare" DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-app
+expect "the Job audits as the audit writer" \
+  "$(env "$declare" VAUBAN_AUDIT_DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-audit
+expect "no Job runs while nothing is declared" "$declare_job | .metadata.name" "" --set-json 'registry.repositories=[]'
+expect "no Job runs while the registry is off" "$declare_job | .metadata.name" "" --set registry.enabled=false
+
+# Settings the binary reads, which the chart passes only when the operator sets them.
+expect "serve signs in to upstreams with the Docker config.json from a Secret" \
+  "$(env "$serve" VAUBAN_UPSTREAM_CREDENTIALS) | .value" /var/run/vauban/upstream/config.json
+expect "serve mounts that Secret" \
+  "$serve | .volumes[] | select(.name == \"upstream-credentials\") | .secret.secretName" vauban-upstream
+expect "serve mounts it read-only" \
+  "$serve | .containers[0].volumeMounts[] | select(.name == \"upstream-credentials\") | .readOnly" true
+expect "serve signs in to no upstream unless a Secret is named" \
+  "$(env "$serve" VAUBAN_UPSTREAM_CREDENTIALS) | .name" "" --set registry.upstreamCredentialsSecret.name=
+expect "maintain waits the grace the operator sets before collecting an unreferenced blob" \
+  "$(env "$maintain" VAUBAN_GC_GRACE_SECONDS) | .value" 3600
+expect "maintain keeps its own grace unless one is set" \
+  "$(env "$maintain" VAUBAN_GC_GRACE_SECONDS) | .name" "" --set maintain.gcGraceSeconds=
+expect "maintain drops audit partitions past the retention the operator sets" \
+  "$(env "$maintain" VAUBAN_AUDIT_RETENTION_MONTHS) | .value" 24
+expect "maintain keeps the whole audit record unless a retention is set" \
+  "$(env "$maintain" VAUBAN_AUDIT_RETENTION_MONTHS) | .name" "" --set maintain.auditRetentionMonths=
 
 exit $((failures > 0))

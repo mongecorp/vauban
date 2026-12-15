@@ -19,8 +19,8 @@ use vauban_intel::contract::ArtefactFindings;
 use super::denials::{Affordance, Problem};
 use crate::application::port::{RepositoryNames, WaiverAccess, WaiverRegister, Waivers};
 use crate::application::{
-    self, RegisterError, VisibleWaiver, WaiverError, authority_named, readable_waivers,
-    suppressed_findings, waivable_repositories,
+    self, RegisterError, VisibleWaiver, WaiverError, authority_named, readable_waiver,
+    readable_waivers, suppressed_findings, waivable_repositories,
 };
 use crate::domain::{InvalidWaiver, WaiverEnd, WaiverRequest, WaiverScope, WaiverStanding};
 
@@ -424,15 +424,9 @@ where
         Ok(id) => id,
         Err(error) => return waiver_refusal(error),
     };
-    let Ok(visible) = readable_waivers(&api.waivers, &api.access, &api.names, &caller).await else {
-        return unavailable();
-    };
-    match visible
-        .into_iter()
-        .find(|waiver| waiver.registered.waiver.id == id)
-    {
-        Some(waiver) => (StatusCode::CREATED, Json(view(waiver, now))).into_response(),
-        None => unavailable(),
+    match readable_waiver(&api.waivers, &api.access, &api.names, &caller, id).await {
+        Ok(Some(waiver)) => (StatusCode::CREATED, Json(view(waiver, now))).into_response(),
+        Ok(None) | Err(_) => unavailable(),
     }
 }
 

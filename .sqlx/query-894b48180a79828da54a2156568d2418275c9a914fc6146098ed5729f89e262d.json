@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT artefact_digest, facts_version FROM findings_matched\n             WHERE artefact_digest = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "artefact_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "findings_matched",
+            "name": "artefact_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "facts_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "findings_matched",
+            "name": "facts_version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "894b48180a79828da54a2156568d2418275c9a914fc6146098ed5729f89e262d"
+}

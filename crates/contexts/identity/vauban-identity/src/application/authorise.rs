@@ -25,24 +25,62 @@ impl<G: Grants> Authorisation for LocalAuthorisation<G> {
         action: Action,
         resource: Resource,
     ) -> Result<Decision, AuthorisationError> {
-        if is_housekeeping(actor, action, resource) || is_own_credentials(actor, action, resource) {
-            return Ok(Decision::permitted(actor, action, resource));
-        }
-        let sufficient: Vec<Grant> = [actor, PrincipalId::ANONYMOUS]
+        let decisions = self.check_among(actor, action, &[resource]).await?;
+        Ok(decisions
             .into_iter()
-            .filter_map(|holder| Grant::new(holder, action, resource).ok())
-            .collect();
-        let is_granted = self
-            .grants
-            .hold_any(&sufficient)
-            .await
-            .map_err(|error| AuthorisationError::Unavailable(Box::new(error)))?;
-        Ok(if is_granted {
-            Decision::permitted(actor, action, resource)
-        } else {
-            Decision::denied(actor, action, resource)
-        })
+            .next()
+            .expect("one decision is reached per resource asked about"))
     }
+
+    /// Every resource a rule does not permit is asked about in one read of the grants.
+    async fn check_among(
+        &self,
+        actor: PrincipalId,
+        action: Action,
+        resources: &[Resource],
+    ) -> Result<Vec<Decision>, AuthorisationError> {
+        let mut is_permitted: Vec<bool> = resources
+            .iter()
+            .map(|resource| is_permitted_by_rule(actor, action, *resource))
+            .collect();
+        let asked: Vec<(usize, Grant)> = resources
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| !is_permitted[*at])
+            .flat_map(|(at, resource)| {
+                [actor, PrincipalId::ANONYMOUS]
+                    .into_iter()
+                    .filter_map(move |holder| Grant::new(holder, action, *resource).ok())
+                    .map(move |grant| (at, grant))
+            })
+            .collect();
+        if !asked.is_empty() {
+            let grants: Vec<Grant> = asked.iter().map(|(_, grant)| *grant).collect();
+            let held = self
+                .grants
+                .held(&grants)
+                .await
+                .map_err(|error| AuthorisationError::Unavailable(Box::new(error)))?;
+            for ((at, _), is_held) in asked.iter().zip(held) {
+                is_permitted[*at] |= is_held;
+            }
+        }
+        Ok(resources
+            .iter()
+            .zip(is_permitted)
+            .map(|(resource, is_permitted)| {
+                if is_permitted {
+                    Decision::permitted(actor, action, *resource)
+                } else {
+                    Decision::denied(actor, action, *resource)
+                }
+            })
+            .collect())
+    }
+}
+
+fn is_permitted_by_rule(actor: PrincipalId, action: Action, resource: Resource) -> bool {
+    is_housekeeping(actor, action, resource) || is_own_credentials(actor, action, resource)
 }
 
 /// By grant alone, held by the actor or by anyone: what is permitted by rule is not reached.
@@ -82,8 +120,8 @@ fn is_own_credentials(actor: PrincipalId, action: Action, resource: Resource) ->
         && actor != PrincipalId::SYSTEM
 }
 
-/// Makes the principal named the install's administrator: it administers the install, and by
-/// that alone reads no repository.
+/// Makes the principal named the install's administrator: it administers the install and sets
+/// its policy, each by a grant of its own, and by that alone reads no repository.
 pub async fn appoint_install_administrator(
     principals: &impl Principals,
     grants: &impl Grants,
@@ -100,7 +138,10 @@ pub async fn appoint_install_administrator(
         Resource::install(),
     )
     .expect("a principal can be granted administering the install");
-    grants.give(&administrator).await
+    grants.give(&administrator).await?;
+    let policy_setter = Grant::new(credential.principal, Action::SetPolicy, Resource::install())
+        .expect("a principal can be granted setting the install's policy");
+    grants.give(&policy_setter).await
 }
 
 /// Who a declaration names: anyone, without a credential, or a principal by name.

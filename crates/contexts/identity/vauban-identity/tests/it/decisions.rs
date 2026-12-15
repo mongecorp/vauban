@@ -96,6 +96,44 @@ async fn the_local_adapter_reaches_every_decision_the_table_expects() {
 }
 
 #[tokio::test]
+async fn the_local_adapter_reaches_every_decision_the_table_expects_asked_together() {
+    let grants = PostgresGrants::new(pool().await);
+    let cast = Cast::new();
+    for grant in GRANTS {
+        grants.give(&cast.grant(grant)).await.unwrap();
+    }
+    for grant in REVOKED {
+        grants.take_back(&cast.grant(grant)).await.unwrap();
+    }
+    let authorisation = LocalAuthorisation::new(grants);
+
+    let mut wrong = Vec::new();
+    for case in CASES {
+        let together: Vec<_> = CASES
+            .iter()
+            .filter(|other| (other.actor, other.action) == (case.actor, case.action))
+            .collect();
+        let resources: Vec<_> = together
+            .iter()
+            .map(|other| cast.resources[&other.resource])
+            .collect();
+        let decisions = authorisation
+            .check_among(cast.actors[&case.actor], case.action, &resources)
+            .await
+            .unwrap();
+        let at = together
+            .iter()
+            .position(|other| other.name == case.name)
+            .expect("a case is among its own");
+        if decisions[at].outcome() != case.expected {
+            wrong.push(format!("{}: {:?}", case.name, decisions[at].outcome()));
+        }
+    }
+
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[tokio::test]
 async fn reach_names_every_repository_the_table_permits_by_grant_and_no_other() {
     let grants = PostgresGrants::new(pool().await);
     let cast = Cast::new();
@@ -194,4 +232,61 @@ async fn the_operator_s_principal_administers_the_install_and_no_repository() {
         (install.outcome(), repository.outcome()),
         (Outcome::Permitted, Outcome::Denied)
     );
+}
+
+#[tokio::test]
+async fn the_install_administrator_appointed_at_start_may_set_the_install_s_policy() {
+    use vauban_identity::application::{
+        Principals, appoint_install_administrator, bootstrap_principal,
+    };
+    use vauban_identity::domain::Password;
+    use vauban_identity::infrastructure::passwords::Argon2Passwords;
+    use vauban_identity::infrastructure::postgres::PostgresPrincipals;
+
+    let pool = pool().await;
+    let principals = PostgresPrincipals::new(pool.clone());
+    let grants = PostgresGrants::new(pool);
+    let name = format!("operator-{}", uuid::Uuid::now_v7().simple())
+        .parse()
+        .unwrap();
+    bootstrap_principal(
+        &principals,
+        &Argon2Passwords::new(1),
+        &name,
+        &Password::new("a long operator password".to_owned()),
+    )
+    .await
+    .unwrap();
+
+    appoint_install_administrator(&principals, &grants, &name)
+        .await
+        .unwrap();
+
+    let operator = principals
+        .credential(&name)
+        .await
+        .unwrap()
+        .unwrap()
+        .principal;
+    let decision = LocalAuthorisation::new(grants)
+        .check(operator, Action::SetPolicy, Resource::install())
+        .await
+        .unwrap();
+    assert_eq!(decision.outcome(), Outcome::Permitted);
+}
+
+#[tokio::test]
+async fn administering_the_install_does_not_by_itself_allow_setting_its_policy() {
+    let grants = PostgresGrants::new(pool().await);
+    let administrator = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+    grants
+        .give(&Grant::new(administrator, Action::Administer, Resource::install()).unwrap())
+        .await
+        .unwrap();
+
+    let decision = LocalAuthorisation::new(grants)
+        .check(administrator, Action::SetPolicy, Resource::install())
+        .await
+        .unwrap();
+    assert_eq!(decision.outcome(), Outcome::Denied);
 }

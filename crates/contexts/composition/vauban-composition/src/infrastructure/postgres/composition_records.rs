@@ -1,6 +1,8 @@
 //! Compositions in PostgreSQL: components interned by purl, their occurrences per artefact, the
 //! quality, `artefact_facts_version` and the outcome's event, in one transaction.
 
+use std::collections::HashMap;
+
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
@@ -8,10 +10,11 @@ use vauban_storage::contract::Digest;
 use crate::application::port::{CompositionRecords, RecordsError};
 use crate::contract::{
     ArtefactCompositions, ArtefactOccurrence, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED,
-    COMPOSITION_UNDETERMINED, Component, ComponentsExtracted, CompositionActivity,
-    CompositionProgress, CompositionQuality, CompositionRecorded, CompositionSource,
-    CompositionUndetermined, FactsVersions, Licence, Occurrence, PackageName, PackageOccurrences,
-    ReadModelError, SuppliedSbom, SuppliedSboms,
+    COMPOSITION_UNDETERMINED, CompleteCompositions, Component, ComponentsExtracted,
+    CompositionActivity, CompositionProgress, CompositionQuality, CompositionRecorded,
+    CompositionSource, CompositionUndetermined, FactsVersions, IncompleteComposition, Licence,
+    Occurrence, PackageName, PackageOccurrences, ReadModelError, SuppliedSbom, SuppliedSboms,
+    UndeterminedCompositions,
 };
 use crate::domain::{self, Composition, SuppliedClaims};
 
@@ -410,6 +413,67 @@ impl ArtefactCompositions for PostgresCompositionRecords {
         .map_err(unreadable)?;
         Ok(facts_version.unwrap_or(0))
     }
+
+    async fn quality_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, CompositionQuality>, ReadModelError> {
+        let rows = sqlx::query!(
+            "SELECT artefact_digest, quality, reasons FROM artefact_composition
+             WHERE artefact_digest = ANY($1)",
+            digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok((
+                    row.artefact_digest,
+                    read_quality(&row.quality, row.reasons)?,
+                ))
+            })
+            .collect::<Result<_, serde_json::Error>>()
+            .map_err(unreadable)
+    }
+
+    async fn occurrences_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, Vec<Occurrence>>, ReadModelError> {
+        let rows = sqlx::query!(
+            "SELECT ac.artefact_digest, c.purl, c.purl_type, c.namespace, c.name, c.version,
+                    c.licence, c.source, ac.path, ac.layer_digest
+             FROM artefact_component ac JOIN component c ON c.id = ac.component_id
+             WHERE ac.artefact_digest = ANY($1)
+             ORDER BY ac.artefact_digest, c.purl, ac.path",
+            digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        let mut occurrences: HashMap<String, Vec<Occurrence>> = HashMap::new();
+        for row in rows {
+            let licence: Licence = serde_json::from_value(row.licence).map_err(unreadable)?;
+            occurrences
+                .entry(row.artefact_digest)
+                .or_default()
+                .push(Occurrence {
+                    component: Component {
+                        purl: row.purl,
+                        purl_type: row.purl_type,
+                        namespace: row.namespace,
+                        name: row.name,
+                        version: row.version,
+                        licence,
+                        source: row.source,
+                    },
+                    path: row.path,
+                    layer: row.layer_digest,
+                });
+        }
+        Ok(occurrences)
+    }
 }
 
 impl FactsVersions for PostgresCompositionRecords {
@@ -494,5 +558,64 @@ impl CompositionActivity for PostgresCompositionRecords {
         .await
         .map_err(unreadable)?;
         Ok(u64::try_from(undetermined).expect("a count is never negative"))
+    }
+}
+
+impl UndeterminedCompositions for PostgresCompositionRecords {
+    async fn undetermined_among(&self, digests: &[String]) -> Result<Vec<bool>, ReadModelError> {
+        let undetermined: Vec<String> = sqlx::query_scalar!(
+            "SELECT artefact_digest FROM artefact_composition
+              WHERE artefact_digest = ANY($1) AND quality <> 'complete'",
+            digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        Ok(digests
+            .iter()
+            .map(|digest| undetermined.contains(digest))
+            .collect())
+    }
+}
+
+impl CompleteCompositions for PostgresCompositionRecords {
+    async fn complete(&self) -> Result<u64, ReadModelError> {
+        let complete = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "complete!" FROM artefact_composition WHERE quality = 'complete'"#
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        Ok(u64::try_from(complete).expect("a count is never negative"))
+    }
+
+    async fn complete_among(&self, digests: &[String]) -> Result<u64, ReadModelError> {
+        let complete = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "complete!" FROM artefact_composition
+                WHERE artefact_digest = ANY($1) AND quality = 'complete'"#,
+            digests,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        Ok(u64::try_from(complete).expect("a count is never negative"))
+    }
+
+    async fn incomplete(&self) -> Result<Vec<IncompleteComposition>, ReadModelError> {
+        let rows = sqlx::query!(
+            "SELECT artefact_digest, quality, reasons FROM artefact_composition
+              WHERE quality <> 'complete'"
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(IncompleteComposition {
+                    artefact_digest: row.artefact_digest,
+                    quality: read_quality(&row.quality, row.reasons).map_err(unreadable)?,
+                })
+            })
+            .collect()
     }
 }

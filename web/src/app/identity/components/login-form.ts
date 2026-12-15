@@ -4,6 +4,8 @@ import { RouterLink } from '@angular/router';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
+import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
+import { PasswordReveal } from '@shared/password-reveal';
 import { Enrolment } from '../enrolment.service';
 import { SecondStep } from '../second-step.service';
 import { SignIn } from '../sign-in.service';
@@ -20,6 +22,8 @@ import { SecondStepForm } from './second-step-form';
     EnrolmentForm,
     HlmFieldImports,
     HlmInputImports,
+    HlmInputGroupImports,
+    PasswordReveal,
     HlmButtonImports,
   ],
   providers: [SignIn, SecondStep, Enrolment],
@@ -33,13 +37,13 @@ import { SecondStepForm } from './second-step-form';
       <form [formRoot]="form">
         <hlm-field-group>
           <div class="flex flex-col items-center gap-1 text-center">
-            <h1 class="text-2xl font-bold">Sign in to your account</h1>
-            <p class="text-muted-foreground text-sm text-balance">
+            <h1 class="text-2xl font-bold" i18n>Sign in to your account</h1>
+            <p class="text-muted-foreground text-sm text-balance" i18n>
               Enter your name and password to sign in to your account
             </p>
           </div>
           @if (hasSessionEnded()) {
-            <p role="status" class="bg-muted rounded-md p-3 text-sm">
+            <p role="status" class="bg-muted rounded-md p-3 text-sm" i18n>
               Your session ended. Sign in again to return where you were.
             </p>
           }
@@ -49,7 +53,7 @@ import { SecondStepForm } from './second-step-form';
             </p>
           }
           <hlm-field>
-            <label hlmFieldLabel for="name">Name (required)</label>
+            <label hlmFieldLabel for="name" i18n>Name (required)</label>
             <input hlmInput type="text" id="name" autocomplete="username" [formField]="form.name" />
             @if (form.name().touched()) {
               @for (error of form.name().errors(); track error) {
@@ -58,23 +62,19 @@ import { SecondStepForm } from './second-step-form';
             }
           </hlm-field>
           <hlm-field>
-            <div class="flex items-center">
-              <label hlmFieldLabel for="password">Password (required)</label>
-              <a
-                hlmFieldDescription
-                class="ml-auto text-sm underline-offset-4 hover:underline"
-                routerLink="."
-              >
-                Forgot password?
-              </a>
-            </div>
-            <input
-              hlmInput
-              type="password"
-              id="password"
-              autocomplete="current-password"
-              [formField]="form.password"
-            />
+            <label hlmFieldLabel for="password" i18n>Password (required)</label>
+            <hlm-input-group>
+              <input
+                hlmInputGroupInput
+                [type]="reveal.type()"
+                id="password"
+                autocomplete="current-password"
+                [formField]="form.password"
+              />
+              <hlm-input-group-addon [align]="'inline-end'">
+                <vb-password-reveal #reveal [controls]="'password'" />
+              </hlm-input-group-addon>
+            </hlm-input-group>
             @if (form.password().touched()) {
               @for (error of form.password().errors(); track error) {
                 <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
@@ -87,16 +87,22 @@ import { SecondStepForm } from './second-step-form';
             </button>
           </hlm-field>
           @if (signIn.withProvider(); as withProvider) {
-            <hlm-field-separator>Or continue with</hlm-field-separator>
+            <hlm-field-separator i18n>Or continue with</hlm-field-separator>
             <hlm-field>
-              <button hlmBtn variant="outline" type="button" (click)="signIn.follow(withProvider)">
+              <button
+                hlmBtn
+                variant="outline"
+                type="button"
+                (click)="signIn.follow(withProvider)"
+                i18n
+              >
                 Sign in with your identity provider
               </button>
             </hlm-field>
           }
           @if (signIn.isSignUpOffered()) {
             <hlm-field>
-              <p hlmFieldDescription class="text-center">
+              <p hlmFieldDescription class="text-center" i18n>
                 Don't have an account?
                 <a routerLink="/signup">Sign up</a>
               </p>
@@ -137,8 +143,8 @@ export class LoginForm {
   public readonly form = form(
     this._model,
     (schemaPath) => {
-      required(schemaPath.name, { message: 'Name is required.' });
-      required(schemaPath.password, { message: 'Password is required.' });
+      required(schemaPath.name, { message: $localize`Name is required.` });
+      required(schemaPath.password, { message: $localize`Password is required.` });
     },
     {
       submission: {

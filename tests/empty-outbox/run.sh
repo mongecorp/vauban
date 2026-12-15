@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # `empty-outbox` empties the outbox of the `just up` database only: any other database is refused before psql runs.
+# `just test` starts from it, so no test waits behind events an earlier run left undelivered.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -27,6 +28,18 @@ empties_the_outbox_of_the_local_database() {
   empty_outbox && [[ "$(pending_events)" == 0 ]]
 }
 
+starts_the_tests_from_an_empty_outbox() {
+  mkdir -p "${WORK}/tests"
+  printf '#!/usr/bin/env bash\npsql "$DATABASE_URL" -Atc "SELECT count(*) FROM outbox" > %q\n' \
+    "${WORK}/pending-when-tested" > "${WORK}/tests/cargo"
+  printf '#!/usr/bin/env bash\n' > "${WORK}/tests/pnpm"
+  chmod +x "${WORK}/tests/cargo" "${WORK}/tests/pnpm"
+  psql "${DATABASE_URL}" -qc "INSERT INTO outbox (id, topic, payload) VALUES (gen_random_uuid(), 'empty-outbox.test', '{}')"
+  (cd "${ROOT}" && PATH="${WORK}/tests:${PATH}" just test) > "${WORK}/out" 2>&1 \
+    && [[ "$(cat "${WORK}/pending-when-tested")" == 0 ]]
+}
+
 expect "another database is refused before psql runs" refuses_another_database
 expect "the outbox of the just up database is emptied" empties_the_outbox_of_the_local_database
+expect "just test starts from an empty outbox" starts_the_tests_from_an_empty_outbox
 exit "${failures}"

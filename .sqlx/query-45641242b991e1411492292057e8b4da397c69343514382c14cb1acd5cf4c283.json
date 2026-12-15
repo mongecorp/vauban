@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO advisory_summary (feed, advisory_id, affected)\n         SELECT finding.feed, finding.advisory_id, count(DISTINCT finding.artefact_digest)\n         FROM finding\n         JOIN unnest($1::text[], $2::text[]) AS changed (feed, id)\n           ON finding.feed = changed.feed AND finding.advisory_id = changed.id\n         GROUP BY finding.feed, finding.advisory_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "45641242b991e1411492292057e8b4da397c69343514382c14cb1acd5cf4c283"
+}

@@ -1,10 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { inject, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { expanded } from '@core/api-home/uri-template';
 import { firstValueFrom } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
+import { PromotionRefusal } from './components/promotion-dialog';
 
 type Affordance = components['schemas']['Affordance'];
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
@@ -18,7 +19,7 @@ type Problem = components['schemas']['Problem'];
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
-  detail: 'The artefact cannot be read for now. Try again in a moment.',
+  detail: $localize`The artefact cannot be read for now. Try again in a moment.`,
   status: 503,
 };
 
@@ -33,11 +34,47 @@ export class ArtefactPage {
   readonly verdicts = signal<RepositoryVerdictView[] | undefined>(undefined);
   readonly composition = signal<ArtefactCompositionView | undefined>(undefined);
   readonly findings = signal<FindingView[] | undefined>(undefined);
+  readonly isShowingAllComponents = signal(false);
+
+  /** The components with findings, which composition opens on, or every one once asked. */
+  readonly shownComponents = computed(() => {
+    const all = this.composition()?.components ?? [];
+    const found = this.findings() ?? [];
+    if (this.isShowingAllComponents() || found.length === 0) {
+      return all;
+    }
+    const withFindings = new Set(found.map((finding) => finding.component));
+    return all.filter((component) => withFindings.has(component.purl));
+  });
   readonly waivers = signal<RepositoryWaiversView[] | undefined>(undefined);
   /** Where it could be promoted, by the repository it would be promoted from. */
   readonly targets = signal<Readonly<Record<string, PromotionTargetView[]>>>({});
   /** What policy said of each promotion previewed, by its source, then its target. */
   readonly previews = signal<Readonly<Record<string, Record<string, PromotionPreviewView>>>>({});
+  /** The promotion being asked about, until it is made or dismissed. */
+  readonly promoting = signal<{ from: string; target: PromotionTargetView } | undefined>(undefined);
+  readonly promotionRefusal = signal<PromotionRefusal | undefined>(undefined);
+  /** The tag each promotion made took, by its source, then its target. */
+  readonly promoted = signal<Readonly<Record<string, Record<string, string>>>>({});
+
+  /** The first tag where it is held, as the repository's last segment and the tag. */
+  readonly title = computed(() => {
+    const held = this.artefact()?.placements[0];
+    if (!held) {
+      return undefined;
+    }
+    const name = held.repository.split('/').at(-1) ?? held.repository;
+    const tag = held.tags[0];
+    return tag ? `${name}:${tag}` : name;
+  });
+
+  /** Each repository holding it, with the verdict a pull from it would meet once read. */
+  readonly holdings = computed(() =>
+    (this.artefact()?.placements ?? []).map((placement) => ({
+      placement,
+      verdict: this.verdicts()?.find((verdict) => verdict.repository === placement.repository),
+    })),
+  );
 
   /** Reads the artefact at the address the home's template gives for `digest`. */
   async load(digest: string): Promise<void> {
@@ -79,6 +116,35 @@ export class ArtefactPage {
       }));
     } catch (refusal) {
       this.refusal.set(problemOf(refusal));
+    }
+  }
+
+  askToPromote(from: string, target: PromotionTargetView): void {
+    this.promotionRefusal.set(undefined);
+    this.promoting.set({ from, target });
+  }
+
+  dismissPromotion(): void {
+    this.promoting.set(undefined);
+  }
+
+  /** Promotes as asked, under `tag`; a refusal stays with the question. */
+  async promote(tag: string): Promise<void> {
+    const asked = this.promoting();
+    const offered = asked?.target.links.promote;
+    if (!asked || !offered) {
+      return;
+    }
+    try {
+      await firstValueFrom(this.server.promote(offered, tag));
+      const { from, target } = asked;
+      this.promoted.update((made) => ({
+        ...made,
+        [from]: { ...made[from], [target.repository]: tag },
+      }));
+      this.promoting.set(undefined);
+    } catch (refusal) {
+      this.promotionRefusal.set(problemOf(refusal));
     }
   }
 

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angu
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
+import { WHY_IT_EXPIRES, WHY_MANDATORY } from '@shared/why-mandatory';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -21,7 +22,6 @@ interface Consequence {
 }
 
 const DAYS_BEFORE_EXPIRY = 30;
-const WHY_MANDATORY = 'Recorded in the audit trail and shown to whoever is refused.';
 
 /** Grants a waiver: justified, expiring, and shown what it would suppress before it is granted. */
 @Component({
@@ -31,7 +31,7 @@ const WHY_MANDATORY = 'Recorded in the audit trail and shown to whoever is refus
   template: `
     <form [formRoot]="grantForm" class="flex flex-col gap-4">
       <hlm-field>
-        <label hlmFieldLabel for="waiver-repository">Repository (required)</label>
+        <label hlmFieldLabel for="waiver-repository" i18n>Repository (required)</label>
         <select hlmInput id="waiver-repository" [formField]="grantForm.repository">
           @for (repository of grantable(); track repository) {
             <option [value]="repository">{{ repository }}</option>
@@ -39,7 +39,7 @@ const WHY_MANDATORY = 'Recorded in the audit trail and shown to whoever is refus
         </select>
       </hlm-field>
       <hlm-field>
-        <label hlmFieldLabel for="waiver-advisory">Advisory (required)</label>
+        <label hlmFieldLabel for="waiver-advisory" i18n>Advisory (required)</label>
         <input hlmInput type="text" id="waiver-advisory" [formField]="grantForm.advisory" />
         @if (grantForm.advisory().touched()) {
           @for (error of grantForm.advisory().errors(); track error) {
@@ -48,7 +48,7 @@ const WHY_MANDATORY = 'Recorded in the audit trail and shown to whoever is refus
         }
       </hlm-field>
       <hlm-field>
-        <label hlmFieldLabel for="waiver-artefact">Artefact digest (required)</label>
+        <label hlmFieldLabel for="waiver-artefact" i18n>Artefact digest (required)</label>
         <input hlmInput type="text" id="waiver-artefact" [formField]="grantForm.artefact" />
         @if (grantForm.artefact().touched()) {
           @for (error of grantForm.artefact().errors(); track error) {
@@ -57,7 +57,7 @@ const WHY_MANDATORY = 'Recorded in the audit trail and shown to whoever is refus
         }
       </hlm-field>
       <fieldset class="flex flex-col gap-2">
-        <legend class="text-sm font-medium">What it waives</legend>
+        <legend class="text-sm font-medium" i18n>What it waives</legend>
         <div class="flex items-center gap-2 text-sm">
           <input
             type="radio"
@@ -66,7 +66,7 @@ const WHY_MANDATORY = 'Recorded in the audit trail and shown to whoever is refus
             [checked]="breadth() === 'finding'"
             (change)="widen('finding')"
           />
-          <label for="waiver-breadth-finding">This finding only</label>
+          <label for="waiver-breadth-finding" i18n>This finding only</label>
         </div>
         <div class="flex items-center gap-2 text-sm">
           <input
@@ -76,14 +76,14 @@ const WHY_MANDATORY = 'Recorded in the audit trail and shown to whoever is refus
             [checked]="breadth() === 'artefact'"
             (change)="widen('artefact')"
           />
-          <label for="waiver-breadth-artefact"
+          <label for="waiver-breadth-artefact" i18n
             >Every finding of this advisory in the artefact</label
           >
         </div>
       </fieldset>
       @if (breadth() === 'finding') {
         <hlm-field>
-          <label hlmFieldLabel for="waiver-component">Component purl (required)</label>
+          <label hlmFieldLabel for="waiver-component" i18n>Component purl (required)</label>
           <input hlmInput type="text" id="waiver-component" [formField]="grantForm.component" />
           @if (grantForm.component().touched()) {
             @for (error of grantForm.component().errors(); track error) {
@@ -93,14 +93,17 @@ const WHY_MANDATORY = 'Recorded in the audit trail and shown to whoever is refus
         </hlm-field>
       }
       <hlm-field>
-        <label hlmFieldLabel for="waiver-justification">Justification (required)</label>
+        <label hlmFieldLabel for="waiver-justification" i18n>Justification (required)</label>
         <textarea
           hlmInput
           id="waiver-justification"
           rows="3"
           [formField]="grantForm.justification"
+          [aria-describedby]="'waiver-justification-hint'"
         ></textarea>
-        <p class="text-muted-foreground text-sm">{{ whyMandatory }}</p>
+        <p id="waiver-justification-hint" class="text-muted-foreground text-sm">
+          {{ whyMandatory }}
+        </p>
         @if (grantForm.justification().touched()) {
           @for (error of grantForm.justification().errors(); track error) {
             <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
@@ -108,9 +111,15 @@ const WHY_MANDATORY = 'Recorded in the audit trail and shown to whoever is refus
         }
       </hlm-field>
       <hlm-field>
-        <label hlmFieldLabel for="waiver-expiry">Expires on (required)</label>
-        <input hlmInput type="date" id="waiver-expiry" [formField]="grantForm.expiresOn" />
-        <p class="text-muted-foreground text-sm">{{ whyMandatory }}</p>
+        <label hlmFieldLabel for="waiver-expiry" i18n>Expires on (required)</label>
+        <input
+          hlmInput
+          type="date"
+          id="waiver-expiry"
+          [formField]="grantForm.expiresOn"
+          [aria-describedby]="'waiver-expiry-hint'"
+        />
+        <p id="waiver-expiry-hint" class="text-muted-foreground text-sm">{{ whyItExpires }}</p>
         @if (grantForm.expiresOn().touched()) {
           @for (error of grantForm.expiresOn().errors(); track error) {
             <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
@@ -120,21 +129,31 @@ const WHY_MANDATORY = 'Recorded in the audit trail and shown to whoever is refus
       @if (consequence(); as shown) {
         <div class="flex flex-col gap-2 rounded-md border p-4" aria-live="polite">
           <p class="font-medium">{{ suppresses(shown.suppressedFindings) }}</p>
-          <p>It expires on {{ grantForm.expiresOn().value() }} at 00:00 UTC.</p>
-          <p class="text-muted-foreground text-sm">
+          <p i18n>It expires on {{ grantForm.expiresOn().value() }} at 00:00 UTC.</p>
+          <p class="text-muted-foreground text-sm" i18n>
             Revoking it ends it at once; either way it stays registered for audit.
           </p>
           <div class="flex gap-2">
             <button hlmBtn type="button" [disabled]="isGranting()" (click)="grant(shown)">
-              {{ isGranting() ? 'Granting…' : 'Grant waiver' }}
+              @if (isGranting()) {
+                <ng-container i18n>Granting…</ng-container>
+              } @else {
+                <ng-container i18n>Grant waiver</ng-container>
+              }
             </button>
-            <button hlmBtn variant="outline" type="button" (click)="change()">Change it</button>
+            <button hlmBtn variant="outline" type="button" (click)="change()" i18n>
+              Change it
+            </button>
           </div>
         </div>
       } @else {
         <div>
           <button hlmBtn type="submit" [disabled]="grantForm().submitting()">
-            {{ grantForm().submitting() ? 'Reviewing…' : 'Review' }}
+            @if (grantForm().submitting()) {
+              <ng-container i18n>Reviewing…</ng-container>
+            } @else {
+              <ng-container i18n>Review</ng-container>
+            }
           </button>
         </div>
       }
@@ -152,6 +171,7 @@ export class GrantForm {
   public readonly grantable = input.required<string[]>();
 
   protected readonly whyMandatory = WHY_MANDATORY;
+  protected readonly whyItExpires = WHY_IT_EXPIRES;
   protected readonly breadth = signal<Breadth>('finding');
   protected readonly consequence = signal<Consequence | undefined>(undefined);
   protected readonly isGranting = signal(false);
@@ -167,14 +187,14 @@ export class GrantForm {
       expiresOn: daysFromToday(DAYS_BEFORE_EXPIRY),
     }),
     (schemaPath) => {
-      required(schemaPath.advisory, { message: 'An advisory is required.' });
-      required(schemaPath.artefact, { message: 'An artefact digest is required.' });
+      required(schemaPath.advisory, { message: $localize`An advisory is required.` });
+      required(schemaPath.artefact, { message: $localize`An artefact digest is required.` });
       required(schemaPath.component, {
-        message: 'A component purl is required to waive one finding.',
+        message: $localize`A component purl is required to waive one finding.`,
         when: () => this.breadth() === 'finding',
       });
-      required(schemaPath.justification, { message: 'A justification is required.' });
-      required(schemaPath.expiresOn, { message: 'An expiry is required.' });
+      required(schemaPath.justification, { message: $localize`A justification is required.` });
+      required(schemaPath.expiresOn, { message: $localize`An expiry is required.` });
     },
     {
       submission: {
