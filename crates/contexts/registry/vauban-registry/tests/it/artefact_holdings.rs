@@ -145,6 +145,52 @@ async fn held_under(registry: &Registry, authority: &str) -> Vec<(String, String
     held
 }
 
+/// The page of holdings under declared repositories after `after`, as (repository, digest).
+async fn held_after(
+    registry: &Registry,
+    after: &HoldingCursor,
+    limit: usize,
+) -> Vec<(String, String)> {
+    registry
+        .holdings()
+        .held_after(Some(after), limit)
+        .await
+        .expect("the holdings are readable")
+        .into_iter()
+        .map(|holding: Holding| (holding.repository, holding.digest.to_string()))
+        .collect()
+}
+
+#[tokio::test]
+async fn what_the_declared_repositories_hold_is_read_a_page_at_a_time_each_once() {
+    let registry = Registry::start().await;
+    let mut pushed = Vec::new();
+    for tag in ["1.0", "2.0", "3.0"] {
+        pushed.push(registry.pushed_manifest(tag).await.1);
+    }
+    pushed.sort();
+    let just_before = HoldingCursor {
+        repository: registry.name[..registry.name.len() - 1].to_owned(),
+        digest: String::new(),
+    };
+
+    let first = held_after(&registry, &just_before, 2).await;
+    let (repository, digest) = first.last().expect("a full page").clone();
+    let next = held_after(&registry, &HoldingCursor { repository, digest }, 1).await;
+
+    let mut read = [first, next].concat();
+    read.sort();
+    let name = registry.name.clone();
+    assert_eq!(
+        read,
+        [
+            (name.clone(), pushed[0].clone()),
+            (name.clone(), pushed[1].clone()),
+            (name, pushed[2].clone())
+        ]
+    );
+}
+
 #[tokio::test]
 async fn a_declared_repository_holds_what_was_pushed_into_it() {
     let registry = Registry::start().await;

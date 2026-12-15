@@ -1,5 +1,5 @@
 import { signInAs, signInAsOperator } from '../principal';
-import { expect, expectAccessible, test } from './scenario';
+import { expect, expectAccessible, signUpLeft, test } from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 
@@ -11,9 +11,7 @@ test('a person asks for an account, an administrator approves it, and the person
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-  await page.goto('/supply/settings/principals');
-  await page.getByRole('button', { name: 'Open sign-up' }).click();
-  await expect(page.getByText('Sign-up is open.')).toBeVisible();
+  await signUpLeft(page, 'open');
 
   const visitor = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const asking = await visitor.newPage();
@@ -39,4 +37,5 @@ test('a person asks for an account, an administrator approves it, and the person
   await signInAs(asking, person);
   await expect(asking.getByRole('button', { name: `Signed in as ${person.name}` })).toBeVisible();
   await visitor.close();
+  await signUpLeft(page, 'closed');
 });

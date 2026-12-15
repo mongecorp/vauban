@@ -67,29 +67,32 @@ use vauban_intel::infrastructure::postgres::{
     PostgresFindingsRebuilds, PostgresMatchingTurns,
 };
 use vauban_outbox::Worker;
-use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError, UnevaluatedPullLog};
+use vauban_policy::application::port::{
+    PolicyPreviews, RepositoryNames, RepositoryNamesError, UnevaluatedPullLog,
+};
 use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
-    NewlyEnforcedJudging, PageVerdicts, PullEnforcement, ReleasedArtefact, UnevaluatedPulls,
-    WhereEnforcedJudging, expiring_waivers, keep_flushing_unevaluated_pulls, lapse_waivers,
-    reevaluate_released,
+    NewlyEnforcedJudging, PageVerdicts, PreviewPages, PullEnforcement, ReleasedArtefact,
+    UnevaluatedPulls, WhereEnforcedJudging, expiring_waivers, keep_flushing_unevaluated_pulls,
+    lapse_waivers, reevaluate_released,
 };
 use vauban_policy::infrastructure::http::{
-    self as policy_http, AdvisorySetChangesApi, DenialsApi, PREVIEW_TIME_BOUND, PolicyApi,
-    PolicyPreviewsApi, WaiversApi, advisory_set_changes_router, denials_router,
-    policy_previews_router, policy_router, waivers_router,
+    self as policy_http, AdvisorySetChangesApi, DenialsApi, PolicyApi, PolicyPreviewsApi,
+    WaiversApi, advisory_set_changes_router, denials_router, policy_previews_router, policy_router,
+    waivers_router,
 };
 use vauban_policy::infrastructure::postgres::{
-    PostgresDenials, PostgresEnforcedRepositoryPages, PostgresPolicies, PostgresReevaluations,
-    PostgresRejudgingPages, PostgresUnevaluatedPulls, PostgresVerdictCache, PostgresWaivers,
+    PostgresDenials, PostgresEnforcedRepositoryPages, PostgresPolicies, PostgresPolicyPreviews,
+    PostgresReevaluations, PostgresRejudgingPages, PostgresUnevaluatedPulls, PostgresVerdictCache,
+    PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     AuthorisedDenialAccess, AuthorisedWaiverAccess, CompositionUndeterminedHandler,
     EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler, FindingsChangedHandler,
-    FindingsMatchedHandler, NothingVerified, VerdictInputsChangedHandler,
+    FindingsMatchedHandler, NothingVerified, PolicyPreviewPageHandler, VerdictInputsChangedHandler,
 };
 use vauban_policy_contract::{
-    ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, VERDICT_INPUTS_CHANGED,
+    ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE, VERDICT_INPUTS_CHANGED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
@@ -151,6 +154,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 FINDINGS_CHANGED.to_owned(),
                 FINDINGS_MATCHED.to_owned(),
                 JUDGING_UPGRADED.to_owned(),
+                POLICY_PREVIEW_PAGE.to_owned(),
                 ENFORCEMENT_ENABLED.to_owned(),
                 VERDICT_INPUTS_CHANGED.to_owned(),
             ],
@@ -596,6 +600,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             lapse_expired_waivers(&durable, &audit).await?;
             forget_old_unevaluated_pulls(&durable).await?;
             forget_old_read_cache_signals(&durable).await?;
+            forget_old_policy_previews(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             sync_advisory_feeds(&durable, &advisories).await?;
             maintain(durable, Duration::from_secs(gc_grace_seconds)).await
@@ -787,6 +792,18 @@ async fn work(
                 holdings: PostgresArtefactHoldings::new(pool.clone()),
                 judging: artefact_judging(pool.clone()),
                 pages: PostgresRejudgingPages::new(pool.clone(), JUDGING_UPGRADED),
+            }),
+        )
+        .subscribe(
+            POLICY_PREVIEW_PAGE,
+            POLICY,
+            PolicyPreviewPageHandler::new(PreviewPages {
+                names: DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+                holdings: PostgresArtefactHoldings::new(pool.clone()),
+                pulls: PostgresPullLog::new(pool.clone()),
+                judging: artefact_judging(pool.clone()),
+                policies: PostgresPolicies::new(pool.clone()),
+                previews: PostgresPolicyPreviews::new(pool.clone()),
             }),
         )
         .subscribe(
@@ -1554,15 +1571,11 @@ async fn web_session(
         .merge(policy_previews_router(PolicyPreviewsApi::new(
             DraftPreview {
                 authorisation: authorisation(),
-                names: DeclaredRepositories(PostgresRepositories::new(pool.clone())),
-                holdings: PostgresArtefactHoldings::new(pool.clone()),
-                pulls: PostgresPullLog::new(pool.clone()),
-                judging: artefact_judging(pool.clone()),
                 advisory_sets: PostgresAdvisorySets::new(pool.clone()),
                 policies: PostgresPolicies::new(pool.clone()),
+                previews: PostgresPolicyPreviews::new(pool.clone()),
             },
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
-            PREVIEW_TIME_BOUND,
         )));
     let served = home::served();
     Ok(match provider_sign_in {
@@ -1702,6 +1715,19 @@ async fn forget_old_read_cache_signals(
 ) -> Result<(), Box<dyn std::error::Error>> {
     PostgresCacheSignals::new(durable.pool().await?)
         .forget_before(OffsetDateTime::now_utc() - READ_CACHE_SIGNALS_KEPT)
+        .await?;
+    Ok(())
+}
+
+/// How long a draft policy's preview is kept: longer than anyone reads one.
+const POLICY_PREVIEWS_KEPT: time::Duration = time::Duration::days(1);
+
+/// Forgets the previews of draft policies started more than [`POLICY_PREVIEWS_KEPT`] ago.
+async fn forget_old_policy_previews(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    PostgresPolicyPreviews::new(durable.pool().await?)
+        .forget_started_before(OffsetDateTime::now_utc() - POLICY_PREVIEWS_KEPT)
         .await?;
     Ok(())
 }

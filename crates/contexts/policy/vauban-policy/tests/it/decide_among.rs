@@ -301,6 +301,29 @@ fn draft() -> Policy {
     .expect("one rule")
 }
 
+/// Refuses anything high or worse, and any licence it cannot read.
+fn draft_with_a_licence_rule() -> Policy {
+    Policy::new(vec![
+        AuthoredRule {
+            id: "no-high".to_owned(),
+            author: "alice".to_owned(),
+            modified_at: datetime!(2026-12-01 09:00 UTC),
+            disabled_for: vec![],
+            rule: Rule::SeverityThreshold {
+                minimum: Severity::High,
+            },
+        },
+        AuthoredRule {
+            id: "licence-known".to_owned(),
+            author: "alice".to_owned(),
+            modified_at: datetime!(2026-12-01 09:00 UTC),
+            disabled_for: vec![],
+            rule: Rule::UndeterminedLicence,
+        },
+    ])
+    .expect("two rules")
+}
+
 /// Complete with a critical finding (`a`), partial (`b`), never composed (`c`), complete with
 /// the waived finding (`d`).
 fn a_mixed_corpus() -> Corpus {
@@ -408,7 +431,7 @@ async fn a_page_reads_each_input_once_however_many_holdings_it_has() {
     let page: Vec<Holding> = a_mixed_page().into_iter().cycle().take(60).collect();
 
     judging(&corpus)
-        .decide_among(&draft(), &page, NOW)
+        .decide_among(&draft_with_a_licence_rule(), &page, NOW)
         .await
         .expect("every input is readable");
 
@@ -439,5 +462,23 @@ async fn a_page_reads_each_input_once_however_many_holdings_it_has() {
             ("refreshed_at", 1),
             ("waivers", 1),
         ]
+    );
+}
+
+#[tokio::test]
+async fn a_draft_without_a_licence_rule_reads_no_occurrences() {
+    let corpus = a_mixed_corpus();
+
+    judging(&corpus)
+        .decide_among(&draft(), &a_mixed_page(), NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(
+        (
+            corpus.reads.of("occurrences"),
+            corpus.reads.of("occurrences_among")
+        ),
+        (0, 0)
     );
 }

@@ -4,6 +4,7 @@ mod addresses;
 mod enforced_repository_judging;
 mod enforcement;
 mod impact;
+mod policy_preview_page;
 mod verdict_inputs;
 mod verdict_states;
 
@@ -14,6 +15,7 @@ pub use enforcement::{
     Refusal, RefusalKind, Unevaluable,
 };
 pub use impact::{Impact, ImpactPreview, PreviewUnavailable, RuleCount};
+pub use policy_preview_page::{POLICY_PREVIEW_PAGE, PolicyPreviewPage};
 pub use verdict_inputs::{
     ChangedInput, JUDGING_UPGRADED, JudgedUpTo, VERDICT_INPUTS_CHANGED, VerdictInputsChanged,
 };

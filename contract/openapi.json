@@ -1879,7 +1879,7 @@
         "tags": [
           "policy-previews"
         ],
-        "summary": "Previews a draft policy, sent as the text an export gives; nothing is kept.",
+        "summary": "Starts previewing a draft policy, sent as the text an export gives; no policy is put in force.",
         "operationId": "preview_policy_draft",
         "requestBody": {
           "description": "The draft policy's text",
@@ -1893,8 +1893,16 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "What the draft would refuse, were it in force",
+          "202": {
+            "description": "The preview started, nothing counted yet; it answers at its Location",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The preview's own address"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1927,7 +1935,69 @@
             }
           },
           "503": {
-            "description": "Another draft is being previewed, the preview outlasted its time bound, or an input cannot be read",
+            "description": "The preview cannot be started for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/policy-previews/{preview}": {
+      "get": {
+        "tags": [
+          "policy-previews"
+        ],
+        "summary": "What a preview counted so far, and whether it is complete.",
+        "operationId": "read_policy_preview",
+        "parameters": [
+          {
+            "name": "preview",
+            "in": "path",
+            "description": "The preview, as its address names it",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the draft would refuse among what is judged so far",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyPreviewView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not set policy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No preview is known at this address",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The preview cannot be read for now",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6499,6 +6569,17 @@
           "self"
         ],
         "properties": {
+          "consequence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What that waiver would suppress, asked before granting it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "self": {
             "$ref": "#/components/schemas/Affordance"
           },
@@ -7560,6 +7641,13 @@
           }
         }
       },
+      "MissingPermission": {
+        "type": "string",
+        "description": "A permission the caller lacks on the repository.",
+        "enum": [
+          "set-policy"
+        ]
+      },
       "NoSessionView": {
         "oneOf": [
           {
@@ -7980,9 +8068,21 @@
           }
         }
       },
+      "PolicyPreviewLinks": {
+        "type": "object",
+        "required": [
+          "self"
+        ],
+        "properties": {
+          "self": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "Where the preview answers what it counted so far."
+          }
+        }
+      },
       "PolicyPreviewView": {
         "type": "object",
-        "description": "What a pull would do with every artefact the declared repositories hold, were the draft in\nforce. `pulledRecently`, `released` and `neither` split `refused`, in that order.",
+        "description": "What a pull would do with the artefacts the declared repositories hold judged so far, were the\ndraft in force. `pulledRecently`, `released` and `neither` split `refused`, in that order.",
         "required": [
           "advisorySet",
           "judged",
@@ -7992,17 +8092,36 @@
           "released",
           "neither",
           "refusedByRepository",
-          "rules"
+          "rules",
+          "isComplete",
+          "isSuperseded",
+          "isStalled",
+          "links"
         ],
         "properties": {
           "advisorySet": {
             "type": "integer",
             "format": "int64"
           },
+          "isComplete": {
+            "type": "boolean",
+            "description": "Every holding is judged: the counts are final."
+          },
+          "isStalled": {
+            "type": "boolean",
+            "description": "Still being judged, yet no page has been kept for a minute; counting may still resume."
+          },
+          "isSuperseded": {
+            "type": "boolean",
+            "description": "A newer draft is previewed instead: the counts stay as they are."
+          },
           "judged": {
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "links": {
+            "$ref": "#/components/schemas/PolicyPreviewLinks"
           },
           "neither": {
             "type": "integer",
@@ -8850,6 +8969,17 @@
           "ecosystem": {
             "type": "string",
             "example": "oci"
+          },
+          "enforcementSwitchNeeds": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MissingPermission",
+                "description": "The permission the caller lacks to switch its enforcement from the screen; absent when\nthey may, or when its configuration names its enforcement."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "isEnforcementDeclared": {
             "type": "boolean",

@@ -6,6 +6,7 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { OwnFactors } from '../own-factors.service';
 import { Refusal } from '@shared/refusal';
+import { passkeyCreationSaid } from '../words';
 
 type Affordance = components['schemas']['Affordance'];
 type Problem = components['schemas']['Problem'];
@@ -29,7 +30,7 @@ type Problem = components['schemas']['Problem'];
         </hlm-field>
         <div class="flex gap-2">
           <button hlmBtn size="sm" type="submit" [disabled]="passkeyForm().submitting()">
-            {{ passkeyForm().submitting() ? 'Waiting for your passkey…' : 'Create the passkey' }}
+            {{ creationSaid(passkeyForm().submitting()) }}
           </button>
           <button hlmBtn variant="ghost" size="sm" type="button" (click)="isNaming.set(false)" i18n>
             Cancel
@@ -52,6 +53,7 @@ export class PasskeyEnrolment {
   public readonly offered = input.required<Affordance>();
 
   protected readonly isNaming = signal(false);
+  protected readonly creationSaid = passkeyCreationSaid;
   protected readonly refusal = signal<Problem | undefined>(undefined);
 
   public readonly passkeyForm = form(

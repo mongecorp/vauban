@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -80,7 +80,7 @@ where
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
     ) -> Result<Verdict, JudgingError> {
-        let Some(facts) = self
+        let Some(mut facts) = self
             .facts(repository, authority, digest, pushed_at, now)
             .await?
         else {
@@ -90,10 +90,18 @@ where
             });
         };
         let (_, policy) = self.policies.current().await.map_err(failed)?;
-        Ok(policy.for_repository(repository).judge(key, &facts, now))
+        let inherited = policy.for_repository(repository);
+        if inherited.judges_licences() {
+            facts.occurrences = self
+                .compositions
+                .occurrences(&facts.artefact)
+                .await
+                .map_err(failed)?;
+        }
+        Ok(inherited.judge(key, &facts, now))
     }
 
-    /// What judging reads of an artefact; none before composition records it.
+    /// What judging reads of an artefact, but its occurrences; none before composition records it.
     async fn facts(
         &self,
         repository: &str,
@@ -120,11 +128,7 @@ where
                 .into_iter()
                 .map(judged_finding)
                 .collect(),
-            occurrences: self
-                .compositions
-                .occurrences(&artefact)
-                .await
-                .map_err(failed)?,
+            occurrences: Vec::new(),
             is_signature_verified: evidence.is_signature_verified,
             provenance: evidence.provenance,
             pushed_at,
@@ -257,11 +261,14 @@ where
             .quality_among(&digests)
             .await
             .map_err(failed)?;
-        let occurrences = self
-            .compositions
-            .occurrences_among(&digests)
-            .await
-            .map_err(failed)?;
+        let occurrences = if draft.judges_licences() {
+            self.compositions
+                .occurrences_among(&digests)
+                .await
+                .map_err(failed)?
+        } else {
+            HashMap::new()
+        };
         let findings = self.findings.of_among(&digests).await.map_err(failed)?;
         let mut decided = Vec::with_capacity(holdings.len());
         for holding in holdings {

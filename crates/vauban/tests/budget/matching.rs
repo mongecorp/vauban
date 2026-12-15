@@ -157,6 +157,25 @@ fn start_work() -> Running {
     )
 }
 
+/// The events the budget's ingest published about `digest`, delivered or not.
+async fn events_about(pool: &PgPool, digest: &Digest) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM outbox WHERE payload->>'digest' = $1 OR payload->'artefacts' ? $1",
+    )
+    .bind(digest.to_string())
+    .fetch_one(pool)
+    .await
+    .expect("the outbox is readable")
+}
+
+async fn events_taken_out(pool: &PgPool, digest: &Digest) {
+    sqlx::query("DELETE FROM outbox WHERE payload->>'digest' = $1 OR payload->'artefacts' ? $1")
+        .bind(digest.to_string())
+        .execute(pool)
+        .await
+        .expect("the budget's events are taken out");
+}
+
 async fn advisories_found(pool: &PgPool, digest: &Digest) -> Vec<String> {
     let started = Instant::now();
     loop {
@@ -185,7 +204,11 @@ async fn an_ingested_image_has_its_findings_within_the_ingest_budget() {
     let layer_digest = put(&store, &layer).await;
     let manifest = put(&store, &image_manifest(&layer_digest, layer.len())).await;
     ingest(&pool, &manifest).await;
-    let _work = start_work();
+    let work = start_work();
+    let found = advisories_found(&pool, &manifest).await;
+    drop(work);
+    events_taken_out(&pool, &manifest).await;
 
-    assert_eq!(advisories_found(&pool, &manifest).await, vec![advisory]);
+    assert_eq!(found, vec![advisory]);
+    assert_eq!(events_about(&pool, &manifest).await, 0);
 }
