@@ -25,10 +25,18 @@ async function signUpOpen(page: Page): Promise<Page> {
   return asking;
 }
 
+/** Leaves sign-up closed, as the scenarios after these expect to find it. */
+async function signUpClosed(page: Page): Promise<void> {
+  await page.goto('/supply/settings/principals');
+  await page.getByRole('button', { name: 'Close sign-up' }).click();
+  await expect(page.getByText('Sign-up is closed.')).toBeVisible();
+}
+
 test('sign-up says what a name may hold before anything is typed', async ({ page }) => {
   const asking = await signUpOpen(page);
 
   await expect(asking.getByLabel('Name (required)')).toHaveAccessibleDescription(/lowercase/i);
+  await signUpClosed(page);
 });
 
 test('a refused name is marked on the name field and described there', async ({ page }) => {
@@ -45,6 +53,7 @@ test('a refused name is marked on the name field and described there', async ({ 
     'true',
   );
   await expectAccessible(asking, 'Sign up, a name refused');
+  await signUpClosed(page);
 });
 
 test('a refused password is marked on the password field and described there', async ({ page }) => {
@@ -57,4 +66,5 @@ test('a refused password is marked on the password field and described there', a
   await expect(password).toHaveAttribute('aria-invalid', 'true');
   await expect(password).toHaveAccessibleDescription(/15 characters/);
   await expectAccessible(asking, 'Sign up, a password refused');
+  await signUpClosed(page);
 });
