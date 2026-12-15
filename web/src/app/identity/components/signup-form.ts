@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { RouterLink } from '@angular/router';
 import { PasswordReveal } from '@shared/password-reveal';
@@ -6,7 +7,7 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
-import { SignUpRefusal, SignUpRequest } from '../sign-up-request';
+import { RefusedField, SignUpRefusal, SignUpRequest } from '../sign-up-request';
 
 /** Asking for an account: a name and a password, filed for an administrator to approve. */
 @Component({
@@ -14,6 +15,7 @@ import { SignUpRefusal, SignUpRequest } from '../sign-up-request';
   imports: [
     FormRoot,
     FormField,
+    NgTemplateOutlet,
     RouterLink,
     HlmButtonImports,
     HlmFieldImports,
@@ -45,8 +47,24 @@ import { SignUpRefusal, SignUpRequest } from '../sign-up-request';
                 type="text"
                 id="sign-up-name"
                 autocomplete="username"
+                [aria-describedby]="
+                  nameRefusal() ? 'sign-up-name-rule sign-up-name-refusal' : 'sign-up-name-rule'
+                "
+                [aria-invalid]="nameRefusal() ? 'true' : null"
                 [formField]="signUpForm.name"
               />
+              <p hlmFieldDescription id="sign-up-name-rule" i18n>
+                Lowercase letters, digits, dots, underscores and hyphens, starting with a letter or
+                a digit.
+              </p>
+              @if (nameRefusal(); as refusal) {
+                <ng-container
+                  *ngTemplateOutlet="
+                    refused;
+                    context: { $implicit: refusal, id: 'sign-up-name-refusal' }
+                  "
+                />
+              }
             </hlm-field>
             <hlm-field>
               <label hlmFieldLabel for="sign-up-password" i18n>Choose a password (required)</label>
@@ -56,23 +74,34 @@ import { SignUpRefusal, SignUpRequest } from '../sign-up-request';
                   [type]="reveal.type()"
                   id="sign-up-password"
                   autocomplete="new-password"
+                  [aria-describedby]="
+                    passwordRefusal()
+                      ? 'sign-up-password-rule sign-up-password-refusal'
+                      : 'sign-up-password-rule'
+                  "
+                  [aria-invalid]="passwordRefusal() ? 'true' : null"
                   [formField]="signUpForm.password"
                 />
                 <hlm-input-group-addon [align]="'inline-end'">
                   <vb-password-reveal #reveal [controls]="'sign-up-password'" />
                 </hlm-input-group-addon>
               </hlm-input-group>
-              <hlm-field-description i18n>
+              <p hlmFieldDescription id="sign-up-password-rule" i18n>
                 At least 15 characters; a few words you will remember work well.
-              </hlm-field-description>
+              </p>
+              @if (passwordRefusal(); as refusal) {
+                <ng-container
+                  *ngTemplateOutlet="
+                    refused;
+                    context: { $implicit: refusal, id: 'sign-up-password-refusal' }
+                  "
+                />
+              }
             </hlm-field>
-            @if (refusal(); as refusal) {
-              <div role="alert" class="text-destructive flex flex-col gap-1 text-sm">
-                <p>{{ refusal.detail }}</p>
-                @for (suggestion of refusal.suggestions; track suggestion) {
-                  <p>{{ suggestion }}</p>
-                }
-              </div>
+            @if (formRefusal(); as refusal) {
+              <ng-container
+                *ngTemplateOutlet="refused; context: { $implicit: refusal, id: 'sign-up-refusal' }"
+              />
             }
             <button hlmBtn type="submit" [disabled]="signUpForm().submitting()">
               @if (signUpForm().submitting()) {
@@ -86,6 +115,14 @@ import { SignUpRefusal, SignUpRequest } from '../sign-up-request';
       } @else {
         <p class="text-sm" i18n>Sign-up is not open on this install.</p>
       }
+      <ng-template #refused let-refusal let-id="id">
+        <div [id]="id" role="alert" class="text-destructive flex flex-col gap-1 text-sm">
+          <p>{{ refusal.detail }}</p>
+          @for (suggestion of refusal.suggestions; track suggestion) {
+            <p>{{ suggestion }}</p>
+          }
+        </div>
+      </ng-template>
       <p class="text-muted-foreground text-center text-sm" i18n>
         Already have an account?
         <a routerLink="/login" class="underline underline-offset-4">Sign in</a>
@@ -97,6 +134,12 @@ export class SignupForm {
   protected readonly request = inject(SignUpRequest);
   protected readonly refusal = signal<SignUpRefusal | undefined>(undefined);
   protected readonly isFiled = signal(false);
+  protected readonly nameRefusal = computed(() => this.refusedAbout('name'));
+  protected readonly passwordRefusal = computed(() => this.refusedAbout('password'));
+  protected readonly formRefusal = computed(() => {
+    const refusal = this.refusal();
+    return refusal?.field ? undefined : refusal;
+  });
 
   public readonly signUpForm = form(
     signal({ name: '', password: '' }),
@@ -115,4 +158,9 @@ export class SignupForm {
       },
     },
   );
+
+  private refusedAbout(field: RefusedField): SignUpRefusal | undefined {
+    const refusal = this.refusal();
+    return refusal?.field === field ? refusal : undefined;
+  }
 }

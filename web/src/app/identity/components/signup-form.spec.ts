@@ -66,6 +66,19 @@ describe('SignupForm', () => {
     return server.expectOne({ method: 'POST', url: SIGN_UP.href });
   }
 
+  function field(fixture: ComponentFixture<SignupForm>, id: string) {
+    return element(fixture).querySelector<HTMLInputElement>(`#${id}`)!;
+  }
+
+  function description(fixture: ComponentFixture<SignupForm>, id: string) {
+    return (field(fixture, id).getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .map((described) => element(fixture).querySelector(`#${described}`)?.textContent ?? '')
+      .join(' ')
+      .replace(/\s+/g, ' ');
+  }
+
   async function settled(fixture: ComponentFixture<SignupForm>) {
     await new Promise((answered) => setTimeout(answered));
     await fixture.whenStable();
@@ -130,6 +143,72 @@ describe('SignupForm', () => {
     const refusal = element(fixture).querySelector('[role="alert"]')?.textContent ?? '';
     expect(refusal).toContain('This password is too easy to guess.');
     expect(refusal).toContain('Add another word or two.');
+  });
+
+  it('states what a name may hold before anything is typed', async () => {
+    const fixture = await opened();
+
+    expect(description(fixture, 'sign-up-name')).toContain(
+      'Lowercase letters, digits, dots, underscores and hyphens, starting with a letter or a digit.',
+    );
+  });
+
+  it('marks a refused name invalid and describes the name with the refusal', async () => {
+    const fixture = await opened();
+
+    (await asked(fixture)).flush(
+      {
+        type: 'urn:vauban:problem:name-invalid',
+        detail: 'A name uses only lowercase letters, digits, dots, underscores and hyphens.',
+        status: 422,
+        suggestions: [],
+      },
+      UNPROCESSABLE,
+    );
+    await settled(fixture);
+
+    expect(field(fixture, 'sign-up-name').getAttribute('aria-invalid')).toBe('true');
+    expect(description(fixture, 'sign-up-name')).toContain('A name uses only lowercase letters');
+    expect(field(fixture, 'sign-up-password').getAttribute('aria-invalid')).not.toBe('true');
+  });
+
+  it('marks a refused password invalid and describes the password with the refusal', async () => {
+    const fixture = await opened();
+
+    (await asked(fixture)).flush(
+      {
+        type: 'urn:vauban:problem:password-guessable',
+        detail: 'This password would be among the first an attacker tries.',
+        status: 422,
+        suggestions: ['Add another word or two.'],
+      },
+      UNPROCESSABLE,
+    );
+    await settled(fixture);
+
+    expect(field(fixture, 'sign-up-password').getAttribute('aria-invalid')).toBe('true');
+    expect(description(fixture, 'sign-up-password')).toContain(
+      'This password would be among the first an attacker tries.',
+    );
+    expect(description(fixture, 'sign-up-password')).toContain('Add another word or two.');
+    expect(field(fixture, 'sign-up-name').getAttribute('aria-invalid')).not.toBe('true');
+  });
+
+  it('marks neither field invalid for a refusal about neither', async () => {
+    const fixture = await opened();
+
+    (await asked(fixture)).flush(
+      {
+        type: 'urn:vauban:problem:sign-up-throttled',
+        detail: 'Too many requests from here. Try again tomorrow.',
+        status: 429,
+      },
+      TOO_MANY,
+    );
+    await settled(fixture);
+
+    expect(field(fixture, 'sign-up-name').getAttribute('aria-invalid')).not.toBe('true');
+    expect(field(fixture, 'sign-up-password').getAttribute('aria-invalid')).not.toBe('true');
   });
 
   it('says sign-up is closed when the server answers so', async () => {
