@@ -235,6 +235,16 @@ pub trait JudgeWhereEnforced: Send + Sync {
     ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
 }
 
+/// Judges the released artefacts among those whose findings changed, keeping those that became
+/// non-compliant.
+pub trait ReevaluateReleased: Send + Sync {
+    fn reevaluate_released_among(
+        &self,
+        artefacts: &[String],
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
 /// Judges again one page of what repositories that enforce policy hold, after a change.
 pub trait RejudgeHeld: Send + Sync {
     fn rejudge(
