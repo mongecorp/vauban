@@ -162,3 +162,20 @@ test('a signed-in screen renders without breaching a policy that holds styles to
   await expect(page.getByRole('button', { name: 'Signed in as alex' })).toBeVisible();
   expect(violations).toEqual([]);
 });
+
+test('a frame injected into the page is not loaded', async ({ page }) => {
+  const violations = await violationsOf(page);
+  await page.route('**/login', async (route) => {
+    const shell = await route.fetch();
+    const injected = (await shell.text()).replace(
+      '<vb-root',
+      '<iframe src="/favicon.ico"></iframe><vb-root',
+    );
+    await route.fulfill({ response: shell, body: injected });
+  });
+
+  await page.goto('/login');
+  await page.waitForLoadState('load');
+
+  await expect.poll(() => violations).toContain('frame-src');
+});

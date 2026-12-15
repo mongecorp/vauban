@@ -32,6 +32,7 @@ expect "a hashed bundle is cached as immutable"           "/$hashed"            
 expect "an unhashed asset is revalidated"                 /favicon.ico          200 cache-control no-cache
 expect "an unknown asset is a 404, never the shell"       /chunk-AAAAAAAA.js    404
 expect "the shell may not be framed"                      /login                200 content-security-policy "frame-ancestors 'none'"
+expect "the shell loads nothing it does not name"        /login                200 content-security-policy "default-src 'none'"
 expect "the shell talks only to its own origin"           /login                200 content-security-policy "connect-src 'self'"
 expect "the shell's script sinks take only Trusted Types" /login                200 content-security-policy "require-trusted-types-for 'script'"
 expect "the shell sends no referrer to another origin"    /login                200 referrer-policy same-origin
