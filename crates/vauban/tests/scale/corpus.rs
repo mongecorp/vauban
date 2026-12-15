@@ -92,10 +92,11 @@ SELECT coalesce(max(version), 0) + 1, now(), now() FROM advisory_set"#,
     (
         "advisories",
         r#"
-INSERT INTO advisory (feed, id, modified, aliases, document, changed_in_set)
+INSERT INTO advisory (feed, id, modified, aliases, document, changed_in_set, changed_at)
 SELECT 'scale', format('SCALE-%s', advisory), '2026-01-01T00:00:00Z', '{}', '{}',
-       (SELECT max(version) FROM advisory_set)
-FROM scale, generate_series(0, artefacts - 1) AS advisory"#,
+       set.version, set.committed_at
+FROM scale, generate_series(0, artefacts - 1) AS advisory,
+     (SELECT version, committed_at FROM advisory_set ORDER BY version DESC LIMIT 1) AS set"#,
     ),
     (
         "advisory ranges",

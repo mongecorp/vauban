@@ -5,10 +5,10 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_intel::application::ArtefactMatching;
-use vauban_intel::application::port::MatchArtefact;
+use vauban_intel::application::port::{AdvisorySetDeltas, MatchArtefact};
 use vauban_intel::contract::{FINDINGS_CHANGED, FINDINGS_MATCHED};
 use vauban_intel::infrastructure::postgres::{
-    PostgresAdvisoryRanges, PostgresFindings, PostgresMatchingTurns,
+    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings, PostgresMatchingTurns,
 };
 
 use crate::corpus::{artefacts, generated};
@@ -93,4 +93,18 @@ async fn matching_a_generated_artefact_again_changes_none_of_its_findings() {
     events_taken_out(&migration, since).await;
 
     assert_eq!(findings_of(&app, &digest).await, generated_findings);
+}
+
+#[tokio::test]
+async fn no_advisory_set_is_left_to_match_once_the_corpus_is_generated() {
+    let migration = connected("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
+    generated(&migration).await;
+    let app = connected("DATABASE_URL", APP).await;
+
+    let unmatched = PostgresAdvisorySets::new(app)
+        .unmatched()
+        .await
+        .expect("the advisory sets are readable");
+
+    assert_eq!(unmatched, Vec::<i64>::new());
 }
