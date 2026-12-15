@@ -25,13 +25,15 @@ async fn pool() -> PgPool {
 }
 
 fn started() -> PreviewProgress {
+    let started_at = OffsetDateTime::now_utc()
+        .replace_millisecond(0)
+        .expect("a whole second");
     PreviewProgress {
         id: Uuid::now_v7(),
         draft: "[[rules]]\nid = \"worst-findings\"\n".to_owned(),
         author: Uuid::now_v7().to_string(),
-        started_at: OffsetDateTime::now_utc()
-            .replace_millisecond(0)
-            .expect("a whole second"),
+        started_at,
+        progressed_at: started_at,
         advisory_set: 12,
         counted: PreviewCount::default(),
         after: None,
@@ -50,6 +52,7 @@ fn cursor(digest: &str) -> HoldingCursor {
 /// `preview` with a page judged up to `digest`.
 fn judged(preview: &PreviewProgress, digest: &str, is_complete: bool) -> PreviewProgress {
     PreviewProgress {
+        progressed_at: preview.started_at + time::Duration::seconds(30),
         counted: PreviewCount {
             judged: 500,
             refused: 3,

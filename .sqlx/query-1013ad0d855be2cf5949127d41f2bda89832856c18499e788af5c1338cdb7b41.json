@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT draft, author, started_at, advisory_set, after_repository, after_digest,\n                      judged, refused,\n                      refused_by_rule AS \"refused_by_rule: Json<BTreeMap<String, i64>>\",\n                      refused_by_repository AS \"refused_by_repository: Json<BTreeMap<String, i64>>\",\n                      served_unevaluated, pulled_recently, released, neither,\n                      is_complete, is_superseded\n                 FROM policy_preview WHERE id = $1",
+  "query": "SELECT draft, author, started_at, progressed_at, advisory_set, after_repository,\n                      after_digest,\n                      judged, refused,\n                      refused_by_rule AS \"refused_by_rule: Json<BTreeMap<String, i64>>\",\n                      refused_by_repository AS \"refused_by_repository: Json<BTreeMap<String, i64>>\",\n                      served_unevaluated, pulled_recently, released, neither,\n                      is_complete, is_superseded\n                 FROM policy_preview WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,17 @@
       },
       {
         "ordinal": 3,
+        "name": "progressed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "policy_preview",
+            "name": "progressed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
         "name": "advisory_set",
         "type_info": "Int8",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "after_repository",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "after_digest",
         "type_info": "Text",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "judged",
         "type_info": "Int8",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "refused",
         "type_info": "Int8",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "refused_by_rule: Json<BTreeMap<String, i64>>",
         "type_info": "Jsonb",
         "origin": {
@@ -103,7 +114,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "refused_by_repository: Json<BTreeMap<String, i64>>",
         "type_info": "Jsonb",
         "origin": {
@@ -114,7 +125,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "served_unevaluated",
         "type_info": "Int8",
         "origin": {
@@ -125,7 +136,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "pulled_recently",
         "type_info": "Int8",
         "origin": {
@@ -136,7 +147,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "released",
         "type_info": "Int8",
         "origin": {
@@ -147,7 +158,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "neither",
         "type_info": "Int8",
         "origin": {
@@ -158,7 +169,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "is_complete",
         "type_info": "Bool",
         "origin": {
@@ -169,7 +180,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "is_superseded",
         "type_info": "Bool",
         "origin": {
@@ -190,6 +201,7 @@
       false,
       false,
       false,
+      false,
       true,
       true,
       false,
@@ -204,5 +216,5 @@
       false
     ]
   },
-  "hash": "73fc7b2cc1f2f34eb0491cafffca931f6eefaea70a5708d7132127707f929ad0"
+  "hash": "1013ad0d855be2cf5949127d41f2bda89832856c18499e788af5c1338cdb7b41"
 }

@@ -76,6 +76,8 @@ pub struct PolicyPreviewView {
     is_complete: bool,
     /// A newer draft is previewed instead: the counts stay as they are.
     is_superseded: bool,
+    /// Still being judged, yet no page has been kept for a minute; counting may still resume.
+    is_stalled: bool,
     links: PolicyPreviewLinks,
 }
 
@@ -86,9 +88,11 @@ pub struct PolicyPreviewLinks {
     own: Affordance,
 }
 
-impl From<DraftImpact> for PolicyPreviewView {
-    fn from(draft: DraftImpact) -> Self {
+impl PolicyPreviewView {
+    /// `draft` as it stands `now`.
+    fn at(draft: DraftImpact, now: OffsetDateTime) -> Self {
         let preview = draft.preview;
+        let is_stalled = preview.is_stalled(now);
         let counted = preview.counted;
         Self {
             advisory_set: preview.advisory_set,
@@ -114,6 +118,7 @@ impl From<DraftImpact> for PolicyPreviewView {
             rules: rules_of(&draft.rules),
             is_complete: preview.is_complete,
             is_superseded: preview.is_superseded,
+            is_stalled,
             links: PolicyPreviewLinks {
                 own: Affordance {
                     method: "GET",
@@ -183,13 +188,10 @@ where
     let Ok(caller) = caller(&api.sessions, &headers).await else {
         return unavailable();
     };
-    match api
-        .preview
-        .start(&caller, &draft, OffsetDateTime::now_utc())
-        .await
-    {
+    let now = OffsetDateTime::now_utc();
+    match api.preview.start(&caller, &draft, now).await {
         Ok(impact) => {
-            let view = PolicyPreviewView::from(impact);
+            let view = PolicyPreviewView::at(impact, now);
             let location = view.links.own.href.clone();
             (
                 StatusCode::ACCEPTED,
@@ -232,7 +234,9 @@ where
         return unknown();
     };
     match api.preview.read(&caller, preview).await {
-        Ok(Some(impact)) => Json(PolicyPreviewView::from(impact)).into_response(),
+        Ok(Some(impact)) => {
+            Json(PolicyPreviewView::at(impact, OffsetDateTime::now_utc())).into_response()
+        }
         Ok(None) => unknown(),
         Err(error) => refusal(error),
     }
