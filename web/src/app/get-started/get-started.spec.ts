@@ -188,6 +188,16 @@ describe('GetStarted', () => {
     expect(step(fixture, 'Create a repository')).toContain('released;read=alex;write=alex');
   });
 
+  it('names a declaration that lets the operator turn on enforcement from the repository’s page', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened();
+
+    expect(step(fixture, 'Create a repository')).toContain(
+      'released;read=alex;write=alex;set-policy=alex',
+    );
+  });
+
   it('names the login and a push to the declared repository itself', async () => {
     await served({ gettingStarted: GETTING_STARTED });
 
