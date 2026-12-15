@@ -1,4 +1,5 @@
 import { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
+import { asksBeforeLosingASecret } from '@shared/leave-guard';
 import {
   admitsTheAuthenticated,
   showsTheUnknownInTheFrame,
@@ -158,6 +159,7 @@ export const routes: Routes = [
             path: 'tokens',
             title: $localize`Get set up`,
             loadComponent: () => import('./get-set-up/get-set-up').then((m) => m.GetSetUp),
+            canDeactivate: [asksBeforeLosingASecret],
             data: { trail: $localize`Get set up` },
           },
         ],

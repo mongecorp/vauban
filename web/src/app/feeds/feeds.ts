@@ -1,6 +1,7 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/core';
 import { Refusal } from '@shared/refusal';
+import { TableImports } from '@shared/table';
 import { InstallConnections } from './install-connections';
 
 const INSTANT = 'yyyy-MM-dd HH:mm';
@@ -8,7 +9,7 @@ const INSTANT = 'yyyy-MM-dd HH:mm';
 /** Feeds: where advisories come from, and every destination Vauban reaches. */
 @Component({
   selector: 'vb-feeds',
-  imports: [DatePipe, Refusal],
+  imports: [DatePipe, Refusal, TableImports],
   providers: [InstallConnections],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -42,22 +43,22 @@ const INSTANT = 'yyyy-MM-dd HH:mm';
               {{ committedAt | date: instant : 'UTC' }} UTC
             </p>
           }
-          <table aria-label="Advisory feeds" i18n-aria-label class="w-full text-left text-sm">
-            <thead class="text-muted-foreground text-xs uppercase">
+          <table vbTable aria-label="Advisory feeds" i18n-aria-label>
+            <thead vbTableHead>
               <tr>
-                <th scope="col" class="p-2" i18n>Feed</th>
-                <th scope="col" class="p-2" i18n>Last refreshed</th>
+                <th vbHeaderCell scope="col" i18n>Feed</th>
+                <th vbHeaderCell scope="col" i18n>Last refreshed</th>
               </tr>
             </thead>
-            <tbody class="divide-y">
+            <tbody vbTableBody>
               @for (feed of synced.feeds; track feed.name) {
                 <tr>
-                  <td class="p-2">{{ feed.name }}</td>
-                  <td class="p-2" i18n>{{ feed.lastRefreshedAt | date: instant : 'UTC' }} UTC</td>
+                  <td vbCell>{{ feed.name }}</td>
+                  <td vbCell i18n>{{ feed.lastRefreshedAt | date: instant : 'UTC' }} UTC</td>
                 </tr>
               } @empty {
                 <tr>
-                  <td colspan="2" class="text-muted-foreground p-2" i18n>
+                  <td vbCell colspan="2" class="text-muted-foreground" i18n>
                     No feed has synced yet.
                   </td>
                 </tr>
@@ -78,26 +79,22 @@ const INSTANT = 'yyyy-MM-dd HH:mm';
           <p class="text-muted-foreground text-sm" i18n>
             Every setting that names a destination, and where this server was told it leads.
           </p>
-          <table
-            aria-label="Outbound destinations"
-            i18n-aria-label
-            class="w-full table-fixed text-left text-sm"
-          >
-            <thead class="text-muted-foreground text-xs uppercase">
+          <table vbTable aria-label="Outbound destinations" i18n-aria-label>
+            <thead vbTableHead>
               <tr>
-                <th scope="col" class="p-2" i18n>Setting</th>
-                <th scope="col" class="p-2" i18n>Leads to</th>
+                <th vbHeaderCell scope="col" i18n>Setting</th>
+                <th vbHeaderCell scope="col" i18n>Leads to</th>
               </tr>
             </thead>
-            <tbody class="divide-y">
+            <tbody vbTableBody>
               @for (outbound of outbound.settings; track outbound.setting) {
                 <tr>
-                  <td class="p-2 font-mono text-xs break-all">{{ outbound.setting }}</td>
-                  <td class="p-2">
-                    {{
-                      outbound.destinations.length ? outbound.destinations.join(', ') : 'Not set'
-                    }}
-                  </td>
+                  <td vbCell class="font-mono text-xs break-all">{{ outbound.setting }}</td>
+                  @if (outbound.destinations.length) {
+                    <td vbCell>{{ outbound.destinations.join(', ') }}</td>
+                  } @else {
+                    <td vbCell class="text-muted-foreground" i18n>Not set</td>
+                  }
                 </tr>
               }
             </tbody>
