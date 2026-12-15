@@ -76,7 +76,7 @@ pub struct PolicyPreviewView {
     is_complete: bool,
     /// A newer draft is previewed instead: the counts stay as they are.
     is_superseded: bool,
-    /// Still being judged, yet no page has been kept for a minute: the counts stay as they are.
+    /// Still being judged, yet no page has been kept for a minute; counting may still resume.
     is_stalled: bool,
     links: PolicyPreviewLinks,
 }

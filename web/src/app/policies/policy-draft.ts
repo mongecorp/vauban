@@ -12,6 +12,8 @@ type Problem = components['schemas']['Problem'];
 
 /** How long a preview still being judged waits before it is read again. */
 const REREAD_MS = 1_000;
+/** How long a stalled preview waits before it is read again. */
+const STALLED_REREAD_MS = 15_000;
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
@@ -74,14 +76,15 @@ export class PolicyDraft implements OnDestroy {
     }
   }
 
-  /** Shows `read`, and reads it again from its own address until it is complete, superseded or stalled. */
+  /** Shows `read`, and reads it again from its own address until it is complete or superseded. */
   private follow(read: PolicyPreviewView): void {
     clearTimeout(this.reread);
     this.impact.set(read);
-    if (read.isComplete || read.isSuperseded || read.isStalled) {
+    if (read.isComplete || read.isSuperseded) {
       return;
     }
-    this.reread = setTimeout(() => void this.readAgain(read.links.self), REREAD_MS);
+    const wait = read.isStalled ? STALLED_REREAD_MS : REREAD_MS;
+    this.reread = setTimeout(() => void this.readAgain(read.links.self), wait);
   }
 
   private async readAgain(own: Affordance): Promise<void> {

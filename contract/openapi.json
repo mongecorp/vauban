@@ -8109,7 +8109,7 @@
           },
           "isStalled": {
             "type": "boolean",
-            "description": "Still being judged, yet no page has been kept for a minute: the counts stay as they are."
+            "description": "Still being judged, yet no page has been kept for a minute; counting may still resume."
           },
           "isSuperseded": {
             "type": "boolean",
