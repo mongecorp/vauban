@@ -111,6 +111,25 @@ async fn judged_again_after_upgrade(pool: &PgPool) -> Uuid {
     id
 }
 
+/// The page of what this release is asked to judge again after its upgrade that starts at
+/// `repository`, due before any other test's event; answers the event's id.
+async fn judging_upgraded_from(pool: &PgPool, repository: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'judging.upgraded',
+                 jsonb_build_object('input', 'policy', 'version', 1,
+                                    'after', jsonb_build_object('repository', $2, 'digest', '')),
+                 '-infinity')",
+    )
+    .bind(id)
+    .bind(repository)
+    .execute(pool)
+    .await
+    .expect("the event is enqueued");
+    id
+}
+
 /// That the findings were rebuilt, due before any other test's event; answers its id.
 async fn findings_rebuilt(pool: &PgPool) -> Uuid {
     let id = Uuid::now_v7();
@@ -380,6 +399,39 @@ async fn work_judges_what_a_repository_already_enforcing_holds_once_the_upgrade_
         !verdicts_once_judged(&pool, &repository, &digest)
             .await
             .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn work_judges_what_an_enforcing_repository_holds_once_its_upgrade_asks_this_release() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let asked = judging_upgraded_from(&pool, &repository).await;
+    let _work = start_work();
+
+    assert!(is_delivered(&pool, asked).await);
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn the_judging_an_upgrade_asks_for_delivered_twice_leaves_the_verdicts_as_they_were() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    judging_upgraded_from(&pool, &repository).await;
+    let _work = start_work();
+    let first = verdicts_once_judged(&pool, &repository, &digest).await[0].clone();
+
+    let replayed = judging_upgraded_from(&pool, &repository).await;
+
+    assert!(is_delivered(&pool, replayed).await);
+    assert!(
+        verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .contains(&first)
     );
 }
 
