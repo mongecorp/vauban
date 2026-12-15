@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { accessibilityViolations } from '../a11y/axe';
 
+/** The CVE tests/e2e/advisories gives the waiver journeys, an alias of the record it names. */
+const WAIVED = 'CVE-2099-10501';
+
 test('the waiver register opens from the rail, through the link the API home offers', async ({
   page,
 }) => {
@@ -26,7 +29,7 @@ test('the waiver register opens from the rail, through the link the API home off
 test('a person grants a waiver once shown what it suppresses, then revokes it, kept for audit', async ({
   page,
 }) => {
-  const advisory = `CVE-2026-${Date.now()}`;
+  const advisory = WAIVED;
   const artefact = `sha256:${'0'.repeat(51)}${Date.now()}`;
   await page.goto('/supply/waivers');
 
@@ -38,12 +41,16 @@ test('a person grants a waiver once shown what it suppresses, then revokes it, k
   await expect(page.getByText('It would suppress 0 findings.')).toBeVisible();
   await page.getByRole('button', { name: 'Grant waiver' }).click();
 
-  const inForce = page.locator('[aria-labelledby="in-force"]');
+  const inForce = page.locator('[aria-labelledby="in-force"]').getByRole('listitem').filter({
+    hasText: artefact,
+  });
   await expect(inForce.getByText(advisory)).toBeVisible();
-  await page.getByRole('button', { name: `Revoke the waiver of ${advisory}` }).click();
+  await inForce.getByRole('button', { name: `Revoke the waiver of ${advisory}` }).click();
 
-  const ended = page.locator('[aria-labelledby="ended"]');
+  const ended = page.locator('[aria-labelledby="ended"]').getByRole('listitem').filter({
+    hasText: artefact,
+  });
   await expect(ended.getByText(advisory)).toBeVisible();
-  await expect(ended.getByText(/revoked .* · kept for audit/).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: `Revoke the waiver of ${advisory}` })).toBeHidden();
+  await expect(ended.getByText(/revoked .* · kept for audit/)).toBeVisible();
+  await expect(inForce).toBeHidden();
 });
