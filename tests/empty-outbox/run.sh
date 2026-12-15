@@ -39,7 +39,24 @@ starts_the_tests_from_an_empty_outbox() {
     && [[ "$(cat "${WORK}/pending-when-tested")" == 0 ]]
 }
 
+starts_the_budget_from_an_empty_outbox_after_the_tests() {
+  mkdir -p "${WORK}/ci-test"
+  cat > "${WORK}/ci-test/cargo" <<STUB
+#!/usr/bin/env bash
+if [[ " \$* " == *" --test budget "* ]]; then
+  psql "\$DATABASE_URL" -Atc "SELECT count(*) FROM outbox" > "${WORK}/pending-when-budgeted"
+else
+  psql "\$DATABASE_URL" -qc "INSERT INTO outbox (id, topic, payload) VALUES (gen_random_uuid(), 'empty-outbox.test', '{}')"
+fi
+STUB
+  printf '#!/usr/bin/env bash\n' > "${WORK}/ci-test/pnpm"
+  chmod +x "${WORK}/ci-test/cargo" "${WORK}/ci-test/pnpm"
+  (cd "${ROOT}" && PATH="${WORK}/ci-test:${PATH}" just test budget) > "${WORK}/out" 2>&1 \
+    && [[ "$(cat "${WORK}/pending-when-budgeted")" == 0 ]]
+}
+
 expect "another database is refused before psql runs" refuses_another_database
 expect "the outbox of the just up database is emptied" empties_the_outbox_of_the_local_database
 expect "just test starts from an empty outbox" starts_the_tests_from_an_empty_outbox
+expect "the budget starts from an empty outbox after the tests left events" starts_the_budget_from_an_empty_outbox_after_the_tests
 exit "${failures}"

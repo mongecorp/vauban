@@ -9,8 +9,8 @@ use crate::application::port::{
     MatchingError,
 };
 use crate::contract::{
-    ArtefactFindings, FINDINGS_CHANGED, FindingsChanged, FindingsCount, FindingsUnavailable,
-    MatchedFactsVersions, PublishedFinding,
+    ArtefactFindings, FINDINGS_CHANGED, FINDINGS_MATCHED, FindingsChanged, FindingsCount,
+    FindingsMatched, FindingsUnavailable, MatchedFactsVersions, PublishedFinding,
 };
 use crate::domain::Finding;
 
@@ -57,6 +57,12 @@ impl Findings for PostgresFindings {
         let changed = changed_artefacts(removed, findings);
         revise(&mut transaction, &changed).await?;
         publish(&mut transaction, &changed).await?;
+        let matched = FindingsMatched {
+            artefacts: vec![digest.to_owned()],
+        };
+        vauban_outbox::enqueue(&mut transaction, FINDINGS_MATCHED, &matched)
+            .await
+            .map_err(|error| MatchingError::Unavailable(Box::new(error)))?;
         transaction.commit().await.map_err(unavailable)
     }
 }
