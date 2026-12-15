@@ -56,12 +56,14 @@ theme-check:
     node tests/theme/contrast.mjs web/src/styles.css tests/theme/pairs tests/theme/deviations
 
 # From an empty outbox, so no test waits behind events an earlier run left undelivered.
-test: empty-outbox
+test:
+    {{ just_executable() }} empty-outbox
     cargo test --workspace --locked
     cd web && pnpm test --no-watch
 
 # The latency budgets alone, one test at a time, from an empty outbox, so nothing else competes for the clock they measure.
-budget: empty-outbox
+budget:
+    {{ just_executable() }} empty-outbox
     cargo test --workspace --locked --test budget -- --test-threads=1
 
 # Re-evaluation's budgets on a generated corpus of `artefacts`, on a database emptied for it: a
