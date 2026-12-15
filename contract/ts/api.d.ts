@@ -1982,6 +1982,11 @@ export interface components {
             secret: string;
             token: components["schemas"]["TokenView"];
         };
+        /**
+         * @description A permission the caller lacks on the repository.
+         * @enum {string}
+         */
+        MissingPermission: "set-policy";
         /** @description What a request without a live session is told: to sign in, or to finish signing in. */
         NoSessionView: components["schemas"]["SignedOutView"] | components["schemas"]["SecondFactorDueView"] | components["schemas"]["SecondFactorEnrolmentDueView"];
         /** @description Every setting naming a destination Vauban connects to, and where each leads now. */
@@ -2409,6 +2414,7 @@ export interface components {
         RepositoryView: {
             /** @example oci */
             ecosystem: string;
+            enforcementSwitchNeeds?: components["schemas"]["MissingPermission"] | null;
             /**
              * @description Whether the repository's configuration says if it enforces policy, which the screen then
              *     cannot switch.
