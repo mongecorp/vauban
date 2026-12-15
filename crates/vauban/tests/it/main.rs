@@ -22,6 +22,8 @@ mod telemetry;
 mod termination;
 mod unaccounted;
 mod unevaluated_pulls;
+mod verdicts_after_a_sync;
+mod verdicts_judged_again;
 mod waiver_authority;
 mod waiver_lapse;
 mod waiver_lifecycle;

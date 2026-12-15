@@ -94,6 +94,22 @@ async fn waivers_changed_from(pool: &PgPool, repository: &str) -> Uuid {
     id
 }
 
+/// What the upgrade to findings revisions queues, due before any other test's event: a policy
+/// change with no page judged yet.
+async fn judged_again_after_upgrade(pool: &PgPool) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'verdict_inputs.changed', jsonb_build_object('input', 'policy', 'version', 1),
+                 '-infinity')",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .expect("the event is enqueued");
+    id
+}
+
 /// That the findings of `digest` changed, due before any other test's event; answers its id.
 async fn findings_changed_of(pool: &PgPool, digest: &str) -> Uuid {
     let id = Uuid::now_v7();
@@ -265,5 +281,20 @@ async fn enforcement_enabled_delivered_twice_leaves_the_verdicts_as_they_were() 
         verdicts_once_judged(&pool, &repository, &digest)
             .await
             .contains(&first)
+    );
+}
+
+#[tokio::test]
+async fn work_judges_what_a_repository_already_enforcing_holds_once_the_upgrade_asks() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let asked = judged_again_after_upgrade(&pool).await;
+    let _work = start_work();
+
+    assert!(is_delivered(&pool, asked).await);
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty()
     );
 }

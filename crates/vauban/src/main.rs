@@ -1839,7 +1839,7 @@ async fn reevaluate_released_artefacts(
     )
     .await?;
     println!(
-        "vauban maintain: {} released artefacts judged, {} left for on-demand judging",
+        "vauban maintain: {} released artefacts judged, {} could not be judged",
         released.len() - reevaluated.unjudged.len(),
         reevaluated.unjudged.len()
     );
