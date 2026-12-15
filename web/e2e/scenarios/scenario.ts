@@ -151,6 +151,23 @@ export function letFiveMinutesPass(principal: string): void {
   ]);
 }
 
+/** Waits until work has delivered everything published so far, whatever its topic. */
+export async function untilWorkHasCaughtUp(): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        execFileSync('psql', [
+          process.env['DATABASE_URL'] ?? '',
+          '-tAc',
+          'SELECT count(*) FROM outbox',
+        ])
+          .toString()
+          .trim(),
+      { timeout: 60_000 },
+    )
+    .toBe('0');
+}
+
 /** Waits until work has judged again after every policy or waiver change published so far. */
 export async function untilVerdictInputChangesAreJudged(): Promise<void> {
   await expect
