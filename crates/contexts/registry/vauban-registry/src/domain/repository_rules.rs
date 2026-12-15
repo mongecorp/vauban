@@ -11,6 +11,8 @@ pub struct RepositoryRules {
     pub keep_last: Option<u32>,
     /// Bytes the repository may hold; a write past it is refused.
     pub quota: Option<u64>,
+    /// Whether it enforces policy, as declared; none leaves it to the screen.
+    pub enforcement: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -39,6 +41,8 @@ impl RepositoryRules {
         let unknown = || UnknownRule(rule.to_owned());
         match rule.split_once('=') {
             None if rule == "immutable" => self.is_immutable = true,
+            None if rule == "enforce" => self.enforcement = Some(true),
+            Some(("enforce", "off")) => self.enforcement = Some(false),
             Some(("keep-days", days)) => {
                 self.keep_days = Some(days.parse().map_err(|_| unknown())?)
             }
@@ -105,6 +109,41 @@ mod tests {
         assert_eq!(
             "frozen".parse::<RepositoryRules>(),
             Err(UnknownRule("frozen".to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_repository_declaring_nothing_of_enforcement_leaves_it_to_the_screen() {
+        assert_eq!(
+            "immutable".parse::<RepositoryRules>().unwrap().enforcement,
+            None
+        );
+    }
+
+    #[test]
+    fn the_enforce_rule_declares_that_the_repository_enforces_policy() {
+        assert_eq!(
+            "enforce".parse::<RepositoryRules>().unwrap().enforcement,
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn the_enforce_off_rule_declares_that_it_does_not() {
+        assert_eq!(
+            "enforce=off"
+                .parse::<RepositoryRules>()
+                .unwrap()
+                .enforcement,
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn refuses_an_enforce_rule_that_is_neither_on_nor_off() {
+        assert_eq!(
+            "enforce=maybe".parse::<RepositoryRules>(),
+            Err(UnknownRule("enforce=maybe".to_owned()))
         );
     }
 }

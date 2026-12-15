@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { landingOf } from '../landing';
 import { signInAsOperator } from '../principal';
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -23,8 +24,8 @@ test('a session ended under the person sends to sign in, and sign-in returns to 
   playwright,
 }) => {
   await page.goto('/login');
-  await signInAsOperator(page);
-  await expect(page).toHaveURL(/\/supply$/);
+  const landing = await landingOf(page, () => signInAsOperator(page));
+  await expect(page).toHaveURL(landing);
   await page.goto('/supply/policies');
   const [cookie] = await page.context().cookies();
   const elsewhere = await playwright.request.newContext({
@@ -43,17 +44,19 @@ test('a session ended under the person sends to sign in, and sign-in returns to 
   await expect(page).toHaveURL(/\/supply\/policies$/);
 });
 
-test('a URL to return to that names another origin is ignored', async ({ page }) => {
+test('a URL to return to that names another origin is ignored, and sign-in lands as the root does', async ({
+  page,
+}) => {
   await page.goto('/login?return=%2F%2Fevil.example%2Fsupply');
-  await signInAsOperator(page);
+  const landing = await landingOf(page, () => signInAsOperator(page));
 
-  await expect(page).toHaveURL('/supply');
+  await expect(page).toHaveURL(landing);
 });
 
 test('signing out from the top bar ends the session', async ({ page }) => {
   await page.goto('/login');
-  await signInAsOperator(page);
-  await expect(page).toHaveURL(/\/supply$/);
+  const landing = await landingOf(page, () => signInAsOperator(page));
+  await expect(page).toHaveURL(landing);
 
   await page.getByRole('button', { name: `Signed in as ${OPERATOR}` }).click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();

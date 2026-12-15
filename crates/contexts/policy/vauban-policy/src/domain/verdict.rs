@@ -7,6 +7,8 @@ pub struct VerdictKey {
     pub repository: String,
     pub artefact_digest: String,
     pub artefact_facts_version: i64,
+    /// The facts version the artefact's findings were matched against; 0 before any matching.
+    pub matched_facts_version: i64,
     pub policy_version: i64,
     pub advisory_set_version: i64,
     pub waiver_set_version: i64,

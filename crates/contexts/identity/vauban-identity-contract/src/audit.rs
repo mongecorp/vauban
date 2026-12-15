@@ -1,13 +1,14 @@
 use std::future::Future;
 
 use time::OffsetDateTime;
-use vauban_storage::contract::Digest;
+use vauban_storage_contract::Digest;
 
 use crate::{Decision, PrincipalId};
 
 /// What happened, from an enumerated set: never free text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AuditCode {
+    EnforcementDisabled,
     EnforcementEnabled,
     FreshProofRequired,
     InvitationAccepted,
@@ -15,6 +16,7 @@ pub enum AuditCode {
     InvitationWithdrawn,
     ManifestDeleted,
     ManifestExpired,
+    MembersChanged,
     PasskeyEnrolled,
     PasskeyRemoved,
     PasskeyRenamed,
@@ -22,6 +24,8 @@ pub enum AuditCode {
     PolicyImported,
     Promoted,
     PromotionRefused,
+    RepositoryRetired,
+    RepositoryUnretired,
     ProviderPrincipalCreated,
     ProviderSignInRefused,
     RecoveryCodeUsed,
@@ -39,6 +43,7 @@ pub enum AuditCode {
     TotpEnrolled,
     TotpRemoved,
     TotpRenamed,
+    UpstreamChanged,
     WaiverExpired,
     WaiverGranted,
     WaiverRefused,
@@ -48,6 +53,7 @@ pub enum AuditCode {
 impl AuditCode {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::EnforcementDisabled => "enforcement_disabled",
             Self::EnforcementEnabled => "enforcement_enabled",
             Self::FreshProofRequired => "fresh_proof_required",
             Self::InvitationAccepted => "invitation_accepted",
@@ -55,6 +61,7 @@ impl AuditCode {
             Self::InvitationWithdrawn => "invitation_withdrawn",
             Self::ManifestDeleted => "manifest_deleted",
             Self::ManifestExpired => "manifest_expired",
+            Self::MembersChanged => "members_changed",
             Self::PasskeyEnrolled => "passkey_enrolled",
             Self::PasskeyRemoved => "passkey_removed",
             Self::PasskeyRenamed => "passkey_renamed",
@@ -62,6 +69,8 @@ impl AuditCode {
             Self::PolicyImported => "policy_imported",
             Self::Promoted => "promoted",
             Self::PromotionRefused => "promotion_refused",
+            Self::RepositoryRetired => "repository_retired",
+            Self::RepositoryUnretired => "repository_unretired",
             Self::ProviderPrincipalCreated => "provider_principal_created",
             Self::ProviderSignInRefused => "provider_sign_in_refused",
             Self::RecoveryCodeUsed => "recovery_code_used",
@@ -79,6 +88,7 @@ impl AuditCode {
             Self::TotpEnrolled => "totp_enrolled",
             Self::TotpRemoved => "totp_removed",
             Self::TotpRenamed => "totp_renamed",
+            Self::UpstreamChanged => "upstream_changed",
             Self::WaiverExpired => "waiver_expired",
             Self::WaiverGranted => "waiver_granted",
             Self::WaiverRefused => "waiver_refused",

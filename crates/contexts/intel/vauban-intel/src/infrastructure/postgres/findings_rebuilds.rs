@@ -60,7 +60,17 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
         sqlx::raw_sql(
             "ALTER TABLE finding_next ADD CONSTRAINT finding_next_pkey
                  PRIMARY KEY (artefact_digest, component_purl, path, feed, advisory_id);
-             CREATE INDEX finding_next_feed_advisory_id_idx ON finding_next (feed, advisory_id);",
+             CREATE INDEX finding_next_feed_advisory_id_idx ON finding_next (feed, advisory_id);
+             DROP TABLE IF EXISTS advisory_summary_next;
+             CREATE TABLE advisory_summary_next
+                 (LIKE advisory_summary INCLUDING DEFAULTS INCLUDING CONSTRAINTS);
+             INSERT INTO advisory_summary_next (feed, advisory_id, affected)
+                 SELECT feed, advisory_id, count(DISTINCT artefact_digest)
+                 FROM finding_next GROUP BY feed, advisory_id;
+             ALTER TABLE advisory_summary_next ADD CONSTRAINT advisory_summary_next_pkey
+                 PRIMARY KEY (feed, advisory_id);
+             CREATE INDEX advisory_summary_next_widest
+                 ON advisory_summary_next (affected DESC, feed, advisory_id);",
         )
         .execute(&self.pool)
         .await
@@ -72,7 +82,14 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
              ALTER TABLE finding_next RENAME TO finding;
              ALTER TABLE finding RENAME CONSTRAINT finding_next_pkey TO finding_pkey;
              ALTER INDEX finding_next_feed_advisory_id_idx RENAME TO finding_advisory;
-             GRANT SELECT, INSERT, DELETE ON finding TO vauban_app;",
+             GRANT SELECT, INSERT, DELETE ON finding TO vauban_app;
+             LOCK TABLE advisory_summary IN ACCESS EXCLUSIVE MODE;
+             DROP TABLE advisory_summary;
+             ALTER TABLE advisory_summary_next RENAME TO advisory_summary;
+             ALTER TABLE advisory_summary
+                 RENAME CONSTRAINT advisory_summary_next_pkey TO advisory_summary_pkey;
+             ALTER INDEX advisory_summary_next_widest RENAME TO advisory_summary_widest;
+             GRANT SELECT, INSERT, UPDATE, DELETE ON advisory_summary TO vauban_app;",
         )
         .execute(&mut *transaction)
         .await

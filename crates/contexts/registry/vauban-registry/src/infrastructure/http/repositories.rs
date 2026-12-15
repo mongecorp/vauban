@@ -13,7 +13,7 @@ use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Caller, Sessions};
-use vauban_policy_contract::inherited_rules_of;
+use vauban_policy_contract::{POLICY, inherited_rules_of};
 
 use super::enforcement::REPOSITORY_ENFORCEMENT_ROOT;
 use crate::application::port::{PolicySetting, Repositories, RepositoryReading, RepositoryUsage};
@@ -68,6 +68,13 @@ pub struct RepositoryLinks {
     /// Making the repository enforce policy: offered to who may set its policy, until it does.
     #[serde(skip_serializing_if = "Option::is_none")]
     enable_enforcement: Option<Affordance>,
+    /// Making the repository stop enforcing policy: offered to who may set its policy, while it
+    /// does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    disable_enforcement: Option<Affordance>,
+    /// The policy to adjust before enabling enforcement: offered with `enableEnforcement`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    adjust_policy: Option<Affordance>,
     /// The rules of the policy in force the repository inherits: offered on its settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     inherited_rules: Option<Affordance>,
@@ -84,6 +91,8 @@ pub struct RepositorySummaryView {
     #[schema(example = "oci")]
     ecosystem: &'static str,
     is_enforcement_enabled: bool,
+    /// No longer declared: kept as it was, read-only, until declared again.
+    is_retired: bool,
     links: RepositoryLinks,
 }
 
@@ -119,6 +128,11 @@ pub struct RepositoryView {
     #[schema(example = "oci")]
     ecosystem: &'static str,
     is_enforcement_enabled: bool,
+    /// Whether the repository's configuration says if it enforces policy, which the screen then
+    /// cannot switch.
+    is_enforcement_declared: bool,
+    /// No longer declared: kept as it was, read-only, until declared again.
+    is_retired: bool,
     is_immutable: bool,
     retention: RepositoryRetentionView,
     /// Absent without a quota.
@@ -239,6 +253,8 @@ fn links(repository: &Repository) -> RepositoryLinks {
         },
         enforcement_impact: None,
         enable_enforcement: None,
+        adjust_policy: None,
+        disable_enforcement: None,
         inherited_rules: None,
     }
 }
@@ -247,6 +263,14 @@ fn settings_links(settings: &RepositorySettings) -> RepositoryLinks {
     let repository = &settings.repository;
     let links = if settings.can_enable_enforcement {
         enforcement_links(repository)
+    } else if settings.can_disable_enforcement {
+        RepositoryLinks {
+            disable_enforcement: Some(Affordance {
+                method: "DELETE",
+                href: format!("{REPOSITORY_ENFORCEMENT_ROOT}/{}", repository.name()),
+            }),
+            ..links(repository)
+        }
     } else {
         links(repository)
     };
@@ -270,6 +294,10 @@ fn enforcement_links(repository: &Repository) -> RepositoryLinks {
             method: "PUT",
             href,
         }),
+        adjust_policy: Some(Affordance {
+            method: "GET",
+            href: POLICY.to_owned(),
+        }),
         ..links(repository)
     }
 }
@@ -282,6 +310,7 @@ impl From<Repository> for RepositorySummaryView {
             kind: kind_text(repository.kind()),
             ecosystem: ecosystem_text(repository.ecosystem()),
             is_enforcement_enabled: repository.is_enforcement_enabled(),
+            is_retired: repository.is_retired(),
         }
     }
 }
@@ -297,6 +326,8 @@ impl From<RepositorySettings> for RepositoryView {
             kind: kind_text(repository.kind()),
             ecosystem: ecosystem_text(repository.ecosystem()),
             is_enforcement_enabled: repository.is_enforcement_enabled(),
+            is_enforcement_declared: rules.enforcement.is_some(),
+            is_retired: repository.is_retired(),
             is_immutable: rules.is_immutable,
             retention: RepositoryRetentionView {
                 keep_days: rules.keep_days,

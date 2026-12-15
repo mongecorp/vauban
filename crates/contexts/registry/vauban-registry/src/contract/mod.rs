@@ -2,6 +2,7 @@ mod artefact_activity;
 mod artefact_holdings;
 mod artefact_placements;
 mod attach_referrer;
+mod held_artefacts;
 mod ingest_activity;
 mod registry_progress;
 
@@ -13,8 +14,18 @@ pub use artefact_holdings::{
 };
 pub use artefact_placements::{ArtefactPlacements, Placement, PlacementsError};
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
+pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable};
 pub use ingest_activity::{IngestActivity, IngestActivityUnavailable};
 pub use registry_progress::{Progress, ProgressUnavailable, RegistryProgress};
+
+/// The outbox topic of [`EnforcementEnabled`].
+pub const ENFORCEMENT_ENABLED: &str = "repository.enforcement_enabled";
+
+/// A declared repository began enforcing policy on every pull.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnforcementEnabled {
+    pub repository: String,
+}
 
 /// The outbox topic of [`ArtefactIngested`].
 pub const ARTEFACT_INGESTED: &str = "artefact.ingested";

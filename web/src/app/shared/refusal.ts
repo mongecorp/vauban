@@ -29,6 +29,7 @@ type Problem = components['schemas']['Problem'];
             type="button"
             class="text-destructive"
             (click)="copy()"
+            i18n
           >
             Copy error code
           </button>

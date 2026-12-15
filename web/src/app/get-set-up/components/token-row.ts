@@ -17,7 +17,7 @@ type TokenView = components['schemas']['TokenView'];
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-col">
           <span [class.text-muted-foreground]="token().revokedAt">{{ token().name }}</span>
-          <span class="text-muted-foreground text-sm">
+          <span class="text-muted-foreground text-sm" i18n>
             @if (token().revokedAt; as revokedAt) {
               revoked {{ day(revokedAt) }} · kept for audit
             } @else {
@@ -34,6 +34,7 @@ type TokenView = components['schemas']['TokenView'];
             type="button"
             [attr.aria-label]="'Revoke ' + token().name"
             (click)="revoke()"
+            i18n
           >
             Revoke
           </button>
@@ -59,9 +60,11 @@ export class TokenRow {
   protected reach(): string {
     const scope = this.token().scope;
     if (!scope) {
-      return 'everything you may do';
+      return $localize`everything you may do`;
     }
-    return scope.map((entry) => `${entry.action} on ${entry.repository}`).join(', ');
+    return scope
+      .map((entry) => $localize`${entry.action}:action: on ${entry.repository}:repository:`)
+      .join(', ');
   }
 
   protected async revoke() {

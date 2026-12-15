@@ -4,24 +4,39 @@ use std::time::Duration;
 
 use sqlx::PgPool;
 use time::OffsetDateTime;
-use vauban_api::{OverviewState, OverviewStateUnavailable, PlatformChanges, PlatformHealth};
+use vauban_api::{
+    CHANGES_WINDOW, OverviewState, OverviewStateUnavailable, PlatformChanges, PlatformHealth,
+};
 use vauban_composition::contract::CompositionActivity;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
+use vauban_identity::infrastructure::audit::PostgresAuditRecords;
+use vauban_identity_contract::{AuditCode, AuditTally};
 use vauban_intel::contract::CurrentAdvisorySet;
 use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
-use vauban_policy::contract::ExpiringWaivers;
-use vauban_policy::infrastructure::postgres::PostgresWaivers;
+use vauban_policy::contract::{ExpiringWaivers, NonComplianceActivity, UnevaluatedPullActivity};
+use vauban_policy::infrastructure::postgres::{
+    PostgresReevaluations, PostgresUnevaluatedPulls, PostgresWaivers,
+};
 use vauban_registry::contract::IngestActivity;
 use vauban_registry::infrastructure::postgres::PostgresArtefactHoldings;
 
 pub struct InstallOverview {
     pool: PgPool,
+    audit: PostgresAuditRecords,
     subscribers: Vec<(&'static str, Vec<String>)>,
 }
 
 impl InstallOverview {
-    pub fn new(pool: PgPool, subscribers: Vec<(&'static str, Vec<String>)>) -> Self {
-        Self { pool, subscribers }
+    pub fn new(
+        pool: PgPool,
+        audit: PostgresAuditRecords,
+        subscribers: Vec<(&'static str, Vec<String>)>,
+    ) -> Self {
+        Self {
+            pool,
+            audit,
+            subscribers,
+        }
     }
 
     async fn outbox_age(&self) -> Result<Duration, OverviewStateUnavailable> {
@@ -43,9 +58,19 @@ impl OverviewState for InstallOverview {
             .await
             .map_err(unavailable)?;
         let now = OffsetDateTime::now_utc();
+        let pulls = PostgresUnevaluatedPulls::new(self.pool.clone());
         Ok(PlatformHealth {
             feed_age: refreshed_at.map(|refreshed| (now - refreshed).unsigned_abs()),
             outbox_age: self.outbox_age().await?,
+            unevaluated_pulls: pulls
+                .unevaluated_since(now - CHANGES_WINDOW)
+                .await
+                .map_err(unavailable)?,
+            first_unevaluated_pull_age: pulls
+                .first_unevaluated_since(now - CHANGES_WINDOW)
+                .await
+                .map_err(unavailable)?
+                .map(|first| (now - first).unsigned_abs()),
         })
     }
 
@@ -55,6 +80,10 @@ impl OverviewState for InstallOverview {
     ) -> Result<PlatformChanges, OverviewStateUnavailable> {
         let now = OffsetDateTime::now_utc();
         let since = now - window;
+        let became = PostgresReevaluations::new(self.pool.clone())
+            .became_non_compliant_since(since)
+            .await
+            .map_err(unavailable)?;
         Ok(PlatformChanges {
             ingested: PostgresArtefactHoldings::new(self.pool.clone())
                 .artefacts_ingested_since(since)
@@ -66,6 +95,13 @@ impl OverviewState for InstallOverview {
                 .map_err(unavailable)?,
             waivers_expiring: PostgresWaivers::new(self.pool.clone())
                 .waivers_expiring(now)
+                .await
+                .map_err(unavailable)?,
+            became_non_compliant: became.artefacts,
+            became_non_compliant_under: became.latest_advisory_set,
+            promotions_refused: self
+                .audit
+                .count(AuditCode::PromotionRefused, since)
                 .await
                 .map_err(unavailable)?,
         })

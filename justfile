@@ -43,10 +43,20 @@ lint:
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cd web && pnpm exec prettier --check "src/**/*.{ts,html,css}"
+    cd web && node --test lint/*.test.mjs
+    cd web && pnpm exec eslint src/app
     ./tests/lint/colours.test.sh
     ./tests/lint/colours.sh web/src
+    just theme-check
 
-test:
+# Every colour pair the SPA puts together, legible in both modes: at its WCAG AA minimum, or no
+# fainter than the accepted deviation recorded for it.
+theme-check:
+    ./tests/theme/contrast.test.sh
+    node tests/theme/contrast.mjs web/src/styles.css tests/theme/pairs tests/theme/deviations
+
+# From an empty outbox, so no test waits behind events an earlier run left undelivered.
+test: empty-outbox
     cargo test --workspace --locked
     cd web && pnpm test --no-watch
 
@@ -55,12 +65,17 @@ budget: empty-outbox
     cargo test --workspace --locked --test budget -- --test-threads=1
 
 # Re-evaluation's budgets on a generated corpus of `artefacts`, on a database emptied for it: a
-# sync of 200 changed advisories and a full rebuild. Outside `ci`; only 500,000 is the budget.
+# sync of 200 changed advisories, a full rebuild and a draft policy's preview. Outside `ci`; only
+# 500,000 is the budget.
 budget-scale artefacts="500000": down up
     VAUBAN_SCALE_ARTEFACTS={{artefacts}} cargo test --locked -p vauban --test scale -- --test-threads=1
 
 e2e:
     ./tests/e2e/run.sh
+
+# What a person does, against the images: the SPA's web server and serve behind the edge, work beside it.
+scenarios web_image backend_image *args:
+    ./tests/scenarios/run.sh "{{ web_image }}" "{{ backend_image }}" {{ args }}
 
 check-sql:
     cargo sqlx prepare --workspace --check -- --all-targets
@@ -83,7 +98,9 @@ chart-check:
     helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml
     helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml \
       --values deploy/chart/lint-values-gateway.yaml
+    helm lint --strict deploy/chart/vauban --values deploy/chart/vauban/examples/first-install.yaml
     ./tests/chart/run.sh
+    ./tests/chart/settings.sh
 
 # The commits in `range` scanned for a secret, every branch's by default; .gitleaks.toml names the fixtures that look like one.
 secret-check range="--all":
@@ -106,6 +123,18 @@ workflow-check:
 hooks-test:
     ./tests/hooks/run.sh
 
+# What `prune-build` keeps and drops, against a stubbed cargo and a throwaway build directory.
+prune-test:
+    ./tests/prune/run.sh
+
+# What `web-licences` allows and refuses.
+web-licences-test:
+    ./tests/licences/run.sh
+
+# What `advisory-summary` tells apart, against a real cargo deny report.
+advisory-summary-test:
+    ./tests/advisories/run.sh
+
 # Every event still waiting in the `just up` database's outbox, dropped; any other database is refused.
 empty-outbox:
     @[[ "$DATABASE_URL" == {{ quote(LOCAL_DATABASE_URL) }} ]] || { echo "empty-outbox empties only the just up database" >&2; exit 1; }
@@ -122,7 +151,62 @@ advisories:
 
 # ── the architecture checks ────────────────────────────────────────────
 licence-check:
-    cargo deny check licenses advisories bans
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo deny check licenses advisories bans && exit 0
+    report="$(mktemp)"
+    trap 'rm -f "$report"' EXIT
+    cargo deny --format json check advisories 2> "$report" || true
+    {{ just_executable() }} advisory-summary "$report" <(git show origin/main:Cargo.lock 2>/dev/null || true) \
+      >> "${GITHUB_STEP_SUMMARY:-/dev/stderr}"
+    exit 1
+
+# Every web/ dependency, shipped or not, under a licence cargo deny allows or one an exception names.
+web-licence-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    report="$(mktemp)"
+    trap 'rm -f "$report"' EXIT
+    (cd web && pnpm licenses list --json) > "$report"
+    {{ just_executable() }} web-licences "$report" web/licence-exceptions.json
+
+# Each package of a `pnpm licenses list --json` report whose licence cargo deny does not allow and
+# `exceptions` (package name → licence) does not name.
+web-licences report exceptions:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    allow="$(sed -n '/^\[licenses\]/,/^\[/s/^allow = //p' deny.toml)"
+    refused="$(jq -r --argjson allow "$allow" --slurpfile exceptions {{ quote(exceptions) }} '
+      def allowed: gsub("[()]"; "") | split(" OR ") | any(split(" AND ") | all(. as $l | $allow | index($l)));
+      to_entries[] | .key as $licence | .value[]
+      | select(($licence | allowed) or $exceptions[0][.name] == $licence | not)
+      | "\($licence): \(.name)@\(.versions | join(","))"' {{ quote(report) }})"
+    [[ -z "$refused" ]] && exit 0
+    echo "licences cargo deny does not allow:" >&2
+    echo "$refused" >&2
+    exit 1
+
+# Each advisory or yanked release a cargo deny `report` flags, and whether `main_lock` already holds that version.
+advisory-summary report main_lock:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    flagged=$(jq -r 'select(.type == "diagnostic") | .fields
+      | select(.code | IN("vulnerability", "unsound", "unmaintained", "notice", "yanked"))
+      | [.code, (.advisory.id // "-"), .graphs[0].Krate.name, .graphs[0].Krate.version] | @tsv' {{ quote(report) }} | sort -u)
+    [[ -n "$flagged" ]] || exit 0
+    main_lock=$(cat {{ quote(main_lock) }})
+    echo "### cargo deny flags these crate versions"
+    while IFS=$'\t' read -r code advisory name version; do
+      if awk -v name="$name" -v version="$version" \
+          '$0 == "name = \"" name "\"" { getline; if ($0 == "version = \"" version "\"") found = 1 } END { exit !found }' \
+          <<<"$main_lock"; then
+        whose="already on main: the advisory database's news, not this diff; bump it in its own pull request"
+      else
+        whose="added by this branch"
+      fi
+      [[ "$advisory" == - ]] && advisory=""
+      echo "- ${code}${advisory:+ ${advisory}}: ${name} ${version}, ${whose}"
+    done <<<"$flagged"
 
 crate-rules:
     #!/usr/bin/env bash
@@ -142,6 +226,17 @@ crate-rules:
       | select($to | endswith("-contract") | not)
       | select($ok[$fb] | index($tb) | not)
       | "FORBIDDEN: \($fb)/\($from) -> \($tb)/\($to)"')
+    if [[ -n "$found" ]]; then echo "$found"; exit 1; fi
+    # A contract depends on no context: only on another contract or on shared.
+    found=$(cargo metadata --format-version 1 --no-deps | jq -r '
+      ([.packages[] | {key: .name,
+                       value: (.manifest_path | capture("crates/(?<b>[^/]+)/").b)}]
+        | from_entries) as $bucket
+      | .packages[] | select(.name | endswith("-contract")) | .name as $from
+      | .dependencies[] | select(.kind != "dev") | .name as $to
+      | select($bucket[$to] == "contexts")
+      | select($to | endswith("-contract") | not)
+      | "FORBIDDEN: \($from) -> \($to): a contract depends on no context"')
     if [[ -n "$found" ]]; then echo "$found"; exit 1; fi
     # No Vauban code holds an RSA private key: rsa is a test dependency only (RUSTSEC-2023-0071).
     found=$(cargo metadata --format-version 1 --no-deps | jq -r '
@@ -275,6 +370,7 @@ candidates:
         --cache-from "$cache" --cache-to "$cache,mode=max" "${image#*:}"
     done
     {{ just_executable() }} web-check "{{ REGISTRY }}/vauban-web-ci:$tree"
+    {{ just_executable() }} scenarios "{{ REGISTRY }}/vauban-web-ci:$tree" "{{ REGISTRY }}/vauban-ci:$tree"
 
 # Deletes candidate images nobody has pushed to for `days`; released images live in other packages.
 prune-candidates days="14":
@@ -347,7 +443,7 @@ promote tag chart_version: release-test (release-images tag) (web-check REGISTRY
 # Every gate, in three parts CI runs side by side on separate runners.
 ci: ci-static ci-test ci-system
 
-ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test hooks-test empty-outbox-test (secret-check "origin/main..HEAD") licence-check crate-rules chart-check release-test check-sql api-check && (disk "after ci-static")
+ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test hooks-test prune-test empty-outbox-test advisory-summary-test web-licences-test (secret-check "origin/main..HEAD") licence-check web-licence-check crate-rules chart-check release-test check-sql api-check && (disk "after ci-static")
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 
@@ -372,15 +468,22 @@ prune-build: (disk "before pruning")
     } 2>/dev/null | jq -r '
         (select(.reason == "compiler-artifact") | .filenames[], (.executable // empty)),
         (select(.reason == "build-script-executed") | .out_dir)' \
-      | grep -oE '[-][0-9a-f]{16}([./]|$)' | tr -d './-' | sort -u > "$live"
-    for unit in target/debug/deps/* target/debug/build/* target/debug/.fingerprint/*; do
-      hash=$(basename "$unit" | grep -oE '[-][0-9a-f]{16}([.]|$)' | tr -d '.-' || true)
-      [[ -n "$hash" ]] && grep -qxF "$hash" "$live" && continue
+      | grep -oE '[-/][0-9a-f]{16}([./]|$)' | tr -d './-' | sort -u > "$live"
+    for unit in target/debug/deps/* target/debug/build/* target/debug/build/*/* target/debug/.fingerprint/*; do
+      [[ -e "$unit" ]] || continue
+      name=$(basename "$unit")
+      if [[ "$name" =~ ^[0-9a-f]{16}$ ]]; then
+        hash="$name"
+      else
+        hash=$(grep -oE '[-][0-9a-f]{16}([.]|$)' <<<"$name" | tr -d '.-' || true)
+      fi
+      [[ -z "$hash" ]] && continue
+      grep -qxF "$hash" "$live" && continue
       rm -rf "$unit"
     done
     rm -rf target/debug/incremental
     just disk "after pruning"
-    echo "── target/debug/deps: $(find target/debug/deps -maxdepth 1 -type f | wc -l) files"
+    echo "── build units kept: $(find target/debug/deps target/debug/build -mindepth 1 -maxdepth 2 2>/dev/null | wc -l)"
 
 # ── development ──────────────────────────────────────────────────────────────
 hooks:

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE repository\n             SET is_immutable = $2, keep_days = $3, keep_last = $4, quota_bytes = $5,\n                 declared_enforcement = $6\n             WHERE name = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool",
+        "Int4",
+        "Int4",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fe1a994e7f193cd8c0bafcf62e2b11a7bc78fc143b60ddc0581cb239d6df670f"
+}

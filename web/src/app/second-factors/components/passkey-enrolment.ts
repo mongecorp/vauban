@@ -19,7 +19,7 @@ type Problem = components['schemas']['Problem'];
     @if (isNaming()) {
       <form [formRoot]="passkeyForm" class="flex flex-col gap-3 rounded-md border p-4 text-sm">
         <hlm-field>
-          <label hlmFieldLabel for="passkey-name">Name of the passkey (required)</label>
+          <label hlmFieldLabel for="passkey-name" i18n>Name of the passkey (required)</label>
           <input hlmInput type="text" id="passkey-name" [formField]="passkeyForm.name" />
           @if (passkeyForm.name().touched()) {
             @for (error of passkeyForm.name().errors(); track error) {
@@ -31,13 +31,13 @@ type Problem = components['schemas']['Problem'];
           <button hlmBtn size="sm" type="submit" [disabled]="passkeyForm().submitting()">
             {{ passkeyForm().submitting() ? 'Waiting for your passkey…' : 'Create the passkey' }}
           </button>
-          <button hlmBtn variant="ghost" size="sm" type="button" (click)="isNaming.set(false)">
+          <button hlmBtn variant="ghost" size="sm" type="button" (click)="isNaming.set(false)" i18n>
             Cancel
           </button>
         </div>
       </form>
     } @else {
-      <button hlmBtn variant="outline" size="sm" type="button" (click)="isNaming.set(true)">
+      <button hlmBtn variant="outline" size="sm" type="button" (click)="isNaming.set(true)" i18n>
         Add a passkey
       </button>
     }
@@ -56,7 +56,7 @@ export class PasskeyEnrolment {
 
   public readonly passkeyForm = form(
     signal({ name: '' }),
-    (schemaPath) => required(schemaPath.name, { message: 'A name is required.' }),
+    (schemaPath) => required(schemaPath.name, { message: $localize`A name is required.` }),
     {
       submission: {
         action: async (field) => {

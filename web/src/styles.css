@@ -30,6 +30,7 @@
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.2671 0.0196 98.939);
   --primary: oklch(0.575 0.1375 39.0427);
+  --primary-hover: oklch(0.52 0.13 39);
   --primary-foreground: oklch(1 0 0);
   --secondary: oklch(0.9245 0.0138 92.9892);
   --secondary-foreground: oklch(0.4334 0.0177 98.6048);
@@ -48,7 +49,7 @@
   --sidebar-accent: oklch(0.9245 0.0138 92.9892);
   --sidebar-accent-foreground: oklch(0.325 0 0);
   --sidebar-border: oklch(0.9401 0 0);
-  --sidebar-ring: oklch(0.7731 0 0);
+  --sidebar-ring: oklch(0.575 0.1375 39.0427);
 
   /* status: verdicts, not actions. Warm and low-chroma to match the palette. */
   --refused: oklch(0.4581 0.1447 30.5); /* #9f2d1e */
@@ -74,6 +75,7 @@
   --popover: oklch(0.3085 0.0035 106.6039);
   --popover-foreground: oklch(0.9211 0.004 106.4781);
   --primary: oklch(0.6724 0.1308 38.7559);
+  --primary-hover: oklch(0.56 0.13 39);
   --primary-foreground: oklch(1 0 0);
   --secondary: oklch(0.9818 0.0054 95.0986);
   --secondary-foreground: oklch(0.3085 0.0035 106.6039);
@@ -91,8 +93,47 @@
   --sidebar-primary-foreground: oklch(0.9881 0 0);
   --sidebar-accent: oklch(0.168 0.002 106.6177);
   --sidebar-accent-foreground: oklch(0.8074 0.0142 93.0137);
-  --sidebar-border: oklch(0.9401 0 0);
-  --sidebar-ring: oklch(0.7731 0 0);
+  --sidebar-border: oklch(0.3618 0.0101 106.8928);
+  --sidebar-ring: oklch(0.6724 0.1308 38.7559);
+
+  /* status: light on low surfaces, in the same hues as the light mode. */
+  --refused: oklch(0.8 0.1 30); /* #f7a597 */
+  --refused-surface: oklch(0.3 0.05 28); /* #44241f */
+  --refused-border: oklch(0.45 0.08 30); /* #7c433a */
+
+  --compliant: oklch(0.82 0.08 150.5); /* #9fd3a9 */
+  --compliant-surface: oklch(0.3 0.04 152); /* #1e3424 */
+  --compliant-border: oklch(0.45 0.06 152); /* #3b5f45 */
+
+  --undetermined: oklch(0.84 0.09 78); /* #ebc487 */
+  --undetermined-surface: oklch(0.31 0.045 75); /* #3e2d15 */
+  --undetermined-border: oklch(0.47 0.07 78); /* #70562a */
+}
+
+@theme inline {
+  --color-refused: var(--refused);
+  --color-refused-surface: var(--refused-surface);
+  --color-refused-border: var(--refused-border);
+  --color-compliant: var(--compliant);
+  --color-compliant-surface: var(--compliant-surface);
+  --color-compliant-border: var(--compliant-border);
+  --color-undetermined: var(--undetermined);
+  --color-undetermined-surface: var(--undetermined-surface);
+  --color-undetermined-border: var(--undetermined-border);
+}
+
+.hover\:bg-primary\/80:hover {
+  background-color: var(--primary-hover);
+}
+
+[data-slot='tabs-trigger'] {
+  color: var(--foreground);
+}
+
+input[type='checkbox'] {
+  accent-color: var(--primary);
+  width: 1rem;
+  height: 1rem;
 }
 
 @layer base {

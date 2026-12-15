@@ -96,9 +96,60 @@ describe('Repositories', () => {
       (fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr'),
     ).map((row) => Array.from(row.querySelectorAll('td'), (cell) => cell.textContent?.trim()));
     expect(rows).toEqual([
-      ['docker-hub', 'remote', 'oci', 'Not enforced'],
-      ['released/app', 'local', 'oci', 'Enforced'],
+      ['docker-hub', 'Remote', 'OCI', 'Not enforced'],
+      ['released/app', 'Local', 'OCI', 'Enforced'],
     ]);
+  });
+
+  it('says every repository is shown while no filter is in force', async () => {
+    await served({ repositories: LIST });
+
+    const fixture = await opened();
+
+    expect(text(fixture)).toContain('Showing every repository you may read.');
+  });
+
+  it('states each filter in force, so a narrowed list never looks whole', async () => {
+    await served({ repositories: LIST });
+    const fixture = await opened();
+
+    choose(fixture, 'Name starts with', 'released/');
+    server
+      .expectOne((request) => request.url === LIST.href)
+      .flush({ repositories: [RELEASED] }, OK);
+    await settled(fixture);
+    choose(fixture, 'Kind', 'local');
+    server
+      .expectOne((request) => request.url === LIST.href)
+      .flush({ repositories: [RELEASED] }, OK);
+    await settled(fixture);
+    choose(fixture, 'Enforcement', 'enabled');
+    server
+      .expectOne((request) => request.url === LIST.href)
+      .flush({ repositories: [RELEASED] }, OK);
+    await settled(fixture);
+
+    expect(text(fixture).replace(/\s+/g, ' ')).toContain(
+      'Showing repositories whose name starts with “released/”, Local, enforced.',
+    );
+  });
+
+  it('shows rows of skeleton while the list is read', async () => {
+    await served({ repositories: LIST });
+
+    const fixture = TestBed.createComponent(Repositories);
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('hlm-skeleton')).toHaveLength(4);
+    server.expectOne((request) => request.url === LIST.href).flush({ repositories: [] }, OK);
+  });
+
+  it('marks a repository no longer declared, in words', async () => {
+    await served({ repositories: LIST });
+
+    const fixture = await opened({ repositories: [{ ...RELEASED, isRetired: true }] });
+
+    expect(text(fixture)).toContain('No longer declared');
   });
 
   it('narrows the list by kind as the server filters it', async () => {

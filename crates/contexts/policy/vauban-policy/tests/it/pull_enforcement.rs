@@ -22,6 +22,7 @@ fn key() -> VerdictKey {
         repository: "team/app".to_owned(),
         artefact_digest: format!("sha256:{}", "ab".repeat(32)),
         artefact_facts_version: 1,
+        matched_facts_version: 0,
         policy_version: 1,
         advisory_set_version: 1,
         waiver_set_version: 1,
@@ -204,6 +205,22 @@ async fn every_unevaluated_pull_is_counted() {
         .find(|sample| sample.name == "vauban_pulls_unevaluated_total")
         .map(|sample| sample.value);
     assert_eq!(counted, Some(2.0));
+}
+
+#[tokio::test]
+async fn every_unevaluated_pull_is_counted_in_the_hour_it_was_served() {
+    let cache = Cache::default();
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache);
+    enforcement.on_pull(REPOSITORY, &digest()).await;
+    enforcement.on_pull(REPOSITORY, &digest()).await;
+
+    let held: u64 = enforcement
+        .unevaluated_by_hour()
+        .held()
+        .iter()
+        .map(|(_, pulls)| pulls)
+        .sum();
+    assert_eq!(held, 2);
 }
 
 #[tokio::test]

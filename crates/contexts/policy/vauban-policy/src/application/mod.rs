@@ -2,17 +2,20 @@ mod advisory_set_report;
 mod artefact_judging;
 mod artefact_verdicts;
 mod artefact_waivers;
+mod changed_findings_judging;
 mod denial_reading;
 mod draft_preview;
 mod enforcement_preview;
 mod held_rejudging;
 mod impact_tally;
+mod newly_enforced_judging;
 mod page_verdicts;
 mod policy_change;
 mod policy_text;
 pub mod port;
 mod pull_enforcement;
 mod released_reevaluation;
+mod unevaluated_pulls;
 mod verdict_keys;
 mod waiver_register;
 mod waivers;
@@ -25,6 +28,7 @@ pub use artefact_verdicts::{ArtefactVerdictsError, RepositoryVerdict, artefact_v
 pub use artefact_waivers::{
     ArtefactWaiversError, CoveringWaiver, RepositoryWaivers, artefact_waivers,
 };
+pub use changed_findings_judging::ChangedFindingsJudging;
 pub use denial_reading::{
     CurrentOutcome, CurrentVerdict, ReadDenial, ReadDenialError, Standing, WaivableFinding,
     read_denial,
@@ -32,6 +36,7 @@ pub use denial_reading::{
 pub use draft_preview::{DraftImpact, DraftPreview, DraftPreviewError, RepositoryCount};
 pub use enforcement_preview::EnforcementPreview;
 pub use held_rejudging::{HOLDINGS_AT_A_TIME, HeldRejudging, Rejudged, RejudgingError};
+pub use newly_enforced_judging::NewlyEnforcedJudging;
 pub use page_verdicts::PageVerdicts;
 pub use policy_change::{
     PolicyChangeError, PolicyInForce, change_policy, policy_in_force, rules_inherited_by,
@@ -39,9 +44,12 @@ pub use policy_change::{
 pub use policy_text::{ImportError, export_policy, import_policy};
 pub use pull_enforcement::PullEnforcement;
 pub use released_reevaluation::{Reevaluated, ReleasedArtefact, reevaluate_released};
+pub use unevaluated_pulls::{
+    UnevaluatedPulls, flush_unevaluated_pulls, keep_flushing_unevaluated_pulls,
+};
 pub use verdict_keys::CurrentVerdictKeys;
 pub use waiver_register::{
-    RegisterError, VisibleWaiver, authority_named, readable_waivers, suppressed_findings,
-    waivable_repositories,
+    RegisterError, VisibleWaiver, authority_named, readable_waiver, readable_waivers,
+    suppressed_findings, waivable_repositories,
 };
 pub use waivers::{WaiverError, expiring_waivers, grant_waiver, lapse_waivers, revoke_waiver};

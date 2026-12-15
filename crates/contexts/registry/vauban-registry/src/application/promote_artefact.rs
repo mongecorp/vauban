@@ -34,6 +34,8 @@ pub enum PromotionError {
     TagImmutable(TagName),
     #[error("the promotion would take its target past its quota")]
     QuotaExceeded,
+    #[error("the target is no longer declared and is kept read-only")]
+    TargetRetired,
     #[error("whether the caller may promote could not be decided")]
     Undecidable,
     #[error("policy could not be asked")]
@@ -83,6 +85,9 @@ where
         let target = self
             .permitted(caller, Action::Promote, &request.target)
             .await?;
+        if target.is_retired() {
+            return Err(PromotionError::TargetRetired);
+        }
         let kept = self
             .manifests
             .kept(source.name(), &request.digest)

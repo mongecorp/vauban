@@ -13,7 +13,7 @@ use sqlx::PgPool;
 use std::collections::{HashMap, HashSet};
 use tower::ServiceExt;
 
-use vauban_identity_contract::{Action, Caller, PrincipalId};
+use vauban_identity_contract::{Action, Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy_contract::{Enforcement, PromotionDecision, PromotionGate};
 use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
@@ -22,7 +22,9 @@ use vauban_registry::application::{
     PulledManifests, ReferrerAttachment, apply_retention, declare_repositories, flush_pulls,
     keep_flushing,
 };
-use vauban_registry::domain::{Repository, RepositoryDeclaration, RepositoryId, RepositoryName};
+use vauban_registry::domain::{
+    Repository, RepositoryDeclaration, RepositoryId, RepositoryName, Upstream,
+};
 use vauban_registry::infrastructure::http::{Oci, Promotions, promotions_router, router};
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresPlacements, PostgresPullLog,
@@ -157,14 +159,50 @@ const OCI_EMPTY: &str = "application/vnd.oci.empty.v1+json";
 /// What the registry accounted for, as the audit trail heard it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Accounted {
-    TagMoveRefused { repository: String, digest: String },
-    ManifestDeleted { repository: String, digest: String },
-    ManifestExpired { repository: String, digest: String },
-    Promoted { repository: String, digest: String },
-    PromotionRefused { repository: String, digest: String },
+    TagMoveRefused {
+        repository: String,
+        digest: String,
+    },
+    ManifestDeleted {
+        repository: String,
+        digest: String,
+    },
+    ManifestExpired {
+        repository: String,
+        digest: String,
+    },
+    Promoted {
+        repository: String,
+        digest: String,
+    },
+    PromotionRefused {
+        repository: String,
+        digest: String,
+    },
+    EnforcementDeclared {
+        repository: String,
+        is_enforced: bool,
+    },
+    RetirementDeclared {
+        repository: String,
+        is_retired: bool,
+    },
+    UpstreamDeclared {
+        repository: String,
+        upstream: String,
+    },
+    MembersDeclared {
+        repository: String,
+        members: Vec<String>,
+    },
 }
 
 impl RecordingTrail {
+    /// What was accounted, in order.
+    pub fn accounted(&self) -> Vec<Accounted> {
+        self.0.lock().expect("an unpoisoned trail").clone()
+    }
+
     /// Who each event was accounted to, in order.
     pub fn actors(&self) -> Vec<Caller> {
         self.1.lock().expect("an unpoisoned trail").clone()
@@ -238,6 +276,49 @@ impl AuditTrail for RecordingTrail {
 
     async fn enforcement_enabled(&self, _: &Caller, _: &Repository) {
         unreachable!("the registry's protocol enforces nothing")
+    }
+
+    async fn enforcement_disabled(&self, _: &Caller, _: &Repository) {
+        unreachable!("the registry's protocol enforces nothing")
+    }
+
+    async fn enforcement_declared(&self, repository: &Repository, is_enforced: bool) {
+        self.keep(Accounted::EnforcementDeclared {
+            repository: repository.name().to_string(),
+            is_enforced,
+        });
+    }
+
+    async fn retirement_declared(&self, repository: &Repository, is_retired: bool) {
+        self.keep(Accounted::RetirementDeclared {
+            repository: repository.name().to_string(),
+            is_retired,
+        });
+    }
+
+    async fn upstream_declared(&self, repository: &Repository, upstream: &Upstream) {
+        self.keep(Accounted::UpstreamDeclared {
+            repository: repository.name().to_string(),
+            upstream: upstream.to_string(),
+        });
+    }
+
+    async fn members_declared(&self, repository: &Repository, members: &[RepositoryName]) {
+        self.keep(Accounted::MembersDeclared {
+            repository: repository.name().to_string(),
+            members: members.iter().map(ToString::to_string).collect(),
+        });
+    }
+}
+
+/// A session names the holder whose bearer its cookie carries, as `vauban_session=<bearer>`.
+impl Sessions for DecidedAccess {
+    async fn caller(&self, cookie_header: &str) -> Result<Option<Caller>, IdentityError> {
+        let Some(bearer) = cookie_header.strip_prefix("vauban_session=") else {
+            return Ok(None);
+        };
+        let holders = self.holders.lock().expect("an unpoisoned set of holders");
+        Ok(holders.get(bearer).map(|(caller, _)| caller.clone()))
     }
 }
 
@@ -608,13 +689,16 @@ impl Registry {
 
     /// The same registry, answering promotions as `gate` decides.
     pub fn promoting<G: PromotionGate + 'static>(self, gate: G) -> Self {
-        let router = self.router.clone().merge(promotions_router(Promotions {
-            repositories: PostgresRepositories::new(self.pool.clone()),
-            manifests: PostgresManifests::new(self.pool.clone()),
-            trail: self.trail.clone(),
-            access: self.access.clone(),
-            gate,
-        }));
+        let router = self.router.clone().merge(promotions_router(
+            Promotions {
+                repositories: PostgresRepositories::new(self.pool.clone()),
+                manifests: PostgresManifests::new(self.pool.clone()),
+                trail: self.trail.clone(),
+                access: self.access.clone(),
+                gate,
+            },
+            self.access.clone(),
+        ));
         Self { router, ..self }
     }
 
@@ -636,6 +720,24 @@ impl Registry {
             Method::POST,
             "/api/promotions",
             &headers,
+            serde_json::to_vec(&body).expect("a request serialises"),
+        )
+        .await
+    }
+
+    /// Asks to promote as [`Self::promote`] does, as the person a session cookie names.
+    pub async fn promote_in_session(
+        &self,
+        target: &str,
+        digest: &str,
+        tag: &str,
+        cookie: &str,
+    ) -> Response {
+        let body = serde_json::json!({ "source": self.name, "target": target, "digest": digest, "tag": tag });
+        self.send(
+            Method::POST,
+            "/api/promotions",
+            &[("content-type", "application/json"), ("cookie", cookie)],
             serde_json::to_vec(&body).expect("a request serialises"),
         )
         .await
@@ -699,7 +801,7 @@ impl Registry {
             .iter()
             .map(|declaration| declaration.parse().expect("a valid declaration"))
             .collect::<Vec<RepositoryDeclaration>>();
-        declare_repositories(&repositories, &declared)
+        declare_repositories(&repositories, &RecordingTrail::default(), &declared)
             .await
             .expect("the repository is declared");
         let store = std::sync::Arc::new(MemoryStore::recording_into(pool.clone()));
@@ -1056,6 +1158,19 @@ impl Registry {
     pub async fn manifest_below(&self, path: &str, reference: &str) -> Response {
         let uri = format!("/v2/{}/{path}/manifests/{reference}", self.name);
         self.send(Method::GET, &uri, &[], Vec::new()).await
+    }
+
+    /// Retires this registry's repository, as a start whose declaration no longer names it.
+    pub async fn retire(&self) {
+        self.retire_repository(&self.name).await;
+    }
+
+    /// Retires the repository named, as a start whose declaration no longer names it.
+    pub async fn retire_repository(&self, name: &str) {
+        PostgresRepositories::new(self.pool.clone())
+            .retire(&name.parse().expect("a repository name"))
+            .await
+            .expect("the repository is retired");
     }
 
     /// Applies every repository's retention rules, accounting to this registry's trail.
