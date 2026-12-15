@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -257,11 +257,14 @@ where
             .quality_among(&digests)
             .await
             .map_err(failed)?;
-        let occurrences = self
-            .compositions
-            .occurrences_among(&digests)
-            .await
-            .map_err(failed)?;
+        let occurrences = if draft.judges_licences() {
+            self.compositions
+                .occurrences_among(&digests)
+                .await
+                .map_err(failed)?
+        } else {
+            HashMap::new()
+        };
         let findings = self.findings.of_among(&digests).await.map_err(failed)?;
         let mut decided = Vec::with_capacity(holdings.len());
         for holding in holdings {
