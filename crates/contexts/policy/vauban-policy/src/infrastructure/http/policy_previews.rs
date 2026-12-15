@@ -16,7 +16,7 @@ use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
 
 use super::denials::{Problem, caller, problem};
-use super::policy::{PolicyRuleView, rules_of};
+use super::policy::{PolicyRuleView, rules_of, unreadable};
 use crate::application::port::PreviewDraft;
 use crate::application::{DraftImpact, DraftPreviewError};
 
@@ -148,11 +148,7 @@ fn refusal(error: DraftPreviewError) -> Response {
             "urn:vauban:problem:policy-change-forbidden",
             "Only whoever may set policy may preview a draft of it.",
         ),
-        DraftPreviewError::Invalid(_) => problem(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "urn:vauban:problem:policy-unreadable",
-            "The draft is not a policy Vauban can read.",
-        ),
+        DraftPreviewError::Invalid(invalid) => unreadable(&invalid),
         DraftPreviewError::Unavailable(error) => {
             tracing::error!(%error, "a draft policy could not be previewed");
             unavailable()
