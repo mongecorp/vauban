@@ -40,3 +40,22 @@ pub struct ArtefactIngested {
     #[serde(default)]
     pub pushed_by: Option<String>,
 }
+
+/// The outbox topic of [`HoldingsChanged`].
+pub const HOLDINGS_CHANGED: &str = "artefact.holdings_changed";
+
+/// A repository began or stopped holding the artefact.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldingsChanged {
+    pub digest: String,
+}
+
+/// The outbox topic of [`RepositoryHoldingsChanged`].
+pub const REPOSITORY_HOLDINGS_CHANGED: &str = "repository.holdings_changed";
+
+/// Every holding under the declared repository changed at once: it became, or stopped being,
+/// immutable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryHoldingsChanged {
+    pub repository: String,
+}
