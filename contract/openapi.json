@@ -6569,6 +6569,17 @@
           "self"
         ],
         "properties": {
+          "consequence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What that waiver would suppress, asked before granting it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "self": {
             "$ref": "#/components/schemas/Affordance"
           },
@@ -7629,6 +7640,13 @@
             "$ref": "#/components/schemas/TokenView"
           }
         }
+      },
+      "MissingPermission": {
+        "type": "string",
+        "description": "A permission the caller lacks on the repository.",
+        "enum": [
+          "set-policy"
+        ]
       },
       "NoSessionView": {
         "oneOf": [
@@ -8946,6 +8964,17 @@
           "ecosystem": {
             "type": "string",
             "example": "oci"
+          },
+          "enforcementSwitchNeeds": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MissingPermission",
+                "description": "The permission the caller lacks to switch its enforcement from the screen; absent when\nthey may, or when its configuration names its enforcement."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "isEnforcementDeclared": {
             "type": "boolean",

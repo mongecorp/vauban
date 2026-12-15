@@ -57,9 +57,6 @@ importers:
       '@ng-icons/lucide':
         specifier: ^36.2.0
         version: 36.2.0(@ng-icons/core@36.2.0(@angular-devkit/schematics@22.3.0(chokidar@6.0.0))(@angular/common@22.3.2(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(@schematics/angular@22.3.0(chokidar@6.0.0))(rxjs@7.8.2))
-      '@ng-icons/remixicon':
-        specifier: ^36.2.0
-        version: 36.2.0(@ng-icons/core@36.2.0(@angular-devkit/schematics@22.3.0(chokidar@6.0.0))(@angular/common@22.3.2(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(@schematics/angular@22.3.0(chokidar@6.0.0))(rxjs@7.8.2))
       '@spartan-ng/brain':
         specifier: ^1.11.3
         version: 1.11.3(b4f9738815f820c42e1d74335cdafed0)
@@ -1626,11 +1623,6 @@ packages:
 
   '@ng-icons/lucide@36.2.0':
     resolution: {integrity: sha512-KFo+l2qdwafb3Ab5MgYKjaDHWGP8BzwBbiqfYHKLdXtD0TcdapXxe2SWpSEBdRtjTgvzAeF29MKTHLb/ghY8cg==}
-    peerDependencies:
-      '@ng-icons/core': ^36.2.0
-
-  '@ng-icons/remixicon@36.2.0':
-    resolution: {integrity: sha512-QWc3u4IOQOkIEpOyBUSKRtQ1xOLk8H0yUMHQJR7vLn5G7YV6JE4dPecqyA4Lho9kyuj/pj01AzNkDj4TaexzUg==}
     peerDependencies:
       '@ng-icons/core': ^36.2.0
 
@@ -6337,11 +6329,6 @@ snapshots:
       tslib: 2.9.1
 
   '@ng-icons/lucide@36.2.0(@ng-icons/core@36.2.0(@angular-devkit/schematics@22.3.0(chokidar@6.0.0))(@angular/common@22.3.2(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(@schematics/angular@22.3.0(chokidar@6.0.0))(rxjs@7.8.2))':
-    dependencies:
-      '@ng-icons/core': 36.2.0(@angular-devkit/schematics@22.3.0(chokidar@6.0.0))(@angular/common@22.3.2(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(@schematics/angular@22.3.0(chokidar@6.0.0))(rxjs@7.8.2)
-      tslib: 2.9.1
-
-  '@ng-icons/remixicon@36.2.0(@ng-icons/core@36.2.0(@angular-devkit/schematics@22.3.0(chokidar@6.0.0))(@angular/common@22.3.2(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(@schematics/angular@22.3.0(chokidar@6.0.0))(rxjs@7.8.2))':
     dependencies:
       '@ng-icons/core': 36.2.0(@angular-devkit/schematics@22.3.0(chokidar@6.0.0))(@angular/common@22.3.2(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(@schematics/angular@22.3.0(chokidar@6.0.0))(rxjs@7.8.2)
       tslib: 2.9.1

@@ -63,7 +63,8 @@ export class InstallProgress {
   });
 
   readonly declaration = computed(
-    () => `${FIRST_REPOSITORY};read=${this.principal()};write=${this.principal()}`,
+    () =>
+      `${FIRST_REPOSITORY};read=${this.principal()};write=${this.principal()};set-policy=${this.principal()}`,
   );
 
   readonly login = computed(() => `docker login ${this.registry()} -u ${this.principal()}`);

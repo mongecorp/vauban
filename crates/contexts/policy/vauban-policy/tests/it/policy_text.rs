@@ -139,3 +139,23 @@ fn disabling_a_rule_for_a_repository_is_a_change_signed_by_the_importer() {
         ("bob", &vec!["team/sandbox".to_owned()])
     );
 }
+
+#[test]
+fn says_on_which_line_and_column_a_text_cannot_be_read_and_why() {
+    assert_eq!(
+        Policy::from_kept_text("rules = 3").map(|_| ()),
+        Err(InvalidPolicy::Unreadable(
+            "line 1, column 9: invalid type: integer `3`, expected a sequence".to_owned()
+        ))
+    );
+}
+
+#[test]
+fn counts_the_column_in_characters_as_an_editor_shows_it() {
+    assert_eq!(
+        Policy::from_kept_text("é = 1 rules = 3").map(|_| ()),
+        Err(InvalidPolicy::Unreadable(
+            "line 1, column 13: unexpected key or value, expected newline, `#`".to_owned()
+        ))
+    );
+}

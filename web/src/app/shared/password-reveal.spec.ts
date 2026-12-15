@@ -43,11 +43,11 @@ describe('PasswordReveal', () => {
     expect(control().getAttribute('aria-controls')).toBe('secret');
   });
 
-  it('shows the password when pressed, and then offers to hide it', () => {
+  it('shows the password when pressed, keeping its name and reading as pressed', () => {
     pressed();
 
     expect(field().type).toBe('text');
-    expect(control().getAttribute('aria-label')).toBe('Hide password');
+    expect(control().getAttribute('aria-label')).toBe('Show password');
     expect(control().getAttribute('aria-pressed')).toBe('true');
   });
 
