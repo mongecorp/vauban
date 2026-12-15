@@ -74,12 +74,9 @@ impl Policy {
 
     /// Whether any rule judges the licences of an artefact's components.
     pub fn judges_licences(&self) -> bool {
-        self.rules.iter().any(|authored| {
-            matches!(
-                authored.rule,
-                Rule::LicenceAllow { .. } | Rule::LicenceDeny { .. } | Rule::UndeterminedLicence
-            )
-        })
+        self.rules
+            .iter()
+            .any(|authored| authored.rule.judges_licences())
     }
 
     /// The rules `repository` inherits.

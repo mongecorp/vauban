@@ -36,6 +36,25 @@ pub enum Rule {
     },
 }
 
+impl Rule {
+    /// Whether judging under this rule reads the licences of an artefact's components.
+    pub fn judges_licences(&self) -> bool {
+        match self {
+            Rule::LicenceAllow { .. } | Rule::LicenceDeny { .. } | Rule::UndeterminedLicence => {
+                true
+            }
+            Rule::SeverityThreshold { .. }
+            | Rule::ScoreThreshold { .. }
+            | Rule::FixAvailable { .. }
+            | Rule::CompositionQuality { .. }
+            | Rule::SignatureRequired
+            | Rule::ProvenanceRequired { .. }
+            | Rule::ArtefactStaleness { .. }
+            | Rule::AdvisoryDataStaleness { .. } => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
