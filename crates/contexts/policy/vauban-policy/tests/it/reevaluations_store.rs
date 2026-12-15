@@ -4,10 +4,14 @@
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use vauban_policy::application::port::{BecameNonCompliant, Reevaluations, VerdictCache};
+use vauban_policy::application::port::{
+    BecameNonCompliant, JudgeArtefact, Reevaluations, VerdictCache,
+};
+use vauban_policy::application::{JudgingError, ReleasedArtefact, reevaluate_released};
 use vauban_policy::contract::{BecameNonCompliantSince, NonComplianceActivity};
 use vauban_policy::domain::{Denial, Verdict, VerdictKey};
 use vauban_policy::infrastructure::postgres::{PostgresReevaluations, PostgresVerdictCache};
+use vauban_storage::contract::Digest;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
@@ -152,6 +156,78 @@ async fn an_artefact_that_became_non_compliant_is_listed_under_its_set_once() {
             .filter(|listed| listed.artefact_digest == digest)
             .collect::<Vec<_>>(),
         vec![became]
+    );
+}
+
+/// Judges every artefact as the verdict it was given, as `maintain` and `work` both find it after
+/// the same sync.
+struct JudgedAs(Verdict);
+
+impl JudgeArtefact for JudgedAs {
+    async fn judge(
+        &self,
+        _: &str,
+        _: Uuid,
+        _: &Digest,
+        _: OffsetDateTime,
+        _: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        Ok(self.0.clone())
+    }
+}
+
+#[tokio::test]
+async fn a_released_artefact_judged_by_maintain_and_by_work_became_non_compliant_once() {
+    let pool = pool().await;
+    let digest = a_new_artefact(&pool).await;
+    kept(
+        &pool,
+        Verdict::Compliant {
+            key: key(&digest, 8),
+        },
+    )
+    .await;
+    let refused_now = refused(key(&digest, 9));
+    kept(&pool, refused_now.clone()).await;
+    let released = ReleasedArtefact {
+        repository: "releases/app".to_owned(),
+        authority: Uuid::now_v7(),
+        digest: digest.parse().expect("a digest"),
+        pushed_at: OffsetDateTime::now_utc(),
+    };
+    let (judging, reevaluations) = (
+        JudgedAs(refused_now),
+        PostgresReevaluations::new(pool.clone()),
+    );
+    let now = OffsetDateTime::now_utc();
+    reevaluate_released(
+        &judging,
+        &reevaluations,
+        std::slice::from_ref(&released),
+        now,
+    )
+    .await
+    .expect("maintain judges it at once");
+    reevaluate_released(
+        &judging,
+        &reevaluations,
+        std::slice::from_ref(&released),
+        now,
+    )
+    .await
+    .expect("work judges it from the outbox");
+
+    let listed = reevaluations
+        .became_under(9)
+        .await
+        .expect("the record is readable");
+
+    assert_eq!(
+        listed
+            .into_iter()
+            .filter(|listed| listed.artefact_digest == digest)
+            .count(),
+        1
     );
 }
 
