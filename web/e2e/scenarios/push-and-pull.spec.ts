@@ -4,7 +4,7 @@ import { applyDeclaration, buildImage, expect, expectAccessible, run, test } fro
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
-test('an operator follows Get started from a fresh install to an image pushed and pulled with their own token', async ({
+test('an operator follows Get started from a fresh install to an image pushed and pulled with their own token, then may turn on enforcement', async ({
   page,
 }) => {
   const tag = `${Date.now()}`;
@@ -52,6 +52,9 @@ test('an operator follows Get started from a fresh install to an image pushed an
     'Done',
   );
   await expectAccessible(page, 'Get started, an artefact pushed');
+
+  await page.goto('/supply/repositories/released');
+  await expect(page.getByRole('button', { name: 'Enforce policy…' })).toBeVisible();
 });
 
 async function clipboardOf(page: Page): Promise<string> {
