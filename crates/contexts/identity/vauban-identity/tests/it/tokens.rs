@@ -322,7 +322,8 @@ async fn a_service_account_name_outside_the_rule_is_refused_in_a_sentence_for_a_
     assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
         refused.body["detail"],
-        "A name uses only lowercase letters, digits, dots, underscores and hyphens."
+        "A name uses only lowercase letters, digits, dots, underscores and hyphens, \
+         starting with a letter or a digit."
     );
 }
 

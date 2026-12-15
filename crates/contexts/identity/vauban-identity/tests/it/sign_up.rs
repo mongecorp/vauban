@@ -341,7 +341,8 @@ async fn a_name_outside_the_rule_is_refused_in_a_sentence_for_a_person() {
     assert_eq!(requested.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
         requested.body["detail"],
-        "A name uses only lowercase letters, digits, dots, underscores and hyphens."
+        "A name uses only lowercase letters, digits, dots, underscores and hyphens, \
+         starting with a letter or a digit."
     );
 }
 
@@ -356,7 +357,7 @@ async fn a_short_password_is_refused_with_the_rule_as_the_field_states_it() {
     assert_eq!(requested.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
         requested.body["detail"],
-        "At least 15 characters; a few words you will remember work well."
+        "Too short: at least 15 characters. A few words you will remember work well."
     );
 }
 
@@ -631,4 +632,32 @@ async fn a_request_with_a_password_known_from_a_breach_files_nothing() {
         "urn:vauban:problem:password-breached"
     );
     assert!(!install.is_named(&name).await);
+}
+
+#[tokio::test]
+async fn a_password_known_from_a_breach_is_refused_in_a_sentence_for_a_person() {
+    let _switch = SWITCH.lock().await;
+    let install = install_checking(EveryPasswordBreached).await;
+    install.opened().await;
+
+    let requested = install.request(&a_name(), CHOSEN).await;
+
+    assert_eq!(
+        requested.body["detail"],
+        "This password appears in a known data breach. Choose another."
+    );
+}
+
+#[tokio::test]
+async fn a_password_too_long_is_refused_by_what_went_wrong() {
+    let _switch = SWITCH.lock().await;
+    let install = install().await;
+    install.opened().await;
+
+    let requested = install.request(&a_name(), &"violet ".repeat(147)).await;
+
+    assert_eq!(
+        requested.body["detail"],
+        "Too long: at most 1024 bytes. A shorter password will do."
+    );
 }

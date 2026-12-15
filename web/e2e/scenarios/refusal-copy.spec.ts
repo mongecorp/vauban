@@ -51,7 +51,7 @@ test('a refused password names the rule as the field states it', async ({ page }
   await asking.getByLabel('Choose a password (required)').fill('password123');
   await asking.getByRole('button', { name: 'Ask for an account' }).click();
 
-  await expect(asking.getByRole('alert')).toContainText(/At least 15 characters/);
+  await expect(asking.getByRole('alert')).toContainText(/at least 15 characters/i);
   await signUpClosed(page);
 });
 
