@@ -1,9 +1,11 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Provider } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Session } from '@core/session/session';
+import { FrameState } from '../shell/frame-state';
 import { GetStarted } from './get-started';
 
 const GETTING_STARTED = { method: 'GET', href: '/api/getting-started' };
@@ -36,9 +38,13 @@ const FORBIDDEN = { status: 403, statusText: 'Forbidden' };
 describe('GetStarted', () => {
   let server: HttpTestingController;
 
-  async function served(affordances: object, sessionAffordances: object = { tokens: TOKENS }) {
+  async function served(
+    affordances: object,
+    sessionAffordances: object = { tokens: TOKENS },
+    providers: Provider[] = [],
+  ) {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), ...providers],
     });
     server = TestBed.inject(HttpTestingController);
     const loading = TestBed.inject(ApiHome).load();
@@ -258,5 +264,16 @@ describe('GetStarted', () => {
     const fixture = await opened(null);
 
     expect(text(fixture)).toContain('There is nothing for you to set up.');
+  });
+
+  it('tells the frame beside it the progress it read, so the rail says the same', async () => {
+    const frame = { followGettingStarted: vi.fn() };
+    await served({ gettingStarted: GETTING_STARTED }, { tokens: TOKENS }, [
+      { provide: FrameState, useValue: frame },
+    ]);
+
+    await opened(PART_WAY);
+
+    expect(frame.followGettingStarted).toHaveBeenCalledWith({ done: 2, of: 5 });
   });
 });
