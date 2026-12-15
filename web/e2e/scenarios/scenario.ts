@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, Page, test as base } from '@playwright/test';
@@ -99,6 +99,25 @@ export function applyDeclaration(declaration: string): void {
     '/usr/local/bin/vauban',
     'maintain',
     '--apply-declaration',
+  ]);
+}
+
+/** Publishes `record` on the scenarios' advisory feed, then syncs the feed as maintain's schedule does. */
+export function syncAdvisory(record: { id: string }): void {
+  const feed = join(process.env['VAUBAN_SCENARIOS_MIRROR'] ?? '', 'scenarios');
+  const file = join(mkdtempSync(join(tmpdir(), 'scenarios-advisory-')), `${record.id}.json`);
+  writeFileSync(file, JSON.stringify(record));
+  rmSync(join(feed, 'all.zip'), { force: true });
+  execFileSync('zip', ['-qj', join(feed, 'all.zip'), file]);
+  execFileSync('docker', [
+    'exec',
+    '--env',
+    'VAUBAN_ADVISORY_FEEDS=scenarios',
+    '--env',
+    'VAUBAN_ADVISORY_MIRROR=/mirror',
+    'scenarios-serve',
+    '/usr/local/bin/vauban',
+    'maintain',
   ]);
 }
 
