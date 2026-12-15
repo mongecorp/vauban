@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
@@ -76,14 +77,28 @@ impl VerdictCache for Cache {
     }
 }
 
-/// Composition's record of the artefact: `None` until composition records it.
-struct Compositions(Option<CompositionQuality>);
+/// Composition's record of the artefact: `None` until composition records it. Counts the reads
+/// of its occurrences.
+struct Compositions {
+    quality: Option<CompositionQuality>,
+    occurrences_read: AtomicUsize,
+}
+
+impl Compositions {
+    fn of(quality: Option<CompositionQuality>) -> Self {
+        Self {
+            quality,
+            occurrences_read: AtomicUsize::new(0),
+        }
+    }
+}
 
 impl ArtefactCompositions for Compositions {
     async fn quality(&self, _: &str) -> Result<Option<CompositionQuality>, ReadModelError> {
-        Ok(self.0.clone())
+        Ok(self.quality.clone())
     }
     async fn occurrences(&self, _: &str) -> Result<Vec<Occurrence>, ReadModelError> {
+        self.occurrences_read.fetch_add(1, Ordering::SeqCst);
         Ok(vec![])
     }
     async fn facts_version(&self, _: &str) -> Result<i64, ReadModelError> {
@@ -94,7 +109,7 @@ impl ArtefactCompositions for Compositions {
         digests: &[String],
     ) -> Result<HashMap<String, CompositionQuality>, ReadModelError> {
         Ok(self
-            .0
+            .quality
             .iter()
             .flat_map(|quality| digests.iter().map(|d| (d.clone(), quality.clone())))
             .collect())
@@ -239,7 +254,7 @@ fn judging<'a>(cache: &'a Cache, policy: Policy, findings: Vec<PublishedFinding>
     ArtefactJudging {
         keys: Keys,
         cache,
-        compositions: Compositions(Some(CompositionQuality::Complete)),
+        compositions: Compositions::of(Some(CompositionQuality::Complete)),
         findings: Findings(Ok(findings)),
         advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
         policies: Install(policy),
@@ -299,7 +314,7 @@ async fn a_verdict_cached_under_the_current_key_is_the_answer_without_judging_ag
 async fn an_artefact_composition_has_not_recorded_is_unevaluable() {
     let cache = Cache::default();
     let judging = Judging {
-        compositions: Compositions(None),
+        compositions: Compositions::of(None),
         ..judging(&cache, Policy::default(), vec![])
     };
     assert_eq!(
@@ -492,7 +507,7 @@ async fn refuses_to_promote_a_non_compliant_artefact_naming_the_rule_and_finding
 async fn refuses_to_promote_an_artefact_composition_has_not_recorded() {
     let cache = Cache::default();
     let judging = Judging {
-        compositions: Compositions(None),
+        compositions: Compositions::of(None),
         ..judging(&cache, Policy::default(), vec![])
     };
     assert_eq!(
@@ -571,7 +586,7 @@ async fn deciding_under_a_draft_neither_reads_nor_keeps_a_verdict() {
     let judging = ArtefactJudging {
         keys: Keys,
         cache: &cache,
-        compositions: Compositions(Some(CompositionQuality::Complete)),
+        compositions: Compositions::of(Some(CompositionQuality::Complete)),
         findings: Findings(Ok(vec![critical_finding()])),
         advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
         policies: Install(only(Rule::SignatureRequired)),
@@ -636,5 +651,31 @@ async fn foreseeing_a_promotion_keeps_no_verdict() {
             .lock()
             .expect("the cache is not poisoned")
             .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_pull_judged_under_no_licence_rule_reads_no_occurrences() {
+    let cache = Cache::default();
+    let judging = judging(&cache, above_high(), vec![]);
+
+    judged(&judging).await;
+
+    assert_eq!(
+        judging.compositions.occurrences_read.load(Ordering::SeqCst),
+        0
+    );
+}
+
+#[tokio::test]
+async fn a_pull_judged_under_a_licence_rule_reads_its_occurrences() {
+    let cache = Cache::default();
+    let judging = judging(&cache, only(Rule::UndeterminedLicence), vec![]);
+
+    judged(&judging).await;
+
+    assert_eq!(
+        judging.compositions.occurrences_read.load(Ordering::SeqCst),
+        1
     );
 }
