@@ -1,4 +1,4 @@
-# A local identity provider for the provider sign-in journey (`just provider-journey`): one
+# A local identity provider for the provider sign-in journey (`just provider-journey`, and `just scenarios`): one
 # client and one person, neither of which exists anywhere but here.
 issuer: http://127.0.0.1:5556/dex
 storage:
@@ -14,6 +14,7 @@ staticClients:
     secret: local-dex-client-secret
     redirectURIs:
       - http://localhost:4200/api/session/provider/callback
+      - http://localhost:8000/api/session/provider/callback
 staticPasswords:
   - email: journey@vauban.localhost
     # journey-password

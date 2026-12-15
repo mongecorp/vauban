@@ -18,5 +18,5 @@ export async function signInAs(
 ): Promise<void> {
   await page.getByLabel('Name').fill(principal.name);
   await page.getByLabel('Password (required)').fill(principal.password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }

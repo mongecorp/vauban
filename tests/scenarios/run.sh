@@ -20,11 +20,17 @@ export VAUBAN_OCI_ENABLED=true
 # Local test keys, 32 zero bytes each.
 export VAUBAN_TOTP_KEYS="journeys=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 export VAUBAN_TOKEN_SIGNING_KEYS="journeys=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+# The identity provider deploy/local/compose.yaml runs as dex, and the client it knows Vauban as.
+export VAUBAN_OIDC_ISSUER="http://127.0.0.1:5556/dex"
+export VAUBAN_OIDC_CLIENT_ID="vauban"
+export VAUBAN_OIDC_CLIENT_SECRET="local-dex-client-secret"
+export VAUBAN_OIDC_NAME_CLAIM="name"
 
 SETTINGS=(DATABASE_URL VAUBAN_MIGRATION_DATABASE_URL VAUBAN_AUDIT_DATABASE_URL VAUBAN_PUBLIC_URL
   VAUBAN_BOOTSTRAP_PRINCIPAL VAUBAN_BOOTSTRAP_PASSWORD VAUBAN_OCI_ENABLED VAUBAN_TOTP_KEYS
   VAUBAN_TOKEN_SIGNING_KEYS VAUBAN_S3_ENDPOINT VAUBAN_S3_REGION VAUBAN_S3_BUCKET
-  VAUBAN_S3_ACCESS_KEY_ID VAUBAN_S3_SECRET_ACCESS_KEY)
+  VAUBAN_S3_ACCESS_KEY_ID VAUBAN_S3_SECRET_ACCESS_KEY VAUBAN_OIDC_ISSUER VAUBAN_OIDC_CLIENT_ID
+  VAUBAN_OIDC_CLIENT_SECRET VAUBAN_OIDC_NAME_CLAIM)
 settings=()
 for name in "${SETTINGS[@]}"; do settings+=(--env "${name}"); done
 
@@ -33,21 +39,21 @@ mirror=$(mktemp -d)
 # The scenarios' own PostgreSQL and Garage, apart from `just up`'s: a fresh install each run, as a
 # person first meets one, removed with its volumes when the run ends.
 export COMPOSE_PROJECT_NAME=vauban-scenarios
-compose=(docker compose -f deploy/local/compose.yaml)
+compose=(docker compose -f deploy/local/compose.yaml --profile provider)
 down() {
   docker rm -f "${containers[@]}" >/dev/null 2>&1 || true
   "${compose[@]}" down -v >/dev/null 2>&1 || true
 }
 trap 'down; rm -rf "${mirror}"' EXIT
 down
-if docker ps --format '{{.Ports}}' | grep -qE ':(5432|9000)->'; then
-  echo "run.sh: another stack holds 5432 or 9000; stop it first (docker compose -f deploy/local/compose.yaml stop keeps its data)" >&2
+if docker ps --format '{{.Ports}}' | grep -qE ':(5432|5556|9000)->'; then
+  echo "run.sh: another stack holds 5432, 5556 or 9000; stop it first (docker compose -f deploy/local/compose.yaml stop keeps its data)" >&2
   exit 1
 fi
 
 backend() { docker run --network host "${settings[@]}" "$@"; }
 
-"${compose[@]}" up -d --wait postgres garage
+"${compose[@]}" up -d --wait postgres garage dex
 ./deploy/local/garage-bootstrap.sh
 backend --rm "${backend_image}" migrate
 
