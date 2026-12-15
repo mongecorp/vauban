@@ -106,6 +106,7 @@ fn under(authority: Uuid) -> RegisterScope {
 
 #[tokio::test]
 async fn reads_an_advisory_with_the_holdings_it_reaches_its_severity_and_whether_a_fix_exists() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let (feed, advisory, app, authority) = (
         unique("feed"),
@@ -147,6 +148,7 @@ async fn reads_an_advisory_with_the_holdings_it_reaches_its_severity_and_whether
 
 #[tokio::test]
 async fn reads_the_advisory_reaching_most_released_holdings_first() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let feed = unique("feed");
     let (widespread, released, authority) = (unique("GHSA"), unique("GHSA"), Uuid::now_v7());
@@ -186,6 +188,7 @@ async fn reads_the_advisory_reaching_most_released_holdings_first() {
 
 #[tokio::test]
 async fn reads_on_after_the_advisory_a_page_ended_on() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let feed = unique("feed");
     let (first, second, app, authority) = (
@@ -227,6 +230,7 @@ async fn reads_on_after_the_advisory_a_page_ended_on() {
 
 #[tokio::test]
 async fn counts_only_the_holdings_under_the_authorities_asked_for() {
+    let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let (feed, advisory, app) = (unique("feed"), unique("GHSA"), unique_digest());
     let (asked, elsewhere) = (Uuid::now_v7(), Uuid::now_v7());

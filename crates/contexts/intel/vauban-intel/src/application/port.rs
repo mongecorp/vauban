@@ -233,6 +233,24 @@ pub trait Exposures: Send + Sync {
         digest: &str,
         held: &BTreeMap<uuid::Uuid, HeldCount>,
     ) -> impl Future<Output = Result<(), ExposureError>> + Send;
+
+    /// Counts again what every advisory reaches from what each artefact last counted toward it,
+    /// in place of what was kept: what a rebuild ends on, and what repairs any drift.
+    fn recount(&self) -> impl Future<Output = Result<(), ExposureError>> + Send;
+}
+
+impl<E: Exposures> Exposures for &E {
+    fn refresh(
+        &self,
+        digest: &str,
+        held: &BTreeMap<uuid::Uuid, HeldCount>,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send {
+        (**self).refresh(digest, held)
+    }
+
+    fn recount(&self) -> impl Future<Output = Result<(), ExposureError>> + Send {
+        (**self).recount()
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

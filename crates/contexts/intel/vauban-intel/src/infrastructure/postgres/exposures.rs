@@ -25,6 +25,13 @@ impl Exposures for PostgresExposures {
     ) -> Result<(), ExposureError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         sqlx::query!(
+            "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))",
+            RECOUNT
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        sqlx::query!(
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))",
             digest
         )
@@ -50,7 +57,49 @@ impl Exposures for PostgresExposures {
         keep(&mut transaction, digest, &now).await?;
         transaction.commit().await.map_err(unavailable)
     }
+
+    async fn recount(&self) -> Result<(), ExposureError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query!(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            RECOUNT
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        sqlx::query!("DELETE FROM advisory_exposure")
+            .execute(&mut *transaction)
+            .await
+            .map_err(unavailable)?;
+        sqlx::query!(
+            "INSERT INTO advisory_exposure (feed, advisory_id, authority, affected, released)
+             SELECT exposed.feed, exposed.advisory_id, held.authority, sum(held.holdings),
+                    sum(held.released_holdings)
+               FROM exposed_advisory AS exposed
+               JOIN held_digest AS held ON held.digest = exposed.digest
+              GROUP BY exposed.feed, exposed.advisory_id, held.authority"
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        sqlx::query!("DELETE FROM advisory_exposure_total")
+            .execute(&mut *transaction)
+            .await
+            .map_err(unavailable)?;
+        sqlx::query!(
+            "INSERT INTO advisory_exposure_total (feed, advisory_id, affected, released)
+             SELECT feed, advisory_id, sum(affected), sum(released) FROM advisory_exposure
+              GROUP BY feed, advisory_id"
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        transaction.commit().await.map_err(unavailable)
+    }
 }
+
+/// The lock a recount takes alone and every refresh takes shared.
+const RECOUNT: &str = "advisory_exposure";
 
 /// What the artefact counted toward when it was last refreshed.
 async fn counted_before(

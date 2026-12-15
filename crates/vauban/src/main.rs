@@ -1084,13 +1084,15 @@ type Exposing = ExposurePages<
     PostgresArtefactHoldings,
     ExposureRefresh<PostgresArtefactHoldings, PostgresExposures>,
     PostgresExposurePages,
+    PostgresExposures,
 >;
 
 fn exposure_pages(pool: PgPool) -> Exposing {
     ExposurePages {
         holdings: PostgresArtefactHoldings::new(pool.clone()),
         exposure: exposure_refresh(pool.clone()),
-        queue: PostgresExposurePages::new(pool),
+        queue: PostgresExposurePages::new(pool.clone()),
+        counts: PostgresExposures::new(pool),
     }
 }
 

@@ -1,15 +1,17 @@
 //! Refreshing what many artefacts count toward, a page at a time: those of a repository whose
 //! release rule changed, and every held artefact.
 
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_intel::application::port::{
-    ExposureError, ExposurePageQueue, RefreshExposure, RefreshExposurePages,
+    ExposureError, ExposurePageQueue, Exposures, RefreshExposure, RefreshExposurePages,
 };
 use vauban_intel::application::{ARTEFACTS_AT_A_TIME, ExposurePages};
 use vauban_intel::contract::{ExposureRebuildRequested, RebuiltUpTo, RepositoryExposurePage};
+use vauban_intel::domain::HeldCount;
 use vauban_registry::contract::{
     Holding, HoldingCursor, HoldingsByRepository, HoldingsError, RepositoryHoldings,
 };
@@ -103,15 +105,32 @@ impl ExposurePageQueue for Queued {
     }
 }
 
+/// How many times every advisory's reach was counted again.
+#[derive(Default)]
+struct Recounted(Mutex<usize>);
+
+impl Exposures for Recounted {
+    async fn refresh(&self, _: &str, _: &BTreeMap<Uuid, HeldCount>) -> Result<(), ExposureError> {
+        Ok(())
+    }
+
+    async fn recount(&self) -> Result<(), ExposureError> {
+        *self.0.lock().unwrap() += 1;
+        Ok(())
+    }
+}
+
 fn pages<'a>(
     registry: Vec<Holding>,
     refreshed: &'a Refreshed,
     queued: &'a Queued,
-) -> ExposurePages<Registry, &'a Refreshed, &'a Queued> {
+    recounted: &'a Recounted,
+) -> ExposurePages<Registry, &'a Refreshed, &'a Queued, &'a Recounted> {
     ExposurePages {
         holdings: Registry(registry),
         exposure: refreshed,
         queue: queued,
+        counts: recounted,
     }
 }
 
@@ -127,7 +146,7 @@ async fn refreshes_each_artefact_a_repository_holds() {
     let (refreshed, queued) = (Refreshed::default(), Queued::default());
     let registry = [held("team/app", 2), held("team/other", 1)].concat();
 
-    pages(registry, &refreshed, &queued)
+    pages(registry, &refreshed, &queued, &Recounted::default())
         .refresh_repository(&first_page_of("team/app"))
         .await
         .unwrap();
@@ -141,7 +160,7 @@ async fn a_full_page_of_a_repository_continues_after_its_last_artefact() {
     let (refreshed, queued) = (Refreshed::default(), Queued::default());
     let registry = held("team/app", ARTEFACTS_AT_A_TIME + 1);
 
-    pages(registry, &refreshed, &queued)
+    pages(registry, &refreshed, &queued, &Recounted::default())
         .refresh_repository(&first_page_of("team/app"))
         .await
         .unwrap();
@@ -161,7 +180,7 @@ async fn a_rebuild_refreshes_every_held_artefact() {
     let (refreshed, queued) = (Refreshed::default(), Queued::default());
     let registry = [held("team/app", 1), held("team/other", 1)].concat();
 
-    pages(registry, &refreshed, &queued)
+    pages(registry, &refreshed, &queued, &Recounted::default())
         .rebuild(&ExposureRebuildRequested { after: None })
         .await
         .unwrap();
@@ -175,7 +194,7 @@ async fn a_full_page_of_a_rebuild_continues_after_its_last_holding() {
     let (refreshed, queued) = (Refreshed::default(), Queued::default());
     let registry = held("team/app", ARTEFACTS_AT_A_TIME + 1);
 
-    pages(registry, &refreshed, &queued)
+    pages(registry, &refreshed, &queued, &Recounted::default())
         .rebuild(&ExposureRebuildRequested { after: None })
         .await
         .unwrap();
@@ -189,4 +208,41 @@ async fn a_full_page_of_a_rebuild_continues_after_its_last_holding() {
             }),
         }]
     );
+}
+
+#[tokio::test]
+async fn the_last_page_of_a_rebuild_counts_every_advisory_s_reach_again() {
+    let (refreshed, queued, recounted) = (
+        Refreshed::default(),
+        Queued::default(),
+        Recounted::default(),
+    );
+
+    pages(held("team/app", 1), &refreshed, &queued, &recounted)
+        .rebuild(&ExposureRebuildRequested { after: None })
+        .await
+        .unwrap();
+
+    assert_eq!(*recounted.0.lock().unwrap(), 1);
+}
+
+#[tokio::test]
+async fn a_full_page_of_a_rebuild_counts_nothing_again_yet() {
+    let (refreshed, queued, recounted) = (
+        Refreshed::default(),
+        Queued::default(),
+        Recounted::default(),
+    );
+
+    pages(
+        held("team/app", ARTEFACTS_AT_A_TIME + 1),
+        &refreshed,
+        &queued,
+        &recounted,
+    )
+    .rebuild(&ExposureRebuildRequested { after: None })
+    .await
+    .unwrap();
+
+    assert_eq!(*recounted.0.lock().unwrap(), 0);
 }

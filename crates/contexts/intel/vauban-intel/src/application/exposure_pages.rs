@@ -1,22 +1,27 @@
 use vauban_registry::contract::{Holding, HoldingCursor, HoldingsByRepository, RepositoryHoldings};
 
-use super::port::{ExposureError, ExposurePageQueue, RefreshExposure, RefreshExposurePages};
+use super::port::{
+    ExposureError, ExposurePageQueue, Exposures, RefreshExposure, RefreshExposurePages,
+};
 use crate::contract::{ExposureRebuildRequested, RebuiltUpTo, RepositoryExposurePage};
 
 /// How many holdings one page refreshes.
 pub const ARTEFACTS_AT_A_TIME: usize = 500;
 
-pub struct ExposurePages<H, R, Q> {
+pub struct ExposurePages<H, R, Q, C> {
     pub holdings: H,
     pub exposure: R,
     pub queue: Q,
+    /// Where every advisory's reach is counted again once a rebuild has refreshed every holding.
+    pub counts: C,
 }
 
-impl<H, R, Q> RefreshExposurePages for ExposurePages<H, R, Q>
+impl<H, R, Q, C> RefreshExposurePages for ExposurePages<H, R, Q, C>
 where
     H: HoldingsByRepository + RepositoryHoldings,
     R: RefreshExposure,
     Q: ExposurePageQueue,
+    C: Exposures,
 {
     async fn refresh_repository(&self, page: &RepositoryExposurePage) -> Result<(), ExposureError> {
         let held = self
@@ -51,13 +56,13 @@ where
                     digest: last.digest.to_string(),
                 }),
             };
-            self.queue.continue_rebuild(&next).await?;
+            return self.queue.continue_rebuild(&next).await;
         }
-        Ok(())
+        self.counts.recount().await
     }
 }
 
-impl<H, R: RefreshExposure, Q> ExposurePages<H, R, Q> {
+impl<H, R: RefreshExposure, Q, C> ExposurePages<H, R, Q, C> {
     async fn refresh(&self, held: &[Holding]) -> Result<(), ExposureError> {
         for holding in held {
             self.exposure
