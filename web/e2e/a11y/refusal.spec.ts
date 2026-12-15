@@ -9,7 +9,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.goto('/login');
 
     await page.getByLabel('Name').fill('nobody-by-this-name');
-    await page.getByLabel('Password').fill('not the password of anyone');
+    await page.getByLabel('Password (required)').fill('not the password of anyone');
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByRole('alert')).toBeVisible();
 

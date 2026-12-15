@@ -4,7 +4,9 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
+import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { ProofAsked } from '@core/fresh-proof/fresh-proof';
+import { PasswordReveal } from './password-reveal';
 
 /** Asks for a fresh proof of the second factor while the server holds a change for one. */
 @Component({
@@ -16,6 +18,8 @@ import { ProofAsked } from '@core/fresh-proof/fresh-proof';
     HlmDialogImports,
     HlmFieldImports,
     HlmInputImports,
+    HlmInputGroupImports,
+    PasswordReveal,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -59,13 +63,18 @@ import { ProofAsked } from '@core/fresh-proof/fresh-proof';
               <form [formRoot]="passwordForm" class="flex flex-col gap-3">
                 <hlm-field>
                   <label hlmFieldLabel for="proof-password" i18n>Your password (required)</label>
-                  <input
-                    hlmInput
-                    type="password"
-                    id="proof-password"
-                    autocomplete="current-password"
-                    [formField]="passwordForm.password"
-                  />
+                  <hlm-input-group>
+                    <input
+                      hlmInputGroupInput
+                      [type]="reveal.type()"
+                      id="proof-password"
+                      autocomplete="current-password"
+                      [formField]="passwordForm.password"
+                    />
+                    <hlm-input-group-addon [align]="'inline-end'">
+                      <vb-password-reveal #reveal [controls]="'proof-password'" />
+                    </hlm-input-group-addon>
+                  </hlm-input-group>
                   @if (passwordForm.password().touched()) {
                     @for (error of passwordForm.password().errors(); track error) {
                       <hlm-field-error [validator]="error.kind">{{

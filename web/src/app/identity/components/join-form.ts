@@ -4,12 +4,22 @@ import { ActivatedRoute } from '@angular/router';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
+import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
+import { PasswordReveal } from '@shared/password-reveal';
 import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
 
 /** Joining by an invitation's link: the secret in its fragment, and a password to choose. */
 @Component({
   selector: 'vb-join-form',
-  imports: [FormRoot, FormField, HlmButtonImports, HlmFieldImports, HlmInputImports],
+  imports: [
+    FormRoot,
+    FormField,
+    HlmButtonImports,
+    HlmFieldImports,
+    HlmInputImports,
+    HlmInputGroupImports,
+    PasswordReveal,
+  ],
   providers: [InvitationAcceptance],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -25,13 +35,18 @@ import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
           <hlm-field-group>
             <hlm-field>
               <label hlmFieldLabel for="join-password" i18n>Choose a password (required)</label>
-              <input
-                hlmInput
-                type="password"
-                id="join-password"
-                autocomplete="new-password"
-                [formField]="joinForm.password"
-              />
+              <hlm-input-group>
+                <input
+                  hlmInputGroupInput
+                  [type]="reveal.type()"
+                  id="join-password"
+                  autocomplete="new-password"
+                  [formField]="joinForm.password"
+                />
+                <hlm-input-group-addon [align]="'inline-end'">
+                  <vb-password-reveal #reveal [controls]="'join-password'" />
+                </hlm-input-group-addon>
+              </hlm-input-group>
               <hlm-field-description i18n>
                 At least 15 characters; a few words you will remember work well.
               </hlm-field-description>
