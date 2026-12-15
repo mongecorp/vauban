@@ -26,6 +26,13 @@ async function signUpOpen(page: Page): Promise<Page> {
   return asking;
 }
 
+/** Leaves sign-up closed, as the scenarios after these expect to find it. */
+async function signUpClosed(page: Page): Promise<void> {
+  await page.goto('/supply/settings/principals');
+  await page.getByRole('button', { name: 'Close sign-up' }).click();
+  await expect(page.getByText('Sign-up is closed.')).toBeVisible();
+}
+
 test('a refused name reads as a sentence, without markup', async ({ page }) => {
   const asking = await signUpOpen(page);
   await asking.getByLabel('Name (required)').fill('Jordan Lee');
@@ -35,6 +42,7 @@ test('a refused name reads as a sentence, without markup', async ({ page }) => {
   const refusal = asking.getByRole('alert');
   await expect(refusal).toContainText(/^A name /);
   await expect(refusal).not.toContainText('`');
+  await signUpClosed(page);
 });
 
 test('a refused password names the rule as the field states it', async ({ page }) => {
@@ -44,6 +52,7 @@ test('a refused password names the rule as the field states it', async ({ page }
   await asking.getByRole('button', { name: 'Ask for an account' }).click();
 
   await expect(asking.getByRole('alert')).toContainText(/At least 15 characters/);
+  await signUpClosed(page);
 });
 
 test('an invitation refused for its name reads as a sentence, without markup', async ({ page }) => {
