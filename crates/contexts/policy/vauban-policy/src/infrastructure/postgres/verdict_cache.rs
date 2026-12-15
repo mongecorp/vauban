@@ -49,20 +49,18 @@ impl CachedVerdictStates for PostgresVerdictCache {
         let rows = sqlx::query!(
             r#"SELECT k.n AS "n!", v.state
                  FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],
-                             $6::bigint[], $7::bigint[])
+                             $6::bigint[])
                       WITH ORDINALITY
-                      AS k(repository, digest, facts, matched, policy, advisories, waivers, n)
+                      AS k(repository, digest, facts, matched, policy, waivers, n)
                  JOIN verdict v
                    ON v.repository = k.repository AND v.artefact_digest = k.digest
                   AND v.artefact_facts_version = k.facts AND v.matched_facts_version = k.matched
-                  AND v.policy_version = k.policy
-                  AND v.advisory_set_version = k.advisories AND v.waiver_set_version = k.waivers"#,
+                  AND v.policy_version = k.policy AND v.waiver_set_version = k.waivers"#,
             &column(|key| key.repository.clone()),
             &column(|key| key.artefact_digest.clone()),
             &versions(|key| key.artefact_facts_version),
             &versions(|key| key.matched_facts_version),
             &versions(|key| key.policy_version),
-            &versions(|key| key.advisory_set_version),
             &versions(|key| key.waiver_set_version),
         )
         .fetch_all(&self.pool)
@@ -92,14 +90,12 @@ impl VerdictCache for PostgresVerdictCache {
             VerdictRow,
             "SELECT state, reason, denial_ref FROM verdict
              WHERE repository = $1 AND artefact_digest = $2 AND artefact_facts_version = $3
-               AND matched_facts_version = $4 AND policy_version = $5
-               AND advisory_set_version = $6 AND waiver_set_version = $7",
+               AND matched_facts_version = $4 AND policy_version = $5 AND waiver_set_version = $6",
             key.repository,
             key.artefact_digest,
             key.artefact_facts_version,
             key.matched_facts_version,
             key.policy_version,
-            key.advisory_set_version,
             key.waiver_set_version,
         )
         .fetch_optional(&self.pool)
