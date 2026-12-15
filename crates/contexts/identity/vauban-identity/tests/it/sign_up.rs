@@ -331,6 +331,36 @@ async fn with_sign_up_closed_a_request_is_refused_and_not_offered() {
 }
 
 #[tokio::test]
+async fn a_name_outside_the_rule_is_refused_in_a_sentence_for_a_person() {
+    let _switch = SWITCH.lock().await;
+    let install = install().await;
+    install.opened().await;
+
+    let requested = install.request("Jordan Lee", CHOSEN).await;
+
+    assert_eq!(requested.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        requested.body["detail"],
+        "A name uses only lowercase letters, digits, dots, underscores and hyphens."
+    );
+}
+
+#[tokio::test]
+async fn a_short_password_is_refused_with_the_rule_as_the_field_states_it() {
+    let _switch = SWITCH.lock().await;
+    let install = install().await;
+    install.opened().await;
+
+    let requested = install.request(&a_name(), "password123").await;
+
+    assert_eq!(requested.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        requested.body["detail"],
+        "At least 15 characters; a few words you will remember work well."
+    );
+}
+
+#[tokio::test]
 async fn with_sign_up_open_the_signed_out_session_offers_it() {
     let _switch = SWITCH.lock().await;
     let install = install().await;

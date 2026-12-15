@@ -285,6 +285,48 @@ async fn a_token_name_outside_the_naming_rule_is_refused_as_such() {
 }
 
 #[tokio::test]
+async fn a_token_name_outside_the_rule_is_refused_in_a_sentence_for_a_person() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+
+    let minted = install
+        .send(
+            Method::POST,
+            "/api/tokens",
+            &cookie,
+            Some(token("Dogfood laptop")),
+        )
+        .await;
+
+    assert_eq!(
+        minted.body["detail"],
+        "A token's name is 1 to 64 lowercase letters, digits, dots, underscores or hyphens, \
+         starting with a letter or a digit."
+    );
+}
+
+#[tokio::test]
+async fn a_service_account_name_outside_the_rule_is_refused_in_a_sentence_for_a_person() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+
+    let refused = install
+        .send(
+            Method::POST,
+            "/api/service-accounts",
+            &administrator,
+            Some(json!({ "name": "CI Runner" })),
+        )
+        .await;
+
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        refused.body["detail"],
+        "A name uses only lowercase letters, digits, dots, underscores and hyphens."
+    );
+}
+
+#[tokio::test]
 async fn a_token_name_is_never_used_twice_by_one_owner_even_once_revoked() {
     let install = install().await;
     let (_, cookie) = install.signed_in().await;
