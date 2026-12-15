@@ -57,12 +57,7 @@ impl Findings for PostgresFindings {
         let changed = changed_artefacts(removed, findings);
         revise(&mut transaction, &changed).await?;
         publish(&mut transaction, &changed).await?;
-        let matched = FindingsMatched {
-            artefacts: vec![digest.to_owned()],
-        };
-        vauban_outbox::enqueue(&mut transaction, FINDINGS_MATCHED, &matched)
-            .await
-            .map_err(|error| MatchingError::Unavailable(Box::new(error)))?;
+        publish_matched(&mut transaction, &[digest.to_owned()]).await?;
         transaction.commit().await.map_err(unavailable)
     }
 }
@@ -95,6 +90,7 @@ impl FindingsByAdvisory for PostgresFindings {
         let changed = changed_artefacts(removed, findings);
         revise(&mut transaction, &changed).await?;
         publish(&mut transaction, &changed).await?;
+        publish_matched(&mut transaction, &changed).await?;
         transaction.commit().await.map_err(unavailable)?;
         Ok(changed)
     }
@@ -146,6 +142,22 @@ async fn revise(
     .await
     .map(|_| ())
     .map_err(|error| MatchingError::Unavailable(Box::new(error)))
+}
+
+/// Says these artefacts were matched again, so policy judges them where it is enforced.
+async fn publish_matched(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    artefacts: &[String],
+) -> Result<(), MatchingError> {
+    if artefacts.is_empty() {
+        return Ok(());
+    }
+    let matched = FindingsMatched {
+        artefacts: artefacts.to_vec(),
+    };
+    vauban_outbox::enqueue(transaction, FINDINGS_MATCHED, &matched)
+        .await
+        .map_err(|error| MatchingError::Unavailable(Box::new(error)))
 }
 
 async fn publish(
