@@ -623,9 +623,12 @@ async fn stopping_interrupts_the_back_off_from_an_unreachable_outbox() {
         .expect("the worker stops");
 }
 
+/// The events of `topic` enqueued `ago`, and due since then.
 async fn enqueued_ago(pool: &PgPool, topic: &str, ago: Duration) {
     sqlx::query(
-        "UPDATE outbox SET enqueued_at = now() - make_interval(secs => $2) WHERE topic = $1",
+        "UPDATE outbox SET enqueued_at = now() - make_interval(secs => $2),
+                           available_at = now() - make_interval(secs => $2)
+         WHERE topic = $1",
     )
     .bind(topic)
     .bind(ago.as_secs_f64())
@@ -797,4 +800,39 @@ async fn an_event_enqueued_for_later_is_delivered_once_due() {
     worker.deliver_next().await.unwrap();
 
     assert_eq!(recording.received(), [json!({})]);
+}
+
+/// The events of `topic`, enqueued for later, as if enqueued longer ago than the grace.
+async fn enqueued_long_before_due(pool: &PgPool, topic: &str) {
+    sqlx::query(
+        "UPDATE outbox SET enqueued_at = now() - make_interval(secs => $2) WHERE topic = $1",
+    )
+    .bind(topic)
+    .bind(LONGER_THAN_THE_GRACE.as_secs_f64())
+    .execute(pool)
+    .await
+    .expect("the outbox is writable");
+}
+
+#[tokio::test]
+async fn leaves_an_event_nobody_subscribes_to_pending_until_its_grace_has_passed_since_it_fell_due()
+{
+    let pool = pool().await;
+    let worker = Worker::new(pool.clone(), LEASE).subscribe(
+        &unique_topic(),
+        SUBSCRIBER,
+        Recording::default(),
+    );
+    let unsubscribed = unique_topic();
+    enqueue_at(
+        &pool,
+        &unsubscribed,
+        time::OffsetDateTime::now_utc() + time::Duration::days(30),
+    )
+    .await;
+    enqueued_long_before_due(&pool, &unsubscribed).await;
+
+    worker.deliver_next().await.unwrap();
+
+    assert!(!is_parked(&pool, &unsubscribed).await);
 }
