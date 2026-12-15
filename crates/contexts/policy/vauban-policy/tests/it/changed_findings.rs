@@ -5,9 +5,8 @@ use std::sync::Mutex;
 
 use time::OffsetDateTime;
 use uuid::Uuid;
-use vauban_intel::contract::FindingsChanged;
-use vauban_policy::application::port::{JudgeArtefact, JudgeChangedFindings};
-use vauban_policy::application::{ChangedFindingsJudging, JudgingError, Rejudged};
+use vauban_policy::application::port::{JudgeArtefact, JudgeWhereEnforced};
+use vauban_policy::application::{JudgingError, Rejudged, WhereEnforcedJudging};
 use vauban_policy::domain::{UnevaluableReason, Verdict, VerdictKey};
 use vauban_registry::contract::{EnforcedHoldings, Holding, HoldingCursor, HoldingsError};
 use vauban_storage::contract::Digest;
@@ -97,13 +96,11 @@ impl JudgeArtefact for Judge {
     }
 }
 
-fn changed(digests: &[&Digest]) -> FindingsChanged {
-    FindingsChanged {
-        artefacts: digests.iter().map(ToString::to_string).collect(),
-    }
+fn changed(digests: &[&Digest]) -> Vec<String> {
+    digests.iter().map(ToString::to_string).collect()
 }
 
-fn asked(judging: &ChangedFindingsJudging<Enforced, Judge>) -> Vec<(String, Digest)> {
+fn asked(judging: &WhereEnforcedJudging<Enforced, Judge>) -> Vec<(String, Digest)> {
     judging
         .judging
         .asked
@@ -115,7 +112,7 @@ fn asked(judging: &ChangedFindingsJudging<Enforced, Judge>) -> Vec<(String, Dige
 #[tokio::test]
 async fn a_changed_artefact_is_judged_in_each_repository_that_enforces_policy_and_holds_it() {
     let (changed_one, other) = (digest("aa"), digest("bb"));
-    let judging = ChangedFindingsJudging {
+    let judging = WhereEnforcedJudging {
         holdings: Enforced(vec![
             held("team/app", changed_one.clone()),
             held("team/web", changed_one.clone()),
@@ -125,7 +122,7 @@ async fn a_changed_artefact_is_judged_in_each_repository_that_enforces_policy_an
     };
 
     judging
-        .judge_changed(&changed(&[&changed_one]), OffsetDateTime::now_utc())
+        .judge_where_enforced(&changed(&[&changed_one]), OffsetDateTime::now_utc())
         .await
         .expect("the holdings are readable");
 
@@ -140,13 +137,13 @@ async fn a_changed_artefact_is_judged_in_each_repository_that_enforces_policy_an
 
 #[tokio::test]
 async fn an_artefact_no_repository_that_enforces_policy_holds_is_not_judged() {
-    let judging = ChangedFindingsJudging {
+    let judging = WhereEnforcedJudging {
         holdings: Enforced(vec![]),
         judging: Judge::default(),
     };
 
     let judged = judging
-        .judge_changed(&changed(&[&digest("cc")]), OffsetDateTime::now_utc())
+        .judge_where_enforced(&changed(&[&digest("cc")]), OffsetDateTime::now_utc())
         .await
         .expect("the holdings are readable");
 
@@ -162,7 +159,7 @@ async fn an_artefact_no_repository_that_enforces_policy_holds_is_not_judged() {
 #[tokio::test]
 async fn an_artefact_that_cannot_be_judged_leaves_the_others_judged() {
     let (unreadable, readable) = (digest("dd"), digest("ee"));
-    let judging = ChangedFindingsJudging {
+    let judging = WhereEnforcedJudging {
         holdings: Enforced(vec![
             held("team/app", unreadable.clone()),
             held("team/app", readable.clone()),
@@ -174,7 +171,7 @@ async fn an_artefact_that_cannot_be_judged_leaves_the_others_judged() {
     };
 
     let judged = judging
-        .judge_changed(
+        .judge_where_enforced(
             &changed(&[&unreadable, &readable]),
             OffsetDateTime::now_utc(),
         )
