@@ -127,6 +127,28 @@ describe('Affected', () => {
     );
   }
 
+  it('keeps the question and shows the answer’s shape while it is read', async () => {
+    const fixture = TestBed.createComponent(Affected);
+    fixture.componentRef.setInput('id', 'CVE-2026-1234');
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('#affected-id')).not.toBeNull();
+    expect(element.querySelectorAll('hlm-skeleton').length).toBeGreaterThan(0);
+    server.expectOne({ method: 'GET', url: ADDRESS }).flush(answer(), OK);
+    await settled(fixture);
+    expect(element.querySelectorAll('hlm-skeleton')).toHaveLength(0);
+  });
+
+  it('marks a released artefact with the chip every list uses', async () => {
+    const fixture = await opened();
+
+    const released = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('span'),
+    ).find((span) => span.textContent?.trim() === 'Released');
+    expect(released?.className).toContain('rounded border px-1.5 text-xs');
+  });
+
   it('reads what the advisory affects through the template the home offers', async () => {
     const fixture = await opened();
 
