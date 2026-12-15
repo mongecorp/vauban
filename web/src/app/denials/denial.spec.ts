@@ -20,6 +20,8 @@ const WAIVE = {
   },
 };
 
+const CONSEQUENCE = { method: 'POST', href: '/api/waiver-consequences' };
+
 function denial(overrides: object = {}) {
   return {
     reference: REFERENCE,
@@ -295,12 +297,38 @@ describe('Denial', () => {
     expect(waiverRoute(fixture)).toBeNull();
   });
 
+  function waivable() {
+    return denial({
+      links: {
+        self: { method: 'GET', href: `/api/denials/${REFERENCE}` },
+        waive: WAIVE,
+        consequence: CONSEQUENCE,
+      },
+    });
+  }
+
+  function justified(fixture: ComponentFixture<Denial>) {
+    const element = fixture.nativeElement as HTMLElement;
+    const justification = element.querySelector('#waiver-justification') as HTMLTextAreaElement;
+    justification.value = 'Not reachable from the service';
+    justification.dispatchEvent(new Event('input'));
+    const expires = element.querySelector('#waiver-expiry') as HTMLInputElement;
+    expires.value = '2027-01-05';
+    expires.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+  }
+
+  async function reviewed(fixture: ComponentFixture<Denial>) {
+    button(fixture, 'Review')!.click();
+    await settled(fixture);
+    const asked = server.expectOne({ method: 'POST', url: CONSEQUENCE.href });
+    asked.flush({ suppressedFindings: 1 }, OK);
+    await settled(fixture);
+    return asked.request.body;
+  }
+
   it('says under each mandatory waiver field why it is mandatory, the expiry saying what it ends', async () => {
-    const fixture = await opened(
-      denial({
-        links: { self: { method: 'GET', href: `/api/denials/${REFERENCE}` }, waive: WAIVE },
-      }),
-    );
+    const fixture = await opened(waivable());
     const element = fixture.nativeElement as HTMLElement;
 
     const hintOf = (id: string) =>
@@ -310,27 +338,38 @@ describe('Denial', () => {
     expect(hintOf('waiver-justification')).toBe(
       'Recorded in the audit trail and shown to whoever is refused.',
     );
-    expect(hintOf('waiver-expires')).toBe(
+    expect(hintOf('waiver-expiry')).toBe(
       'A waiver always ends: it lapses at 00:00 UTC that day, and the refusal returns if the finding is still there.',
     );
   });
 
-  it('grants the waiver the server offers, prefilled with the finding, once justified and dated', async () => {
-    const fixture = await opened(
-      denial({
-        links: { self: { method: 'GET', href: `/api/denials/${REFERENCE}` }, waive: WAIVE },
-      }),
-    );
+  it('asks only why and until when, the denial fixing the repository, advisory, artefact and component', async () => {
+    const fixture = await opened(waivable());
     const element = fixture.nativeElement as HTMLElement;
-    const justification = element.querySelector('#waiver-justification') as HTMLTextAreaElement;
-    justification.value = 'Not reachable from the service';
-    justification.dispatchEvent(new Event('input'));
-    const expires = element.querySelector('#waiver-expires') as HTMLInputElement;
-    expires.value = '2027-01-05';
-    expires.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
 
-    (element.querySelector('form button[type="submit"]') as HTMLButtonElement).click();
+    const asked = ['repository', 'advisory', 'artefact', 'component', 'breadth-finding'].filter(
+      (field) => element.querySelector(`#waiver-${field}`),
+    );
+    expect(asked).toEqual([]);
+  });
+
+  it('shows what the waiver the denial offers would suppress before granting it', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+
+    const asked = await reviewed(fixture);
+
+    expect(asked).toEqual(WAIVE.prefill);
+    expect(page(fixture)).toContain('It would suppress 1 finding.');
+  });
+
+  it('grants the waiver the server offers, prefilled with the finding, once its consequence is shown', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+
+    button(fixture, 'Grant waiver')!.click();
+    await settled(fixture);
     const granted = server.expectOne({ method: 'POST', url: '/api/waivers' });
     granted.flush({}, { status: 201, statusText: 'Created' });
     await settled(fixture);

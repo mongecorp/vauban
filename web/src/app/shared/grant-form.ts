@@ -29,67 +29,69 @@ const DAYS_BEFORE_EXPIRY = 30;
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <form [formRoot]="grantForm" class="flex flex-col gap-4">
-      <hlm-field>
-        <label hlmFieldLabel for="waiver-repository" i18n>Repository (required)</label>
-        <select hlmInput id="waiver-repository" [formField]="grantForm.repository">
-          @for (repository of grantable(); track repository) {
-            <option [value]="repository">{{ repository }}</option>
-          }
-        </select>
-      </hlm-field>
-      <hlm-field>
-        <label hlmFieldLabel for="waiver-advisory" i18n>Advisory (required)</label>
-        <input hlmInput type="text" id="waiver-advisory" [formField]="grantForm.advisory" />
-        @if (grantForm.advisory().touched()) {
-          @for (error of grantForm.advisory().errors(); track error) {
-            <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
-          }
-        }
-      </hlm-field>
-      <hlm-field>
-        <label hlmFieldLabel for="waiver-artefact" i18n>Artefact digest (required)</label>
-        <input hlmInput type="text" id="waiver-artefact" [formField]="grantForm.artefact" />
-        @if (grantForm.artefact().touched()) {
-          @for (error of grantForm.artefact().errors(); track error) {
-            <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
-          }
-        }
-      </hlm-field>
-      <fieldset class="flex flex-col gap-2">
-        <legend class="text-sm font-medium" i18n>What it waives</legend>
-        <div class="flex items-center gap-2 text-sm">
-          <input
-            type="radio"
-            id="waiver-breadth-finding"
-            name="waiver-breadth"
-            [checked]="breadth() === 'finding'"
-            (change)="widen('finding')"
-          />
-          <label for="waiver-breadth-finding" i18n>This finding only</label>
-        </div>
-        <div class="flex items-center gap-2 text-sm">
-          <input
-            type="radio"
-            id="waiver-breadth-artefact"
-            name="waiver-breadth"
-            [checked]="breadth() === 'artefact'"
-            (change)="widen('artefact')"
-          />
-          <label for="waiver-breadth-artefact" i18n
-            >Every finding of this advisory in the artefact</label
-          >
-        </div>
-      </fieldset>
-      @if (breadth() === 'finding') {
+      @if (!prefill()) {
         <hlm-field>
-          <label hlmFieldLabel for="waiver-component" i18n>Component purl (required)</label>
-          <input hlmInput type="text" id="waiver-component" [formField]="grantForm.component" />
-          @if (grantForm.component().touched()) {
-            @for (error of grantForm.component().errors(); track error) {
+          <label hlmFieldLabel for="waiver-repository" i18n>Repository (required)</label>
+          <select hlmInput id="waiver-repository" [formField]="grantForm.repository">
+            @for (repository of grantable(); track repository) {
+              <option [value]="repository">{{ repository }}</option>
+            }
+          </select>
+        </hlm-field>
+        <hlm-field>
+          <label hlmFieldLabel for="waiver-advisory" i18n>Advisory (required)</label>
+          <input hlmInput type="text" id="waiver-advisory" [formField]="grantForm.advisory" />
+          @if (grantForm.advisory().touched()) {
+            @for (error of grantForm.advisory().errors(); track error) {
               <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
             }
           }
         </hlm-field>
+        <hlm-field>
+          <label hlmFieldLabel for="waiver-artefact" i18n>Artefact digest (required)</label>
+          <input hlmInput type="text" id="waiver-artefact" [formField]="grantForm.artefact" />
+          @if (grantForm.artefact().touched()) {
+            @for (error of grantForm.artefact().errors(); track error) {
+              <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+            }
+          }
+        </hlm-field>
+        <fieldset class="flex flex-col gap-2">
+          <legend class="text-sm font-medium" i18n>What it waives</legend>
+          <div class="flex items-center gap-2 text-sm">
+            <input
+              type="radio"
+              id="waiver-breadth-finding"
+              name="waiver-breadth"
+              [checked]="breadth() === 'finding'"
+              (change)="widen('finding')"
+            />
+            <label for="waiver-breadth-finding" i18n>This finding only</label>
+          </div>
+          <div class="flex items-center gap-2 text-sm">
+            <input
+              type="radio"
+              id="waiver-breadth-artefact"
+              name="waiver-breadth"
+              [checked]="breadth() === 'artefact'"
+              (change)="widen('artefact')"
+            />
+            <label for="waiver-breadth-artefact" i18n
+              >Every finding of this advisory in the artefact</label
+            >
+          </div>
+        </fieldset>
+        @if (breadth() === 'finding') {
+          <hlm-field>
+            <label hlmFieldLabel for="waiver-component" i18n>Component purl (required)</label>
+            <input hlmInput type="text" id="waiver-component" [formField]="grantForm.component" />
+            @if (grantForm.component().touched()) {
+              @for (error of grantForm.component().errors(); track error) {
+                <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+              }
+            }
+          </hlm-field>
+        }
       }
       <hlm-field>
         <label hlmFieldLabel for="waiver-justification" i18n>Justification (required)</label>
@@ -163,8 +165,10 @@ const DAYS_BEFORE_EXPIRY = 30;
   `,
 })
 export class GrantForm {
-  /** The repositories the caller may waive in. */
+  /** The repositories the caller may waive in, asked when no prefill fixes one. */
   public readonly grantable = input<string[]>([]);
+  /** The waiver a denial offers: what it fixes is not asked again. */
+  public readonly prefill = input<ConsiderWaiver | undefined>();
   public readonly consequence = input<Consequence | undefined>();
   public readonly refusal = input<Problem | undefined>();
   public readonly isReviewing = input(false);
@@ -189,11 +193,17 @@ export class GrantForm {
       expiresOn: daysFromToday(DAYS_BEFORE_EXPIRY),
     }),
     (schemaPath) => {
-      required(schemaPath.advisory, { message: $localize`An advisory is required.` });
-      required(schemaPath.artefact, { message: $localize`An artefact digest is required.` });
+      required(schemaPath.advisory, {
+        message: $localize`An advisory is required.`,
+        when: () => !this.prefill(),
+      });
+      required(schemaPath.artefact, {
+        message: $localize`An artefact digest is required.`,
+        when: () => !this.prefill(),
+      });
       required(schemaPath.component, {
         message: $localize`A component purl is required to waive one finding.`,
-        when: () => this.breadth() === 'finding',
+        when: () => !this.prefill() && this.breadth() === 'finding',
       });
       required(schemaPath.justification, { message: $localize`A justification is required.` });
       required(schemaPath.expiresOn, { message: $localize`An expiry is required.` });
@@ -226,6 +236,10 @@ export class GrantForm {
   }
 
   private considered(): ConsiderWaiver {
+    const fixed = this.prefill();
+    if (fixed) {
+      return fixed;
+    }
     const { repository, advisory, artefact, component } = this.grantForm().value();
     return {
       advisory,
