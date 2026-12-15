@@ -1,12 +1,13 @@
 //! A change to an artefact's findings publishes that its findings changed, in its transaction;
-//! a matching that finds what was already found publishes nothing.
+//! a matching that finds what was already found publishes nothing changed. Every matching of an
+//! artefact publishes that it was matched, found anything or not.
 
 use crate::THE_ADVISORY_SET;
 
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_intel::application::port::{AdvisoryReference, Findings, FindingsByAdvisory};
-use vauban_intel::contract::FINDINGS_CHANGED;
+use vauban_intel::contract::{FINDINGS_CHANGED, FINDINGS_MATCHED};
 use vauban_intel::domain::Finding;
 use vauban_intel::infrastructure::postgres::PostgresFindings;
 
@@ -37,8 +38,17 @@ fn finding(digest: &str, advisory_id: &str) -> Finding {
 
 /// How many times the outbox holds that the findings of `digest` changed.
 async fn times_published(pool: &PgPool, digest: &str) -> i64 {
+    times_on(pool, FINDINGS_CHANGED, digest).await
+}
+
+/// How many times the outbox holds that `digest` was matched.
+async fn times_matched(pool: &PgPool, digest: &str) -> i64 {
+    times_on(pool, FINDINGS_MATCHED, digest).await
+}
+
+async fn times_on(pool: &PgPool, topic: &str, digest: &str) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM outbox WHERE topic = $1 AND payload->'artefacts' ? $2")
-        .bind(FINDINGS_CHANGED)
+        .bind(topic)
         .bind(digest)
         .fetch_one(pool)
         .await
@@ -127,4 +137,37 @@ async fn rematching_an_advisory_publishes_only_the_artefacts_whose_findings_chan
         ),
         (1, 1)
     );
+}
+
+#[tokio::test]
+async fn matching_an_artefact_that_has_no_findings_publishes_that_it_was_matched() {
+    let pool = pool().await;
+    let findings = PostgresFindings::new(pool.clone());
+    let digest = unique_digest();
+
+    findings
+        .replace(&digest, 1, &[])
+        .await
+        .expect("the findings are kept");
+
+    assert_eq!(times_matched(&pool, &digest).await, 1);
+}
+
+#[tokio::test]
+async fn matching_again_what_was_found_publishes_that_it_was_matched() {
+    let pool = pool().await;
+    let findings = PostgresFindings::new(pool.clone());
+    let digest = unique_digest();
+    let found = [finding(&digest, "GHSA-matched-1")];
+    findings
+        .replace(&digest, 1, &found)
+        .await
+        .expect("the findings are kept");
+
+    findings
+        .replace(&digest, 2, &found)
+        .await
+        .expect("the findings are kept");
+
+    assert_eq!(times_matched(&pool, &digest).await, 2);
 }

@@ -2,7 +2,6 @@ mod advisory_set_report;
 mod artefact_judging;
 mod artefact_verdicts;
 mod artefact_waivers;
-mod changed_findings_judging;
 mod denial_reading;
 mod draft_preview;
 mod enforcement_preview;
@@ -19,6 +18,7 @@ mod unevaluated_pulls;
 mod verdict_keys;
 mod waiver_register;
 mod waivers;
+mod where_enforced_judging;
 
 pub use advisory_set_report::{
     AdvisorySetReport, AdvisorySetReportError, BecameNonCompliantArtefact, report_advisory_set,
@@ -28,7 +28,6 @@ pub use artefact_verdicts::{ArtefactVerdictsError, RepositoryVerdict, artefact_v
 pub use artefact_waivers::{
     ArtefactWaiversError, CoveringWaiver, RepositoryWaivers, artefact_waivers,
 };
-pub use changed_findings_judging::ChangedFindingsJudging;
 pub use denial_reading::{
     CurrentOutcome, CurrentVerdict, ReadDenial, ReadDenialError, Standing, WaivableFinding,
     read_denial,
@@ -53,3 +52,4 @@ pub use waiver_register::{
     suppressed_findings, waivable_repositories,
 };
 pub use waivers::{WaiverError, expiring_waivers, grant_waiver, lapse_waivers, revoke_waiver};
+pub use where_enforced_judging::WhereEnforcedJudging;

@@ -1,26 +1,25 @@
 use time::OffsetDateTime;
-use vauban_intel::contract::FindingsChanged;
 use vauban_registry::contract::EnforcedHoldings;
 
-use super::port::{JudgeArtefact, JudgeChangedFindings};
+use super::port::{JudgeArtefact, JudgeWhereEnforced};
 use super::{Rejudged, RejudgingError};
 
-pub struct ChangedFindingsJudging<H, J> {
+pub struct WhereEnforcedJudging<H, J> {
     pub holdings: H,
     pub judging: J,
 }
 
-impl<H: EnforcedHoldings, J: JudgeArtefact> JudgeChangedFindings for ChangedFindingsJudging<H, J> {
-    async fn judge_changed(
+impl<H: EnforcedHoldings, J: JudgeArtefact> JudgeWhereEnforced for WhereEnforcedJudging<H, J> {
+    async fn judge_where_enforced(
         &self,
-        changed: &FindingsChanged,
+        artefacts: &[String],
         now: OffsetDateTime,
     ) -> Result<Rejudged, RejudgingError> {
         let mut rejudged = Rejudged {
             judged: 0,
             unjudged: 0,
         };
-        for artefact in &changed.artefacts {
+        for artefact in artefacts {
             let holdings = self
                 .holdings
                 .enforced_holding(artefact)
