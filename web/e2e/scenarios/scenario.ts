@@ -121,6 +121,19 @@ export function syncAdvisory(record: { id: string }): void {
   ]);
 }
 
+/** Leaves sign-up open or closed, whatever an earlier scenario left, as an administrator does. */
+export async function signUpLeft(page: Page, state: 'open' | 'closed'): Promise<void> {
+  await page.goto('/supply/settings/principals');
+  await expect(page.getByText(/^Sign-up is (open|closed)\.$/)).toBeVisible();
+  const toggle = page.getByRole('button', {
+    name: state === 'open' ? 'Open sign-up' : 'Close sign-up',
+  });
+  if (await toggle.isVisible()) {
+    await toggle.click();
+  }
+  await expect(page.getByText(`Sign-up is ${state}.`)).toBeVisible();
+}
+
 /** Where the scenarios' docker client keeps its logins, apart from the machine's own. */
 const DOCKER_CONFIG = mkdtempSync(join(tmpdir(), 'scenarios-docker-'));
 
