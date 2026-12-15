@@ -35,6 +35,18 @@ function isShown(node, text) {
   return shownProperties.has(shownProperty(node)) && letter.test(text);
 }
 
+function isConcatenation(node) {
+  return node.type === 'BinaryExpression' && node.operator === '+';
+}
+
+/** The parts of a concatenation, in order: its strings, and a placeholder for each value. */
+function joinedParts(node) {
+  if (isConcatenation(node)) {
+    return [...joinedParts(node.left), ...joinedParts(node.right)];
+  }
+  return node.type === 'Literal' && typeof node.value === 'string' ? [node.value] : [placeholder];
+}
+
 function isLocalized(template) {
   const parent = template.parent;
   return (
@@ -59,6 +71,19 @@ export default {
           node.parent.type !== 'TSLiteralType' &&
           (isProse(node.value) || isShown(node, node.value))
         ) {
+          context.report({ node, messageId: 'textOutsideLocalize' });
+        }
+      },
+      BinaryExpression(node) {
+        if (!isConcatenation(node) || isConcatenation(node.parent)) {
+          return;
+        }
+        const parts = joinedParts(node);
+        const words = parts.filter((part) => part !== placeholder).join('');
+        if (!parts.includes(placeholder) || !letter.test(words)) {
+          return;
+        }
+        if (isProse(parts.join(' ')) || isShown(node, words)) {
           context.report({ node, messageId: 'textOutsideLocalize' });
         }
       },

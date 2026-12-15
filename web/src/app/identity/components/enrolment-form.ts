@@ -76,7 +76,11 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
             </hlm-field>
             <hlm-field class="mt-4">
               <button hlmBtn type="submit" [disabled]="codeForm().submitting()">
-                {{ codeForm().submitting() ? 'Confirming…' : 'Confirm' }}
+                @if (codeForm().submitting()) {
+                  <ng-container i18n>Confirming…</ng-container>
+                } @else {
+                  <ng-container i18n>Confirm</ng-container>
+                }
               </button>
             </hlm-field>
           </form>
@@ -100,7 +104,11 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
               [disabled]="isWaiting()"
               (click)="enrolPasskey(due.affordances.enrolPasskey)"
             >
-              {{ isWaiting() ? 'Waiting for the server or your passkey…' : 'Use a passkey' }}
+              @if (isWaiting()) {
+                <ng-container i18n>Waiting for the server or your passkey…</ng-container>
+              } @else {
+                <ng-container i18n>Use a passkey</ng-container>
+              }
             </button>
           </hlm-field>
           @if (refusal(); as refusal) {
