@@ -1,34 +1,40 @@
-//! A draft policy previewed across everything the declared repository holds in the generated
-//! corpus, within the bound a preview is answered under.
+//! A draft policy previewed across everything the generated corpus holds, judged by `work` a page
+//! at a time: its first count comes within the interactive budget, and its last within the budget
+//! of judging the whole corpus again.
 
-use std::time::Instant;
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
 
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_identity::application::{Grants, LocalAuthorisation};
 use vauban_identity::domain::Grant;
 use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity_contract::{Action, Caller, PrincipalId, Resource};
-use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
-use vauban_policy::application::port::{
-    Policies, PreviewDraft, RepositoryNames, RepositoryNamesError,
-};
-use vauban_policy::application::{ArtefactJudging, CurrentVerdictKeys, DraftPreview};
+use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
+use vauban_policy::application::port::{Policies, PolicyPreviews, PreviewDraft};
+use vauban_policy::application::{DraftPreview, PreviewProgress};
 use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
-use vauban_policy::infrastructure::NothingVerified;
-use vauban_policy::infrastructure::http::PREVIEW_TIME_BOUND;
-use vauban_policy::infrastructure::postgres::{
-    PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
-};
-use vauban_registry::infrastructure::postgres::{PostgresArtefactHoldings, PostgresPullLog};
+use vauban_policy::infrastructure::postgres::{PostgresPolicies, PostgresPolicyPreviews};
 
 use crate::corpus::generated;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
-const DECLARED: &str = "scale/released";
+const FIRST_COUNT_BUDGET: Duration = Duration::from_secs(1);
+const COMPLETE_BUDGET: Duration = Duration::from_secs(15 * 60);
+
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = Command::new("kill")
+            .args(["-TERM", &self.0.id().to_string()])
+            .status();
+        let _ = self.0.wait();
+    }
+}
 
 fn setting(variable: &str, default: &str) -> String {
     std::env::var(variable).unwrap_or_else(|_| default.to_owned())
@@ -38,24 +44,6 @@ async fn connected(url: String) -> PgPool {
     PgPool::connect(&url)
         .await
         .expect("the migrated database `just up` starts")
-}
-
-/// The corpus's one declared repository.
-struct Declared(Vec<(Uuid, String)>);
-
-impl RepositoryNames for Declared {
-    async fn declared(&self) -> Result<Vec<(Uuid, String)>, RepositoryNamesError> {
-        Ok(self.0.clone())
-    }
-}
-
-async fn declared(app: &PgPool) -> Declared {
-    let id: Uuid = sqlx::query_scalar("SELECT id FROM repository WHERE name = $1")
-        .bind(DECLARED)
-        .fetch_one(app)
-        .await
-        .expect("the corpus declares its repository");
-    Declared(vec![(id, DECLARED.to_owned())])
 }
 
 /// Someone granted setting the install's policy.
@@ -91,51 +79,70 @@ async fn a_draft(app: &PgPool) -> String {
         .to_text()
 }
 
-fn draft_preview(app: &PgPool, declared: Declared) -> impl PreviewDraft + use<> {
+fn draft_preview(app: &PgPool) -> impl PreviewDraft + use<> {
     DraftPreview {
         authorisation: LocalAuthorisation::new(PostgresGrants::new(app.clone())),
-        names: declared,
-        holdings: PostgresArtefactHoldings::new(app.clone()),
-        pulls: PostgresPullLog::new(app.clone()),
-        judging: ArtefactJudging {
-            keys: CurrentVerdictKeys::new(
-                PostgresCompositionRecords::new(app.clone()),
-                PostgresFindings::new(app.clone()),
-                PostgresAdvisorySets::new(app.clone()),
-                PostgresPolicies::new(app.clone()),
-                PostgresWaivers::new(app.clone()),
-            ),
-            cache: PostgresVerdictCache::new(app.clone()),
-            compositions: PostgresCompositionRecords::new(app.clone()),
-            findings: PostgresFindings::new(app.clone()),
-            advisory_set: PostgresAdvisorySets::new(app.clone()),
-            policies: PostgresPolicies::new(app.clone()),
-            waivers: PostgresWaivers::new(app.clone()),
-            provenance: NothingVerified,
-        },
         advisory_sets: PostgresAdvisorySets::new(app.clone()),
         policies: PostgresPolicies::new(app.clone()),
+        previews: PostgresPolicyPreviews::new(app.clone()),
+    }
+}
+
+/// How long until the preview `id`, judged by `work`, has counted something, and until it is
+/// complete; both stop at `budget`.
+async fn counted(
+    app: &PgPool,
+    id: Uuid,
+    budget: Duration,
+) -> (Duration, Duration, PreviewProgress) {
+    let previews = PostgresPolicyPreviews::new(app.clone());
+    let started = Instant::now();
+    let mut first = None;
+    loop {
+        let preview = previews
+            .find(id)
+            .await
+            .expect("the previews are readable")
+            .expect("the preview is kept");
+        if preview.counted.judged > 0 {
+            first.get_or_insert(started.elapsed());
+        }
+        if preview.is_complete || started.elapsed() > budget {
+            return (first.unwrap_or(budget), started.elapsed(), preview);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
 #[tokio::test]
-async fn a_draft_is_previewed_across_what_the_declared_repository_holds_within_the_preview_bound() {
+async fn a_draft_s_preview_counts_at_once_and_completes_across_the_corpus_within_its_budgets() {
     let migration = connected(setting("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION)).await;
     generated(&migration).await;
     let app = connected(setting("DATABASE_URL", APP)).await;
-    let preview = draft_preview(&app, declared(&app).await);
+    let _work = Running(
+        Command::new(env!("CARGO_BIN_EXE_vauban"))
+            .arg("work")
+            .env("VAUBAN_LISTEN", "127.0.0.1:0")
+            .env("DATABASE_URL", setting("DATABASE_URL", APP))
+            .spawn()
+            .expect("vauban work starts"),
+    );
     let (caller, draft) = (a_policy_setter(&app).await, a_draft(&app).await);
 
-    let started = Instant::now();
-    let previewed = preview
-        .of(&caller, &draft, OffsetDateTime::now_utc())
+    let started = draft_preview(&app)
+        .start(&caller, &draft, OffsetDateTime::now_utc())
         .await
         .expect("the draft is previewed");
-    let took = started.elapsed();
+    let (first, complete, previewed) = counted(&app, started.preview.id, COMPLETE_BUDGET).await;
 
     eprintln!(
-        "previewed a draft over {} held artefacts ({} refused) in {took:?}",
-        previewed.impact.judged, previewed.impact.refused
+        "previewed a draft over {} held artefacts ({} refused): first count in {first:?}, \
+         complete in {complete:?}",
+        previewed.counted.judged, previewed.counted.refused
     );
-    assert!(took < PREVIEW_TIME_BOUND, "the preview took {took:?}");
+    assert!(first < FIRST_COUNT_BUDGET, "the first count took {first:?}");
+    assert!(
+        previewed.is_complete && complete < COMPLETE_BUDGET,
+        "the preview took {complete:?}"
+    );
 }

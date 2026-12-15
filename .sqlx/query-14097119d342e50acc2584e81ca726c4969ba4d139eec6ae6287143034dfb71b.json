@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE policy_preview SET is_superseded = true\n              WHERE NOT is_complete AND NOT is_superseded",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "14097119d342e50acc2584e81ca726c4969ba4d139eec6ae6287143034dfb71b"
+}

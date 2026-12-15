@@ -475,8 +475,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Previews a draft policy, sent as the text an export gives; nothing is kept. */
+        /** Starts previewing a draft policy, sent as the text an export gives; no policy is put in force. */
         post: operations["preview_policy_draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/policy-previews/{preview}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a preview counted so far, and whether it is complete. */
+        get: operations["read_policy_preview"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2139,15 +2156,24 @@ export interface components {
             preview?: components["schemas"]["Affordance"] | null;
             save?: components["schemas"]["Affordance"] | null;
         };
+        PolicyPreviewLinks: {
+            /** @description Where the preview answers what it counted so far. */
+            self: components["schemas"]["Affordance"];
+        };
         /**
-         * @description What a pull would do with every artefact the declared repositories hold, were the draft in
-         *     force. `pulledRecently`, `released` and `neither` split `refused`, in that order.
+         * @description What a pull would do with the artefacts the declared repositories hold judged so far, were the
+         *     draft in force. `pulledRecently`, `released` and `neither` split `refused`, in that order.
          */
         PolicyPreviewView: {
             /** Format: int64 */
             advisorySet: number;
+            /** @description Every holding is judged: the counts are final. */
+            isComplete: boolean;
+            /** @description A newer draft is previewed instead: the counts stay as they are. */
+            isSuperseded: boolean;
             /** Format: int64 */
             judged: number;
+            links: components["schemas"]["PolicyPreviewLinks"];
             /** Format: int64 */
             neither: number;
             /**
@@ -4253,9 +4279,11 @@ export interface operations {
             };
         };
         responses: {
-            /** @description What the draft would refuse, were it in force */
-            200: {
+            /** @description The preview started, nothing counted yet; it answers at its Location */
+            202: {
                 headers: {
+                    /** @description The preview's own address */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -4287,7 +4315,57 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Another draft is being previewed, the preview outlasted its time bound, or an input cannot be read */
+            /** @description The preview cannot be started for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_policy_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The preview, as its address names it */
+                preview: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the draft would refuse among what is judged so far */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyPreviewView"];
+                };
+            };
+            /** @description The caller may not set policy */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No preview is known at this address */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The preview cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;
