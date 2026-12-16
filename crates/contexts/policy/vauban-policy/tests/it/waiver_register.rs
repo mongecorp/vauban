@@ -16,12 +16,15 @@ const NOW: OffsetDateTime = datetime!(2200-01-01 12:00 UTC);
 /// The waiver set is one for the whole install, so these tests take turns.
 static THE_WAIVER_SET: Mutex<()> = Mutex::const_new(());
 
-async fn waivers() -> PostgresWaivers {
+async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
-    let pool = PgPool::connect(&url)
+    PgPool::connect(&url)
         .await
-        .expect("the migrated database `just up` starts");
-    PostgresWaivers::new(pool)
+        .expect("the migrated database `just up` starts")
+}
+
+async fn waivers() -> PostgresWaivers {
+    PostgresWaivers::new(pool().await)
 }
 
 fn granted_until(expires_at: OffsetDateTime) -> Waiver {
@@ -151,6 +154,48 @@ async fn waivers_expiring_within_a_window_are_listed_before_they_lapse() {
         (expiring.contains(&soon), expiring.contains(&later)),
         (true, false)
     );
+}
+
+#[tokio::test]
+async fn a_waiver_reads_back_with_the_records_its_advisory_named() {
+    let _turn = THE_WAIVER_SET.lock().await;
+    let waiver = granted_until(NOW + Duration::days(30))
+        .naming(vec![
+            "GHSA-aaaa-bbbb-cccc".to_owned(),
+            "DSA-5000-1".to_owned(),
+        ])
+        .expect("the advisory names two records");
+
+    assert!(reads_back(&waiver).await);
+}
+
+#[tokio::test]
+async fn a_waiver_kept_without_its_records_reads_back_as_naming_its_own_advisory() {
+    let _turn = THE_WAIVER_SET.lock().await;
+    let pool = pool().await;
+    let waiver = granted_until(NOW + Duration::days(30))
+        .naming(vec!["GHSA-aaaa-bbbb-cccc".to_owned()])
+        .expect("the advisory names a record");
+    PostgresWaivers::new(pool.clone())
+        .keep(&waiver, alice())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE waiver SET records = NULL WHERE id = $1")
+        .bind(waiver.id)
+        .execute(&pool)
+        .await
+        .expect("a waiver as the previous release keeps it");
+
+    let read: Vec<Vec<String>> = PostgresWaivers::new(pool)
+        .live(NOW)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|live| live.id == waiver.id)
+        .map(|live| live.records)
+        .collect();
+
+    assert_eq!(read, [vec![waiver.advisory]]);
 }
 
 #[tokio::test]
