@@ -1,0 +1,170 @@
+import { Page } from '@playwright/test';
+import { signInAsOperator } from '../principal';
+import { ROUTES } from '../routes';
+import { expect, test } from './scenario';
+
+/** The routes a person reaches before signing in. */
+const SIGNED_OUT_ROUTES: readonly string[] = ['/login', '/signup', '/join'];
+/** More stops than any screen holds: a walk that takes them all never left the page. */
+const MOST_STOPS = 300;
+
+/** Where focus rests after one press of Tab, as the walk saw it. */
+interface Stop {
+  /** The element's walk mark, or `undefined` once focus left the page. */
+  readonly mark: string | undefined;
+  readonly said: string;
+  readonly isFocusShown: boolean;
+}
+
+test.use({
+  refusals: [
+    `404 GET /api/artefacts/sha256%3A${'0'.repeat(64)}`,
+    '404 GET /api/denials/dn_unknown',
+  ],
+});
+
+/** Widgets a person enters with Tab once and moves through with the arrow keys. */
+const COMPOSITES =
+  '[role="tablist"], [role="radiogroup"], [role="menu"], [role="menubar"], [role="listbox"], [role="toolbar"], [role="tree"], [role="grid"]';
+
+/**
+ * Marks every action a person could take on the page as it shows now, with how it looks at rest
+ * and the widget it moves within, if any.
+ */
+function markActionsShown(page: Page): Promise<void> {
+  return page.evaluate((composites) => {
+    const actionable =
+      'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+    [...document.querySelectorAll<HTMLElement>(actionable)]
+      .filter(
+        (element) =>
+          !element.matches(':disabled') &&
+          !element.closest('[inert], [aria-hidden="true"]') &&
+          element.checkVisibility({ visibilityProperty: true, opacityProperty: true }),
+      )
+      .forEach((element, at) => {
+        const composite = element.closest<HTMLElement>(composites);
+        const radios = element.matches('input[type="radio"]') && (element as HTMLInputElement).name;
+        element.dataset['walk'] = `${at}`;
+        element.dataset['walkResting'] = getComputedStyle(element).boxShadow;
+        if (composite) {
+          composite.dataset['walkComposite'] ??= `${at}`;
+        }
+        element.dataset['walkWithin'] = radios
+          ? `radios ${radios}`
+          : (composite?.dataset['walkComposite'] ?? '');
+      });
+  }, COMPOSITES);
+}
+
+/** The actions marked that Tab never reached, nor any other action of the widget they move within. */
+function actionsNeverReached(page: Page, reached: (string | undefined)[]): Promise<string[]> {
+  return page.evaluate((reached) => {
+    const marked = [...document.querySelectorAll<HTMLElement>('[data-walk]')];
+    const entered = new Set(
+      marked
+        .filter((element) => reached.includes(element.dataset['walk']))
+        .map((element) => element.dataset['walkWithin'])
+        .filter(Boolean),
+    );
+    return marked
+      .filter((element) => !reached.includes(element.dataset['walk']))
+      .filter((element) => !entered.has(element.dataset['walkWithin']))
+      .map((element) => element.outerHTML.slice(0, 120));
+  }, reached);
+}
+
+/** Presses `key` once and answers where focus came to rest. */
+async function stepped(page: Page, key: 'Tab' | 'Shift+Tab'): Promise<Stop> {
+  await page.keyboard.press(key);
+  return page.evaluate(async () => {
+    const focused = document.activeElement as HTMLElement | null;
+    if (!focused || focused === document.body) {
+      return { mark: undefined, said: 'left the page', isFocusShown: true };
+    }
+    focused.dataset['walk'] ??= 'shown later';
+    await Promise.all(focused.getAnimations().map((animation) => animation.finished));
+    const style = getComputedStyle(focused);
+    const hasOutline = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0;
+    const hasRing =
+      style.boxShadow !== 'none' && style.boxShadow !== focused.dataset['walkResting'];
+    const said =
+      focused.getAttribute('aria-label') ??
+      focused.textContent?.trim().replace(/\s+/g, ' ').slice(0, 60) ??
+      '';
+    return {
+      mark: focused.dataset['walk'],
+      said: `${focused.tagName.toLowerCase()} “${said || focused.getAttribute('placeholder') || focused.id}”`,
+      isFocusShown: hasOutline || hasRing,
+    };
+  });
+}
+
+/** Presses `key` until focus leaves the page, or until it plainly never will. */
+async function walked(page: Page, key: 'Tab' | 'Shift+Tab'): Promise<Stop[]> {
+  const stops: Stop[] = [];
+  while (stops.length < MOST_STOPS) {
+    const stop = await stepped(page, key);
+    stops.push(stop);
+    if (stop.mark === undefined) {
+      return stops;
+    }
+  }
+  return stops;
+}
+
+/** The stops where focus came to an element, leaving out the native parts of one it was already on. */
+function entered(stops: Stop[]): Stop[] {
+  return stops.filter((stop, at) => stop.mark !== stops[at - 1]?.mark);
+}
+
+/** Opens `route` and waits until it has read what it shows. */
+async function opened(page: Page, route: string): Promise<void> {
+  await page.goto(route);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  for (const route of ROUTES) {
+    test(`${route} is walked by keyboard alone in the ${colorScheme} theme`, async ({
+      page,
+    }, testInfo) => {
+      await page.emulateMedia({ colorScheme });
+      if (!SIGNED_OUT_ROUTES.includes(route)) {
+        await page.goto('/login');
+        await signInAsOperator(page);
+        await expect(page.getByRole('button', { name: /^Signed in as / })).toBeVisible();
+      }
+      await opened(page, route);
+      await markActionsShown(page);
+
+      const forward = await walked(page, 'Tab');
+      await testInfo.attach(`focus order, ${colorScheme}`, {
+        body: forward.map((stop) => stop.said).join('\n'),
+        contentType: 'text/plain',
+      });
+      const backward = await walked(page, 'Shift+Tab');
+
+      expect(forward.at(-1)?.mark, 'Tab leaves the page').toBeUndefined();
+      expect(backward.at(-1)?.mark, 'Shift+Tab leaves the page').toBeUndefined();
+      expect(
+        entered(forward)
+          .filter((stop) => !stop.isFocusShown)
+          .map((stop) => stop.said),
+        'stops that do not show focus',
+      ).toEqual([]);
+      expect(
+        await actionsNeverReached(
+          page,
+          forward.map((stop) => stop.mark),
+        ),
+        'actions Tab never reaches',
+      ).toEqual([]);
+      expect(
+        await page.locator('[tabindex]:not([tabindex="-1"]):not([tabindex="0"])').count(),
+        'elements ordered by a positive tabindex',
+      ).toBe(0);
+    });
+  }
+}
