@@ -5212,6 +5212,7 @@ dependencies = [
  "utoipa",
  "uuid",
  "vauban-identity-contract",
+ "vauban-public-origin",
  "vauban-same-origin",
  "vauban-storage",
  "vauban-telemetry",
@@ -5330,6 +5331,14 @@ dependencies = [
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "vauban-public-origin"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
