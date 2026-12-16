@@ -5235,6 +5235,7 @@ name = "vauban-intel"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "proptest",
  "reqwest",
  "serde",
@@ -5250,6 +5251,7 @@ dependencies = [
  "vauban-ecosystem",
  "vauban-identity-contract",
  "vauban-outbox",
+ "vauban-policy-contract",
  "vauban-registry",
  "vauban-storage",
  "vauban-telemetry",

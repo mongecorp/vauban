@@ -129,7 +129,76 @@ async fn bearer_gate(
     next.run(request).await
 }
 
-fn base64(text: &str) -> String {
+/// A token service on a host of its own: it grants a token to every request, and keeps the
+/// `Authorization` each request carried.
+pub struct TokenService {
+    served: Served,
+    authorizations: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl TokenService {
+    pub async fn start() -> Self {
+        let authorizations = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = authorizations.clone();
+        let service = Router::new().route(
+            "/token",
+            axum::routing::get(move |headers: axum::http::HeaderMap| {
+                let kept = kept.clone();
+                async move {
+                    let authorization = headers
+                        .get("authorization")
+                        .and_then(|value| value.to_str().ok())
+                        .unwrap_or_default()
+                        .to_owned();
+                    kept.lock()
+                        .expect("the token service's record")
+                        .push(authorization);
+                    axum::Json(serde_json::json!({ "token": "granted" }))
+                }
+            }),
+        );
+        Self {
+            served: serve(service).await,
+            authorizations,
+        }
+    }
+
+    /// The host and port, as a Docker config names it.
+    pub fn host(&self) -> String {
+        self.served.host()
+    }
+
+    /// Every distinct `Authorization` its token requests carried, empty when one carried none.
+    pub fn authorizations(&self) -> std::collections::BTreeSet<String> {
+        self.authorizations
+            .lock()
+            .expect("the token service's record")
+            .iter()
+            .cloned()
+            .collect()
+    }
+}
+
+/// A registry that wants a token from the service at `realm`.
+async fn realm_gate(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+    realm: &str,
+) -> axum::response::Response {
+    let is_granted = request
+        .headers()
+        .get("authorization")
+        .is_some_and(|value| value == "Bearer granted");
+    if !is_granted {
+        let challenge = format!("Bearer realm=\"{realm}\",service=\"test\"");
+        return (StatusCode::UNAUTHORIZED, [("www-authenticate", challenge)]).into_response();
+    }
+    let mut request = request;
+    request.headers_mut().remove("authorization");
+    next.run(request).await
+}
+
+pub fn base64(text: &str) -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut encoded = String::new();
     for chunk in text.as_bytes().chunks(3) {
@@ -925,6 +994,18 @@ impl Registry {
         (digest, content)
     }
 
+    /// How many times the outbox says the holdings of `digest` changed.
+    pub async fn published_holdings_changes(&self, digest: &str) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'digest' = $2",
+        )
+        .bind(vauban_registry::contract::HOLDINGS_CHANGED)
+        .bind(digest)
+        .fetch_one(&self.pool)
+        .await
+        .expect("the outbox is readable")
+    }
+
     pub async fn holds_blob(&self, digest: &str) -> bool {
         let parsed: Digest = digest.parse().expect("a valid digest");
         self.store.exists(&parsed).await.expect("the store answers")
@@ -1137,6 +1218,18 @@ impl Registry {
             move |request: axum::extract::Request, next: axum::middleware::Next| {
                 let expected = expected.clone();
                 async move { bearer_gate(request, next, &expected).await }
+            },
+        );
+        serve(self.router.clone().layer(gate)).await
+    }
+
+    /// Serves this registry behind the token service `tokens`, on a host of its own.
+    pub async fn serve_behind_token_service(&self, tokens: &TokenService) -> Served {
+        let realm = format!("http://{}/token", tokens.host());
+        let gate = axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let realm = realm.clone();
+                async move { realm_gate(request, next, &realm).await }
             },
         );
         serve(self.router.clone().layer(gate)).await
