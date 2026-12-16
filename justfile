@@ -113,7 +113,8 @@ secret-check range="--all":
 secret-check-test:
     ./tests/secrets/run.sh
 
-# Each migration version is taken once, and a branch adds only versions newer than the newest on `base`.
+# Each migration version is taken once, a branch adds only versions newer than the newest on `base`, and never
+# deletes, edits or renames one `base` holds.
 migration-check base="origin/main":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -121,7 +122,9 @@ migration-check base="origin/main":
     repeated=$(git ls-files 'migrations/*.sql' | version | sort | uniq -d)
     if [[ -n "$repeated" ]]; then echo "migration version taken twice: $repeated" >&2; exit 1; fi
     newest=$(git ls-tree --name-only {{ quote(base) }} migrations/ | grep '\.sql$' | version | sort | tail -1)
-    stale=$(git diff --name-only --diff-filter=A {{ quote(base) }}...HEAD -- 'migrations/*.sql' \
+    changed=$(git diff --name-only --no-renames --diff-filter=DM {{ quote(base) }}...HEAD -- 'migrations/*.sql')
+    if [[ -n "$changed" ]]; then echo "a migration on {{ base }} is never deleted, edited or renamed: $changed" >&2; exit 1; fi
+    stale=$(git diff --name-only --no-renames --diff-filter=A {{ quote(base) }}...HEAD -- 'migrations/*.sql' \
       | while read -r added; do [[ "$(version <<<"$added")" > "$newest" ]] || echo "$added"; done)
     if [[ -n "$stale" ]]; then echo "not newer than $newest on {{ base }}: $stale" >&2; exit 1; fi
 
