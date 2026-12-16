@@ -5177,6 +5177,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "serde",
  "serde_json",
  "sha2 0.11.3",
  "thiserror 2.0.21",
