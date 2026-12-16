@@ -42,4 +42,18 @@ describe('ApiHome', () => {
 
     expect(home.affordances()).toEqual({});
   });
+
+  it('says the home was read once it answers', async () => {
+    const home = await loaded((request) => request.flush({ affordances: {} }));
+
+    expect(home.isUnreadable()).toBe(false);
+  });
+
+  it('says the home could not be read when it fails', async () => {
+    const home = await loaded((request) =>
+      request.flush(null, { status: 502, statusText: 'Bad Gateway' }),
+    );
+
+    expect(home.isUnreadable()).toBe(true);
+  });
 });

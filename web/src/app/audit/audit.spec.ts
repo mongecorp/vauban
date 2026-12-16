@@ -345,6 +345,18 @@ describe('Audit', () => {
     expect(document.querySelector('table')).toBeNull();
   });
 
+  it('says the audit record cannot be read for now when the home cannot be read', async () => {
+    const fixture = TestBed.createComponent(Audit);
+    fixture.detectChanges();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+
+    expect([
+      document.querySelector('[role="alert"]')?.textContent?.trim(),
+      text(fixture).includes('This install serves no audit record.'),
+    ]).toEqual(['The audit record is unavailable for now. Try again in a moment.', false]);
+  });
+
   it('says the install keeps no audit record here when the home offers none', async () => {
     const fixture = await opened(page(), {});
 

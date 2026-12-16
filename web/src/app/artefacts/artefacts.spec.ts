@@ -401,6 +401,18 @@ describe('Artefacts', () => {
     expect(text(fixture)).toContain('This install serves no artefacts.');
   });
 
+  it('says the artefacts cannot be read for now when the home cannot be read', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.detectChanges();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+
+    expect([
+      document.querySelector('[role="alert"]')?.textContent?.trim(),
+      text(fixture).includes('This install serves no artefacts.'),
+    ]).toEqual(['Artefacts cannot be read for now. Try again in a moment.', false]);
+  });
+
   it('focuses the search when / is pressed outside a field', async () => {
     await opened();
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));

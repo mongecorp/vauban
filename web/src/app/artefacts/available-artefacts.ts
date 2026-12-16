@@ -118,6 +118,10 @@ export class AvailableArtefacts {
 
   async filter(filters: ArtefactFilters): Promise<void> {
     const offered = this.home.affordances().artefacts;
+    if (!offered && this.home.isUnreadable()) {
+      this.refusal.set(UNAVAILABLE);
+      return;
+    }
     if (!offered) {
       this.isServed.set(false);
       return;
