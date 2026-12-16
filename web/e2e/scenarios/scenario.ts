@@ -159,21 +159,21 @@ export async function whileServeIsStopped(act: () => Promise<void>): Promise<voi
 }
 
 /**
- * Runs `act` against a serve started with no public address, as an operator who never named one
- * runs it, then gives the scenarios their serve back.
+ * Runs `act` against a serve started without the settings `left` matches, as an operator who
+ * never set them runs it, then gives the scenarios their serve back.
  */
-export async function whileServeNamesNoPublicAddress(act: () => Promise<void>): Promise<void> {
+export async function whileServeRunsWithout(left: RegExp, act: () => Promise<void>): Promise<void> {
   const inspected = (format: string) =>
     execFileSync('docker', ['inspect', '-f', format, 'scenarios-serve']).toString().trim();
   const settings = (JSON.parse(inspected('{{json .Config.Env}}')) as string[]).filter(
-    (setting) => !/^VAUBAN_(PUBLIC_URL|OIDC_[A-Z_]+)=/.test(setting),
+    (setting) => !left.test(setting),
   );
   await whileServeIsStopped(async () => {
     execFileSync('docker', [
       'run',
       '-d',
       '--name',
-      'scenarios-serve-unnamed',
+      'scenarios-serve-unset',
       '--network',
       'host',
       ...settings.flatMap((setting) => ['--env', setting]),
@@ -184,9 +184,14 @@ export async function whileServeNamesNoPublicAddress(act: () => Promise<void>): 
       await untilServeAnswers();
       await act();
     } finally {
-      execFileSync('docker', ['rm', '-f', 'scenarios-serve-unnamed']);
+      execFileSync('docker', ['rm', '-f', 'scenarios-serve-unset']);
     }
   });
+}
+
+/** Runs `act` against a serve that names no public address, nor the provider that needs one. */
+export async function whileServeNamesNoPublicAddress(act: () => Promise<void>): Promise<void> {
+  await whileServeRunsWithout(/^VAUBAN_(PUBLIC_URL|OIDC_[A-Z_]+)=/, act);
 }
 
 /** Waits until serve answers through the edge, signed out. */
