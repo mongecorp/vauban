@@ -1,5 +1,5 @@
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use time::OffsetDateTime;
@@ -80,7 +80,13 @@ impl VerdictCache for Cache {
         if self.is_unavailable {
             return Err(VerdictCacheError::Unavailable("down".into()));
         }
-        Ok(self.verdict.clone())
+        let kept = self
+            .kept
+            .lock()
+            .expect("the cache is not poisoned")
+            .last()
+            .cloned();
+        Ok(kept.or_else(|| self.verdict.clone()))
     }
 
     async fn keep(
@@ -104,7 +110,7 @@ fn denial() -> Denial {
     )
 }
 
-/// Judges as told on a miss, and counts how often it was asked.
+/// Judges as told on a miss, keeps what it judged where told, and counts how often it was asked.
 enum Judgement {
     Gives(Verdict),
     TakesLongerThanTheTimeout,
@@ -113,23 +119,43 @@ enum Judgement {
 
 struct Judge {
     judgement: Judgement,
+    keeping_in: Option<Arc<Cache>>,
     asked: AtomicUsize,
 }
 
 impl Judge {
-    fn new(judgement: Judgement) -> Self {
-        Self {
+    fn new(judgement: Judgement) -> Arc<Self> {
+        Arc::new(Self {
             judgement,
+            keeping_in: None,
             asked: AtomicUsize::new(0),
-        }
+        })
     }
 
-    fn unused() -> Self {
+    fn keeping_in(cache: &Arc<Cache>, judgement: Judgement) -> Arc<Self> {
+        Arc::new(Self {
+            judgement,
+            keeping_in: Some(Arc::clone(cache)),
+            asked: AtomicUsize::new(0),
+        })
+    }
+
+    fn unused() -> Arc<Self> {
         Self::new(Judgement::CannotReadItsInputs)
+    }
+
+    async fn kept(&self, verdict: Verdict) -> Result<Verdict, JudgingError> {
+        if let Some(cache) = &self.keeping_in {
+            cache
+                .keep(&verdict, None)
+                .await
+                .map_err(|error| JudgingError(Box::new(error)))?;
+        }
+        Ok(verdict)
     }
 }
 
-impl JudgeArtefact for &Judge {
+impl JudgeArtefact for Judge {
     async fn judge(
         &self,
         _: &str,
@@ -140,10 +166,10 @@ impl JudgeArtefact for &Judge {
     ) -> Result<Verdict, JudgingError> {
         self.asked.fetch_add(1, Ordering::Relaxed);
         match &self.judgement {
-            Judgement::Gives(verdict) => Ok(verdict.clone()),
+            Judgement::Gives(verdict) => self.kept(verdict.clone()).await,
             Judgement::TakesLongerThanTheTimeout => {
                 tokio::time::sleep(TIMEOUT * 10).await;
-                Ok(Verdict::Compliant { key: key() })
+                self.kept(Verdict::Compliant { key: key() }).await
             }
             Judgement::CannotReadItsInputs => Err(JudgingError("down".into())),
         }
@@ -154,13 +180,13 @@ async fn pull(keys: Keys, cache: &Cache) -> PullDecision {
     pull_judged_by(keys, cache, &Judge::unused()).await
 }
 
-async fn pull_judged_by(keys: Keys, cache: &Cache, judge: &Judge) -> PullDecision {
-    PullEnforcement::new(keys, cache, judge, TIMEOUT)
+async fn pull_judged_by(keys: Keys, cache: &Cache, judge: &Arc<Judge>) -> PullDecision {
+    PullEnforcement::new(keys, cache, Arc::clone(judge), TIMEOUT)
         .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
         .await
 }
 
-fn counted(enforcement: &PullEnforcement<Keys, &Cache, &Judge>, name: &str) -> Option<f64> {
+fn counted(enforcement: &PullEnforcement<Keys, &Cache, Arc<Judge>>, name: &str) -> Option<f64> {
     enforcement
         .samples()
         .into_iter()
@@ -293,7 +319,7 @@ async fn every_unevaluated_pull_is_counted() {
         reason: UnevaluableReason::CompositionUnknown,
     });
     let judge = Judge::unused();
-    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, &judge, TIMEOUT);
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
     enforcement
         .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
         .await;
@@ -310,7 +336,7 @@ async fn every_unevaluated_pull_is_counted() {
 async fn every_pull_judged_there_and_then_is_counted() {
     let cache = Cache::default();
     let judge = Judge::new(Judgement::Gives(Verdict::Compliant { key: key() }));
-    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, &judge, TIMEOUT);
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
     enforcement
         .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
         .await;
@@ -324,7 +350,7 @@ async fn every_pull_judged_there_and_then_is_counted() {
 async fn every_pull_refused_as_being_evaluated_is_counted() {
     let cache = Cache::default();
     let judge = Judge::new(Judgement::TakesLongerThanTheTimeout);
-    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, &judge, TIMEOUT);
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
     enforcement
         .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
         .await;
@@ -338,7 +364,7 @@ async fn every_pull_refused_as_being_evaluated_is_counted() {
 async fn every_pull_refused_as_unavailable_is_counted() {
     let cache = Cache::unavailable();
     let judge = Judge::unused();
-    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, &judge, TIMEOUT);
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
     enforcement
         .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
         .await;
@@ -355,7 +381,7 @@ async fn every_unevaluated_pull_is_counted_in_the_hour_it_was_served() {
         reason: UnevaluableReason::CompositionUnknown,
     });
     let judge = Judge::unused();
-    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, &judge, TIMEOUT);
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
     enforcement
         .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
         .await;
@@ -405,8 +431,8 @@ async fn refuses_a_pull_as_being_evaluated_at_once_when_as_many_are_judged_there
  {
     let judge = Judge::new(Judgement::TakesLongerThanTheTimeout);
     let cache = Cache::default();
-    let enforcement =
-        PullEnforcement::new(Keys::Resolved, &cache, &judge, TIMEOUT).judging_at_most(1);
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT)
+        .judging_at_most(1);
 
     let pulled = digest();
 
@@ -414,6 +440,47 @@ async fn refuses_a_pull_as_being_evaluated_at_once_when_as_many_are_judged_there
         enforcement.on_pull(REPOSITORY, AUTHORITY, &pulled, PUSHED_AT),
         enforcement.on_pull(REPOSITORY, AUTHORITY, &pulled, PUSHED_AT),
     );
+
+    assert_eq!(
+        (second, judge.asked.load(Ordering::Relaxed)),
+        (PullDecision::RefuseUnjudged, 1)
+    );
+}
+
+#[tokio::test]
+async fn a_pull_retried_after_a_judging_that_outlasted_the_timeout_is_decided_by_what_it_judged() {
+    let cache = Arc::new(Cache::default());
+    let judge = Judge::keeping_in(&cache, Judgement::TakesLongerThanTheTimeout);
+    let enforcement =
+        PullEnforcement::new(Keys::Resolved, cache.as_ref(), Arc::clone(&judge), TIMEOUT);
+
+    let first = enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .await;
+    tokio::time::sleep(TIMEOUT * 20).await;
+    let retried = enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .await;
+
+    assert_eq!(
+        (first, retried, judge.asked.load(Ordering::Relaxed)),
+        (PullDecision::RefuseUnjudged, PullDecision::Serve, 1)
+    );
+}
+
+#[tokio::test]
+async fn a_judging_that_outlasted_the_timeout_still_counts_among_those_judged_at_once() {
+    let judge = Judge::new(Judgement::TakesLongerThanTheTimeout);
+    let cache = Cache::default();
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT)
+        .judging_at_most(1);
+
+    enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .await;
+    let second = enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .await;
 
     assert_eq!(
         (second, judge.asked.load(Ordering::Relaxed)),

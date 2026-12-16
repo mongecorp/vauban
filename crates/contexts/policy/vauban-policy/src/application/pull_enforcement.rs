@@ -23,7 +23,7 @@ pub struct PullEnforcement<K, C, J> {
     cache: C,
     judging: J,
     timeout: Duration,
-    judging_room: Semaphore,
+    judging_room: Arc<Semaphore>,
     unevaluated: AtomicU64,
     unevaluated_by_hour: Arc<UnevaluatedPulls>,
     judged_inline: AtomicU64,
@@ -44,7 +44,7 @@ impl<K, C, J> PullEnforcement<K, C, J> {
             cache,
             judging,
             timeout,
-            judging_room: Semaphore::new(PULLS_JUDGED_AT_ONCE),
+            judging_room: Arc::new(Semaphore::new(PULLS_JUDGED_AT_ONCE)),
             unevaluated: AtomicU64::new(0),
             unevaluated_by_hour: Arc::default(),
             judged_inline: AtomicU64::new(0),
@@ -57,7 +57,7 @@ impl<K, C, J> PullEnforcement<K, C, J> {
     /// evaluated.
     pub fn judging_at_most(self, pulls: usize) -> Self {
         Self {
-            judging_room: Semaphore::new(pulls),
+            judging_room: Arc::new(Semaphore::new(pulls)),
             ..self
         }
     }
@@ -111,7 +111,7 @@ impl<K, C, J> PullEnforcement<K, C, J> {
     }
 }
 
-impl<K: VerdictKeys, C: VerdictCache, J: JudgeArtefact> PullEnforcement<K, C, J> {
+impl<K: VerdictKeys, C: VerdictCache, J: JudgeArtefact + Clone + 'static> PullEnforcement<K, C, J> {
     async fn verdict(
         &self,
         repository: &str,
@@ -132,23 +132,31 @@ impl<K: VerdictKeys, C: VerdictCache, J: JudgeArtefact> PullEnforcement<K, C, J>
         {
             return Ok(cached);
         }
-        let Ok(_room) = self.judging_room.try_acquire() else {
+        let Ok(room) = Arc::clone(&self.judging_room).try_acquire_owned() else {
             return Err(Undecided::Unjudged);
         };
+        let (judging, repository, digest) =
+            (self.judging.clone(), repository.to_owned(), digest.clone());
         let now = OffsetDateTime::now_utc();
-        let judging = self
-            .judging
-            .judge(repository, authority, digest, pushed_at, now);
+        let judging = tokio::spawn(async move {
+            let _room = room;
+            judging
+                .judge(&repository, authority, &digest, pushed_at, now)
+                .await
+        });
         let judged = tokio::time::timeout(self.timeout, judging)
             .await
             .map_err(|_| Undecided::Unjudged)?
+            .map_err(|_| Undecided::Unavailable)?
             .map_err(|_| Undecided::Unavailable)?;
         self.judged_inline.fetch_add(1, Ordering::Relaxed);
         Ok(judged)
     }
 }
 
-impl<K: VerdictKeys, C: VerdictCache, J: JudgeArtefact> Enforcement for PullEnforcement<K, C, J> {
+impl<K: VerdictKeys, C: VerdictCache, J: JudgeArtefact + Clone + 'static> Enforcement
+    for PullEnforcement<K, C, J>
+{
     async fn on_pull(
         &self,
         repository: &str,

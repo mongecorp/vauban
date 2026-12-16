@@ -301,6 +301,21 @@ pub trait JudgeArtefact: Send + Sync {
     ) -> impl Future<Output = Result<Verdict, JudgingError>> + Send;
 }
 
+impl<J: JudgeArtefact> JudgeArtefact for std::sync::Arc<J> {
+    async fn judge(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        (**self)
+            .judge(repository, authority, digest, pushed_at, now)
+            .await
+    }
+}
+
 /// A verdict as judging would give it now, kept nowhere: what a preview asks.
 pub trait ForeseeVerdict: Send + Sync {
     fn foresee(

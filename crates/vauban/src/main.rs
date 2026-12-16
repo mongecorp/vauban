@@ -1012,7 +1012,7 @@ async fn oci_registry(
                 PostgresWaivers::new(pool.clone()),
             ),
             PostgresVerdictCache::new(pool.clone()),
-            artefact_judging(pool.clone()),
+            Arc::new(artefact_judging(pool.clone())),
             Duration::from_millis(settings.pull_judging_timeout_ms),
         )
         .counting_hours_in(unevaluated),

@@ -410,6 +410,7 @@ impl VerdictKeys for AnyKey {
 }
 
 /// Never asked: a cached verdict decides every pull here.
+#[derive(Clone)]
 struct NeverJudged;
 
 impl JudgeArtefact for NeverJudged {
