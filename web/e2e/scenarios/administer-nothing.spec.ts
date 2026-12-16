@@ -83,3 +83,14 @@ test('a person who administers nothing is told there is nothing for them to set 
   await expect(page.getByText('There is nothing for you to set up.')).toBeVisible();
   await expectAccessible(page, 'Get started, nothing to set up');
 });
+
+test('a person who administers nothing is told there is no audit record to read', async ({
+  page,
+  browser,
+}) => {
+  await joined(browser, page);
+  await page.goto('/supply/audit');
+
+  await expect(page.getByText('This install serves no audit record.')).toBeVisible();
+  await expectAccessible(page, 'Audit, not offered');
+});
