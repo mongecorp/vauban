@@ -385,4 +385,21 @@ describe('Principals', () => {
 
     expect(text(fixture)).toContain('There are no principals for you to administer.');
   });
+
+  it('says the principals cannot be read for now when the home cannot be read', async () => {
+    await served();
+    const unreading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await unreading;
+    const fixture = TestBed.createComponent(Principals);
+    fixture.detectChanges();
+    await settled(fixture);
+
+    expect([
+      document.querySelector('[role="alert"]')?.textContent?.trim(),
+      ((fixture.nativeElement as HTMLElement).textContent ?? '').includes(
+        'There are no principals for you to administer.',
+      ),
+    ]).toEqual(['This is unavailable for now. Try again in a moment.', false]);
+  });
 });
