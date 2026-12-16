@@ -1,4 +1,5 @@
 mod addresses;
+mod advisory_records;
 mod advisory_set;
 mod exposure_pages;
 mod findings;
@@ -7,6 +8,7 @@ mod findings_matched;
 mod findings_rebuilt;
 
 pub use addresses::findings_of;
+pub use advisory_records::{AdvisoryRecords, NamedRecord};
 pub use advisory_set::{
     AdvisorySetChanges, AdvisorySetUnavailable, ChangedAdvisory, CurrentAdvisorySet, SetChanges,
 };

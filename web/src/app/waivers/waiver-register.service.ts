@@ -70,7 +70,11 @@ export class WaiverRegister {
       this.grantRefusal.set(sent.problem);
       return;
     }
-    this.consequence.set({ waiver, suppressedFindings: sent.answer.suppressedFindings });
+    this.consequence.set({
+      waiver,
+      covers: sent.answer.covers,
+      suppressedFindings: sent.answer.suppressedFindings,
+    });
   }
 
   /** Forgets the counted consequence: the waiver asked for has changed. */

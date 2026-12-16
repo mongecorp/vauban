@@ -28,7 +28,10 @@ pub struct WaiverRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Waiver {
     pub id: Uuid,
+    /// The advisory as it was asked for: its record id or an alias of it.
     pub advisory: String,
+    /// The records that id named when the waiver was granted; the findings it covers carry one.
+    pub records: Vec<String>,
     pub scope: WaiverScope,
     pub authority: Uuid,
     pub justification: String,
@@ -84,6 +87,10 @@ pub enum InvalidWaiver {
     BeyondCap,
     #[error("a waiver must expire in the future")]
     AlreadyExpired,
+    #[error(
+        "the advisory names no advisory Vauban knows: check the id, or wait for the next feed sync"
+    )]
+    UnknownAdvisory,
 }
 
 impl Waiver {
@@ -106,6 +113,7 @@ impl Waiver {
         }
         Ok(Self {
             id: Uuid::now_v7(),
+            records: vec![request.advisory.clone()],
             advisory: request.advisory,
             scope: request.scope,
             authority: request.authority,
@@ -113,6 +121,15 @@ impl Waiver {
             granted_at: now,
             expires_at: request.expires_at,
         })
+    }
+
+    /// The waiver covering the findings of `records`, the records its advisory names; refused when
+    /// it names none.
+    pub fn naming(self, records: Vec<String>) -> Result<Self, InvalidWaiver> {
+        if records.is_empty() {
+            return Err(InvalidWaiver::UnknownAdvisory);
+        }
+        Ok(Self { records, ..self })
     }
 
     /// Whether, at `now`, this waiver suppresses `finding` of the artefact `artefact` in
@@ -159,7 +176,7 @@ impl Waiver {
         };
         is_in_scope
             && self.authority == authority
-            && self.advisory == advisory
+            && self.records.iter().any(|record| record == advisory)
             && now < self.expires_at
     }
 }

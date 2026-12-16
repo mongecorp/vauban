@@ -197,3 +197,59 @@ fn a_waiver_may_last_exactly_the_cap() {
     };
     assert!(Waiver::grant(longest, NOW).is_ok());
 }
+
+#[test]
+fn a_waiver_named_by_an_alias_covers_the_finding_of_the_record_it_names() {
+    let by_alias = granted(the_finding())
+        .naming(vec!["GHSA-aaaa-bbbb-cccc".to_owned()])
+        .expect("the alias names a record");
+
+    assert!(by_alias.covers(
+        DIGEST,
+        REPOSITORY,
+        AUTHORITY,
+        &finding("GHSA-aaaa-bbbb-cccc", OPENSSL),
+        NOW
+    ));
+}
+
+#[test]
+fn a_waiver_named_by_an_alias_covers_every_record_it_names() {
+    let by_alias = granted(the_finding())
+        .naming(vec![
+            "GHSA-aaaa-bbbb-cccc".to_owned(),
+            "DEBIAN-CVE-2026-1234".to_owned(),
+        ])
+        .expect("the alias names two records");
+
+    assert!(by_alias.covers(
+        DIGEST,
+        REPOSITORY,
+        AUTHORITY,
+        &finding("DEBIAN-CVE-2026-1234", OPENSSL),
+        NOW
+    ));
+}
+
+#[test]
+fn a_waiver_named_by_an_alias_never_covers_a_record_it_does_not_name() {
+    let by_alias = granted(the_finding())
+        .naming(vec!["GHSA-aaaa-bbbb-cccc".to_owned()])
+        .expect("the alias names a record");
+
+    assert!(!by_alias.covers(
+        DIGEST,
+        REPOSITORY,
+        AUTHORITY,
+        &finding("CVE-2026-1234", OPENSSL),
+        NOW
+    ));
+}
+
+#[test]
+fn refuses_a_waiver_whose_advisory_names_no_known_record() {
+    assert_eq!(
+        granted(the_finding()).naming(Vec::new()),
+        Err(InvalidWaiver::UnknownAdvisory)
+    );
+}

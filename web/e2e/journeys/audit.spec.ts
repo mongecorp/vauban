@@ -7,7 +7,7 @@ const REPOSITORY = 'journeys/waivers';
 /** Grants a waiver the operator may grant, from the signed-in page; answers its id. */
 async function grantWaiver(page: Page): Promise<string> {
   const grant = {
-    advisory: `CVE-2026-${Date.now() % 100000}`,
+    advisory: 'CVE-2099-10501',
     repository: REPOSITORY,
     scope: { kind: 'artefact', artefact: `sha256:${'a1'.repeat(32)}` },
     justification: 'Walking the audit journey.',

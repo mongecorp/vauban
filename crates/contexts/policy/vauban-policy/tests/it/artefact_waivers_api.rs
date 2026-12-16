@@ -55,6 +55,7 @@ fn waiver(n: u128, advisory: &str) -> Waiver {
     Waiver {
         id: Uuid::from_u128(100 + n),
         advisory: advisory.to_owned(),
+        records: vec![advisory.to_owned()],
         scope: WaiverScope::Artefact {
             artefact: DIGEST.to_owned(),
         },

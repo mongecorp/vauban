@@ -1,0 +1,12 @@
+{
+  "id": "JOURNEYS-WAIVERS-1",
+  "modified": "2026-12-15T00:00:00Z",
+  "aliases": ["CVE-2099-10501"],
+  "summary": "The advisory the waiver journeys waive, by its CVE.",
+  "affected": [
+    {
+      "package": { "ecosystem": "Debian:12", "name": "journeys-waivers-lib" },
+      "ranges": [{ "type": "ECOSYSTEM", "events": [{ "introduced": "0" }, { "fixed": "1.0.1" }] }]
+    }
+  ]
+}

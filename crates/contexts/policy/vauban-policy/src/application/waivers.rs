@@ -5,6 +5,8 @@ use vauban_identity_contract::{
     Outcome, PrincipalId, Resource,
 };
 
+use vauban_intel::contract::{AdvisoryRecords, FindingsUnavailable};
+
 use super::port::{LapseWaivers, WaiverRegister, Waivers, WaiversError};
 use crate::domain::{InvalidWaiver, Waiver, WaiverRequest};
 
@@ -20,20 +22,25 @@ pub enum WaiverError {
     Authorisation(#[from] AuthorisationError),
     #[error(transparent)]
     Audit(#[from] AuditError),
+    #[error(transparent)]
+    Advisories(#[from] FindingsUnavailable),
 }
 
-/// Grants a waiver on the repository's authority, audited either way; the
-/// granted waiver's id.
+/// Grants a waiver on the repository's authority, audited either way, for the records its advisory
+/// names; the granted waiver's id.
 pub async fn grant_waiver(
     authorisation: &impl Authorisation,
     audit: &impl Audit,
     waivers: &impl Waivers,
+    advisories: &impl AdvisoryRecords,
     actor: PrincipalId,
     request: WaiverRequest,
     now: OffsetDateTime,
 ) -> Result<Uuid, WaiverError> {
     let decision = decide(authorisation, audit, actor, request.authority).await?;
-    let waiver = Waiver::grant(request, now)?;
+    let records = advisories.named(&request.advisory).await?;
+    let records = records.into_iter().map(|record| record.id).collect();
+    let waiver = Waiver::grant(request, now)?.naming(records)?;
     waivers.keep(&waiver, actor).await?;
     record(audit, &decision, AuditCode::WaiverGranted, waiver.id).await?;
     Ok(waiver.id)
