@@ -15,6 +15,7 @@ mod administration;
 mod frame;
 mod getting_started;
 mod home;
+mod malformed;
 mod overview;
 
 pub use frame::{
@@ -261,8 +262,9 @@ pub fn api(contexts: utoipa::openapi::OpenApi) -> (Router, utoipa::openapi::Open
         .routes(routes!(health))
         .routes(routes!(openapi_document))
         .split_for_parts();
-    let spec = vauban_openapi::fold([own, contexts])
+    let mut spec = vauban_openapi::fold([own, contexts])
         .expect("no context defines a schema differently from the API's own or declares one of its operation ids");
+    malformed::declare_malformed(&mut spec);
 
     let document = spec.to_json().expect("the document serialises");
 
@@ -274,9 +276,13 @@ pub fn api(contexts: utoipa::openapi::OpenApi) -> (Router, utoipa::openapi::Open
 
 /// Every route Vauban serves, with what applies to all of them.
 pub fn assembled(router: Router) -> Router {
-    request_spans(router.layer(middleware::from_fn(
-        vauban_same_origin::refuse_another_origin,
-    )))
+    request_spans(
+        router
+            .layer(middleware::from_fn(malformed::malformed_as_problem))
+            .layer(middleware::from_fn(
+                vauban_same_origin::refuse_another_origin,
+            )),
+    )
 }
 
 /// One span per request, named by its method and the route it matched, never the path it asked for.
