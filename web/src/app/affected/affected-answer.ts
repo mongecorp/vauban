@@ -55,6 +55,9 @@ export class AffectedAnswer {
   async load(id: string): Promise<void> {
     const template = this.home.affordances().affected;
     if (!template) {
+      if (this.home.isUnreadable()) {
+        this.refusal.set(UNAVAILABLE);
+      }
       return;
     }
     void this.readFreshness();

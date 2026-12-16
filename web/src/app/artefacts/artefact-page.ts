@@ -80,6 +80,9 @@ export class ArtefactPage {
   async load(digest: string): Promise<void> {
     const template = this.home.affordances().artefact;
     if (!template) {
+      if (this.home.isUnreadable()) {
+        this.refusal.set(UNAVAILABLE);
+      }
       return;
     }
     try {
