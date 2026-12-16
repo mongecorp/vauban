@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -70,6 +70,22 @@ impl Policy {
 
     pub fn rules(&self) -> &[AuthoredRule] {
         &self.rules
+    }
+
+    /// The same rules, each author `names` knows given by that name instead.
+    pub fn with_authors_named(&self, names: &HashMap<String, String>) -> Self {
+        let rules = self
+            .rules
+            .iter()
+            .map(|rule| AuthoredRule {
+                author: names
+                    .get(&rule.author)
+                    .cloned()
+                    .unwrap_or_else(|| rule.author.clone()),
+                ..rule.clone()
+            })
+            .collect();
+        Self { rules }
     }
 
     /// Whether any rule judges the licences of an artefact's components.

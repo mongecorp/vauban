@@ -21,7 +21,7 @@ kind = "severity_threshold"
 minimum = "critical"
 `;
 
-test('an administrator drafts a rule, sees what it would refuse, adjusts it, saves it and enforces it on a repository', async ({
+test('an administrator drafts a rule, sees what it would refuse, adjusts it, saves it under their name and enforces it on a repository', async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -70,6 +70,10 @@ test('an administrator drafts a rule, sees what it would refuse, adjusts it, sav
   await expect(page.getByRole('region', { name: /rules in force/i })).toContainText(
     'minimum: high',
   );
+  await expect(page.getByRole('region', { name: /rules in force/i })).toContainText(
+    `Last changed by ${OPERATOR} on`,
+  );
+  await expect(text).toHaveValue(new RegExp(`id = "${RULE}"\nauthor = "${OPERATOR}"\n`));
   await expectAccessible(page, 'Policies, the adjusted rule in force');
 
   await page

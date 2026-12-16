@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use sqlx::PgPool;
+use vauban_identity_contract::{IdentityError, PrincipalId, PrincipalNames};
 
 use crate::application::{AuditNames, IdentityStoreError};
 
@@ -48,5 +49,25 @@ impl AuditNames for PostgresAuditNames {
             .await
             .map_err(store_error)?;
         Ok(named.into_iter().map(|row| (row.id, row.name)).collect())
+    }
+}
+
+impl PrincipalNames for PostgresAuditNames {
+    async fn names(
+        &self,
+        principals: &[PrincipalId],
+    ) -> Result<HashMap<PrincipalId, String>, IdentityError> {
+        let ids: Vec<uuid::Uuid> = principals
+            .iter()
+            .map(|principal| principal.as_uuid())
+            .collect();
+        let named = self
+            .principals(&ids)
+            .await
+            .map_err(|error| IdentityError::Unavailable(Box::new(error)))?;
+        Ok(named
+            .into_iter()
+            .map(|(id, name)| (PrincipalId::from_uuid(id), name))
+            .collect())
     }
 }

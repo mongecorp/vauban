@@ -4,9 +4,10 @@
 use time::OffsetDateTime;
 use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditError, AuditEvent, Authorisation, AuthorisationError, Caller,
-    Decision, Outcome, Resource,
+    Decision, IdentityError, Outcome, PrincipalNames, Resource,
 };
 
+use super::author_names::{AuthorNames, author_names};
 use super::port::{Policies, PoliciesError};
 use crate::domain::{AuthoredRule, InvalidPolicy, Policy};
 
@@ -24,6 +25,8 @@ pub enum PolicyChangeError {
     Authorisation(#[from] AuthorisationError),
     #[error(transparent)]
     Audit(#[from] AuditError),
+    #[error(transparent)]
+    Identity(#[from] IdentityError),
 }
 
 impl From<PoliciesError> for PolicyChangeError {
@@ -39,20 +42,26 @@ impl From<PoliciesError> for PolicyChangeError {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PolicyInForce {
     pub version: i64,
+    /// As kept: each rule's author by principal id.
     pub policy: Policy,
+    pub author_names: AuthorNames,
     pub can_change: bool,
 }
 
+/// The policy in force, and what each rule's author is called now.
 pub async fn policy_in_force(
     policies: &impl Policies,
     authorisation: &impl Authorisation,
+    names: &impl PrincipalNames,
     caller: &Caller,
 ) -> Result<PolicyInForce, PolicyChangeError> {
     let (version, policy) = policies.current().await?;
+    let author_names = author_names(names, policy.rules()).await?;
     let can_change = permitted(authorisation, caller).await?.is_some();
     Ok(PolicyInForce {
         version,
         policy,
+        author_names,
         can_change,
     })
 }
