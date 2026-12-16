@@ -290,7 +290,7 @@ describe('Affected', () => {
     expect(text(fixture)).toContain('Only an install administrator may do this.');
   });
 
-  it('says the install offers no answer, and asks nothing, when the home offers none', async () => {
+  it('says Find affected is not offered, and asks nothing, when the home offers none', async () => {
     const loading = TestBed.inject(ApiHome).load();
     server.expectOne('/api').flush({ affordances: {} });
     await loading;
@@ -299,7 +299,7 @@ describe('Affected', () => {
     fixture.detectChanges();
     await settled(fixture);
 
-    expect(text(fixture)).toContain('This install offers no answer to what an advisory affects.');
+    expect(text(fixture)).toContain('Find affected is not offered to you.');
   });
 });
 

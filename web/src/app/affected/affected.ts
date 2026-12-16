@@ -32,9 +32,7 @@ import { AdvisoryQuestion } from './components/advisory-question';
       </header>
       <vb-advisory-question [asked]="id()" />
       @if (!page.isOffered()) {
-        <p class="text-muted-foreground" i18n>
-          This install offers no answer to what an advisory affects.
-        </p>
+        <p class="text-muted-foreground" i18n>Find affected is not offered to you.</p>
       } @else if (page.refusal(); as refusal) {
         <vb-refusal [problem]="refusal" />
       } @else if (!page.answer()) {
