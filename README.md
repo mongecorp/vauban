@@ -200,7 +200,7 @@ Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 
 Nothing alerts on a full read cache or on its evictions: a full cache is a healthy one.
 
-An outbox event on a topic no subscriber takes is parked once it has waited an hour, with the failure `no subscriber takes its topic`, as is an event on a topic a new release subscribes to if that release's `work` does not run within the hour. No alert counts it. A subscriber added later finds it among its parked deliveries, and releases it as above.
+An outbox event on a topic no subscriber takes is parked once it has been due for an hour, with the failure `no subscriber takes its topic`, as is an event on a topic a new release subscribes to if that release's `work` does not run within the hour. No alert counts it. A subscriber added later finds it among its parked deliveries, and releases it as above.
 
 Every process tells its events on stdout, at the level `RUST_LOG` names, `info` unless set. Named
 a collector in `telemetry.otlp.endpoint`, `serve`, `work`, `maintain` and `migrate` also export
@@ -332,7 +332,7 @@ lists them. The ones an operator sets:
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve` · `work` · `maintain` · `migrate` | The OpenTelemetry collector spans are exported to over OTLP/HTTP, e.g. `https://otel-collector:4318`. Unset, none is exported |
 | `OTEL_EXPORTER_OTLP_HEADERS` · `OTEL_SERVICE_NAME` | `serve` · `work` · `maintain` · `migrate` | The collector's credentials as `key=value` pairs, from a Secret; and the name spans are exported under, `vauban-<command>` by default |
 | `RUST_LOG` | every command but `dump-openapi` | The level of the events told on stdout, `info` by default |
-| `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations and no registry |
+| `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `work` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations and no registry |
 | `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped; `maintain.auditRetentionMonths` in the chart. Unset keeps everything: no period is decided yet |
 | `VAUBAN_S3_ENDPOINT` · `_REGION` · `_BUCKET` · `_ACCESS_KEY_ID` · `_SECRET_ACCESS_KEY` | `serve` · `maintain` | The durable store |
 | `VAUBAN_LISTEN` | `serve` | The address to serve on, `0.0.0.0:8080` by default |

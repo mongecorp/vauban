@@ -59,6 +59,10 @@ impl Waivers for Live {
         unreachable!("reading coverage revokes no waiver")
     }
 
+    async fn current(&self, _: OffsetDateTime) -> Result<(i64, Vec<Waiver>), WaiversError> {
+        unreachable!("coverage reads the waivers in force only")
+    }
+
     async fn live(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
         Ok(self.0.clone())
     }

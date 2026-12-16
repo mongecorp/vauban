@@ -131,36 +131,38 @@ test('a style injected into the shell without its nonce is not applied', async (
   expect(violations).toContain('style-src-elem');
 });
 
-/** The shell as it is served once its styles are held to a nonce: `style-src` without `'unsafe-inline'`. */
-async function stylesHeldToANonce(page: Page): Promise<void> {
-  await page.route('**/supply', async (route) => {
-    const shell = await route.fetch();
-    const policy = shell
+/** The `style-src` the shell at `path` is served with, and the nonce the shell names. */
+async function servedStylePolicy(
+  page: Page,
+  path: string,
+): Promise<{ styleSrc: string; named: string | null }> {
+  const shell = await page.request.get(path);
+  const styleSrc =
+    shell
       .headers()
-      ['content-security-policy'].replace(
-        "style-src 'self' 'unsafe-inline'",
-        "style-src 'self' 'nonce-served'",
-      );
-    const body = (await shell.text()).replaceAll('VAUBAN_CSP_NONCE', 'served');
-    await route.fulfill({
-      response: shell,
-      body,
-      headers: { ...shell.headers(), 'content-security-policy': policy },
-    });
-  });
+      ['content-security-policy']?.split(';')
+      .map((directive) => directive.trim())
+      .find((directive) => directive.startsWith('style-src ')) ?? '';
+  const named = /ngCspNonce="([^"]*)"/i.exec(await shell.text())?.[1] ?? null;
+  return { styleSrc, named };
 }
 
-test('a signed-in screen renders without breaching a policy that holds styles to the nonce', async ({
+test('the shell is served with a policy that holds styles to the nonce it names', async ({
   page,
 }) => {
-  const violations = await violationsOf(page);
-  await signedIn(page);
-  await stylesHeldToANonce(page);
+  const served = await servedStylePolicy(page, '/supply');
 
-  await page.goto('/supply');
+  expect(served.styleSrc).not.toContain("'unsafe-inline'");
+  expect(served.named).not.toBeNull();
+  expect(served.styleSrc).toContain(`'nonce-${served.named}'`);
+});
 
-  await expect(page.getByRole('button', { name: 'Signed in as alex' })).toBeVisible();
-  expect(violations).toEqual([]);
+test('each request for the shell is served a nonce of its own', async ({ page }) => {
+  const first = await servedStylePolicy(page, '/supply');
+  const second = await servedStylePolicy(page, '/supply');
+
+  expect(first.named).not.toBeNull();
+  expect(second.named).not.toBe(first.named);
 });
 
 test('a frame injected into the page is not loaded', async ({ page }) => {

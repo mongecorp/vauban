@@ -23,6 +23,28 @@ pub struct ArtefactFacts {
     pub advisories_refreshed_at: OffsetDateTime,
 }
 
+impl ArtefactFacts {
+    /// When the earliest of the waivers suppressing one of its findings at `now` expires: what is
+    /// judged of it holds no longer; none when no waiver suppresses any.
+    pub fn waived_until(&self, now: OffsetDateTime) -> Option<OffsetDateTime> {
+        self.waivers
+            .iter()
+            .filter(|waiver| {
+                self.findings.iter().any(|finding| {
+                    waiver.covers(
+                        &self.artefact,
+                        &self.repository,
+                        self.authority,
+                        finding,
+                        now,
+                    )
+                })
+            })
+            .map(|waiver| waiver.expires_at)
+            .min()
+    }
+}
+
 /// A match between a component of the artefact and an advisory.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Finding {

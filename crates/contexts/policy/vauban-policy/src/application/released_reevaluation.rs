@@ -1,8 +1,12 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
+use vauban_registry::contract::ArtefactHoldings;
 use vauban_storage::contract::Digest;
 
-use super::port::{BecameNonCompliant, JudgeArtefact, Reevaluations, ReevaluationsError};
+use super::port::{
+    BecameNonCompliant, JudgeArtefact, ReevaluateReleased, Reevaluations, ReevaluationsError,
+};
+use super::{Rejudged, RejudgingError};
 use crate::domain::Verdict;
 
 /// A released artefact whose findings a sync changed, as its repository holds it.
@@ -66,4 +70,52 @@ pub async fn reevaluate_released(
         }
     }
     Ok(Reevaluated { unjudged })
+}
+
+/// [`reevaluate_released`] for the released holdings of the artefacts whose findings changed.
+pub struct ReleasedReevaluation<H, J, R> {
+    pub holdings: H,
+    pub judging: J,
+    pub reevaluations: R,
+}
+
+impl<H: ArtefactHoldings, J: JudgeArtefact, R: Reevaluations> ReevaluateReleased
+    for ReleasedReevaluation<H, J, R>
+{
+    async fn reevaluate_released_among(
+        &self,
+        artefacts: &[String],
+        now: OffsetDateTime,
+    ) -> Result<Rejudged, RejudgingError> {
+        let digests = artefacts
+            .iter()
+            .map(|artefact| artefact.parse())
+            .collect::<Result<Vec<Digest>, _>>()
+            .map_err(failed)?;
+        let released: Vec<ReleasedArtefact> = self
+            .holdings
+            .held(&digests)
+            .await
+            .map_err(failed)?
+            .into_iter()
+            .filter(|holding| holding.is_released)
+            .map(|holding| ReleasedArtefact {
+                repository: holding.repository,
+                authority: holding.authority,
+                digest: holding.digest,
+                pushed_at: holding.pushed_at,
+            })
+            .collect();
+        let reevaluated = reevaluate_released(&self.judging, &self.reevaluations, &released, now)
+            .await
+            .map_err(failed)?;
+        Ok(Rejudged {
+            judged: released.len() - reevaluated.unjudged.len(),
+            unjudged: reevaluated.unjudged.len(),
+        })
+    }
+}
+
+fn failed(error: impl std::error::Error + Send + Sync + 'static) -> RejudgingError {
+    RejudgingError(Box::new(error))
 }

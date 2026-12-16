@@ -14,7 +14,7 @@ use super::port::{
 use super::pull_enforcement::refusal;
 use crate::domain::{
     ArtefactFacts, Decision, Finding, Judged, Policy, Severity, UnevaluableReason, Verdict,
-    VerdictKey,
+    VerdictKey, Waiver,
 };
 use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
 
@@ -47,7 +47,8 @@ where
 {
     /// The verdict cached under the current key, or the one judged now and kept there. The key is
     /// read before the inputs, so a verdict judged on newer inputs lands under an older key, which
-    /// is already unreachable.
+    /// is already unreachable; but for the policy and the waiver set, whose versions it is judged
+    /// by.
     pub async fn judge(
         &self,
         repository: &str,
@@ -64,10 +65,13 @@ where
         if let Some(cached) = self.cache.find(&key).await.map_err(failed)? {
             return Ok(cached);
         }
-        let verdict = self
+        let (verdict, valid_until) = self
             .judged(key, repository, authority, digest, pushed_at, now)
             .await?;
-        self.cache.keep(&verdict).await.map_err(failed)?;
+        self.cache
+            .keep(&verdict, valid_until)
+            .await
+            .map_err(failed)?;
         Ok(verdict)
     }
 
@@ -79,46 +83,57 @@ where
         digest: &Digest,
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
-    ) -> Result<Verdict, JudgingError> {
-        let Some(mut facts) = self
-            .facts(repository, authority, digest, pushed_at, now)
+    ) -> Result<(Verdict, Option<OffsetDateTime>), JudgingError> {
+        let (policy_version, policy) = self.policies.current().await.map_err(failed)?;
+        let (waiver_set_version, waivers) = self.waivers.current(now).await.map_err(failed)?;
+        let key = VerdictKey {
+            policy_version,
+            waiver_set_version,
+            ..key
+        };
+        let inherited = policy.for_repository(repository);
+        let Some(facts) = self
+            .facts(
+                &inherited, waivers, repository, authority, digest, pushed_at,
+            )
             .await?
         else {
-            return Ok(Verdict::Unevaluable {
+            let unknown = Verdict::Unevaluable {
                 key,
                 reason: UnevaluableReason::CompositionUnknown,
-            });
+            };
+            return Ok((unknown, None));
         };
-        let (_, policy) = self.policies.current().await.map_err(failed)?;
-        let inherited = policy.for_repository(repository);
-        if inherited.judges_licences() {
-            facts.occurrences = self
-                .compositions
-                .occurrences(&facts.artefact)
-                .await
-                .map_err(failed)?;
-        }
-        Ok(inherited.judge(key, &facts, now))
+        Ok((inherited.judge(key, &facts, now), facts.waived_until(now)))
     }
 
-    /// What judging reads of an artefact, but its occurrences; none before composition records it.
+    /// What judging `inherited` reads of an artefact; none before composition records it.
     async fn facts(
         &self,
+        inherited: &Policy,
+        waivers: Vec<Waiver>,
         repository: &str,
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
-        now: OffsetDateTime,
     ) -> Result<Option<ArtefactFacts>, JudgingError> {
         let artefact = digest.to_string();
         let Some(composition) = self.compositions.quality(&artefact).await.map_err(failed)? else {
             return Ok(None);
         };
+        let occurrences = if inherited.judges_licences() {
+            self.compositions
+                .occurrences(&artefact)
+                .await
+                .map_err(failed)?
+        } else {
+            Vec::new()
+        };
         let evidence = self.provenance.of(digest).await.map_err(failed)?;
         Ok(Some(ArtefactFacts {
             repository: repository.to_owned(),
             authority,
-            waivers: self.waivers.live(now).await.map_err(failed)?,
+            waivers,
             composition,
             findings: self
                 .findings
@@ -128,7 +143,7 @@ where
                 .into_iter()
                 .map(judged_finding)
                 .collect(),
-            occurrences: Vec::new(),
+            occurrences,
             is_signature_verified: evidence.is_signature_verified,
             provenance: evidence.provenance,
             pushed_at,
@@ -194,8 +209,10 @@ where
         if let Some(cached) = self.cache.find(&key).await.map_err(failed)? {
             return Ok(cached);
         }
-        self.judged(key, repository, authority, digest, pushed_at, now)
-            .await
+        let (verdict, _) = self
+            .judged(key, repository, authority, digest, pushed_at, now)
+            .await?;
+        Ok(verdict)
     }
 }
 

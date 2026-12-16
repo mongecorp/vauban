@@ -23,7 +23,7 @@ pub use findings_register::{
     FindingsRegisterError, RegisterPage, RegisteredAdvisory, findings_register,
 };
 pub use match_artefact::{ArtefactMatching, match_artefact};
-pub use rebuild_findings::{Rebuilt, rebuild_findings};
+pub use rebuild_findings::{Phase, Rebuilt, rebuild_findings};
 pub use refresh_exposure::{ExposureRefresh, counted_by_authority};
 pub use rematch_advisories::{Rematched, rematch_advisories};
 pub use sync_advisories::{SyncError, SyncReport, sync_advisories};

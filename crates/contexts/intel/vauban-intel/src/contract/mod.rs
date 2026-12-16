@@ -4,6 +4,7 @@ mod exposure_pages;
 mod findings;
 mod findings_changed;
 mod findings_matched;
+mod findings_rebuilt;
 
 pub use addresses::findings_of;
 pub use advisory_set::{
@@ -16,3 +17,4 @@ pub use exposure_pages::{
 pub use findings::{ArtefactFindings, FindingsCount, FindingsUnavailable, PublishedFinding};
 pub use findings_changed::{FINDINGS_CHANGED, FindingsChanged, MatchedFactsVersions};
 pub use findings_matched::{FINDINGS_MATCHED, FindingsMatched};
+pub use findings_rebuilt::{FINDINGS_REBUILT, FindingsRebuilt};
