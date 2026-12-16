@@ -1066,6 +1066,7 @@ async fn oci_registry(
             gate: artefact_judging(pool.clone()),
         },
         SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        PostgresAuditNames::new(pool.clone()),
     );
     let trail = trail();
     let manifests = PostgresManifests::new(pool);
@@ -1636,6 +1637,7 @@ async fn web_session(
                 RegistryReading::new(authorisation()),
                 artefact_judging(pool.clone()),
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+                PostgresAuditNames::new(pool.clone()),
             ),
         ))
         .merge(oci::artefacts_router(oci::ArtefactsApi::new(

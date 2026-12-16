@@ -7040,7 +7040,16 @@
             "example": "no-critical"
           },
           "ruleAuthor": {
-            "type": "string"
+            "type": "string",
+            "description": "Who last changed the rule, as kept: a principal's id, or a name such as `vauban`."
+          },
+          "ruleAuthorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name that author signs in with now; absent when their principal was removed.",
+            "example": "operator"
           },
           "ruleModifiedAt": {
             "type": "string",
@@ -8675,7 +8684,16 @@
             "type": "string"
           },
           "ruleAuthor": {
-            "type": "string"
+            "type": "string",
+            "description": "Who last changed the rule, as kept: a principal's id, or a name such as `vauban`."
+          },
+          "ruleAuthorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name that author signs in with now; absent when their principal was removed.",
+            "example": "operator"
           },
           "ruleModifiedAt": {
             "type": "string",

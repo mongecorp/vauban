@@ -1821,7 +1821,13 @@ export interface components {
             path?: string | null;
             /** @example no-critical */
             rule: string;
+            /** @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`. */
             ruleAuthor: string;
+            /**
+             * @description The name that author signs in with now; absent when their principal was removed.
+             * @example operator
+             */
+            ruleAuthorName?: string | null;
             /** @description RFC 3339. */
             ruleModifiedAt: string;
         };
@@ -2374,7 +2380,13 @@ export interface components {
             /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
             reference: string;
             rule: string;
+            /** @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`. */
             ruleAuthor: string;
+            /**
+             * @description The name that author signs in with now; absent when their principal was removed.
+             * @example operator
+             */
+            ruleAuthorName?: string | null;
             /** @description RFC 3339. */
             ruleModifiedAt: string;
             /** Format: int32 */

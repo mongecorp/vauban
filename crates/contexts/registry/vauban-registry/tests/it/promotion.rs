@@ -4,8 +4,8 @@
 use crate::oci;
 
 use axum::http::{Method, StatusCode};
-use oci::{Accounted, AskedGate, OCI_INDEX, OCI_MANIFEST, Registry};
-use vauban_identity_contract::Action;
+use oci::{Accounted, AskedGate, OCI_INDEX, OCI_MANIFEST, Registry, dana};
+use vauban_identity_contract::{Action, PrincipalId};
 use vauban_policy_contract::{
     DenialReference, PromotionDecision, Refusal, RefusalKind, Unevaluable,
 };
@@ -29,6 +29,41 @@ fn refusal() -> Refusal {
         component: Some("pkg:deb/debian/openssl@3.0.9-1".to_owned()),
         path: Some("/var/lib/dpkg/status".to_owned()),
     }
+}
+
+/// The refusal, its rule last changed by `author` and kept by their id.
+fn set_by(author: PrincipalId) -> Refusal {
+    Refusal {
+        rule_author: author.as_uuid().to_string(),
+        ..refusal()
+    }
+}
+
+#[tokio::test]
+async fn names_who_set_the_rule_that_refuses_a_promotion() {
+    let (registry, target) = source_and_target("").await;
+    let registry = registry.promoting(AskedGate::deciding(PromotionDecision::Refuse(set_by(
+        dana(),
+    ))));
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+
+    let response = registry.promote(&target, &digest, "1.0", None).await;
+
+    assert_eq!(response.json()["ruleAuthorName"], "dana");
+}
+
+#[tokio::test]
+async fn names_no_one_for_a_refusal_whose_rule_author_was_removed() {
+    let removed = PrincipalId::from_uuid(uuid::Uuid::from_u128(11));
+    let (registry, target) = source_and_target("").await;
+    let registry = registry.promoting(AskedGate::deciding(PromotionDecision::Refuse(set_by(
+        removed,
+    ))));
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+
+    let response = registry.promote(&target, &digest, "1.0", None).await;
+
+    assert_eq!(response.json().get("ruleAuthorName"), None);
 }
 
 #[tokio::test]

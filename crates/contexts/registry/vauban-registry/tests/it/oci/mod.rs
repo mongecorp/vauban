@@ -13,7 +13,9 @@ use sqlx::PgPool;
 use std::collections::{HashMap, HashSet};
 use tower::ServiceExt;
 
-use vauban_identity_contract::{Action, Caller, IdentityError, PrincipalId, Sessions};
+use vauban_identity_contract::{
+    Action, Caller, IdentityError, PrincipalId, PrincipalNames, Sessions,
+};
 use vauban_policy_contract::{Enforcement, PromotionDecision, PromotionGate};
 use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
@@ -708,6 +710,7 @@ impl Registry {
                 gate,
             },
             self.access.clone(),
+            Directory,
         ));
         Self { router, ..self }
     }
@@ -1331,5 +1334,26 @@ impl Registry {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
         Vec::new()
+    }
+}
+
+/// The principal the install holds by name: dana.
+pub fn dana() -> PrincipalId {
+    PrincipalId::from_uuid(uuid::Uuid::from_u128(9))
+}
+
+/// The principals the install holds: dana alone.
+pub struct Directory;
+
+impl PrincipalNames for Directory {
+    async fn names(
+        &self,
+        principals: &[PrincipalId],
+    ) -> Result<HashMap<PrincipalId, String>, IdentityError> {
+        Ok(principals
+            .iter()
+            .filter(|principal| **principal == dana())
+            .map(|principal| (*principal, "dana".to_owned()))
+            .collect())
     }
 }

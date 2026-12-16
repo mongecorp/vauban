@@ -10,11 +10,13 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
-use vauban_identity_contract::Sessions;
+use vauban_identity_contract::{PrincipalNames, Sessions};
 use vauban_policy_contract::{PromotionGate, Refusal, Unevaluable};
 
 use crate::application::port::{Asking, AuditTrail, Manifests, Repositories, RepositoryAccess};
-use crate::application::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
+use crate::application::{
+    PromoteArtefact, Promotion, PromotionError, PromotionRequest, rule_author_name,
+};
 
 use super::repositories::caller;
 
@@ -24,12 +26,13 @@ pub const PROMOTIONS: &str = "/api/promotions";
 pub type Promotions<R, M, T, A, G> = PromoteArtefact<R, M, T, A, G>;
 
 /// The promotions, and the sessions that name a person promoting from Vauban's own pages.
-pub struct PromotionsApi<R, M, T, A, G, S> {
+pub struct PromotionsApi<R, M, T, A, G, S, N> {
     promotions: Promotions<R, M, T, A, G>,
     sessions: S,
+    names: N,
 }
 
-type Shared<R, M, T, A, G, S> = State<Arc<PromotionsApi<R, M, T, A, G, S>>>;
+type Shared<R, M, T, A, G, S, N> = State<Arc<PromotionsApi<R, M, T, A, G, S, N>>>;
 
 /// An artefact to move from `source` into `target`, tagged `tag` there.
 #[derive(Debug, Deserialize, ToSchema)]
@@ -93,7 +96,12 @@ pub struct PromotionRefusedProblem {
     #[schema(example = "dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6")]
     reference: String,
     rule: String,
+    /// Who last changed the rule, as kept: a principal's id, or a name such as `vauban`.
     rule_author: String,
+    /// The name that author signs in with now; absent when their principal was removed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "operator")]
+    rule_author_name: Option<String>,
     /// RFC 3339.
     rule_modified_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -133,8 +141,8 @@ pub struct PromotionUnevaluableProblem {
         (status = 503, description = "Policy or access could not be asked, so nothing is promoted", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn promote<R, M, T, A, G, S>(
-    State(api): Shared<R, M, T, A, G, S>,
+pub async fn promote<R, M, T, A, G, S, N>(
+    State(api): Shared<R, M, T, A, G, S, N>,
     headers: HeaderMap,
     Json(body): Json<PromotionBody>,
 ) -> Response
@@ -145,6 +153,7 @@ where
     A: RepositoryAccess,
     G: PromotionGate,
     S: Sessions,
+    N: PrincipalNames,
 {
     let Some(request) = request(&body) else {
         return problem(
@@ -173,7 +182,12 @@ where
     };
     match api.promotions.promote(&caller, &request).await {
         Ok(Promotion::Promoted) => promoted(&request),
-        Ok(Promotion::Refused(refusal)) => refused(refusal),
+        Ok(Promotion::Refused(refusal)) => {
+            match rule_author_name(&api.names, &refusal.rule_author).await {
+                Ok(name) => refused(refusal, name),
+                Err(_) => unavailable(),
+            }
+        }
         Ok(Promotion::Unevaluable(reason)) => unevaluable(reason),
         Err(error) => failed(error),
     }
@@ -208,7 +222,7 @@ fn promoted(request: &PromotionRequest) -> Response {
     (StatusCode::CREATED, Json(view)).into_response()
 }
 
-fn refused(refusal: Refusal) -> Response {
+fn refused(refusal: Refusal, rule_author_name: Option<String>) -> Response {
     let href = format!("/api/denials/{}", refusal.reference.as_str());
     let status = StatusCode::FORBIDDEN;
     let body = PromotionRefusedProblem {
@@ -218,6 +232,7 @@ fn refused(refusal: Refusal) -> Response {
         reference: refusal.reference.as_str().to_owned(),
         rule: refusal.rule,
         rule_author: refusal.rule_author,
+        rule_author_name,
         rule_modified_at: refusal
             .rule_modified_at
             .format(&Rfc3339)
@@ -306,9 +321,10 @@ fn problem_response(status: StatusCode, body: impl Serialize) -> Response {
         .into_response()
 }
 
-pub fn promotions_router<R, M, T, A, G, S>(
+pub fn promotions_router<R, M, T, A, G, S, N>(
     promotions: Promotions<R, M, T, A, G>,
     sessions: S,
+    names: N,
 ) -> Router
 where
     R: Repositories + 'static,
@@ -317,12 +333,14 @@ where
     A: RepositoryAccess + 'static,
     G: PromotionGate + 'static,
     S: Sessions + 'static,
+    N: PrincipalNames + 'static,
 {
     Router::new()
-        .route(PROMOTIONS, post(promote::<R, M, T, A, G, S>))
+        .route(PROMOTIONS, post(promote::<R, M, T, A, G, S, N>))
         .with_state(Arc::new(PromotionsApi {
             promotions,
             sessions,
+            names,
         }))
 }
 

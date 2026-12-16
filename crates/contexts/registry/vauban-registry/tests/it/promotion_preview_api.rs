@@ -1,6 +1,7 @@
 //! `/api/artefacts/{digest}/promotion-targets` and `…/promotion-preview`: where the caller may promote an artefact it reads, and
 //! what policy would decide of that promotion now, recording nothing.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, to_bytes};
@@ -11,7 +12,7 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_ecosystem::contract::Ecosystem;
-use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_identity_contract::{Caller, IdentityError, PrincipalId, PrincipalNames, Sessions};
 use vauban_policy_contract::{
     DenialReference, PromotionDecision, PromotionPreview, Refusal, RefusalKind, Unevaluable,
 };
@@ -216,6 +217,39 @@ impl Sessions for Session {
     }
 }
 
+fn dana() -> PrincipalId {
+    PrincipalId::from_uuid(Uuid::from_u128(9))
+}
+
+/// A principal the install no longer holds.
+fn removed() -> PrincipalId {
+    PrincipalId::from_uuid(Uuid::from_u128(11))
+}
+
+/// The principals the install holds: dana alone.
+struct Directory;
+
+impl PrincipalNames for Directory {
+    async fn names(
+        &self,
+        principals: &[PrincipalId],
+    ) -> Result<HashMap<PrincipalId, String>, IdentityError> {
+        Ok(principals
+            .iter()
+            .filter(|principal| **principal == dana())
+            .map(|principal| (*principal, "dana".to_owned()))
+            .collect())
+    }
+}
+
+/// The refusal, its rule last changed by `author` and kept by their id.
+fn set_by(author: PrincipalId) -> Refusal {
+    Refusal {
+        rule_author: author.as_uuid().to_string(),
+        ..refusal()
+    }
+}
+
 fn refusal() -> Refusal {
     Refusal {
         kind: RefusalKind::NonCompliant,
@@ -246,6 +280,7 @@ async fn get_in(
         MayPromote(vec![authority(2), authority(4)]),
         foreseen.clone(),
         Session,
+        Directory,
     ));
     let request = Request::get(uri)
         .header(header::COOKIE, SESSION)
@@ -369,6 +404,7 @@ async fn foresees_a_refusal_with_the_rule_and_the_finding_behind_it() {
                 "refusal": {
                     "rule": "no-critical",
                     "ruleAuthor": "a lead",
+                    "ruleAuthorName": "a lead",
                     "ruleModifiedAt": "2026-11-01T09:00:00Z",
                     "advisory": "CVE-2026-1234",
                     "component": "pkg:npm/rxjs@7.8.1",
@@ -377,6 +413,34 @@ async fn foresees_a_refusal_with_the_rule_and_the_finding_behind_it() {
             })
         )
     );
+}
+
+#[tokio::test]
+async fn names_who_set_the_rule_a_promotion_would_be_refused_by() {
+    let foreseen = Foreseen::deciding(PromotionDecision::Refuse(set_by(dana())));
+
+    let (_, answer) = get(
+        vec![placement("team/app")],
+        &foreseen,
+        &preview_of(DIGEST, "team/app", "releases/app"),
+    )
+    .await;
+
+    assert_eq!(answer["refusal"]["ruleAuthorName"].as_str(), Some("dana"));
+}
+
+#[tokio::test]
+async fn names_no_one_for_a_foreseen_refusal_whose_rule_author_was_removed() {
+    let foreseen = Foreseen::deciding(PromotionDecision::Refuse(set_by(removed())));
+
+    let (_, answer) = get(
+        vec![placement("team/app")],
+        &foreseen,
+        &preview_of(DIGEST, "team/app", "releases/app"),
+    )
+    .await;
+
+    assert_eq!(answer["refusal"].get("ruleAuthorName"), None);
 }
 
 #[tokio::test]
