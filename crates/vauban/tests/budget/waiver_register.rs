@@ -21,7 +21,9 @@ use vauban_identity_contract::{
     Action, Audit, AuditError, AuditEvent, Caller, Decision, IdentityError, PrincipalId, Resource,
     Sessions,
 };
-use vauban_intel::contract::{ArtefactFindings, FindingsUnavailable, PublishedFinding};
+use vauban_intel::contract::{
+    AdvisoryRecords, ArtefactFindings, FindingsUnavailable, NamedRecord, PublishedFinding,
+};
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
 use vauban_policy::infrastructure::AuthorisedWaiverAccess;
 use vauban_policy::infrastructure::http::{WaiversApi, waivers_router};
@@ -128,6 +130,16 @@ impl ArtefactFindings for Unfound {
         _: &[String],
     ) -> Result<std::collections::HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
         unreachable!("a page of artefacts is not judged here")
+    }
+}
+
+/// Every advisory id names its own record and nothing else.
+impl AdvisoryRecords for Unfound {
+    async fn named(&self, id: &str) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        Ok(vec![NamedRecord {
+            id: id.to_owned(),
+            aliases: Vec::new(),
+        }])
     }
 }
 
