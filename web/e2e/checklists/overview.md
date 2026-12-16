@@ -1,0 +1,38 @@
+# Manual accessibility pass — Overview
+
+> How the platform is working today, and what changed since yesterday. Copy to
+> `overview-YYYY-MM-DD.md`, fill it in, commit it, as `TEMPLATE.md` says; the checks below add
+> what this screen asks beyond it.
+
+- **Screen:** `/supply`
+- **Date:** `YYYY-MM-DD`
+- **Build:** `<git describe>`
+- **Result:** pass / pass with notes / fail
+
+## States
+
+Walk every check in each of these, reached as the spec named reaches it, or by hand where none
+does yet.
+
+| State                                                                | What the screen shows                                                        | Reached by                                                                         |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Not an administrator                                                 | the heading only                                                             | not seeded yet                                                                     |
+| Overview unavailable                                                 | the server's words, or "How the platform is working cannot be read for now." | not seeded yet                                                                     |
+| No feed synced yet                                                   | "No advisory feed has synced yet"                                            | `journeys/overview.spec.ts` › "an administrator sees how the platform is working…" |
+| A feed or the outbox past its threshold                              | "… past its … threshold" and where to look                                   | not seeded yet                                                                     |
+| Pulls served without a verdict                                       | "N pulls served without a verdict since yesterday"                           | `scenarios/degraded-pull.spec.ts` (reached, not asserted)                          |
+| Degraded: pull enforcement                                           | a polite banner, "Being unevaluable is not a refusal", "Not now"             | `scenarios/degraded-pull.spec.ts`                                                  |
+| Degraded: advisory feeds, or event delivery                          | a polite banner per layer                                                    | not seeded yet                                                                     |
+| Nothing changed                                                      | "Nothing changed since yesterday."                                           | `journeys/overview.spec.ts`                                                        |
+| Artefacts became non-compliant, promotions refused, waivers expiring | one line per count, each with where to look                                  | not seeded yet                                                                     |
+
+## Checks
+
+| Check                                                                                 | Result | Note |
+| ------------------------------------------------------------------------------------- | ------ | ---- |
+| Every check in `TEMPLATE.md`, in each state above                                     |        |      |
+| Each health signal is read as words with its value, never as a colour or a sign alone |        |      |
+| A degraded banner is announced politely, once, and "Not now" names what it dismisses  |        |      |
+| Each "since yesterday" line is read with its count, and its link names where it leads |        |      |
+
+**Notes**

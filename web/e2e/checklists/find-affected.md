@@ -9,6 +9,22 @@
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail
 
+## States
+
+Walk every check in each of these, reached as the spec named reaches it, or by hand where none
+does yet.
+
+| State                          | What the screen shows                                                      | Reached by                                                                          |
+| ------------------------------ | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| An id no feed knows            | "No feed knows {id}."                                                      | `a11y/routes.spec.ts` › /supply/affected/CVE-2026-0000 (opened, state not asserted) |
+| Refused                        | the server's words, or "What the advisory affects cannot be read for now…" | not seeded yet                                                                      |
+| A record withdrawn by its feed | "withdrawn by its feed"                                                    | not seeded yet                                                                      |
+| Undetermined, with causes      | "Undetermined — cannot tell" and why                                       | `journeys/robin.spec.ts` (count asserted, causes not)                               |
+| More to show                   | "Show more affected" / "Show more undetermined"                            | not seeded yet                                                                      |
+| Advisory feeds degraded        | a polite banner                                                            | not seeded yet                                                                      |
+
+## Checks
+
 | Check                                                                                     | Result | Note |
 | ----------------------------------------------------------------------------------------- | ------ | ---- |
 | Every check in `TEMPLATE.md`, on each of the three screens                                |        |      |
