@@ -894,7 +894,7 @@ fn composer(
     let traversal = StoredLayerTraversal::new(store.clone(), limits);
     Composer::new(
         StoredImageManifests::new(store),
-        Extractor::new(traversal, TemporaryRpmSqlite),
+        Extractor::new(traversal, TemporaryRpmSqlite::default()),
         PostgresCompositionRecords::new(pool),
     )
 }
