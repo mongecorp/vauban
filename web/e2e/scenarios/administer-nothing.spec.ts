@@ -46,3 +46,58 @@ test('a person who administers nothing is told there are no principals to admini
   await expect(page.getByText('This install offers no principals to administer.')).toBeVisible();
   await expectAccessible(page, 'Principals, not offered');
 });
+
+test('a person who administers nothing is told there are no feeds or destinations to read', async ({
+  page,
+  browser,
+}) => {
+  await joined(browser, page);
+  await page.goto('/supply/settings/feeds');
+
+  await expect(
+    page.getByText('This install offers no feeds or destinations to read.'),
+  ).toBeVisible();
+  await expectAccessible(page, 'Feeds, not offered');
+});
+
+test('a person who administers nothing is told there are no storage or cache signals to read', async ({
+  page,
+  browser,
+}) => {
+  await joined(browser, page);
+  await page.goto('/supply/settings/storage');
+
+  await expect(
+    page.getByText('This install offers no storage or cache signals to read.'),
+  ).toBeVisible();
+  await expectAccessible(page, 'Storage and cache, not offered');
+});
+
+test('a person who administers nothing is told there is nothing for them to set up', async ({
+  page,
+  browser,
+}) => {
+  await joined(browser, page);
+  await page.goto('/supply/start');
+
+  await expect(page.getByText('There is nothing for you to set up.')).toBeVisible();
+  await expectAccessible(page, 'Get started, nothing to set up');
+});
+
+test('a person who administers nothing sees the overview’s heading, and no refused read', async ({
+  page,
+  browser,
+}) => {
+  await joined(browser, page);
+  await page.goto('/supply/waivers');
+  await page
+    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('link', { name: 'Overview' })
+    .click();
+
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview');
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('main').getByRole('list', { name: 'Health' })).toHaveCount(0);
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
+  await expectAccessible(page, 'Overview, for a person who administers nothing');
+});
