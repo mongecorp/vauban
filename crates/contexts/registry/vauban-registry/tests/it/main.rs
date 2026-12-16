@@ -18,6 +18,7 @@ mod oci_indexes;
 mod oci_pull;
 mod oci_push;
 mod oci_quota;
+mod oci_realm;
 mod oci_referrers;
 mod oci_remote;
 mod oci_retirement;

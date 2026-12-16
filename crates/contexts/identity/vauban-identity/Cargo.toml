@@ -37,6 +37,7 @@ vauban-identity-contract.workspace = true
 vauban-telemetry.workspace = true
 vauban-tls.workspace = true
 webauthn-rs = { version = "=0.6.2", features = ["danger-allow-state-serialisation"] }
+vauban-public-origin.workspace = true
 
 [dev-dependencies]
 sha1 = "0.11"

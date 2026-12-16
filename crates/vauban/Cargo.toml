@@ -27,6 +27,7 @@ vauban-outbox.workspace = true
 vauban-policy.workspace = true
 vauban-policy-contract.workspace = true
 vauban-preflight.workspace = true
+vauban-public-origin.workspace = true
 vauban-identity-contract.workspace = true
 vauban-identity.workspace = true
 vauban-registry.workspace = true

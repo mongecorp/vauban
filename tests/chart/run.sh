@@ -178,6 +178,8 @@ expect "attached to an existing Gateway, the chart brings none" \
 expect "attached to an existing Gateway, the route names it" \
   "$route | .parentRefs[0].namespace" core "${gateway[@]}" \
   --set gateway.parentRef.name=core --set gateway.parentRef.namespace=core
+expect "serve is told the ingress host as its public URL, where clients are sent for a token" \
+  "$(env "$serve" VAUBAN_PUBLIC_URL) | .value" https://vauban.example
 expect "serve is told the gateway's host as its public URL" \
   "$(env "$serve" VAUBAN_PUBLIC_URL) | .value" https://vauban.example "${gateway[@]}"
 expect "the Ingress steps aside for the Gateway" 'select(.kind == "Ingress") | .kind' "" "${gateway[@]}"

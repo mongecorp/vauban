@@ -6,6 +6,7 @@ mod memory_store;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
+use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{Method, Request, StatusCode};
 use axum::response::IntoResponse;
 use sha2::{Digest as _, Sha256};
@@ -15,6 +16,7 @@ use tower::ServiceExt;
 
 use vauban_identity_contract::{Action, Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy_contract::{Enforcement, PromotionDecision, PromotionGate};
+use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
 };
@@ -649,6 +651,31 @@ impl Registry {
             authorities.insert(repository.authority());
         }
         registry.deciding(Readable::Only(authorities))
+    }
+
+    /// The same registry, sending clients for a token where `origin` says they reached it.
+    pub fn reached_through(self, origin: PublicOrigin) -> Self {
+        let router = router(
+            Oci::new(
+                PostgresRepositories::new(self.pool.clone()),
+                PostgresManifests::new(self.pool.clone()),
+                self.store.clone(),
+                HttpUpstream::new(),
+                self.trail.clone(),
+                self.access.clone(),
+            )
+            .reached_through(origin),
+        );
+        Self { router, ..self }
+    }
+
+    /// The same registry, every request arriving from `peer`.
+    pub fn arriving_from(self, peer: &str) -> Self {
+        let peer = std::net::SocketAddr::new(peer.parse().expect("an address"), 443);
+        Self {
+            router: self.router.layer(MockConnectInfo(peer)),
+            ..self
+        }
     }
 
     /// The same registry, where read access is decided as `readable` says.
