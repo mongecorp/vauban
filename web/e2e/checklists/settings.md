@@ -13,9 +13,9 @@
 Walk every check in each of these, reached as the spec named reaches it, or by hand where none
 does yet.
 
-| State          | What the screen shows                      | Reached by                                                                               |
-| -------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| Nothing to set | "This install offers nothing to set here." | `scenarios/administer-nothing.spec.ts` › "…offered none of the administrator’s settings" |
+| State          | What the screen shows                   | Reached by                                                                               |
+| -------------- | --------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Nothing to set | "There is nothing here for you to set." | `scenarios/administer-nothing.spec.ts` › "…offered none of the administrator’s settings" |
 
 ## Checks
 
