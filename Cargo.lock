@@ -5346,6 +5346,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vauban-public-origin"
+version = "0.1.0"
+dependencies = [
+ "axum",
+]
+
+[[package]]
 name = "vauban-registry"
 version = "0.1.0"
 dependencies = [
@@ -5370,6 +5377,7 @@ dependencies = [
  "vauban-identity-contract",
  "vauban-outbox",
  "vauban-policy-contract",
+ "vauban-public-origin",
  "vauban-storage",
  "vauban-telemetry",
  "vauban-tls",

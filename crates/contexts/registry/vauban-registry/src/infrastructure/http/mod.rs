@@ -42,6 +42,7 @@ use tokio::io::AsyncRead;
 use tokio_util::io::StreamReader;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_policy_contract::{Enforcement, PullDecision};
+use vauban_public_origin::reached_origin;
 use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
 
 use self::error::OciError;
@@ -105,15 +106,7 @@ const SERVICE: &str = "vauban";
 
 /// Where a client is sent for a bearer token: this host, as the client reached it.
 fn realm(headers: &HeaderMap) -> String {
-    let scheme = headers
-        .get("x-forwarded-proto")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("http");
-    let host = headers
-        .get(axum::http::header::HOST)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("localhost");
-    format!("{scheme}://{host}/v2/token")
+    format!("{}/v2/token", reached_origin(headers))
 }
 
 fn bearer(headers: &HeaderMap) -> Option<&str> {
