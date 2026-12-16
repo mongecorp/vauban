@@ -231,7 +231,7 @@ fn kind_from(text: &str) -> Option<RepositoryKind> {
 }
 
 fn ecosystem_from(text: &str) -> Option<Ecosystem> {
-    (text == "oci").then_some(Ecosystem::Oci)
+    text.parse().ok()
 }
 
 fn enforcement_from(text: &str) -> Option<bool> {
@@ -251,9 +251,7 @@ fn kind_text(kind: RepositoryKind) -> &'static str {
 }
 
 fn ecosystem_text(ecosystem: Ecosystem) -> &'static str {
-    match ecosystem {
-        Ecosystem::Oci => "oci",
-    }
+    ecosystem.as_str()
 }
 
 fn links(repository: &Repository) -> RepositoryLinks {
