@@ -51,8 +51,10 @@ use vauban_identity::infrastructure::postgres::{
     PostgresSecondFactorReset, PostgresSessions, PostgresSignInThrottle, PostgresSignUps,
     PostgresTokens, PostgresTotpFactors,
 };
-use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
-use vauban_identity_contract::{Action, Resource};
+use vauban_identity::infrastructure::registry_token::{
+    InvalidSigningKeys, SigningKeys, TokenIdentity,
+};
+use vauban_identity_contract::{Action, Caller, Identity, IdentityError, Resource};
 use vauban_intel::application::{
     AffectedBy, ArtefactMatching, ExposurePages, ExposureRefresh, feed_age, rebuild_findings,
     rematch_advisories, sync_advisories,
@@ -680,7 +682,9 @@ async fn serve(
         let audit_url = registry.audit_database_url.as_deref();
         let lifetime = identity.lifetime.lifetime();
         app = app.merge(lineage(pool.clone(), lifetime));
-        let (session_routes, served) = web_session(pool.clone(), identity, audit_url).await?;
+        let bearers = bearers(&pool, registry.token_signing_keys.as_deref())?;
+        let (session_routes, served) =
+            web_session(pool.clone(), identity, audit_url, bearers).await?;
         app = app.merge(session_routes);
         home.affordances = served;
         if registry.oci_enabled {
@@ -1287,10 +1291,30 @@ async fn declare_grants(
     Ok(())
 }
 
+/// Who a bearer token names, where the install issues tokens; nobody where it issues none.
+struct Bearers(Option<TokenIdentity<PostgresTokens>>);
+
+impl Identity for Bearers {
+    async fn resolve(&self, bearer: &str) -> Result<Option<Caller>, IdentityError> {
+        match &self.0 {
+            Some(identity) => identity.resolve(bearer).await,
+            None => Ok(None),
+        }
+    }
+}
+
+fn bearers(pool: &PgPool, signing_keys: Option<&str>) -> Result<Bearers, InvalidSigningKeys> {
+    let keys = signing_keys.map(str::parse::<SigningKeys>).transpose()?;
+    Ok(Bearers(keys.map(|keys| {
+        TokenIdentity::new(PostgresTokens::new(pool.clone()), keys, DEFAULT_LIFETIME)
+    })))
+}
+
 async fn web_session(
     pool: PgPool,
     settings: IdentitySettings,
     audit_url: Option<&str>,
+    bearers: Bearers,
 ) -> Result<(Router, HomeAffordances), Box<dyn std::error::Error>> {
     let principals = PostgresPrincipals::new(pool.clone());
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
@@ -1632,6 +1656,7 @@ async fn web_session(
                 ),
                 artefact_judging(pool.clone()),
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+                bearers,
             ),
         ))
         .merge(policy_http::artefact_waivers_router(

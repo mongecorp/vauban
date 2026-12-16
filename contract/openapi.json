@@ -5494,6 +5494,16 @@
               }
             }
           },
+          "401": {
+            "description": "A bearer token that names nobody",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "The repository holds nothing the caller may read under this reference",
             "content": {
