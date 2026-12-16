@@ -178,3 +178,43 @@ test('the save dialog takes focus, and gives it back to Save… once cancelled',
   await expect(dialog).toBeHidden();
   await expect(save).toBeFocused();
 });
+
+test('a granted waiver is announced', async ({ page }) => {
+  test.setTimeout(180_000);
+  await signedIn(page);
+  await whileCriticalIsRefused(page, async () => {
+    await openedADenial(page);
+    await page
+      .getByLabel('Justification (required)')
+      .fill('Accepted until the upstream fix ships.');
+    const inAMonth = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    await page.getByLabel('Expires on (required)').fill(inAMonth);
+    await page.getByRole('button', { name: 'Review' }).click();
+
+    await listenForAnnouncements(page);
+
+    await page.getByRole('button', { name: 'Grant waiver' }).click();
+
+    await expect(page.getByText('Waiver granted.')).toBeVisible();
+    await expect.poll(() => announced(page)).toContain('Waiver granted.');
+  });
+});
+
+test('focus stays with a waiver once it is granted', async ({ page }) => {
+  test.setTimeout(180_000);
+  await signedIn(page);
+  await whileCriticalIsRefused(page, async () => {
+    await openedADenial(page);
+    await page
+      .getByLabel('Justification (required)')
+      .fill('Accepted until the upstream fix ships.');
+    const inAMonth = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    await page.getByLabel('Expires on (required)').fill(inAMonth);
+    await page.getByRole('button', { name: 'Review' }).click();
+
+    await page.getByRole('button', { name: 'Grant waiver' }).click();
+
+    await expect(page.getByText('Waiver granted.')).toBeVisible();
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+  });
+});
