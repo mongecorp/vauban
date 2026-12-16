@@ -26,7 +26,8 @@ function denial(overrides: object = {}) {
   return {
     reference: REFERENCE,
     rule: 'no-critical',
-    ruleAuthor: 'bob',
+    ruleAuthor: '01a263f8-4343-7407-b44e-3b6f6a39c127',
+    ruleAuthorName: 'bob',
     ruleModifiedAt: '2026-12-01T09:00:00Z',
     advisory: 'CVE-2026-1234',
     severity: 'critical',
@@ -116,6 +117,17 @@ describe('Denial', () => {
     expect(fact(fixture, 'Artefact')).toBe('sha256:4f2a9c0e7b1d');
     expect(fact(fixture, 'Repository')).toBe('team-a/api');
     expect(fact(fixture, 'Judged against')).toBe('advisory set 42');
+  });
+
+  it('says a removed principal set the rule when no name answers for its author, never their id', async () => {
+    const fixture = await opened(denial({ ruleAuthorName: undefined }));
+
+    expect(region(fixture, 'Who set this rule')).toContain(
+      'a removed principal, last changed 2026-12-01 09:00 UTC',
+    );
+    expect(region(fixture, 'Who set this rule')).not.toContain(
+      '01a263f8-4343-7407-b44e-3b6f6a39c127',
+    );
   });
 
   it('says who set the rule, and when they last changed it', async () => {
