@@ -10,6 +10,7 @@ pub mod http;
 mod nothing_verified;
 mod policy_preview_page;
 pub mod postgres;
+mod released_judging;
 mod verdict_inputs_changed;
 mod waiver_expiry_reached;
 
@@ -23,5 +24,6 @@ pub use findings_matched::FindingsMatchedHandler;
 pub use findings_rebuilt::FindingsRebuiltHandler;
 pub use nothing_verified::NothingVerified;
 pub use policy_preview_page::PolicyPreviewPageHandler;
+pub use released_judging::ReleasedJudgingHandler;
 pub use verdict_inputs_changed::VerdictInputsChangedHandler;
 pub use waiver_expiry_reached::WaiverExpiryReachedHandler;

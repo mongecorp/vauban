@@ -82,8 +82,8 @@ use vauban_policy::application::port::{
 use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
     LiveWaivers, NamedRefusals, NewlyEnforcedJudging, PageVerdicts, PreviewPages, PullEnforcement,
-    ReleasedReevaluation, UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers,
-    keep_flushing_unevaluated_pulls, lapse_waivers,
+    RebuiltReleasedJudging, ReleasedReevaluation, UnevaluatedPulls, WaiverLapsing,
+    WhereEnforcedJudging, expiring_waivers, keep_flushing_unevaluated_pulls, lapse_waivers,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, AdvisorySetChangesApi, DenialsApi, PolicyApi, PolicyPreviewsApi,
@@ -92,18 +92,18 @@ use vauban_policy::infrastructure::http::{
 };
 use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresEnforcedRepositoryPages, PostgresPolicies, PostgresPolicyPreviews,
-    PostgresReevaluations, PostgresRejudgingPages, PostgresUnevaluatedPulls, PostgresVerdictCache,
-    PostgresWaivers,
+    PostgresReevaluations, PostgresRejudgingPages, PostgresReleasedJudgingPages,
+    PostgresUnevaluatedPulls, PostgresVerdictCache, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     AuthorisedDenialAccess, AuthorisedWaiverAccess, CompositionUndeterminedHandler,
     EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler, FindingsChangedHandler,
     FindingsMatchedHandler, FindingsRebuiltHandler, NothingVerified, PolicyPreviewPageHandler,
-    VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
+    ReleasedJudgingHandler, VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
-    ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE, VERDICT_INPUTS_CHANGED,
-    WAIVER_EXPIRY_REACHED,
+    ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE, RELEASED_JUDGING,
+    VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
@@ -178,6 +178,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 FINDINGS_REBUILT.to_owned(),
                 JUDGING_UPGRADED.to_owned(),
                 POLICY_PREVIEW_PAGE.to_owned(),
+                RELEASED_JUDGING.to_owned(),
                 ENFORCEMENT_ENABLED.to_owned(),
                 VERDICT_INPUTS_CHANGED.to_owned(),
                 WAIVER_EXPIRY_REACHED.to_owned(),
@@ -845,6 +846,7 @@ async fn work(
                     pages: PostgresRejudgingPages::new(pool.clone(), VERDICT_INPUTS_CHANGED),
                 },
                 PostgresPolicies::new(pool.clone()),
+                rebuilt_released_judging(pool.clone()),
             ),
         )
         .subscribe(
@@ -881,6 +883,11 @@ async fn work(
                 policies: PostgresPolicies::new(pool.clone()),
                 previews: PostgresPolicyPreviews::new(pool.clone()),
             }),
+        )
+        .subscribe(
+            RELEASED_JUDGING,
+            POLICY,
+            ReleasedJudgingHandler::new(rebuilt_released_judging(pool.clone())),
         )
         .subscribe(
             ENFORCEMENT_ENABLED,
@@ -1123,6 +1130,23 @@ type Judging = ArtefactJudging<
     PostgresWaivers,
     NothingVerified,
 >;
+
+type RebuiltReleased = RebuiltReleasedJudging<
+    PostgresArtefactHoldings,
+    Judging,
+    PostgresReevaluations,
+    PostgresReleasedJudgingPages,
+>;
+
+/// Every released artefact judged again after the findings were rebuilt, a page at a time.
+fn rebuilt_released_judging(pool: PgPool) -> RebuiltReleased {
+    RebuiltReleasedJudging {
+        holdings: PostgresArtefactHoldings::new(pool.clone()),
+        judging: artefact_judging(pool.clone()),
+        reevaluations: PostgresReevaluations::new(pool.clone()),
+        pages: PostgresReleasedJudgingPages::new(pool),
+    }
+}
 
 /// The released holdings of artefacts whose findings changed, judged at once.
 fn released_reevaluation(

@@ -9,7 +9,8 @@ use vauban_registry::contract::{Holding, HoldingCursor};
 use vauban_storage::contract::Digest;
 
 use vauban_policy_contract::{
-    EnforcedRepositoryJudging, PolicyPreviewPage, PreviewUnavailable, VerdictInputsChanged,
+    EnforcedRepositoryJudging, PolicyPreviewPage, PreviewUnavailable, ReleasedJudging,
+    VerdictInputsChanged,
 };
 
 use super::{
@@ -279,6 +280,45 @@ pub trait JudgeEnforcedRepository: Send + Sync {
         judging: &EnforcedRepositoryJudging,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
+/// Judges the released artefacts again after the findings were rebuilt, a page at a time, keeping
+/// those that became non-compliant.
+pub trait JudgeReleased: Send + Sync {
+    /// Starts a walk over every released artefact, stopping any in progress, and judges its first
+    /// page.
+    fn start_judging_released(
+        &self,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+
+    /// Judges `page`, unless a newer walk stopped its own or it was judged already.
+    fn judge_released(
+        &self,
+        page: &ReleasedJudging,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
+/// The walk over the released artefacts: which page is due, and the next one asked for.
+pub trait ReleasedJudgingPages: Send + Sync {
+    /// Starts a walk, stopping any in progress; answers its first page.
+    fn start(&self) -> impl Future<Output = Result<ReleasedJudging, RejudgingError>> + Send;
+
+    /// `page` belongs to the walk in progress and is the next it has to judge.
+    fn is_due(
+        &self,
+        page: &ReleasedJudging,
+    ) -> impl Future<Output = Result<bool, RejudgingError>> + Send;
+
+    /// Records `page` judged up to where `next` starts and, unless it was the last, asks for
+    /// `next`; once only, however often `page` is judged.
+    fn judged(
+        &self,
+        page: &ReleasedJudging,
+        next: &ReleasedJudging,
+        is_last: bool,
+    ) -> impl Future<Output = Result<(), RejudgingError>> + Send;
 }
 
 /// Where the next page of judging a repository that began enforcing policy is asked for.

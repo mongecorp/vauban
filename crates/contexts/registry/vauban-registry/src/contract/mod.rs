@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 pub use artefact_activity::{ActivityError, ArtefactActivity};
 pub use artefact_holdings::{
     ArtefactHoldings, EnforcedHoldings, Holding, HoldingCursor, HoldingsByRepository,
-    HoldingsError, RepositoryHoldings,
+    HoldingsError, ReleasedHoldings, RepositoryHoldings,
 };
 pub use artefact_placements::{ArtefactPlacements, Placement, PlacementsError};
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
