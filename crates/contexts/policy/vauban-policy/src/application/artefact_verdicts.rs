@@ -3,7 +3,7 @@
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 use vauban_policy_contract::PullDecision;
-use vauban_registry::contract::{ArtefactPlacements, PlacementsError};
+use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
 use vauban_storage::contract::Digest;
 
 use super::JudgingError;
@@ -43,21 +43,31 @@ pub async fn artefact_verdicts(
     }
     let mut verdicts = Vec::new();
     for placement in readable {
-        let verdict = judging
-            .foresee(
-                &placement.repository,
-                placement.authority,
-                digest,
-                placement.pushed_at,
-                now,
-            )
-            .await?;
-        let decision = pull_decision(Some(verdict.clone().decision()));
-        verdicts.push(RepositoryVerdict {
-            repository: placement.repository,
-            verdict,
-            decision,
-        });
+        verdicts.push(verdict_in(judging, placement, digest, now).await?);
     }
     Ok(Some(verdicts))
+}
+
+/// The verdict a pull of `digest` from where `placement` holds it would meet.
+pub(super) async fn verdict_in(
+    judging: &impl ForeseeVerdict,
+    placement: Placement,
+    digest: &Digest,
+    now: OffsetDateTime,
+) -> Result<RepositoryVerdict, JudgingError> {
+    let verdict = judging
+        .foresee(
+            &placement.repository,
+            placement.authority,
+            digest,
+            placement.pushed_at,
+            now,
+        )
+        .await?;
+    let decision = pull_decision(Some(verdict.clone().decision()));
+    Ok(RepositoryVerdict {
+        repository: placement.repository,
+        verdict,
+        decision,
+    })
 }

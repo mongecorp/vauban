@@ -7,4 +7,5 @@ pub(super) fn offer(home: &mut HomeAffordances) {
     home.waivers = Some(Affordance::get(policy_http::WAIVERS));
     home.denial = Some(AffordanceTemplate::get(policy_http::DENIAL));
     home.advisory_set = Some(AffordanceTemplate::get(policy_http::ADVISORY_SET_CHANGES));
+    home.verdict = Some(AffordanceTemplate::get(policy_http::VERDICT_BY_REFERENCE));
 }

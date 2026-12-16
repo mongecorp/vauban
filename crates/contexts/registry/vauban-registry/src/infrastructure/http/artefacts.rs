@@ -26,6 +26,7 @@ use vauban_ecosystem::contract::Ecosystem;
 use crate::application::port::{ArtefactQuery, ListCursor};
 use crate::application::port::{Placements, Repositories, RepositoryReading};
 use crate::application::{ArtefactsPage, JudgedPlacement, Narrowing, ReadablePlacements};
+use crate::contract::ArtefactTags;
 use crate::contract::{ArtefactPlacements, Placement};
 
 pub const ARTEFACTS: &str = "/api/artefacts";
@@ -548,7 +549,7 @@ where
     };
     match api
         .placements
-        .resolve(&caller, &query.repository, &query.tag)
+        .tagged(&caller, &query.repository, &query.tag)
         .await
     {
         Ok(Some(digest)) => (
