@@ -63,10 +63,13 @@ async fn refused_now(pool: &PgPool, repository: &str, digest: &Digest) {
         OffsetDateTime::now_utc(),
     );
     PostgresVerdictCache::new(pool.clone())
-        .keep(&Verdict::NonCompliant {
-            key,
-            denial: Box::new(denial),
-        })
+        .keep(
+            &Verdict::NonCompliant {
+                key,
+                denial: Box::new(denial),
+            },
+            None,
+        )
         .await
         .expect("the verdict is kept");
 }

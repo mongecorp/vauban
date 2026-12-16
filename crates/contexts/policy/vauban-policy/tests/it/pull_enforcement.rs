@@ -83,7 +83,11 @@ impl VerdictCache for Cache {
         Ok(self.verdict.clone())
     }
 
-    async fn keep(&self, verdict: &Verdict) -> Result<(), VerdictCacheError> {
+    async fn keep(
+        &self,
+        verdict: &Verdict,
+        _: Option<OffsetDateTime>,
+    ) -> Result<(), VerdictCacheError> {
         self.kept
             .lock()
             .expect("the cache is not poisoned")

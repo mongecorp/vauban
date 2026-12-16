@@ -14,6 +14,7 @@ use vauban_policy_contract::{
 
 use super::{
     DraftImpact, DraftPreviewError, JudgingError, PreviewProgress, Rejudged, RejudgingError,
+    WaiverError,
 };
 use crate::domain::{
     Decision, Denial, DenialRef, Policy, Provenance, RegisteredWaiver, Verdict, VerdictKey, Waiver,
@@ -26,9 +27,13 @@ pub trait VerdictCache: Send + Sync {
         key: &VerdictKey,
     ) -> impl Future<Output = Result<Option<Verdict>, VerdictCacheError>> + Send;
 
-    /// Keeping a verdict already kept changes nothing.
-    fn keep(&self, verdict: &Verdict)
-    -> impl Future<Output = Result<(), VerdictCacheError>> + Send;
+    /// Keeps a verdict, found until `valid_until` when the waivers it leaned on bound it: keeping
+    /// one already kept changes nothing.
+    fn keep(
+        &self,
+        verdict: &Verdict,
+        valid_until: Option<OffsetDateTime>,
+    ) -> impl Future<Output = Result<(), VerdictCacheError>> + Send;
 }
 
 /// The states of the verdicts cached under many keys at once: none where none is cached.
@@ -75,8 +80,12 @@ impl<C: VerdictCache> VerdictCache for &C {
         (**self).find(key).await
     }
 
-    async fn keep(&self, verdict: &Verdict) -> Result<(), VerdictCacheError> {
-        (**self).keep(verdict).await
+    async fn keep(
+        &self,
+        verdict: &Verdict,
+        valid_until: Option<OffsetDateTime>,
+    ) -> Result<(), VerdictCacheError> {
+        (**self).keep(verdict, valid_until).await
     }
 }
 
@@ -113,6 +122,12 @@ pub trait Waivers: Send + Sync {
         revoked_by: PrincipalId,
         at: OffsetDateTime,
     ) -> impl Future<Output = Result<i64, WaiversError>> + Send;
+
+    /// The waiver-set version and the waivers in force at `now` under it, read as one.
+    fn current(
+        &self,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<(i64, Vec<Waiver>), WaiversError>> + Send;
 
     /// The waivers in force at `now`: neither revoked nor lapsed nor expired.
     fn live(
@@ -220,6 +235,16 @@ pub trait JudgeWhereEnforced: Send + Sync {
     ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
 }
 
+/// Judges the released artefacts among those whose findings changed, keeping those that became
+/// non-compliant.
+pub trait ReevaluateReleased: Send + Sync {
+    fn reevaluate_released_among(
+        &self,
+        artefacts: &[String],
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
 /// Judges again one page of what repositories that enforce policy hold, after a change.
 pub trait RejudgeHeld: Send + Sync {
     fn rejudge(
@@ -227,6 +252,16 @@ pub trait RejudgeHeld: Send + Sync {
         changed: &VerdictInputsChanged,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
+/// Takes out every waiver expired by `now`: whether `reached`, the waiver whose expiry came, is
+/// out of force after.
+pub trait LapseWaivers: Send + Sync {
+    fn lapse(
+        &self,
+        reached: Uuid,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<bool, WaiverError>> + Send;
 }
 
 /// Where the next page of a re-judging is asked for.

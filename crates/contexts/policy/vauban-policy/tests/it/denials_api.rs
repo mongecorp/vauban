@@ -2,6 +2,7 @@ use std::sync::Mutex;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
+use time::OffsetDateTime;
 use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -84,7 +85,7 @@ impl VerdictCache for Current {
         Ok(self.verdict.map(|verdict| verdict(key.clone())))
     }
 
-    async fn keep(&self, _: &Verdict) -> Result<(), VerdictCacheError> {
+    async fn keep(&self, _: &Verdict, _: Option<OffsetDateTime>) -> Result<(), VerdictCacheError> {
         panic!("reading a denial judges nothing, so it keeps no verdict");
     }
 }
