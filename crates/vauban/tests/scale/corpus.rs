@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
 /// The feed the generated advisories are kept under, and a sync's bundle names.
 pub const FEED: &str = "scale";
@@ -178,6 +178,25 @@ pub async fn generated(migration: &PgPool) {
     eprintln!(
         "corpus: generated {} artefacts in {:?}",
         artefacts(),
+        started.elapsed()
+    );
+    affecting(&mut connection).await;
+}
+
+/// Prints how many findings the generated advisories make in the generated artefacts: their
+/// ranges affect the versions before `1.0.2`.
+async fn affecting(connection: &mut PgConnection) {
+    let started = Instant::now();
+    let findings: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM artefact_component ac
+         JOIN component c ON c.id = ac.component_id
+         JOIN advisory_range r ON r.feed = 'scale' AND r.package = c.name AND c.version < r.fixed",
+    )
+    .fetch_one(connection)
+    .await
+    .expect("the generated findings are counted");
+    eprintln!(
+        "corpus: the advisories make {findings} findings, counted in {:?}",
         started.elapsed()
     );
 }
