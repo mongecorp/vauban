@@ -52,6 +52,7 @@ fn refused() -> PullDecision {
         reference: DenialReference::new("dn_0000".to_owned()),
         rule: "no-critical".to_owned(),
         rule_author: "alice".to_owned(),
+        rule_author_name: None,
         rule_modified_at: datetime!(2026-12-01 09:00 UTC),
         advisory: Some("CVE-2026-1234".to_owned()),
         component: Some("pkg:deb/debian/openssl@3.0.1".to_owned()),
@@ -166,7 +167,7 @@ async fn a_refused_pull_prints_the_address_of_its_denial_under_the_public_url() 
 }
 
 #[tokio::test]
-async fn a_refused_pull_details_the_finding_and_who_set_the_rule() {
+async fn a_refused_pull_details_the_finding_and_the_rule_without_who_set_it() {
     let registry = Registry::start().await;
     registry.pushed_manifest("v1").await;
     let registry = registry.enforced_by(Deciding::always(refused())).await;
@@ -176,7 +177,6 @@ async fn a_refused_pull_details_the_finding_and_who_set_the_rule() {
         serde_json::json!({
             "rule": "no-critical",
             "denial": "dn_0000",
-            "rule_author": "alice",
             "rule_modified_at": "2026-12-01T09:00:00Z",
             "advisory": "CVE-2026-1234",
             "component": "pkg:deb/debian/openssl@3.0.1",

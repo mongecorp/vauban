@@ -22,11 +22,14 @@ const WAIVE = {
 
 const CONSEQUENCE = { method: 'POST', href: '/api/waiver-consequences' };
 
+const COVERS = [{ record: 'GHSA-2026-aaaa-bbbb', alsoKnownAs: ['CVE-2026-9999'] }];
+
 function denial(overrides: object = {}) {
   return {
     reference: REFERENCE,
     rule: 'no-critical',
-    ruleAuthor: 'bob',
+    ruleAuthor: '01a263f8-4343-7407-b44e-3b6f6a39c127',
+    ruleAuthorName: 'bob',
     ruleModifiedAt: '2026-12-01T09:00:00Z',
     advisory: 'CVE-2026-1234',
     severity: 'critical',
@@ -116,6 +119,25 @@ describe('Denial', () => {
     expect(fact(fixture, 'Artefact')).toBe('sha256:4f2a9c0e7b1d');
     expect(fact(fixture, 'Repository')).toBe('team-a/api');
     expect(fact(fixture, 'Judged against')).toBe('advisory set 42');
+  });
+
+  it('says a removed principal set the rule when no name answers for its author, never their id', async () => {
+    const fixture = await opened(denial({ ruleAuthorName: undefined }));
+
+    expect(region(fixture, 'Who set this rule')).toContain(
+      'a removed principal, last changed 2026-12-01 09:00 UTC',
+    );
+    expect(region(fixture, 'Who set this rule')).not.toContain(
+      '01a263f8-4343-7407-b44e-3b6f6a39c127',
+    );
+  });
+
+  it('says the built-in policy set a rule as written, not as a removed principal', async () => {
+    const fixture = await opened(denial({ ruleAuthor: 'vauban', ruleAuthorName: 'vauban' }));
+
+    expect(region(fixture, 'Who set this rule')).toContain(
+      'vauban, last changed 2026-12-01 09:00 UTC',
+    );
   });
 
   it('says who set the rule, and when they last changed it', async () => {
@@ -322,7 +344,7 @@ describe('Denial', () => {
     button(fixture, 'Review')!.click();
     await settled(fixture);
     const asked = server.expectOne({ method: 'POST', url: CONSEQUENCE.href });
-    asked.flush({ suppressedFindings: 1 }, OK);
+    asked.flush({ covers: COVERS, suppressedFindings: 1 }, OK);
     await settled(fixture);
     return asked.request.body;
   }
@@ -361,6 +383,15 @@ describe('Denial', () => {
 
     expect(asked).toEqual(WAIVE.prefill);
     expect(page(fixture)).toContain('It would suppress 1 finding.');
+  });
+
+  it('names the record the waiver the denial offers would cover, and every id it stands for', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+
+    await reviewed(fixture);
+
+    expect(page(fixture)).toContain('Covers GHSA-2026-aaaa-bbbb, also known as CVE-2026-9999.');
   });
 
   it('grants the waiver the server offers, prefilled with the finding, once its consequence is shown', async () => {

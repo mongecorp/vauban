@@ -268,7 +268,6 @@ async fn reads_each_rule_with_what_it_asks_and_who_last_changed_it() {
             "id": "worst-findings",
             "kind": "severity_threshold",
             "parameters": [{ "name": "minimum", "value": "critical" }],
-            "author": "bob",
             "authorName": "bob",
             "modifiedAt": "2026-12-01T09:00:00Z",
             "disabledFor": ["staging/app"],
@@ -277,24 +276,20 @@ async fn reads_each_rule_with_what_it_asks_and_who_last_changed_it() {
 }
 
 #[tokio::test]
-async fn names_who_last_changed_a_rule_by_the_name_they_sign_in_with_beside_their_id() {
+async fn names_who_last_changed_a_rule_by_the_name_they_sign_in_with_and_never_by_their_id() {
     let install = Install::holding(changed_by(dana()), true);
 
     let (_, _, policy) = install.read().await;
 
     assert_eq!(
         (
-            policy["rules"][0]["author"].as_str(),
             policy["rules"][0]["authorName"].as_str(),
             policy["text"]
                 .as_str()
-                .is_some_and(|text| text.contains("author = \"dana\""))
+                .is_some_and(|text| text.contains("author = \"dana\"")),
+            policy.to_string().contains(&dana().as_uuid().to_string())
         ),
-        (
-            Some(dana().as_uuid().to_string().as_str()),
-            Some("dana"),
-            true
-        )
+        (Some("dana"), true, false)
     );
 }
 

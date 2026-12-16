@@ -196,7 +196,6 @@ fn detail(refusal: &Refusal, address: Option<&str>) -> serde_json::Value {
     let mut detail = serde_json::json!({
         "rule": refusal.rule,
         "denial": refusal.reference.as_str(),
-        "rule_author": refusal.rule_author,
         "rule_modified_at": refusal.rule_modified_at.format(&Rfc3339).ok(),
         "advisory": refusal.advisory,
         "component": refusal.component,

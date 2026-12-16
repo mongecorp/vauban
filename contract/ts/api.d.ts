@@ -1271,7 +1271,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** How many findings a waiver would suppress, asked before granting it. */
+        /** What a waiver would cover and how many findings it would suppress, asked before granting it. */
         post: operations["consequence"];
         delete?: never;
         options?: never;
@@ -1618,9 +1618,12 @@ export interface components {
             /** @example 7.8.1 */
             version: string;
         };
-        /** @description What a waiver would suppress. */
+        /** @description What a waiver would cover and suppress. */
         ConsequenceView: {
-            suppressedFindings: number;
+            /** @description The records the waiver would cover, which the findings it suppresses carry. */
+            covers: components["schemas"]["CoveredRecordView"][];
+            /** @description Absent for a scope broader than an artefact, whose findings are not counted yet. */
+            suppressedFindings?: number | null;
         };
         /** @description A waiver considered, before it is granted. */
         ConsiderWaiver: {
@@ -1635,6 +1638,15 @@ export interface components {
             component: string;
             /** @example app/node_modules/rxjs/package.json */
             path: string;
+        };
+        /**
+         * @description A record a waiver would cover, and every id it stands for: waiving one of them covers the
+         *     others too.
+         */
+        CoveredRecordView: {
+            alsoKnownAs: string[];
+            /** @example GHSA-2026-aaaa-bbbb */
+            record: string;
         };
         /** @description A live waiver, and the findings of the artefact it covers. */
         CoveringWaiverView: {
@@ -1716,7 +1728,13 @@ export interface components {
             repository?: string | null;
             /** @example no-critical */
             rule: string;
+            /** @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`. */
             ruleAuthor: string;
+            /**
+             * @description The name that author signs in with now; absent when their principal was removed.
+             * @example operator
+             */
+            ruleAuthorName?: string | null;
             /** @description RFC 3339. */
             ruleModifiedAt: string;
             /** @example critical */
@@ -1815,7 +1833,14 @@ export interface components {
             path?: string | null;
             /** @example no-critical */
             rule: string;
+            /** @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`. */
             ruleAuthor: string;
+            /**
+             * @description The name that author signs in with now; absent when their principal was removed or the
+             *     name could not be read.
+             * @example operator
+             */
+            ruleAuthorName?: string | null;
             /** @description RFC 3339. */
             ruleModifiedAt: string;
         };
@@ -2240,12 +2265,8 @@ export interface components {
         /** @description One rule: what it asks of an artefact, and who last changed it. */
         PolicyRuleView: {
             /**
-             * @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`.
-             * @example 01a263f8-4343-7407-b44e-3b6f6a39c127
-             */
-            author: string;
-            /**
-             * @description The name that author signs in with now; absent when their principal was removed.
+             * @description The name who last changed the rule signs in with now, or a name such as `vauban`; absent
+             *     when their principal was removed.
              * @example operator
              */
             authorName?: string | null;
@@ -2368,7 +2389,14 @@ export interface components {
             /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
             reference: string;
             rule: string;
+            /** @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`. */
             ruleAuthor: string;
+            /**
+             * @description The name that author signs in with now; absent when their principal was removed or the
+             *     name could not be read.
+             * @example operator
+             */
+            ruleAuthorName?: string | null;
             /** @description RFC 3339. */
             ruleModifiedAt: string;
             /** Format: int32 */
@@ -2906,6 +2934,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             justification: string;
+            /** @description The records the advisory named when it was granted, which the findings it covers carry. */
+            records: string[];
             /** @description The repository it was granted in; null once the registry no longer declares it. */
             repository?: string | null;
             revoke?: components["schemas"]["Affordance"] | null;
@@ -7230,7 +7260,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The findings it would suppress */
+            /** @description The records it would cover and the findings it would suppress */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7248,7 +7278,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No declared repository has that name, or a scope whose consequence is not counted yet */
+            /** @description No declared repository has that name, or no feed knows the advisory */
             422: {
                 headers: {
                     [name: string]: unknown;

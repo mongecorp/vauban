@@ -199,7 +199,7 @@ test.describe('at the second step', () => {
 });
 
 test.describe('enrolling', () => {
-  test.use({ refusals: [/^422 POST \/api\/session\/enrolment\/totp\/[^/]+\/confirmation$/] });
+  test.use({ refusals: ['422 POST /api/session/enrolment/totp/*/confirmation'] });
 
   test('a code that does not match the setup key is refused while enrolling', async ({
     page,
