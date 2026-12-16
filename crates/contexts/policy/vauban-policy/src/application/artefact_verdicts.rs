@@ -2,15 +2,14 @@
 
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
-use vauban_intel::contract::{ArtefactFindings, FindingsUnavailable, PublishedFinding};
 use vauban_policy_contract::PullDecision;
-use vauban_registry::contract::{ArtefactPlacements, PlacementsError};
+use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
 use vauban_storage::contract::Digest;
 
 use super::JudgingError;
-use super::port::ForeseeVerdict;
+use super::port::{ForeseeJudgement, Judgement};
 use super::pull_enforcement::pull_decision;
-use crate::domain::Verdict;
+use crate::domain::{JudgedFinding, Verdict};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ArtefactVerdictsError {
@@ -18,27 +17,24 @@ pub enum ArtefactVerdictsError {
     Placements(#[from] PlacementsError),
     #[error(transparent)]
     Judging(#[from] JudgingError),
-    #[error(transparent)]
-    Findings(#[from] FindingsUnavailable),
 }
 
 /// The verdict a pull from `repository` would meet, and what that pull would decide of it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RepositoryVerdict {
     pub repository: String,
     pub verdict: Verdict,
     /// Decided as a pull decides it, so the two never disagree on what fails open.
     pub decision: PullDecision,
     /// The findings it was judged on.
-    pub findings: Vec<PublishedFinding>,
+    pub findings: Vec<JudgedFinding>,
 }
 
 /// One verdict per repository the caller may read that holds the artefact; none alike when it
 /// may read none of them and when none holds it.
 pub async fn artefact_verdicts(
     placements: &impl ArtefactPlacements,
-    judging: &impl ForeseeVerdict,
-    findings: &impl ArtefactFindings,
+    judging: &impl ForeseeJudgement,
     caller: &Caller,
     digest: &Digest,
     now: OffsetDateTime,
@@ -47,25 +43,34 @@ pub async fn artefact_verdicts(
     if readable.is_empty() {
         return Ok(None);
     }
-    let found = findings.of(&digest.to_string()).await?;
     let mut verdicts = Vec::new();
     for placement in readable {
-        let verdict = judging
-            .foresee(
-                &placement.repository,
-                placement.authority,
-                digest,
-                placement.pushed_at,
-                now,
-            )
-            .await?;
-        let decision = pull_decision(Some(verdict.clone().decision()));
-        verdicts.push(RepositoryVerdict {
-            repository: placement.repository,
-            verdict,
-            decision,
-            findings: found.clone(),
-        });
+        verdicts.push(verdict_in(judging, placement, digest, now).await?);
     }
     Ok(Some(verdicts))
+}
+
+/// The verdict a pull of `digest` from where `placement` holds it would meet.
+pub(super) async fn verdict_in(
+    judging: &impl ForeseeJudgement,
+    placement: Placement,
+    digest: &Digest,
+    now: OffsetDateTime,
+) -> Result<RepositoryVerdict, JudgingError> {
+    let Judgement { verdict, findings } = judging
+        .foresee_judgement(
+            &placement.repository,
+            placement.authority,
+            digest,
+            placement.pushed_at,
+            now,
+        )
+        .await?;
+    let decision = pull_decision(Some(verdict.clone().decision()));
+    Ok(RepositoryVerdict {
+        repository: placement.repository,
+        verdict,
+        decision,
+        findings,
+    })
 }

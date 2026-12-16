@@ -12,38 +12,35 @@ use serde::Serialize;
 use time::OffsetDateTime;
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
-use vauban_intel::contract::{ArtefactFindings, PublishedFinding};
 use vauban_policy_contract::PullDecision;
 use vauban_registry::contract::ArtefactPlacements;
 use vauban_storage::contract::Digest;
 
 use super::denials::{Problem, caller, problem};
-use crate::application::port::ForeseeVerdict;
+use crate::application::port::ForeseeJudgement;
 use crate::application::{RepositoryVerdict, artefact_verdicts};
-use crate::domain::{UnevaluableReason, Verdict};
+use crate::domain::{JudgedFinding, UnevaluableReason, Verdict};
 
 const ARTEFACT_VERDICTS: &str = "/api/artefacts/{digest}/verdicts";
 
 /// What the verdict route answers from.
-pub struct ArtefactVerdictsApi<P, J, F, S> {
+pub struct ArtefactVerdictsApi<P, J, S> {
     placements: P,
     judging: J,
-    findings: F,
     sessions: S,
 }
 
-impl<P, J, F, S> ArtefactVerdictsApi<P, J, F, S> {
-    pub fn new(placements: P, judging: J, findings: F, sessions: S) -> Self {
+impl<P, J, S> ArtefactVerdictsApi<P, J, S> {
+    pub fn new(placements: P, judging: J, sessions: S) -> Self {
         Self {
             placements,
             judging,
-            findings,
             sessions,
         }
     }
 }
 
-type Shared<P, J, F, S> = State<Arc<ArtefactVerdictsApi<P, J, F, S>>>;
+type Shared<P, J, S> = State<Arc<ArtefactVerdictsApi<P, J, S>>>;
 
 /// The versions of every input the verdict was judged on.
 #[derive(Debug, Serialize, ToSchema)]
@@ -54,25 +51,30 @@ pub struct VerdictAsOfView {
     waiver_set: i64,
 }
 
-/// A finding the verdict was judged on: which advisory affects which component, and how badly
-/// the feed says.
+/// A finding the verdict was judged on: which advisory affects which component, how severe
+/// policy judged it, and the waiver that kept it from refusing, if one did.
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct VerdictFindingView {
     #[schema(example = "CVE-2026-1234")]
     advisory: String,
     #[schema(example = "pkg:deb/debian/openssl@3.0.9-1")]
     component: String,
+    /// `low`, `medium`, `high` or `critical`; a severity the feed does not state is critical.
+    #[schema(example = "high")]
+    severity: &'static str,
+    /// The waiver covering it, when one does.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(example = "HIGH")]
-    severity: Option<String>,
+    waived_by: Option<uuid::Uuid>,
 }
 
-impl From<PublishedFinding> for VerdictFindingView {
-    fn from(finding: PublishedFinding) -> Self {
+impl From<JudgedFinding> for VerdictFindingView {
+    fn from(judged: JudgedFinding) -> Self {
         Self {
-            advisory: finding.advisory,
-            component: finding.component,
-            severity: finding.severity,
+            advisory: judged.finding.advisory,
+            component: judged.finding.component,
+            severity: judged.finding.severity.as_str(),
+            waived_by: judged.waived_by,
         }
     }
 }
@@ -92,7 +94,7 @@ pub struct VerdictRefusalView {
 /// served, never refused, for it.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct RepositoryVerdictView {
+pub(super) struct RepositoryVerdictView {
     #[schema(example = "released/app")]
     repository: String,
     /// `compliant`, `non-compliant` or `unevaluable`.
@@ -106,7 +108,7 @@ pub struct RepositoryVerdictView {
     /// `composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`.
     #[serde(skip_serializing_if = "Option::is_none")]
     unevaluable: Option<&'static str>,
-    /// The findings it was judged on.
+    /// The findings it was judged on, waived ones included.
     findings: Vec<VerdictFindingView>,
 }
 
@@ -171,7 +173,7 @@ fn unevaluable_reason(verdict: &Verdict) -> Option<&'static str> {
 }
 
 /// One answer for an artefact never held and one the caller may read nowhere.
-fn unknown() -> Response {
+pub(super) fn unknown() -> Response {
     problem(
         StatusCode::NOT_FOUND,
         "urn:vauban:problem:artefact-unknown",
@@ -199,15 +201,14 @@ fn unavailable() -> Response {
         (status = 503, description = "The verdicts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, J, F, S>(
-    State(api): Shared<P, J, F, S>,
+pub async fn read<P, J, S>(
+    State(api): Shared<P, J, S>,
     Path(digest): Path<String>,
     headers: HeaderMap,
 ) -> Response
 where
     P: ArtefactPlacements,
-    J: ForeseeVerdict,
-    F: ArtefactFindings,
+    J: ForeseeJudgement,
     S: Sessions,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
@@ -219,7 +220,6 @@ where
     let judged = artefact_verdicts(
         &api.placements,
         &api.judging,
-        &api.findings,
         &caller,
         &digest,
         OffsetDateTime::now_utc(),
@@ -241,15 +241,14 @@ where
     }
 }
 
-pub fn artefact_verdicts_router<P, J, F, S>(api: ArtefactVerdictsApi<P, J, F, S>) -> Router
+pub fn artefact_verdicts_router<P, J, S>(api: ArtefactVerdictsApi<P, J, S>) -> Router
 where
     P: ArtefactPlacements + 'static,
-    J: ForeseeVerdict + 'static,
-    F: ArtefactFindings + 'static,
+    J: ForeseeJudgement + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(ARTEFACT_VERDICTS, get(read::<P, J, F, S>))
+        .route(ARTEFACT_VERDICTS, get(read::<P, J, S>))
         .with_state(Arc::new(api))
 }
 

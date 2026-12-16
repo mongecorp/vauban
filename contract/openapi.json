@@ -5457,6 +5457,66 @@
         }
       }
     },
+    "/api/verdict": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "read_verdict_by_reference",
+        "parameters": [
+          {
+            "name": "repository",
+            "in": "query",
+            "description": "The repository's name, slashes and all.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reference",
+            "in": "query",
+            "description": "A tag, or a digest with `sha256:` and all.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The verdict a pull of the reference from the repository would meet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryVerdictView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The repository holds nothing the caller may read under this reference",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The verdict cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/waiver-consequences": {
       "post": {
         "tags": [
@@ -7528,6 +7588,17 @@
               }
             ]
           },
+          "verdict": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "The verdict a pull of a reference, a tag or a digest, from one repository would meet."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "waivers": {
             "oneOf": [
               {
@@ -8904,13 +8975,17 @@
       },
       "RegisteredAdvisoryLinks": {
         "type": "object",
-        "required": [
-          "affected"
-        ],
         "properties": {
           "affected": {
-            "$ref": "#/components/schemas/Affordance",
-            "description": "What the advisory affects across the install, artefact by artefact."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What the advisory affects across the install, artefact by artefact: offered to whoever\nadministers it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -9172,7 +9247,7 @@
             "items": {
               "$ref": "#/components/schemas/VerdictFindingView"
             },
-            "description": "The findings it was judged on."
+            "description": "The findings it was judged on, waived ones included."
           },
           "refusal": {
             "oneOf": [
@@ -10340,10 +10415,11 @@
       },
       "VerdictFindingView": {
         "type": "object",
-        "description": "A finding the verdict was judged on: which advisory affects which component, and how badly\nthe feed says.",
+        "description": "A finding the verdict was judged on: which advisory affects which component, how severe\npolicy judged it, and the waiver that kept it from refusing, if one did.",
         "required": [
           "advisory",
-          "component"
+          "component",
+          "severity"
         ],
         "properties": {
           "advisory": {
@@ -10355,11 +10431,17 @@
             "example": "pkg:deb/debian/openssl@3.0.9-1"
           },
           "severity": {
+            "type": "string",
+            "description": "`low`, `medium`, `high` or `critical`; a severity the feed does not state is critical.",
+            "example": "high"
+          },
+          "waivedBy": {
             "type": [
               "string",
               "null"
             ],
-            "example": "HIGH"
+            "format": "uuid",
+            "description": "The waiver covering it, when one does."
           }
         }
       },

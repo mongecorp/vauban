@@ -112,8 +112,10 @@ pub struct RegisteredAdvisoryView {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RegisteredAdvisoryLinks {
-    /// What the advisory affects across the install, artefact by artefact.
-    affected: Affordance,
+    /// What the advisory affects across the install, artefact by artefact: offered to whoever
+    /// administers it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    affected: Option<Affordance>,
 }
 
 /// A transition the server offers: the request that takes it.
@@ -191,6 +193,7 @@ where
 const PAGE: usize = 50;
 
 fn view_of(page: RegisterPage) -> FindingsRegisterView {
+    let is_install_wide = page.is_install_wide;
     FindingsRegisterView {
         advisory_set: page.advisory_set,
         refreshed_at: page.refreshed_at.map(instant),
@@ -199,10 +202,10 @@ fn view_of(page: RegisterPage) -> FindingsRegisterView {
             .into_iter()
             .map(|registered| RegisteredAdvisoryView {
                 links: RegisteredAdvisoryLinks {
-                    affected: Affordance {
+                    affected: is_install_wide.then(|| Affordance {
                         method: "GET",
                         href: AFFECTED.replace("{id}", &registered.found.advisory),
-                    },
+                    }),
                 },
                 advisory: registered.found.advisory,
                 feed: registered.found.feed,
