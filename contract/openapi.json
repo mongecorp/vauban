@@ -6024,6 +6024,16 @@
               }
             }
           },
+          "401": {
+            "description": "A bearer token that names nobody",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "The repository holds nothing the caller may read under this reference",
             "content": {
@@ -11007,7 +11017,7 @@
       },
       "VerdictRefusalView": {
         "type": "object",
-        "description": "Why a pull would be refused: the rule, and the finding behind it.",
+        "description": "Why a pull would be refused: the rule, the finding behind it, and the denial it was kept as.",
         "required": [
           "rule"
         ],
@@ -11023,6 +11033,14 @@
               "string",
               "null"
             ]
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The denial's permanent address, `dn_…`, resolved through the home's `denial` template;\nabsent for a refusal foreseen but not yet met.",
+            "example": "dn_01936f3c2a7b7c4e9d1f2a3b4c5d6e7f"
           },
           "rule": {
             "type": "string",

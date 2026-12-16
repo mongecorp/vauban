@@ -342,11 +342,13 @@ pub trait JudgeArtefact: Send + Sync {
     ) -> impl Future<Output = Result<Verdict, JudgingError>> + Send;
 }
 
-/// A verdict, and the findings it was judged on.
+/// A verdict, the findings it was judged on, and whether it is kept: only a kept refusal's denial
+/// resolves at its reference.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Judgement {
     pub verdict: Verdict,
     pub findings: Vec<JudgedFinding>,
+    pub is_kept: bool,
 }
 
 /// A verdict judged now, kept nowhere, with the findings it was judged on: what a read of a

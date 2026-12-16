@@ -259,12 +259,24 @@ where
             .current(repository, digest)
             .await
             .map_err(failed)?;
+        let kept = self.cache.find(&key).await.map_err(failed)?;
         let Reached {
             verdict, findings, ..
         } = self
             .judged(key, repository, authority, digest, pushed_at, now)
             .await?;
-        Ok(Judgement { verdict, findings })
+        Ok(match kept {
+            Some(kept) => Judgement {
+                verdict: kept,
+                findings,
+                is_kept: true,
+            },
+            None => Judgement {
+                verdict,
+                findings,
+                is_kept: false,
+            },
+        })
     }
 }
 
