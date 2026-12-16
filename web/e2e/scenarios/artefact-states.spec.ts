@@ -8,6 +8,7 @@ import {
   syncAdvisory,
   test,
   untilVerdictInputChangesAreJudged,
+  whileServeIsStopped,
   whileWorkIsStopped,
 } from './scenario';
 
@@ -202,4 +203,27 @@ test('a promotion that policy would refuse says so, and by which rule', async ({
     `Promotion into ${RELEASE} would be refused`,
   );
   await expectAccessible(page, 'Artefact, a promotion refused');
+});
+
+test('an artefact that cannot be read is said to be unavailable for now', async ({ page }) => {
+  await signedIn(page);
+  applyDeclaration(`${STAGING};read=${OPERATOR};write=${OPERATOR}`);
+  const digest = await pushedImage(page.request, OPERATOR, STAGING, `unread-${Date.now()}`, [
+    { name: 'scenarios-unread-lib', version: '1.0' },
+  ]);
+  await page.goto(`/supply/artefacts/${digest}`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page
+    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('link', { name: /^Waivers/ })
+    .click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Waivers');
+
+  await whileServeIsStopped(async () => {
+    await page.goBack();
+    await expect(
+      page.getByText('The artefact cannot be read for now. Try again in a moment.'),
+    ).toBeVisible();
+    await expectAccessible(page, 'An artefact, unavailable');
+  });
 });

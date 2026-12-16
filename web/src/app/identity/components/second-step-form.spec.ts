@@ -4,6 +4,7 @@ import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { components } from '@contract';
+import { ApiHome } from '@core/api-home/api-home';
 import { Session } from '@core/session/session';
 import { PASSKEYS } from '@core/passkeys/passkeys';
 import { SecondStep } from '../second-step.service';
@@ -16,6 +17,7 @@ class Screen {}
 
 const UNAUTHORIZED = { status: 401, statusText: 'Unauthorized' };
 const CREATED = { status: 201, statusText: 'Created' };
+const PRINCIPALS = { method: 'GET', href: '/api/principals' };
 
 const SIGN_OUT = { method: 'DELETE', href: '/api/session' };
 const USE_RECOVERY_CODE = { method: 'POST', href: '/api/session/offered-recovery-code' };
@@ -122,6 +124,11 @@ describe('SecondStepForm', () => {
     fixture.detectChanges();
   }
 
+  async function homeAnswered(fixture: ComponentFixture<SecondStepForm>) {
+    server.expectOne({ method: 'GET', url: '/api' }).flush({ affordances: {} });
+    await settled(fixture);
+  }
+
   function describedError(fixture: ComponentFixture<SecondStepForm>, id: string) {
     const field = element(fixture).querySelector(`#${id}`)!;
     const describedBy = field.getAttribute('aria-describedby') ?? '';
@@ -186,11 +193,26 @@ describe('SecondStepForm', () => {
     const request = server.expectOne(VERIFY_TOTP.href);
     request.flush(SIGNED_IN, CREATED);
     await settled(fixture);
+    await homeAnswered(fixture);
 
     expect(request.request.method).toBe('POST');
     expect(request.request.body).toEqual({ code: '123456' });
     expect(TestBed.inject(Session).state()).toEqual({ status: 'authenticated', view: SIGNED_IN });
     expect(TestBed.inject(Router).url).toBe('/supply/findings?severity=high');
+  });
+
+  it('offers what the home offers the person once the second step signed them in', async () => {
+    const fixture = await openedWith({ verifyTotp: VERIFY_TOTP });
+
+    await submitted(fixture, 'code', '123456');
+    server.expectOne(VERIFY_TOTP.href).flush(SIGNED_IN, CREATED);
+    await settled(fixture);
+    server
+      .expectOne({ method: 'GET', url: '/api' })
+      .flush({ affordances: { principals: PRINCIPALS } });
+    await settled(fixture);
+
+    expect(TestBed.inject(ApiHome).affordances()).toEqual({ principals: PRINCIPALS });
   });
 
   it('goes to the overview when the URL to return to names another origin', async () => {
@@ -199,6 +221,7 @@ describe('SecondStepForm', () => {
     await submitted(fixture, 'code', '123456');
     server.expectOne(VERIFY_TOTP.href).flush(SIGNED_IN, CREATED);
     await settled(fixture);
+    await homeAnswered(fixture);
 
     expect(TestBed.inject(Router).url).toBe('/supply');
   });
@@ -210,6 +233,7 @@ describe('SecondStepForm', () => {
     const request = server.expectOne(USE_RECOVERY_CODE.href);
     request.flush(SIGNED_IN, CREATED);
     await settled(fixture);
+    await homeAnswered(fixture);
 
     expect(request.request.body).toEqual({ code: 'abcd-efgh-ijkm-npqr' });
     expect(TestBed.inject(Router).url).toBe('/supply');
@@ -274,6 +298,7 @@ describe('SecondStepForm', () => {
     const answer = server.expectOne({ method: 'POST', url: '/api/session/offered-passkey' });
     answer.flush(SIGNED_IN, CREATED);
     await settled(fixture);
+    await homeAnswered(fixture);
 
     expect(passkeys.get).toHaveBeenCalledWith(options);
     expect(answer.request.body).toEqual(assertion);

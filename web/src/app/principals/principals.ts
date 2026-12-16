@@ -53,7 +53,7 @@ type Problem = components['schemas']['Problem'];
         <p class="text-muted-foreground" i18n>Who joins the install, and how everyone signs in.</p>
       </header>
       @if (!install.isOffered()) {
-        <p class="text-muted-foreground" i18n>This install offers no principals to administer.</p>
+        <p class="text-muted-foreground" i18n>There are no principals for you to administer.</p>
       }
       @if (install.refusal(); as refusal) {
         <vb-refusal [problem]="refusal" />

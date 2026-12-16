@@ -1454,8 +1454,8 @@ export interface components {
             method: string;
         };
         /**
-         * @description What this install serves under `/api`, the same for every caller: the entry to Vauban's own
-         *     APIs, so a client never builds a URL.
+         * @description What this install offers the caller under `/api`: the entry to Vauban's own APIs, so a client
+         *     never builds a URL.
          */
         ApiHome: {
             affordances: components["schemas"]["HomeAffordances"];
@@ -3018,7 +3018,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What this install serves */
+            /** @description What this install offers the caller */
             200: {
                 headers: {
                     [name: string]: unknown;
