@@ -13,7 +13,11 @@ interface Breaches {
   readonly server: string[];
 }
 
-/** A refusal a scenario expects, as `STATUS METHOD PATH`: `403 POST /api/tokens`. */
+/**
+ * A refusal a scenario expects, as `STATUS METHOD PATH`: `403 POST /api/tokens`, or
+ * `502 POST /api/session` while serve is stopped. A `*` stands for one segment of the path, so
+ * `404 DELETE /api/tokens/*` names the refusal whatever the token.
+ */
 type Refusal = string;
 
 /** Signed out, the shell asks for the session and is refused it. */
@@ -41,9 +45,12 @@ export const test = base.extend<{ page: Page; refusals: Refusal[] }>({
     page.on('pageerror', (error) => breaches.console.push(error.message));
     page.on('response', (response) => {
       const answer = `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`;
+      if ([...expected].some((refusal) => isAnswered(refusal, answer))) {
+        return;
+      }
       if (response.status() >= 500) {
         breaches.server.push(answer);
-      } else if (response.status() >= 400 && !expected.has(answer)) {
+      } else if (response.status() >= 400) {
         breaches.refusals.push(answer);
       }
     });
@@ -83,6 +90,12 @@ export const test = base.extend<{ page: Page; refusals: Refusal[] }>({
 });
 
 export { expect };
+
+/** Whether `answer` is the refusal named, a `*` in its path standing for any one segment. */
+function isAnswered(refusal: Refusal, answer: string): boolean {
+  const segments = refusal.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`^${segments.join('[^/ ]+')}$`).test(answer);
+}
 
 /** Asserts the state the page is in meets WCAG 2.1 AA, the pointer left where the person left it. */
 export async function expectAccessible(page: Page, state: string): Promise<void> {
@@ -132,6 +145,106 @@ export async function signUpLeft(page: Page, state: 'open' | 'closed'): Promise<
     await toggle.click();
   }
   await expect(page.getByText(`Sign-up is ${state}.`)).toBeVisible();
+}
+
+/** Runs `act` while serve is stopped, as an outage leaves the edge with nothing to answer. */
+export async function whileServeIsStopped(act: () => Promise<void>): Promise<void> {
+  execFileSync('docker', ['stop', 'scenarios-serve']);
+  try {
+    await act();
+  } finally {
+    execFileSync('docker', ['start', 'scenarios-serve']);
+    await untilServeAnswers();
+  }
+}
+
+/**
+ * Runs `act` against a serve started with no public address, as an operator who never named one
+ * runs it, then gives the scenarios their serve back.
+ */
+export async function whileServeNamesNoPublicAddress(act: () => Promise<void>): Promise<void> {
+  const inspected = (format: string) =>
+    execFileSync('docker', ['inspect', '-f', format, 'scenarios-serve']).toString().trim();
+  const settings = (JSON.parse(inspected('{{json .Config.Env}}')) as string[]).filter(
+    (setting) => !/^VAUBAN_(PUBLIC_URL|OIDC_[A-Z_]+)=/.test(setting),
+  );
+  await whileServeIsStopped(async () => {
+    execFileSync('docker', [
+      'run',
+      '-d',
+      '--name',
+      'scenarios-serve-unnamed',
+      '--network',
+      'host',
+      ...settings.flatMap((setting) => ['--env', setting]),
+      inspected('{{.Config.Image}}'),
+      'serve',
+    ]);
+    try {
+      await untilServeAnswers();
+      await act();
+    } finally {
+      execFileSync('docker', ['rm', '-f', 'scenarios-serve-unnamed']);
+    }
+  });
+}
+
+/** Waits until serve answers through the edge, signed out. */
+async function untilServeAnswers(): Promise<void> {
+  await expect
+    .poll(async () => (await fetch(`${process.env['VAUBAN_URL']}/api/session`)).status, {
+      timeout: 30_000,
+    })
+    .toBe(401);
+}
+
+/** Runs `act` while work is stopped, so nothing published meanwhile is delivered before it ends. */
+export async function whileWorkIsStopped(act: () => Promise<void>): Promise<void> {
+  execFileSync('docker', ['pause', 'scenarios-work']);
+  try {
+    await act();
+  } finally {
+    execFileSync('docker', ['unpause', 'scenarios-work']);
+  }
+}
+
+/**
+ * Runs `act` while a waiver of `advisory` across `repository`, expiring in `days`, is in force,
+ * granted and then revoked through the API.
+ */
+export async function whileAWaiverIsInForce(
+  page: Page,
+  waiver: { repository: string; advisory: string; days: number },
+  act: () => Promise<void>,
+): Promise<void> {
+  const granted = await page.request.post('/api/waivers', {
+    headers: { 'sec-fetch-site': 'same-origin' },
+    data: {
+      advisory: waiver.advisory,
+      scope: { kind: 'repository', repository: waiver.repository },
+      repository: waiver.repository,
+      justification: 'Accepted until the upstream fix ships.',
+      expiresAt: new Date(Date.now() + waiver.days * 24 * 60 * 60 * 1000).toISOString(),
+    },
+  });
+  expect(granted.status(), await granted.text()).toBeLessThan(300);
+  const { id } = (await granted.json()) as { id: string };
+  try {
+    await act();
+  } finally {
+    await page.request.delete(`/api/waivers/${id}`, {
+      headers: { 'sec-fetch-site': 'same-origin' },
+    });
+  }
+}
+
+/** Forgets every sign-in and sign-up attempt counted so far, as a day passing does. */
+export function letTheThrottleForget(): void {
+  execFileSync('psql', [
+    process.env['VAUBAN_MIGRATION_DATABASE_URL'] ?? '',
+    '-qc',
+    'DELETE FROM sign_in_throttle',
+  ]);
 }
 
 /** Where the scenarios' docker client keeps its logins, apart from the machine's own. */

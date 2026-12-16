@@ -175,6 +175,36 @@ async fn keeps_an_upstream_index_nested_four_indexes_deep() {
 }
 
 #[tokio::test]
+async fn sends_no_credentials_to_a_token_realm_on_another_host() {
+    let upstream = Registry::start().await;
+    upstream.pushed_manifest("v1").await;
+    let tokens = oci::TokenService::start().await;
+    let served = upstream.serve_behind_token_service(&tokens).await;
+    let credentials = oci::docker_config(&served.host(), "robot", "s3cret");
+    let mirror =
+        Registry::mirroring_with(&served.repository_url(&upstream.name), &credentials).await;
+    mirror.manifest("v1").await;
+    assert_eq!(tokens.authorizations(), [String::new()].into());
+}
+
+#[tokio::test]
+async fn signs_in_at_a_token_realm_with_the_credentials_kept_for_its_host() {
+    let upstream = Registry::start().await;
+    let (manifest, _) = upstream.pushed_manifest("v1").await;
+    let tokens = oci::TokenService::start().await;
+    let served = upstream.serve_behind_token_service(&tokens).await;
+    let credentials = oci::docker_config(&tokens.host(), "robot", "s3cret");
+    let mirror =
+        Registry::mirroring_with(&served.repository_url(&upstream.name), &credentials).await;
+    let response = mirror.manifest("v1").await;
+    assert_eq!(response.body, manifest);
+    assert_eq!(
+        tokens.authorizations(),
+        [format!("Basic {}", oci::base64("robot:s3cret"))].into()
+    );
+}
+
+#[tokio::test]
 async fn refuses_an_upstream_token_answer_past_its_bound() {
     let upstream = Registry::start().await;
     upstream.pushed_manifest("v1").await;

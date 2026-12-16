@@ -44,6 +44,8 @@ pub enum UpstreamError {
     ManifestTooLarge,
     #[error("the upstream's token service answered at greater length than a token takes")]
     TokenAnswerTooLarge,
+    #[error("the upstream names a token realm over plain HTTP")]
+    InsecureRealm,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -119,20 +121,22 @@ impl HttpUpstream {
         url: &str,
         challenge: Option<&str>,
     ) -> Result<Option<String>, UpstreamError> {
-        let credentials = self.credentials_for(url);
-        let basic = credentials.map(|(user, password)| {
-            format!("Basic {}", BASE64.encode(format!("{user}:{password}")))
-        });
         let Some(challenge) = challenge else {
             return Ok(None);
         };
         let Some(parameters) = challenge.strip_prefix("Bearer ") else {
-            return Ok(basic.filter(|_| challenge.starts_with("Basic")));
+            return Ok(self
+                .basic_for(url)
+                .filter(|_| challenge.starts_with("Basic")));
         };
         let parameters = parameters_of(parameters);
         let Some(realm) = parameters.get("realm") else {
             return Ok(None);
         };
+        if is_downgraded(url, realm) {
+            return Err(UpstreamError::InsecureRealm);
+        }
+        let basic = self.basic_for(realm);
         let query: Vec<(&str, &str)> = ["service", "scope"]
             .into_iter()
             .filter_map(|key| parameters.get(key).map(|value| (key, value.as_str())))
@@ -155,10 +159,17 @@ impl HttpUpstream {
         Ok(token.map(|token| format!("Bearer {token}")))
     }
 
+    /// The `Basic` authorization kept for the host `url` names, and for no other.
+    fn basic_for(&self, url: &str) -> Option<String> {
+        self.credentials_for(url).map(|(user, password)| {
+            format!("Basic {}", BASE64.encode(format!("{user}:{password}")))
+        })
+    }
+
     fn credentials_for(&self, url: &str) -> Option<&(String, String)> {
         let host = host_of(url);
         self.credentials.get(&host).or_else(|| match host.as_str() {
-            "registry-1.docker.io" => self.credentials.get("index.docker.io"),
+            "registry-1.docker.io" | "auth.docker.io" => self.credentials.get("index.docker.io"),
             _ => None,
         })
     }
@@ -281,6 +292,11 @@ fn host_of(registry: &str) -> String {
         .to_owned()
 }
 
+/// Whether `realm` is reached over plain HTTP although the upstream at `url` is not.
+fn is_downgraded(url: &str, realm: &str) -> bool {
+    realm.starts_with("http://") && !url.starts_with("http://")
+}
+
 fn credentials_in(entry: &serde_json::Value) -> Result<(String, String), DockerConfigError> {
     if let (Some(user), Some(password)) = (entry["username"].as_str(), entry["password"].as_str()) {
         return Ok((user.to_owned(), password.to_owned()));
@@ -334,6 +350,29 @@ mod tests {
         assert_eq!(
             upstream
                 .credentials_for("https://registry-1.docker.io/v2/library/nginx/manifests/latest"),
+            Some(&("robot".to_owned(), "s3cret".to_owned()))
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_token_realm_over_plain_http_for_an_upstream_over_https() {
+        let config = r#"{"auths":{"registry.example":{"username":"robot","password":"s3cret"}}}"#;
+        let upstream = HttpUpstream::with_docker_config(config).unwrap();
+        let answered = upstream
+            .answer(
+                "https://registry.example/v2/library/nginx/manifests/latest",
+                Some(r#"Bearer realm="http://registry.example/token",service="registry""#),
+            )
+            .await;
+        assert!(matches!(answered, Err(UpstreamError::InsecureRealm)));
+    }
+
+    #[test]
+    fn signs_in_at_docker_hub_s_token_service_with_its_login() {
+        let config = r#"{"auths":{"https://index.docker.io/v1/":{"auth":"cm9ib3Q6czNjcmV0"}}}"#;
+        let upstream = HttpUpstream::with_docker_config(config).unwrap();
+        assert_eq!(
+            upstream.credentials_for("https://auth.docker.io/token"),
             Some(&("robot".to_owned(), "s3cret".to_owned()))
         );
     }

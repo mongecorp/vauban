@@ -1186,6 +1186,67 @@
         }
       }
     },
+    "/api/findings": {
+      "get": {
+        "tags": [
+          "findings"
+        ],
+        "operationId": "read_findings_register",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page to read, as a previous answer's `next` names it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the advisories reaching a holding the caller may read, most released first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingsRegisterView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A page that was not offered",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The register cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/frame": {
       "get": {
         "tags": [
@@ -5401,7 +5462,7 @@
         "tags": [
           "waivers"
         ],
-        "summary": "How many findings a waiver would suppress, asked before granting it.",
+        "summary": "What a waiver would cover and how many findings it would suppress, asked before granting it.",
         "operationId": "consequence",
         "requestBody": {
           "content": {
@@ -5415,7 +5476,7 @@
         },
         "responses": {
           "200": {
-            "description": "The findings it would suppress",
+            "description": "The records it would cover and the findings it would suppress",
             "content": {
               "application/json": {
                 "schema": {
@@ -5435,7 +5496,7 @@
             }
           },
           "422": {
-            "description": "No declared repository has that name, or a scope whose consequence is not counted yet",
+            "description": "No declared repository has that name, or no feed knows the advisory",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6413,13 +6474,24 @@
       },
       "ConsequenceView": {
         "type": "object",
-        "description": "What a waiver would suppress.",
+        "description": "What a waiver would cover and suppress.",
         "required": [
-          "suppressedFindings"
+          "covers"
         ],
         "properties": {
+          "covers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoveredRecordView"
+            },
+            "description": "The records the waiver would cover, which the findings it suppresses carry."
+          },
           "suppressedFindings": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Absent for a scope broader than an artefact, whose findings are not counted yet.",
             "minimum": 0
           }
         }
@@ -6460,6 +6532,26 @@
           "path": {
             "type": "string",
             "example": "app/node_modules/rxjs/package.json"
+          }
+        }
+      },
+      "CoveredRecordView": {
+        "type": "object",
+        "description": "A record a waiver would cover, and every id it stands for: waiving one of them covers the\nothers too.",
+        "required": [
+          "record",
+          "alsoKnownAs"
+        ],
+        "properties": {
+          "alsoKnownAs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "record": {
+            "type": "string",
+            "example": "GHSA-2026-aaaa-bbbb"
           }
         }
       },
@@ -6899,6 +6991,46 @@
           }
         }
       },
+      "FindingsRegisterView": {
+        "type": "object",
+        "description": "A page of the register, and how to read the next.",
+        "required": [
+          "advisorySet",
+          "advisories"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegisteredAdvisoryView"
+            }
+          },
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The advisory set the findings were matched against.",
+            "example": 12
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refreshedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the least recently refreshed feed was last refreshed; absent before the first sync.",
+            "example": "2026-12-10T11:46:00Z"
+          }
+        }
+      },
       "ForeseenRefusalView": {
         "type": "object",
         "required": [
@@ -7218,6 +7350,17 @@
               {
                 "$ref": "#/components/schemas/AffordanceTemplate",
                 "description": "One denial, by the reference a refusal names: the address a CLI error prints."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "findings": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The findings register: each advisory found, most widespread first, a page at a time."
               },
               {
                 "type": "null"
@@ -8182,13 +8325,17 @@
           "id",
           "kind",
           "parameters",
-          "author",
           "modifiedAt",
           "disabledFor"
         ],
         "properties": {
-          "author": {
-            "type": "string"
+          "authorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name who last changed the rule signs in with now, or a name such as `vauban`; absent\nwhen their principal was removed.",
+            "example": "operator"
           },
           "disabledFor": {
             "type": "array",
@@ -8725,6 +8872,77 @@
           "repository": {
             "type": "string",
             "example": "team-a/api"
+          }
+        }
+      },
+      "RegisteredAdvisoryLinks": {
+        "type": "object",
+        "required": [
+          "affected"
+        ],
+        "properties": {
+          "affected": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "What the advisory affects across the install, artefact by artefact."
+          }
+        }
+      },
+      "RegisteredAdvisoryView": {
+        "type": "object",
+        "description": "An advisory found in at least one artefact.",
+        "required": [
+          "advisory",
+          "feed",
+          "isFixAvailable",
+          "affectedHoldings",
+          "released",
+          "waived",
+          "links"
+        ],
+        "properties": {
+          "advisory": {
+            "type": "string",
+            "example": "GHSA-7fh5-64p2-3v2j"
+          },
+          "affectedHoldings": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The holdings of an artefact it is found in.",
+            "example": 12,
+            "minimum": 0
+          },
+          "feed": {
+            "type": "string",
+            "example": "GHSA"
+          },
+          "isFixAvailable": {
+            "type": "boolean",
+            "description": "A version that fixes it is published."
+          },
+          "links": {
+            "$ref": "#/components/schemas/RegisteredAdvisoryLinks"
+          },
+          "released": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, the holdings in a repository declared immutable.",
+            "example": 3,
+            "minimum": 0
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As the feed states it; absent when it states none.",
+            "example": "HIGH"
+          },
+          "waived": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The released holdings in which a waiver in force suppresses every finding of it.",
+            "example": 1,
+            "minimum": 0
           }
         }
       },
@@ -10159,6 +10377,7 @@
         "required": [
           "id",
           "advisory",
+          "records",
           "scope",
           "justification",
           "grantedAt",
@@ -10191,6 +10410,13 @@
           },
           "justification": {
             "type": "string"
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The records the advisory named when it was granted, which the findings it covers carry."
           },
           "repository": {
             "type": [

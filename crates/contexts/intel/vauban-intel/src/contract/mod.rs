@@ -1,13 +1,20 @@
 mod addresses;
+mod advisory_records;
 mod advisory_set;
+mod exposure_pages;
 mod findings;
 mod findings_changed;
 mod findings_matched;
 mod findings_rebuilt;
 
 pub use addresses::findings_of;
+pub use advisory_records::{AdvisoryRecords, NamedRecord};
 pub use advisory_set::{
     AdvisorySetChanges, AdvisorySetUnavailable, ChangedAdvisory, CurrentAdvisorySet, SetChanges,
+};
+pub use exposure_pages::{
+    EXPOSURE_REBUILD_REQUESTED, ExposureRebuildRequested, REPOSITORY_EXPOSURE_PAGE, RebuiltUpTo,
+    RepositoryExposurePage,
 };
 pub use findings::{ArtefactFindings, FindingsCount, FindingsUnavailable, PublishedFinding};
 pub use findings_changed::{FINDINGS_CHANGED, FindingsChanged, MatchedFactsVersions};

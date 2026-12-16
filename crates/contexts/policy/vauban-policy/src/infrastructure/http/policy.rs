@@ -12,13 +12,16 @@ use serde::Serialize;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
-use vauban_identity_contract::{Audit, Authorisation, Caller, PrincipalId, Sessions};
+use vauban_identity_contract::{
+    Audit, Authorisation, Caller, PrincipalId, PrincipalNames, Sessions,
+};
 
 use super::denials::{Affordance, Problem, caller, problem};
 use super::policy_previews::{DRAFT_LIMIT, POLICY_PREVIEWS};
 use crate::application::port::Policies;
 use crate::application::{
-    PolicyChangeError, PolicyInForce, change_policy, policy_in_force, rules_inherited_by,
+    AuthorNames, PolicyChangeError, PolicyInForce, author_names, change_policy, policy_in_force,
+    rules_inherited_by,
 };
 use crate::domain::{AuthoredRule, InvalidPolicy};
 
@@ -26,25 +29,27 @@ pub use vauban_policy_contract::POLICY;
 const INHERITED_BY: &str = "/api/policy/repositories/{*name}";
 
 /// What the policy route answers from.
-pub struct PolicyApi<P, Z, A, S> {
+pub struct PolicyApi<P, Z, A, S, N> {
     policies: P,
     authorisation: Z,
     audit: A,
     sessions: S,
+    names: N,
 }
 
-impl<P, Z, A, S> PolicyApi<P, Z, A, S> {
-    pub fn new(policies: P, authorisation: Z, audit: A, sessions: S) -> Self {
+impl<P, Z, A, S, N> PolicyApi<P, Z, A, S, N> {
+    pub fn new(policies: P, authorisation: Z, audit: A, sessions: S, names: N) -> Self {
         Self {
             policies,
             authorisation,
             audit,
             sessions,
+            names,
         }
     }
 }
 
-type Shared<P, Z, A, S> = State<Arc<PolicyApi<P, Z, A, S>>>;
+type Shared<P, Z, A, S, N> = State<Arc<PolicyApi<P, Z, A, S, N>>>;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RuleParameterView {
@@ -63,15 +68,19 @@ pub struct PolicyRuleView {
     #[schema(example = "severity_threshold")]
     kind: String,
     parameters: Vec<RuleParameterView>,
-    author: String,
+    /// The name who last changed the rule signs in with now, or a name such as `vauban`; absent
+    /// when their principal was removed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "operator")]
+    author_name: Option<String>,
     #[schema(example = "2026-12-01T09:00:00Z")]
     modified_at: String,
     /// Repositories that do not inherit the rule.
     disabled_for: Vec<String>,
 }
 
-impl From<&AuthoredRule> for PolicyRuleView {
-    fn from(authored: &AuthoredRule) -> Self {
+impl PolicyRuleView {
+    fn of(authored: &AuthoredRule, names: &AuthorNames) -> Self {
         let mut fields = match serde_json::to_value(&authored.rule) {
             Ok(serde_json::Value::Object(fields)) => fields,
             _ => serde_json::Map::new(),
@@ -89,7 +98,7 @@ impl From<&AuthoredRule> for PolicyRuleView {
                     worded(&value).map(|value| RuleParameterView { name, value })
                 })
                 .collect(),
-            author: authored.author.clone(),
+            author_name: names.of(&authored.author),
             modified_at: rfc3339(authored.modified_at),
             disabled_for: authored.disabled_for.clone(),
         }
@@ -116,8 +125,11 @@ fn rfc3339(at: OffsetDateTime) -> String {
     at.format(&Rfc3339).expect("a policy's dates are RFC 3339")
 }
 
-pub(super) fn rules_of(rules: &[AuthoredRule]) -> Vec<PolicyRuleView> {
-    rules.iter().map(PolicyRuleView::from).collect()
+pub(super) fn rules_of(rules: &[AuthoredRule], names: &AuthorNames) -> Vec<PolicyRuleView> {
+    rules
+        .iter()
+        .map(|rule| PolicyRuleView::of(rule, names))
+        .collect()
 }
 
 /// What the caller may do with the policy; empty for who may not set it.
@@ -159,8 +171,8 @@ impl From<PolicyInForce> for PolicyView {
         };
         Self {
             version: in_force.version,
-            rules: rules_of(in_force.policy.rules()),
-            text: in_force.policy.to_text(),
+            rules: rules_of(in_force.policy.rules(), &in_force.author_names),
+            text: in_force.author_names.text_of(&in_force.policy),
             affordances,
         }
     }
@@ -259,18 +271,19 @@ fn refusal(error: PolicyChangeError) -> Response {
         (status = 503, description = "The policy cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, Z, A, S>(State(api): Shared<P, Z, A, S>, headers: HeaderMap) -> Response
+pub async fn read<P, Z, A, S, N>(State(api): Shared<P, Z, A, S, N>, headers: HeaderMap) -> Response
 where
     P: Policies,
     Z: Authorisation,
     A: Audit,
     S: Sessions,
+    N: PrincipalNames,
 {
     let caller = match signed_in(&api.sessions, &headers).await {
         Ok(caller) => caller,
         Err(refused) => return refused.into_response(),
     };
-    match policy_in_force(&api.policies, &api.authorisation, &caller).await {
+    match policy_in_force(&api.policies, &api.authorisation, &api.names, &caller).await {
         Ok(in_force) => {
             let etag = tagged(in_force.version);
             ([(header::ETAG, etag)], Json(PolicyView::from(in_force))).into_response()
@@ -297,8 +310,8 @@ where
         (status = 503, description = "The policy cannot be changed for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn change<P, Z, A, S>(
-    State(api): Shared<P, Z, A, S>,
+pub async fn change<P, Z, A, S, N>(
+    State(api): Shared<P, Z, A, S, N>,
     headers: HeaderMap,
     draft: String,
 ) -> Response
@@ -356,8 +369,8 @@ pub struct InheritedRulesView {
         (status = 503, description = "The policy cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn inherited<P, Z, A, S>(
-    State(api): Shared<P, Z, A, S>,
+pub async fn inherited<P, Z, A, S, N>(
+    State(api): Shared<P, Z, A, S, N>,
     Path(name): Path<String>,
     headers: HeaderMap,
 ) -> Response
@@ -366,29 +379,38 @@ where
     Z: Authorisation,
     A: Audit,
     S: Sessions,
+    N: PrincipalNames,
 {
     if let Err(refused) = signed_in(&api.sessions, &headers).await {
         return refused.into_response();
     }
-    match rules_inherited_by(&api.policies, &name).await {
-        Ok(rules) => Json(InheritedRulesView {
-            rules: rules_of(&rules),
+    let rules = match rules_inherited_by(&api.policies, &name).await {
+        Ok(rules) => rules,
+        Err(error) => return refusal(error),
+    };
+    match author_names(&api.names, &rules).await {
+        Ok(names) => Json(InheritedRulesView {
+            rules: rules_of(&rules, &names),
         })
         .into_response(),
-        Err(error) => refusal(error),
+        Err(error) => refusal(error.into()),
     }
 }
 
-pub fn policy_router<P, Z, A, S>(api: PolicyApi<P, Z, A, S>) -> Router
+pub fn policy_router<P, Z, A, S, N>(api: PolicyApi<P, Z, A, S, N>) -> Router
 where
     P: Policies + 'static,
     Z: Authorisation + 'static,
     A: Audit + 'static,
     S: Sessions + 'static,
+    N: PrincipalNames + 'static,
 {
     Router::new()
-        .route(POLICY, get(read::<P, Z, A, S>).put(change::<P, Z, A, S>))
-        .route(INHERITED_BY, get(inherited::<P, Z, A, S>))
+        .route(
+            POLICY,
+            get(read::<P, Z, A, S, N>).put(change::<P, Z, A, S, N>),
+        )
+        .route(INHERITED_BY, get(inherited::<P, Z, A, S, N>))
         .layer(DefaultBodyLimit::max(DRAFT_LIMIT))
         .with_state(Arc::new(api))
 }

@@ -19,6 +19,7 @@ import { InstallPrincipals } from './install-principals';
 import {
   approveSaid,
   declineSaid,
+  invitationLinkLeavingQuestion,
   invitationLinkSaid,
   policyChangeSaid,
   policySaid,
@@ -73,7 +74,10 @@ type Problem = components['schemas']['Problem'];
             <vb-refusal [problem]="refusal" />
           }
           @if (install.issued(); as issued) {
-            <div class="flex flex-col gap-2 rounded-md border p-4" [vbKeepsSecret]="shownSecret()">
+            <div
+              class="flex flex-col gap-2 rounded-md border p-4"
+              [vbKeepsSecret]="leavingQuestion()"
+            >
               <p class="font-medium" i18n>The link for {{ issued.name }} — shown once, here, now</p>
               <vb-snippet
                 [text]="issued.link ?? issued.secret"
@@ -243,10 +247,10 @@ type Problem = components['schemas']['Problem'];
 export class Principals implements OnInit, ShowsASecret {
   protected readonly install = inject(InstallPrincipals);
 
-  /** The invitation link on screen, said as leaving would lose it. */
-  readonly shownSecret = computed(() => {
+  /** What leaving asks while an invitation link is on screen. */
+  readonly leavingQuestion = computed(() => {
     const issued = this.install.issued();
-    return issued ? invitationLinkSaid(issued.name) : undefined;
+    return issued ? invitationLinkLeavingQuestion(issued.name) : undefined;
   });
 
   protected readonly said = {

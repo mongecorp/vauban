@@ -15,7 +15,7 @@ const WORST_FINDINGS = {
   id: 'worst-findings',
   kind: 'severity_threshold',
   parameters: [{ name: 'minimum', value: 'critical' }],
-  author: 'bob',
+  authorName: 'bob',
   modifiedAt: '2026-12-01T09:00:00Z',
   disabledFor: ['staging/app'],
 };
@@ -24,7 +24,7 @@ const SIGNED = {
   id: 'signed',
   kind: 'signature_required',
   parameters: [],
-  author: 'alice',
+  authorName: 'alice',
   modifiedAt: '2026-12-09T10:00:00Z',
   disabledFor: [],
 };
@@ -158,6 +158,19 @@ describe('Policies', () => {
     expect(page(fixture)).toContain('minimum: critical');
     expect(page(fixture)).toContain('Last changed by bob on 2026-12-01 09:00 UTC');
     expect(page(fixture)).toContain('Not inherited by staging/app');
+  });
+
+  it('names who last changed a rule by the name they sign in with, never their id', async () => {
+    const fixture = await opened();
+
+    expect(page(fixture)).not.toContain('01a263f8-4343-7407-b44e-3b6f6a39c127');
+  });
+
+  it('says a rule was last changed by a removed principal when no name answers for its author', async () => {
+    const fixture = await opened(policy({ rules: [{ ...WORST_FINDINGS, authorName: undefined }] }));
+
+    expect(page(fixture)).toContain('Last changed by a removed principal on 2026-12-01 09:00 UTC');
+    expect(page(fixture)).not.toContain('01a263f8-4343-7407-b44e-3b6f6a39c127');
   });
 
   it('offers no saving to a person who may not set policy', async () => {
