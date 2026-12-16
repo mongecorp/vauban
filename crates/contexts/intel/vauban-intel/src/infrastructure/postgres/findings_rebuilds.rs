@@ -4,7 +4,9 @@
 use sqlx::PgPool;
 
 use crate::application::port::{AffectedVersion, FindingsRebuilds, MatchingError};
-use crate::contract::{FINDINGS_REBUILT, FindingsRebuilt};
+use crate::contract::{
+    EXPOSURE_REBUILD_REQUESTED, ExposureRebuildRequested, FINDINGS_REBUILT, FindingsRebuilt,
+};
 
 pub struct PostgresFindingsRebuilds {
     pool: PgPool,
@@ -134,6 +136,14 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
         .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
+        let from_the_start = ExposureRebuildRequested { after: None };
+        vauban_outbox::enqueue(
+            &mut transaction,
+            EXPOSURE_REBUILD_REQUESTED,
+            &from_the_start,
+        )
+        .await
+        .map_err(|error| MatchingError::Unavailable(Box::new(error)))?;
         transaction.commit().await.map_err(unavailable)
     }
 }

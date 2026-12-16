@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, advisory, scope, artefact, repository, component, authority, justification,\n                    granted_at, expires_at\n             FROM waiver\n             WHERE revoked_at IS NULL AND lapsed_at IS NULL\n               AND expires_at > $1 AND expires_at <= $2\n             ORDER BY expires_at, id",
+  "query": "SELECT id, advisory, records, scope, artefact, repository, component, authority,\n                justification, granted_at, expires_at\n         FROM waiver\n         WHERE revoked_at IS NULL AND lapsed_at IS NULL AND expires_at > $1\n         ORDER BY expires_at, id",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,17 @@
       },
       {
         "ordinal": 2,
+        "name": "records",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "records"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
         "name": "scope",
         "type_info": "Text",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "artefact",
         "type_info": "Text",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "repository",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "component",
         "type_info": "Text",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "authority",
         "type_info": "Uuid",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "justification",
         "type_info": "Text",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "granted_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -103,7 +114,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "expires_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -116,13 +127,13 @@
     ],
     "parameters": {
       "Left": [
-        "Timestamptz",
         "Timestamptz"
       ]
     },
     "nullable": [
       false,
       false,
+      true,
       false,
       true,
       true,
@@ -133,5 +144,5 @@
       false
     ]
   },
-  "hash": "dc6ed125747c882566391ce34482a046c7d8c33b1cbea439f73a9cb70f5ba832"
+  "hash": "da982a29e87c164aa821bc68eb3ea0d69eef2d6a7c8c56d04190890cdc6e4f4b"
 }

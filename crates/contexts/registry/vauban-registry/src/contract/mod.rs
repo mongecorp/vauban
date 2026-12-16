@@ -4,18 +4,21 @@ mod artefact_placements;
 mod attach_referrer;
 mod held_artefacts;
 mod ingest_activity;
+mod readable_authorities;
 mod registry_progress;
 
 use serde::{Deserialize, Serialize};
 
 pub use artefact_activity::{ActivityError, ArtefactActivity};
 pub use artefact_holdings::{
-    ArtefactHoldings, EnforcedHoldings, Holding, HoldingCursor, HoldingsError, RepositoryHoldings,
+    ArtefactHoldings, EnforcedHoldings, Holding, HoldingCursor, HoldingsByRepository,
+    HoldingsError, RepositoryHoldings,
 };
 pub use artefact_placements::{ArtefactPlacements, Placement, PlacementsError};
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
 pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable};
 pub use ingest_activity::{IngestActivity, IngestActivityUnavailable};
+pub use readable_authorities::{ReadableAuthorities, ReadableAuthoritiesUnavailable};
 pub use registry_progress::{Progress, ProgressUnavailable, RegistryProgress};
 
 /// The outbox topic of [`EnforcementEnabled`].
@@ -39,4 +42,23 @@ pub struct ArtefactIngested {
     /// The principal whose push it was, by id; Vauban's own when it pulled through or attached.
     #[serde(default)]
     pub pushed_by: Option<String>,
+}
+
+/// The outbox topic of [`HoldingsChanged`].
+pub const HOLDINGS_CHANGED: &str = "artefact.holdings_changed";
+
+/// A repository began or stopped holding the artefact.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldingsChanged {
+    pub digest: String,
+}
+
+/// The outbox topic of [`RepositoryHoldingsChanged`].
+pub const REPOSITORY_HOLDINGS_CHANGED: &str = "repository.holdings_changed";
+
+/// Every holding under the declared repository changed at once: it became, or stopped being,
+/// immutable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryHoldingsChanged {
+    pub repository: String,
 }

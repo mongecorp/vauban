@@ -4,6 +4,7 @@
 use vauban_identity_contract::{Action, Authorisation, Caller, Outcome, Reach, Resource};
 
 use crate::application::port::{PolicySetting, Promoting, ReadingError, RepositoryReading};
+use crate::contract::{ReadableAuthorities, ReadableAuthoritiesUnavailable};
 use crate::domain::RepositoryId;
 
 pub struct AuthorisedReading<Z> {
@@ -78,5 +79,17 @@ impl<Z: Authorisation + Reach> Promoting for AuthorisedReading<Z> {
         authority: RepositoryId,
     ) -> Result<bool, ReadingError> {
         self.may(caller, Action::Promote, authority).await
+    }
+}
+
+impl<Z: Authorisation + Reach> ReadableAuthorities for AuthorisedReading<Z> {
+    async fn readable(
+        &self,
+        caller: &Caller,
+    ) -> Result<Vec<uuid::Uuid>, ReadableAuthoritiesUnavailable> {
+        let readable = RepositoryReading::readable(self, caller)
+            .await
+            .map_err(|error| ReadableAuthoritiesUnavailable(Box::new(error)))?;
+        Ok(readable.iter().map(RepositoryId::as_uuid).collect())
     }
 }

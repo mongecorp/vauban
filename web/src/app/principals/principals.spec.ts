@@ -184,13 +184,15 @@ describe('Principals', () => {
     );
   });
 
-  it('names the invitation link on screen as leaving would lose it', async () => {
+  it('asks before leaving while the invitation link is on screen, naming it', async () => {
     await served();
     const fixture = await opened();
 
     await invited(fixture);
 
-    expect(fixture.componentInstance.shownSecret()).toBe('the invitation link for alex');
+    expect(fixture.componentInstance.leavingQuestion()).toBe(
+      'Leave? The invitation link for alex is shown only here, and leaving loses it.',
+    );
   });
 
   it('asks before the tab closes while the invitation link is on screen', async () => {

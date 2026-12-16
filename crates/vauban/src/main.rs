@@ -54,17 +54,26 @@ use vauban_identity::infrastructure::postgres::{
 use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
 use vauban_identity_contract::{Action, Resource};
 use vauban_intel::application::{
-    AffectedBy, ArtefactMatching, feed_age, rebuild_findings, rematch_advisories, sync_advisories,
+    AffectedBy, ArtefactMatching, ExposurePages, ExposureRefresh, feed_age, rebuild_findings,
+    rematch_advisories, sync_advisories,
 };
-use vauban_intel::contract::{FINDINGS_CHANGED, FINDINGS_MATCHED, FINDINGS_REBUILT};
+use vauban_intel::contract::{
+    EXPOSURE_REBUILD_REQUESTED, FINDINGS_CHANGED, FINDINGS_MATCHED, FINDINGS_REBUILT,
+    REPOSITORY_EXPOSURE_PAGE,
+};
 use vauban_intel::infrastructure::authorised_feeds_access::AuthorisedFeedsAccess;
 use vauban_intel::infrastructure::components_extracted::ComponentsExtractedHandler;
+use vauban_intel::infrastructure::exposure_events::{
+    ExposureRebuildRequestedHandler, FindingsChangedExposureHandler, HoldingsChangedHandler,
+    RepositoryExposurePageHandler, RepositoryHoldingsChangedHandler,
+};
 use vauban_intel::infrastructure::http::{self as intel_http, AdvisoryFeedsApi};
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::{
-    PostgresAdvisoryRanges, PostgresAdvisoryResolution, PostgresAdvisorySets, PostgresFindings,
-    PostgresFindingsRebuilds, PostgresMatchingTurns,
+    PostgresAdvisoryRanges, PostgresAdvisoryResolution, PostgresAdvisorySets,
+    PostgresExposurePages, PostgresExposures, PostgresFindings, PostgresFindingsRebuilds,
+    PostgresMatchingTurns,
 };
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{
@@ -72,8 +81,8 @@ use vauban_policy::application::port::{
 };
 use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
-    NewlyEnforcedJudging, PageVerdicts, PreviewPages, PullEnforcement, ReleasedReevaluation,
-    UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers,
+    LiveWaivers, NewlyEnforcedJudging, PageVerdicts, PreviewPages, PullEnforcement,
+    ReleasedReevaluation, UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers,
     keep_flushing_unevaluated_pulls, lapse_waivers,
 };
 use vauban_policy::infrastructure::http::{
@@ -102,7 +111,9 @@ use vauban_registry::application::{
     PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
     keep_flushing, retire_undeclared_repositories,
 };
-use vauban_registry::contract::{ARTEFACT_INGESTED, ENFORCEMENT_ENABLED};
+use vauban_registry::contract::{
+    ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
+};
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
@@ -140,13 +151,23 @@ const POLICY: &str = "policy";
 fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
     vec![
         (
+            INTEL,
+            vec![
+                HOLDINGS_CHANGED.to_owned(),
+                COMPONENTS_EXTRACTED.to_owned(),
+                EXPOSURE_REBUILD_REQUESTED.to_owned(),
+                REPOSITORY_EXPOSURE_PAGE.to_owned(),
+                FINDINGS_CHANGED.to_owned(),
+                REPOSITORY_HOLDINGS_CHANGED.to_owned(),
+            ],
+        ),
+        (
             COMPOSITION,
             vec![
                 ARTEFACT_INGESTED.to_owned(),
                 COMPOSITION_RECORDED.to_owned(),
             ],
         ),
-        (INTEL, vec![COMPONENTS_EXTRACTED.to_owned()]),
         (
             POLICY,
             vec![
@@ -767,6 +788,31 @@ async fn work(
             ComponentsExtractedHandler::new(matching),
         )
         .subscribe(
+            FINDINGS_CHANGED,
+            INTEL,
+            FindingsChangedExposureHandler::new(exposure_refresh(pool.clone())),
+        )
+        .subscribe(
+            HOLDINGS_CHANGED,
+            INTEL,
+            HoldingsChangedHandler::new(exposure_refresh(pool.clone())),
+        )
+        .subscribe(
+            REPOSITORY_HOLDINGS_CHANGED,
+            INTEL,
+            RepositoryHoldingsChangedHandler::new(exposure_pages(pool.clone())),
+        )
+        .subscribe(
+            REPOSITORY_EXPOSURE_PAGE,
+            INTEL,
+            RepositoryExposurePageHandler::new(exposure_pages(pool.clone())),
+        )
+        .subscribe(
+            EXPOSURE_REBUILD_REQUESTED,
+            INTEL,
+            ExposureRebuildRequestedHandler::new(exposure_pages(pool.clone())),
+        )
+        .subscribe(
             COMPOSITION_RECORDED,
             COMPOSITION,
             CompositionRecordedHandler::new(sbom_attachment(custody, pool.clone())),
@@ -1082,6 +1128,29 @@ fn released_reevaluation(
 }
 
 /// Artefacts judged again in each repository that enforces policy and holds them.
+fn exposure_refresh(pool: PgPool) -> ExposureRefresh<PostgresArtefactHoldings, PostgresExposures> {
+    ExposureRefresh {
+        holdings: PostgresArtefactHoldings::new(pool.clone()),
+        exposures: PostgresExposures::new(pool),
+    }
+}
+
+type Exposing = ExposurePages<
+    PostgresArtefactHoldings,
+    ExposureRefresh<PostgresArtefactHoldings, PostgresExposures>,
+    PostgresExposurePages,
+    PostgresExposures,
+>;
+
+fn exposure_pages(pool: PgPool) -> Exposing {
+    ExposurePages {
+        holdings: PostgresArtefactHoldings::new(pool.clone()),
+        exposure: exposure_refresh(pool.clone()),
+        queue: PostgresExposurePages::new(pool.clone()),
+        counts: PostgresExposures::new(pool),
+    }
+}
+
 fn where_enforced_judging(pool: PgPool) -> WhereEnforcedJudging<PostgresArtefactHoldings, Judging> {
     WhereEnforcedJudging {
         holdings: PostgresArtefactHoldings::new(pool.clone()),
@@ -1482,6 +1551,17 @@ async fn web_session(
             AuthorisedFeedsAccess::new(authorisation()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
+        .merge(intel_http::findings_register_router(
+            intel_http::FindingsRegisterApi::new(
+                AuthorisedFeedsAccess::new(authorisation()),
+                RegistryReading::new(authorisation()),
+                PostgresFindings::new(pool.clone()),
+                PostgresArtefactHoldings::new(pool.clone()),
+                LiveWaivers::new(PostgresWaivers::new(pool.clone())),
+                PostgresAdvisorySets::new(pool.clone()),
+                SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            ),
+        ))
         .merge(intel_http::affected_router(intel_http::AffectedApi::new(
             AffectedBy::new(
                 AuthorisedFeedsAccess::new(authorisation()),
@@ -1612,6 +1692,7 @@ async fn web_session(
             authorisation(),
             audit,
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            PostgresAuditNames::new(pool.clone()),
         )))
         .merge(policy_previews_router(PolicyPreviewsApi::new(
             DraftPreview {
@@ -1621,6 +1702,7 @@ async fn web_session(
                 previews: PostgresPolicyPreviews::new(pool.clone()),
             },
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            PostgresAuditNames::new(pool.clone()),
         )));
     let served = home::served();
     Ok(match provider_sign_in {
