@@ -15,7 +15,7 @@ flate2 = "1"
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled", "hooks"] }
 spdx = "0.13"
 tar = "0.4"
 tempfile = "3"

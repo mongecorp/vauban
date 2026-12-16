@@ -36,7 +36,7 @@ async fn extract_under(
 ) -> Result<Composition, ExtractionError> {
     let (store, digests) = MemoryStore::of(layers);
     let traversal = StoredLayerTraversal::new(Arc::new(store), limits);
-    Extractor::new(traversal, TemporaryRpmSqlite)
+    Extractor::new(traversal, TemporaryRpmSqlite::default())
         .extract(&digests)
         .await
 }
@@ -272,7 +272,7 @@ async fn an_apk_record_without_a_version_makes_the_composition_partial() {
 async fn a_layer_missing_from_the_store_fails_the_extraction_rather_than_recording_it() {
     let (store, _) = MemoryStore::of(&[]);
     let traversal = StoredLayerTraversal::new(Arc::new(store), TraversalLimits::default());
-    let extracted = Extractor::new(traversal, TemporaryRpmSqlite)
+    let extracted = Extractor::new(traversal, TemporaryRpmSqlite::default())
         .extract(&[position_digest(3)])
         .await;
     assert!(extracted.is_err());

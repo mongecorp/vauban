@@ -14,6 +14,7 @@ mod lineage_api;
 mod package_occurrences;
 mod purl;
 mod reconciliation;
+mod rpm_sqlite;
 mod sbom_referrer;
 mod source_packages;
 mod static_binaries;

@@ -17,7 +17,7 @@ const ONE_PACKAGE: &[u8] = b"Package: zlib1g\nStatus: install ok installed\nVers
 async fn composition_of(layers: &[Vec<u8>], limits: TraversalLimits) -> Composition {
     let (store, digests) = MemoryStore::of(layers);
     let traversal = StoredLayerTraversal::new(Arc::new(store), limits);
-    Extractor::new(traversal, TemporaryRpmSqlite)
+    Extractor::new(traversal, TemporaryRpmSqlite::default())
         .extract(&digests)
         .await
         .expect("the layers are in the store")

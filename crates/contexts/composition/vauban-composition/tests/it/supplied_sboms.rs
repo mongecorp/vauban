@@ -74,7 +74,7 @@ async fn deliver(pushed: &Pushed, pool: &PgPool, digest: &Digest, pushed_by: &st
     let traversal = StoredLayerTraversal::new(pushed.store.clone(), TraversalLimits::default());
     let composer = Composer::new(
         StoredImageManifests::new(pushed.store.clone()),
-        Extractor::new(traversal, TemporaryRpmSqlite),
+        Extractor::new(traversal, TemporaryRpmSqlite::default()),
         PostgresCompositionRecords::new(pool.clone()),
     );
     let ingested = serde_json::to_value(ArtefactIngested {

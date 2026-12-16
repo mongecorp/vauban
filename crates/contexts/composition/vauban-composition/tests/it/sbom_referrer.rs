@@ -70,7 +70,7 @@ async fn composed(pool: &PgPool, layers: &[Vec<u8>]) -> String {
     let traversal = StoredLayerTraversal::new(store.clone(), TraversalLimits::default());
     let composer = Composer::new(
         StoredImageManifests::new(store),
-        Extractor::new(traversal, TemporaryRpmSqlite),
+        Extractor::new(traversal, TemporaryRpmSqlite::default()),
         PostgresCompositionRecords::new(pool.clone()),
     );
     let ingested = serde_json::to_value(ArtefactIngested {
