@@ -33,13 +33,10 @@ fn the_home_leads_to_the_findings_register_when_intel_is_served() {
 }
 
 #[test]
-fn the_home_offers_the_template_what_an_advisory_affects_is_expanded_from() {
+fn the_home_offers_a_signed_out_visitor_no_template_for_what_an_advisory_affects() {
     let serving = serving(Some(AUDIT));
 
     let home = json_at(&serving, "/api");
 
-    assert_eq!(
-        home["affordances"]["affected"],
-        json!({ "method": "GET", "href": "/api/advisories/{id}/affected" })
-    );
+    assert_eq!(home["affordances"].get("affected"), None);
 }

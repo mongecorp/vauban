@@ -289,6 +289,18 @@ describe('Affected', () => {
 
     expect(text(fixture)).toContain('Only an install administrator may do this.');
   });
+
+  it('says the install offers no answer, and asks nothing, when the home offers none', async () => {
+    const loading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({ affordances: {} });
+    await loading;
+    const fixture = TestBed.createComponent(Affected);
+    fixture.componentRef.setInput('id', 'CVE-2026-1234');
+    fixture.detectChanges();
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('This install offers no answer to what an advisory affects.');
+  });
 });
 
 describe('FindAffected', () => {
