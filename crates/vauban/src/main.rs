@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use clap::Parser;
-use npm_repositories::RegistryNpmRepositories;
+use npm_repositories::{RegistryNpmPackages, RegistryNpmRepositories};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
@@ -112,8 +112,8 @@ use vauban_policy_contract::{
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
-    PromotionPreviews, PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention,
-    declare_repositories, keep_flushing, retire_undeclared_repositories,
+    PackagePublication, PromotionPreviews, PulledManifests, ReadablePlacements, ReferrerAttachment,
+    apply_retention, declare_repositories, keep_flushing, retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
@@ -125,8 +125,8 @@ use vauban_registry::infrastructure::http::{
     self as oci, Oci, Promotions, RepositoriesApi, repositories_openapi, repositories_router,
 };
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresDeclarationTurns, PostgresManifests, PostgresPlacements,
-    PostgresPullLog, PostgresRepositories,
+    PostgresArtefactHoldings, PostgresDeclarationTurns, PostgresManifests, PostgresPackageVersions,
+    PostgresPlacements, PostgresPullLog, PostgresRepositories,
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
@@ -1040,14 +1040,9 @@ async fn oci_registry(
         )
     };
     let promotion_access = access();
+    let publication_access = access();
     let access = access();
-    let npm = npm::router(Npm::new(
-        TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
-        RegistryNpmRepositories::new(
-            PostgresRepositories::new(pool.clone()),
-            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
-        ),
-    ));
+    let npm_identity = TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME);
     let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
         tokens,
         PostgresSignInThrottle::new(pool.clone()),
@@ -1066,6 +1061,19 @@ async fn oci_registry(
         )
         .await?,
     );
+    let npm = npm::router(Npm::new(
+        npm_identity,
+        RegistryNpmRepositories::new(
+            PostgresRepositories::new(pool.clone()),
+            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+        ),
+        RegistryNpmPackages(PackagePublication {
+            repositories: PostgresRepositories::new(pool.clone()),
+            access: publication_access,
+            store: cache.clone(),
+            versions: PostgresPackageVersions::new(pool.clone()),
+        }),
+    ));
     let upstream = match &settings.upstream_credentials {
         Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
         None => HttpUpstream::new(),
