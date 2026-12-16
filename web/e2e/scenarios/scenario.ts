@@ -15,9 +15,10 @@ interface Breaches {
 
 /**
  * A refusal a scenario expects, as `STATUS METHOD PATH`: `403 POST /api/tokens`, or
- * `502 POST /api/session` while serve is stopped; a pattern when the path holds an id.
+ * `502 POST /api/session` while serve is stopped. A `*` stands for one segment of the path, so
+ * `404 DELETE /api/tokens/*` names the refusal whatever the token.
  */
-type Refusal = string | RegExp;
+type Refusal = string;
 
 /** Signed out, the shell asks for the session and is refused it. */
 const SIGNED_OUT: Refusal = '401 GET /api/session';
@@ -44,11 +45,7 @@ export const test = base.extend<{ page: Page; refusals: Refusal[] }>({
     page.on('pageerror', (error) => breaches.console.push(error.message));
     page.on('response', (response) => {
       const answer = `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`;
-      if (
-        [...expected].some(
-          (refusal) => answer === refusal || (refusal instanceof RegExp && refusal.test(answer)),
-        )
-      ) {
+      if ([...expected].some((refusal) => isAnswered(refusal, answer))) {
         return;
       }
       if (response.status() >= 500) {
@@ -93,6 +90,12 @@ export const test = base.extend<{ page: Page; refusals: Refusal[] }>({
 });
 
 export { expect };
+
+/** Whether `answer` is the refusal named, a `*` in its path standing for any one segment. */
+function isAnswered(refusal: Refusal, answer: string): boolean {
+  const segments = refusal.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`^${segments.join('[^/ ]+')}$`).test(answer);
+}
 
 /** Asserts the state the page is in meets WCAG 2.1 AA, the pointer left where the person left it. */
 export async function expectAccessible(page: Page, state: string): Promise<void> {
@@ -193,6 +196,36 @@ async function untilServeAnswers(): Promise<void> {
       timeout: 30_000,
     })
     .toBe(401);
+}
+
+/** Runs `act` while work is stopped, so nothing published meanwhile is delivered before it ends. */
+export async function whileWorkIsStopped(act: () => Promise<void>): Promise<void> {
+  execFileSync('docker', ['pause', 'scenarios-work']);
+  try {
+    await act();
+  } finally {
+    execFileSync('docker', ['unpause', 'scenarios-work']);
+  }
+}
+
+/** Grants, through the API, a waiver of `advisory` across `repository`, expiring in `days`. */
+export async function waiverGranted(
+  page: Page,
+  repository: string,
+  advisory: string,
+  days: number,
+): Promise<void> {
+  const granted = await page.request.post('/api/waivers', {
+    headers: { 'sec-fetch-site': 'same-origin' },
+    data: {
+      advisory,
+      scope: { kind: 'repository', repository },
+      repository,
+      justification: 'Accepted until the upstream fix ships.',
+      expiresAt: new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
+    },
+  });
+  expect(granted.status(), await granted.text()).toBeLessThan(300);
 }
 
 /** Forgets every sign-in and sign-up attempt counted so far, as a day passing does. */
