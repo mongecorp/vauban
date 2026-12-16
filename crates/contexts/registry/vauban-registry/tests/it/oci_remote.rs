@@ -146,6 +146,45 @@ async fn signs_in_to_an_upstream_that_asks_for_a_bearer_token() {
 }
 
 #[tokio::test]
+async fn refuses_an_upstream_manifest_larger_than_a_push_may_be() {
+    let served = oci::upstream_serving_a_manifest_of(5 * 1024 * 1024).await;
+    let mirror = Registry::mirroring(&served.repository_url("any")).await;
+    let response = mirror.manifest("v1").await;
+    assert_eq!(response.error_code(), Some("MANIFEST_INVALID".to_owned()));
+}
+
+#[tokio::test]
+async fn refuses_an_upstream_index_nested_deeper_than_four_indexes() {
+    let served = oci::upstream_serving_indexes_nested(5).await;
+    let mirror = Registry::mirroring(&served.repository_url("any")).await;
+    let response = mirror.manifest("deep").await;
+    assert_eq!(response.error_code(), Some("MANIFEST_INVALID".to_owned()));
+}
+
+#[tokio::test]
+async fn keeps_an_upstream_index_nested_four_indexes_deep() {
+    let served = oci::upstream_serving_indexes_nested(4).await;
+    let mirror = Registry::mirroring(&served.repository_url("any")).await;
+    let response = mirror.manifest("deep").await;
+    assert_eq!(
+        response.status,
+        StatusCode::OK,
+        "{:?}",
+        response.error_code()
+    );
+}
+
+#[tokio::test]
+async fn refuses_an_upstream_token_answer_past_its_bound() {
+    let upstream = Registry::start().await;
+    upstream.pushed_manifest("v1").await;
+    let served = upstream.serve_behind_a_token_answer_of(1024 * 1024).await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    let response = mirror.manifest("v1").await;
+    assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
+}
+
+#[tokio::test]
 async fn passes_on_the_upstreams_rate_limit_without_retrying() {
     let upstream = Registry::start().await;
     let served = upstream.serve_rate_limited("30").await;

@@ -14,7 +14,7 @@ mod upstream;
 mod upstream_outcome;
 
 pub use kept_manifest::KeptManifest;
-pub use pushed_manifest::PushedManifest;
+pub use pushed_manifest::{LARGEST_MANIFEST, PushedManifest};
 pub use referrer::Referrer;
 pub use repository::{Repository, RepositoryId, RepositoryKind};
 pub use repository_declaration::{

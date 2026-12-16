@@ -15,11 +15,8 @@ use crate::application::port::{
     AuditTrail, Manifests, ManifestsError, Repositories, RepositoryAccess,
 };
 use crate::domain::{
-    PushedManifest, Referrer, Repository, RepositoryKind, RepositoryName, TagName,
+    LARGEST_MANIFEST, PushedManifest, Referrer, Repository, RepositoryKind, RepositoryName, TagName,
 };
-
-/// The size registries commonly accept for one manifest.
-const LARGEST_MANIFEST: usize = 4 * 1024 * 1024;
 
 pub(super) async fn put<R, M, S, T, G, E>(
     oci: &Oci<R, M, S, T, G, E>,
