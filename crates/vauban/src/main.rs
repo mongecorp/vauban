@@ -110,8 +110,8 @@ use vauban_policy_contract::{
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
-    PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
-    keep_flushing, retire_undeclared_repositories,
+    PromotionPreviews, PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention,
+    declare_repositories, keep_flushing, retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
@@ -1650,6 +1650,17 @@ async fn web_session(
                     RegistryReading::new(authorisation()),
                 ),
                 artefact_judging(pool.clone()),
+                AuthorisedWaiverAccess::new(authorisation()),
+                PromotionPreviews {
+                    placements: ReadablePlacements::new(
+                        PostgresPlacements::new(pool.clone()),
+                        PostgresRepositories::new(pool.clone()),
+                        RegistryReading::new(authorisation()),
+                    ),
+                    repositories: PostgresRepositories::new(pool.clone()),
+                    promoting: RegistryReading::new(authorisation()),
+                    preview: (),
+                },
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             ),
         ))
@@ -1661,6 +1672,17 @@ async fn web_session(
                     RegistryReading::new(authorisation()),
                 ),
                 artefact_judging(pool.clone()),
+                AuthorisedWaiverAccess::new(authorisation()),
+                PromotionPreviews {
+                    placements: ReadablePlacements::new(
+                        PostgresPlacements::new(pool.clone()),
+                        PostgresRepositories::new(pool.clone()),
+                        RegistryReading::new(authorisation()),
+                    ),
+                    repositories: PostgresRepositories::new(pool.clone()),
+                    promoting: RegistryReading::new(authorisation()),
+                    preview: (),
+                },
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
                 bearers,
             ),
