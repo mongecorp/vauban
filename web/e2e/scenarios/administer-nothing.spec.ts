@@ -32,7 +32,7 @@ test('a person who administers nothing is offered none of the administrator’s 
   await joined(browser, page);
   await page.goto('/supply/settings');
 
-  await expect(page.getByText('This install offers nothing to set here.')).toBeVisible();
+  await expect(page.getByText('There is nothing here for you to set.')).toBeVisible();
   await expectAccessible(page, 'Settings, for a person who administers nothing');
 });
 
@@ -43,7 +43,7 @@ test('a person who administers nothing is told there are no principals to admini
   await joined(browser, page);
   await page.goto('/supply/settings/principals');
 
-  await expect(page.getByText('This install offers no principals to administer.')).toBeVisible();
+  await expect(page.getByText('There are no principals for you to administer.')).toBeVisible();
   await expectAccessible(page, 'Principals, not offered');
 });
 
