@@ -110,6 +110,7 @@ use vauban_policy_contract::{
     VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
+use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
     PromotionPreviews, PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention,
@@ -1048,6 +1049,7 @@ async fn oci_registry(
             CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
         ),
     ));
+    let origin = PublicOrigin::new(public_url.as_deref(), proxies.clone());
     let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
         tokens,
         PostgresSignInThrottle::new(pool.clone()),
@@ -1109,7 +1111,8 @@ async fn oci_registry(
         }
     });
     let oci = Oci::new(repositories, manifests, cache, upstream, trail, access)
-        .recording_pulls_in(pulled);
+        .recording_pulls_in(pulled)
+        .reached_through(origin);
     let oci = match public_url {
         Some(public_url) => oci.addressing_denials_at(&public_url),
         None => oci,
