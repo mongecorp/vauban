@@ -151,12 +151,48 @@ export async function whileServeIsStopped(act: () => Promise<void>): Promise<voi
     await act();
   } finally {
     execFileSync('docker', ['start', 'scenarios-serve']);
-    await expect
-      .poll(async () => (await fetch(`${process.env['VAUBAN_URL']}/api/session`)).status, {
-        timeout: 30_000,
-      })
-      .toBe(401);
+    await untilServeAnswers();
   }
+}
+
+/**
+ * Runs `act` against a serve started with no public address, as an operator who never named one
+ * runs it, then gives the scenarios their serve back.
+ */
+export async function whileServeNamesNoPublicAddress(act: () => Promise<void>): Promise<void> {
+  const inspected = (format: string) =>
+    execFileSync('docker', ['inspect', '-f', format, 'scenarios-serve']).toString().trim();
+  const settings = (JSON.parse(inspected('{{json .Config.Env}}')) as string[]).filter(
+    (setting) => !/^VAUBAN_(PUBLIC_URL|OIDC_[A-Z_]+)=/.test(setting),
+  );
+  await whileServeIsStopped(async () => {
+    execFileSync('docker', [
+      'run',
+      '-d',
+      '--name',
+      'scenarios-serve-unnamed',
+      '--network',
+      'host',
+      ...settings.flatMap((setting) => ['--env', setting]),
+      inspected('{{.Config.Image}}'),
+      'serve',
+    ]);
+    try {
+      await untilServeAnswers();
+      await act();
+    } finally {
+      execFileSync('docker', ['rm', '-f', 'scenarios-serve-unnamed']);
+    }
+  });
+}
+
+/** Waits until serve answers through the edge, signed out. */
+async function untilServeAnswers(): Promise<void> {
+  await expect
+    .poll(async () => (await fetch(`${process.env['VAUBAN_URL']}/api/session`)).status, {
+      timeout: 30_000,
+    })
+    .toBe(401);
 }
 
 /** Forgets every sign-in and sign-up attempt counted so far, as a day passing does. */
