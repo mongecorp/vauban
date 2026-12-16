@@ -113,6 +113,22 @@ secret-check range="--all":
 secret-check-test:
     ./tests/secrets/run.sh
 
+# Each migration version is taken once, and a branch adds only versions newer than the newest on `base`.
+migration-check base="origin/main":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version() { sed -E 's|.*/||; s|_.*||'; }
+    repeated=$(git ls-files 'migrations/*.sql' | version | sort | uniq -d)
+    if [[ -n "$repeated" ]]; then echo "migration version taken twice: $repeated" >&2; exit 1; fi
+    newest=$(git ls-tree --name-only {{ quote(base) }} migrations/ | grep '\.sql$' | version | sort | tail -1)
+    stale=$(git diff --name-only --diff-filter=A {{ quote(base) }}...HEAD -- 'migrations/*.sql' \
+      | while read -r added; do [[ "$(version <<<"$added")" > "$newest" ]] || echo "$added"; done)
+    if [[ -n "$stale" ]]; then echo "not newer than $newest on {{ base }}: $stale" >&2; exit 1; fi
+
+# What migration-check refuses and passes, against throwaway repositories.
+migration-check-test:
+    ./tests/migrations/run.sh
+
 # Every shell script and git hook through shellcheck, warnings included.
 shell-check:
     git ls-files -z '*.sh' .githooks | xargs -0 shellcheck --severity=warning
@@ -446,7 +462,7 @@ promote tag chart_version: release-test (release-images tag) (web-check REGISTRY
 # Every gate, in three parts CI runs side by side on separate runners.
 ci: ci-static ci-test ci-system
 
-ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test hooks-test prune-test empty-outbox-test advisory-summary-test web-licences-test (secret-check "origin/main..HEAD") licence-check web-licence-check crate-rules chart-check release-test check-sql api-check && (disk "after ci-static")
+ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test prune-test empty-outbox-test advisory-summary-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check crate-rules chart-check release-test check-sql api-check && (disk "after ci-static")
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 
