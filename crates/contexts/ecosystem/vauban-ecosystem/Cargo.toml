@@ -18,6 +18,7 @@ thiserror.workspace = true
 time = { version = "0.3", features = ["formatting"] }
 tracing.workspace = true
 vauban-identity-contract.workspace = true
+vauban-public-origin.workspace = true
 
 [dev-dependencies]
 time = { version = "0.3", features = ["macros"] }

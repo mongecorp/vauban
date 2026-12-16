@@ -7,9 +7,10 @@ use axum::http::{Request, StatusCode};
 use serde_json::Value;
 use tower::ServiceExt;
 use vauban_ecosystem::application::port::{
-    NpmPackages, NpmRepositories, NpmRepositoriesUnavailable, NpmRepository, PublishRefused,
+    NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepositoriesUnavailable,
+    NpmRepository, PublishRefused,
 };
-use vauban_ecosystem::domain::Publication;
+use vauban_ecosystem::domain::{NpmVersion, Publication};
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
 
@@ -120,6 +121,31 @@ impl NpmPackages for Packages {
         };
         Err(refusal)
     }
+
+    async fn versions(
+        &self,
+        _: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+    ) -> Result<Vec<NpmVersion>, NpmPackagesUnavailable> {
+        if let Answering::Unavailable = self.answering {
+            return Err(NpmPackagesUnavailable("the database is down".into()));
+        }
+        Ok(self
+            .kept()
+            .into_iter()
+            .filter(|(kept_in, publication)| {
+                *kept_in == repository.name && publication.package == package
+            })
+            .enumerate()
+            .map(|(order, (_, publication))| NpmVersion {
+                version: publication.version,
+                metadata: publication.metadata,
+                integrity: publication.integrity.as_str().to_owned(),
+                published_at: time::OffsetDateTime::UNIX_EPOCH + time::Duration::days(order as i64),
+            })
+            .collect())
+    }
 }
 
 pub fn declared() -> Declared {
@@ -131,6 +157,7 @@ pub fn declared() -> Declared {
 
 pub struct Answer {
     pub status: StatusCode,
+    pub headers: axum::http::HeaderMap,
     pub authenticate: Option<String>,
     pub body: Value,
 }
@@ -141,11 +168,14 @@ pub async fn send(
     packages: Packages,
     request: Request<Body>,
 ) -> Answer {
-    let response = router(Npm::new(Tokens, repositories, packages))
-        .oneshot(request)
-        .await
-        .expect("the router answers");
+    answered(router(Npm::new(Tokens, repositories, packages)), request).await
+}
+
+/// `router` answering `request`.
+pub async fn answered(router: axum::Router, request: Request<Body>) -> Answer {
+    let response = router.oneshot(request).await.expect("the router answers");
     let status = response.status();
+    let headers = response.headers().clone();
     let authenticate = response
         .headers()
         .get("www-authenticate")
@@ -155,6 +185,7 @@ pub async fn send(
         .expect("a body");
     Answer {
         status,
+        headers,
         authenticate,
         body: serde_json::from_slice(&body).unwrap_or(Value::Null),
     }
