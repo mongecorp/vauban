@@ -15,9 +15,13 @@ interface Breaches {
 
 /**
  * A refusal a scenario expects, as `STATUS METHOD PATH`: `403 POST /api/tokens`, or
- * `502 POST /api/session` while serve is stopped; a pattern when the path holds an id.
+ * `502 POST /api/session` while serve is stopped. A `*` stands for one segment of the path, so
+ * `404 DELETE /api/tokens/*` names the refusal whatever the token.
  */
-type Refusal = string | RegExp;
+type Refusal = string;
+
+/** Whether a scenario stopped serve, so the edge answers 502 to whatever the page reads. */
+let isServeStopped = false;
 
 /** Signed out, the shell asks for the session and is refused it. */
 const SIGNED_OUT: Refusal = '401 GET /api/session';
@@ -44,11 +48,10 @@ export const test = base.extend<{ page: Page; refusals: Refusal[] }>({
     page.on('pageerror', (error) => breaches.console.push(error.message));
     page.on('response', (response) => {
       const answer = `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`;
-      if (
-        [...expected].some(
-          (refusal) => answer === refusal || (refusal instanceof RegExp && refusal.test(answer)),
-        )
-      ) {
+      if ([...expected].some((refusal) => isAnswered(refusal, answer))) {
+        return;
+      }
+      if (response.status() === 502 && isServeStopped) {
         return;
       }
       if (response.status() >= 500) {
@@ -93,6 +96,12 @@ export const test = base.extend<{ page: Page; refusals: Refusal[] }>({
 });
 
 export { expect };
+
+/** Whether `answer` is the refusal named, a `*` in its path standing for any one segment. */
+function isAnswered(refusal: Refusal, answer: string): boolean {
+  const segments = refusal.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`^${segments.join('[^/ ]+')}$`).test(answer);
+}
 
 /** Asserts the state the page is in meets WCAG 2.1 AA, the pointer left where the person left it. */
 export async function expectAccessible(page: Page, state: string): Promise<void> {
@@ -147,30 +156,32 @@ export async function signUpLeft(page: Page, state: 'open' | 'closed'): Promise<
 /** Runs `act` while serve is stopped, as an outage leaves the edge with nothing to answer. */
 export async function whileServeIsStopped(act: () => Promise<void>): Promise<void> {
   execFileSync('docker', ['stop', 'scenarios-serve']);
+  isServeStopped = true;
   try {
     await act();
   } finally {
     execFileSync('docker', ['start', 'scenarios-serve']);
     await untilServeAnswers();
+    isServeStopped = false;
   }
 }
 
 /**
- * Runs `act` against a serve started with no public address, as an operator who never named one
- * runs it, then gives the scenarios their serve back.
+ * Runs `act` against a serve started without the settings `left` matches, as an operator who
+ * never set them runs it, then gives the scenarios their serve back.
  */
-export async function whileServeNamesNoPublicAddress(act: () => Promise<void>): Promise<void> {
+export async function whileServeRunsWithout(left: RegExp, act: () => Promise<void>): Promise<void> {
   const inspected = (format: string) =>
     execFileSync('docker', ['inspect', '-f', format, 'scenarios-serve']).toString().trim();
   const settings = (JSON.parse(inspected('{{json .Config.Env}}')) as string[]).filter(
-    (setting) => !/^VAUBAN_(PUBLIC_URL|OIDC_[A-Z_]+)=/.test(setting),
+    (setting) => !left.test(setting),
   );
   await whileServeIsStopped(async () => {
     execFileSync('docker', [
       'run',
       '-d',
       '--name',
-      'scenarios-serve-unnamed',
+      'scenarios-serve-unset',
       '--network',
       'host',
       ...settings.flatMap((setting) => ['--env', setting]),
@@ -181,9 +192,14 @@ export async function whileServeNamesNoPublicAddress(act: () => Promise<void>): 
       await untilServeAnswers();
       await act();
     } finally {
-      execFileSync('docker', ['rm', '-f', 'scenarios-serve-unnamed']);
+      execFileSync('docker', ['rm', '-f', 'scenarios-serve-unset']);
     }
   });
+}
+
+/** Runs `act` against a serve that names no public address, nor the provider that needs one. */
+export async function whileServeNamesNoPublicAddress(act: () => Promise<void>): Promise<void> {
+  await whileServeRunsWithout(/^VAUBAN_(PUBLIC_URL|OIDC_[A-Z_]+)=/, act);
 }
 
 /** Waits until serve answers through the edge, signed out. */
@@ -193,6 +209,46 @@ async function untilServeAnswers(): Promise<void> {
       timeout: 30_000,
     })
     .toBe(401);
+}
+
+/** Runs `act` while work is stopped, so nothing published meanwhile is delivered before it ends. */
+export async function whileWorkIsStopped(act: () => Promise<void>): Promise<void> {
+  execFileSync('docker', ['pause', 'scenarios-work']);
+  try {
+    await act();
+  } finally {
+    execFileSync('docker', ['unpause', 'scenarios-work']);
+  }
+}
+
+/**
+ * Runs `act` while a waiver of `advisory` across `repository`, expiring in `days`, is in force,
+ * granted and then revoked through the API.
+ */
+export async function whileAWaiverIsInForce(
+  page: Page,
+  waiver: { repository: string; advisory: string; days: number },
+  act: () => Promise<void>,
+): Promise<void> {
+  const granted = await page.request.post('/api/waivers', {
+    headers: { 'sec-fetch-site': 'same-origin' },
+    data: {
+      advisory: waiver.advisory,
+      scope: { kind: 'repository', repository: waiver.repository },
+      repository: waiver.repository,
+      justification: 'Accepted until the upstream fix ships.',
+      expiresAt: new Date(Date.now() + waiver.days * 24 * 60 * 60 * 1000).toISOString(),
+    },
+  });
+  expect(granted.status(), await granted.text()).toBeLessThan(300);
+  const { id } = (await granted.json()) as { id: string };
+  try {
+    await act();
+  } finally {
+    await page.request.delete(`/api/waivers/${id}`, {
+      headers: { 'sec-fetch-site': 'same-origin' },
+    });
+  }
 }
 
 /** Forgets every sign-in and sign-up attempt counted so far, as a day passing does. */
