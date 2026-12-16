@@ -14,12 +14,12 @@
 Walk every check in each of these, reached as the spec named reaches it, or by hand where none
 does yet.
 
-| State                 | What the screen shows                                   | Reached by     |
-| --------------------- | ------------------------------------------------------- | -------------- |
-| Not offered           | "This install offers no feeds or destinations to read." | not seeded yet |
-| Refused               | the server's words, or "This is unavailable for now…"   | not seeded yet |
-| No feed synced yet    | "No feed has synced yet."                               | not seeded yet |
-| A destination not set | "Not set"                                               | not seeded yet |
+| State                 | What the screen shows                                   | Reached by                                                                                  |
+| --------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Not offered           | "This install offers no feeds or destinations to read." | `scenarios/administer-nothing.spec.ts` › "…told there are no feeds or destinations to read" |
+| Refused               | the server's words, or "This is unavailable for now…"   | not seeded yet                                                                              |
+| No feed synced yet    | "No feed has synced yet."                               | not seeded yet                                                                              |
+| A destination not set | "Not set"                                               | not seeded yet                                                                              |
 
 ## Checks
 
