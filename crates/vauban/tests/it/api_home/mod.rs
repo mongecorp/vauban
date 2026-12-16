@@ -1,5 +1,5 @@
-//! `/api`: the entry to Vauban's own APIs, naming what this install serves and nothing about the
-//! caller, so a client never builds a URL.
+//! `/api`: the entry to Vauban's own APIs, naming what this install serves to whoever asks, so a
+//! client never builds a URL. Each request here is a signed-out visitor's.
 
 mod identity;
 mod install;

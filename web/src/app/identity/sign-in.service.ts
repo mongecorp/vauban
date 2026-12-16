@@ -1,6 +1,7 @@
 import { computed, DOCUMENT, inject, Injectable, InjectionToken } from '@angular/core';
 import { Router } from '@angular/router';
 import { components } from '@contract';
+import { ApiHome } from '@core/api-home/api-home';
 import { applicationPath } from '@core/session/return-url';
 import { Session } from '@core/session/session';
 
@@ -32,6 +33,7 @@ const OVERVIEW = '/supply';
 @Injectable()
 export class SignIn {
   private readonly session = inject(Session);
+  private readonly home = inject(ApiHome);
   private readonly router = inject(Router);
   private readonly page = inject(PAGE);
 
@@ -58,6 +60,7 @@ export class SignIn {
   ): Promise<string | undefined> {
     const problem = await this.session.signIn(credentials);
     if (this.session.isAuthenticated()) {
+      await this.home.load();
       await this.router.navigateByUrl(applicationPath(returnTo) ?? OVERVIEW);
       return undefined;
     }

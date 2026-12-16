@@ -2,8 +2,11 @@ use vauban_api::{Affordance, HomeAffordances};
 use vauban_identity::infrastructure::http as session;
 
 pub(super) fn offer(home: &mut HomeAffordances) {
-    home.audit = Some(Affordance::get(session::AUDIT));
     home.invitation_acceptances = Some(Affordance::post(session::INVITATION_ACCEPTANCES));
+}
+
+pub(super) fn offer_to_administrators(home: &mut HomeAffordances) {
+    home.audit = Some(Affordance::get(session::AUDIT));
     home.invitations = Some(Affordance::get(session::INVITATIONS));
     home.principals = Some(Affordance::get(session::PRINCIPALS));
     home.second_factor_policy = Some(Affordance::get(session::SECOND_FACTOR_POLICY));

@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { components } from '@contract';
+import { ApiHome } from '@core/api-home/api-home';
 import { applicationPath } from '@core/session/return-url';
 import { Session } from '@core/session/session';
 import { SessionService } from '@core/session/session.service';
@@ -35,6 +36,7 @@ function isSecondFactorDue(view: PendingSessionView): view is SecondFactorDueVie
 @Injectable()
 export class SecondStep {
   private readonly session = inject(Session);
+  private readonly home = inject(ApiHome);
   private readonly server = inject(SessionService);
   private readonly router = inject(Router);
   private readonly passkeys = inject(PASSKEYS);
@@ -97,6 +99,7 @@ export class SecondStep {
   /** Holds the session the server completed, and returns where the person was going. */
   async complete(view: SessionView, returnTo: string | undefined): Promise<void> {
     this.session.completed(view);
+    await this.home.load();
     await this.router.navigateByUrl(applicationPath(returnTo) ?? OVERVIEW);
   }
 
