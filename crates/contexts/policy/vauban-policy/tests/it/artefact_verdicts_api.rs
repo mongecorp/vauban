@@ -12,8 +12,10 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy::application::JudgingError;
-use vauban_policy::application::port::ForeseeVerdict;
-use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
+use vauban_policy::application::port::{ForeseeJudgement, Judgement};
+use vauban_policy::domain::{
+    Denial, Finding, JudgedFinding, Severity, UnevaluableReason, Verdict, VerdictKey,
+};
 use vauban_policy::infrastructure::http::{ArtefactVerdictsApi, artefact_verdicts_router};
 use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
 use vauban_storage::contract::Digest;
@@ -61,22 +63,27 @@ impl ArtefactPlacements for Readable {
     }
 }
 
-/// Each repository's verdict as the test says.
-struct Foresee(HashMap<String, Verdict>);
+/// Each repository's verdict as the test says, judged on the findings it says.
+struct Foresee(HashMap<String, Verdict>, Vec<JudgedFinding>);
 
-impl ForeseeVerdict for Foresee {
-    async fn foresee(
+impl ForeseeJudgement for Foresee {
+    async fn foresee_judgement(
         &self,
         repository: &str,
         _: Uuid,
         _: &Digest,
         _: OffsetDateTime,
         _: OffsetDateTime,
-    ) -> Result<Verdict, JudgingError> {
-        self.0
+    ) -> Result<Judgement, JudgingError> {
+        let verdict = self
+            .0
             .get(repository)
             .cloned()
-            .ok_or_else(|| JudgingError("an input could not be read".into()))
+            .ok_or_else(|| JudgingError("an input could not be read".into()))?;
+        Ok(Judgement {
+            verdict,
+            findings: self.1.clone(),
+        })
     }
 }
 
@@ -94,6 +101,15 @@ async fn get(
     verdicts: Vec<(&str, Verdict)>,
     digest: &str,
 ) -> (StatusCode, Value) {
+    get_finding(Vec::new(), readable, verdicts, digest).await
+}
+
+async fn get_finding(
+    findings: Vec<JudgedFinding>,
+    readable: Vec<Placement>,
+    verdicts: Vec<(&str, Verdict)>,
+    digest: &str,
+) -> (StatusCode, Value) {
     let router = artefact_verdicts_router(ArtefactVerdictsApi::new(
         Readable(readable),
         Foresee(
@@ -101,6 +117,7 @@ async fn get(
                 .into_iter()
                 .map(|(repository, verdict)| (repository.to_owned(), verdict))
                 .collect(),
+            findings,
         ),
         Session,
     ));
@@ -139,10 +156,64 @@ async fn answers_the_verdict_in_each_repository_the_caller_may_read_with_what_it
                     "repository": "released/app",
                     "verdict": "compliant",
                     "asOf": { "policyVersion": 7, "advisorySet": 42, "waiverSet": 3 },
+                    "findings": [],
                 }]
             })
         )
     );
+}
+
+fn high_finding(waived_by: Option<Uuid>) -> JudgedFinding {
+    JudgedFinding {
+        finding: Finding {
+            advisory: "CVE-2026-1234".to_owned(),
+            component: "pkg:deb/debian/openssl@3.0.9-1".to_owned(),
+            path: "/var/lib/dpkg/status".to_owned(),
+            severity: Severity::High,
+            score: None,
+            fixed_version: Some("3.0.9-2".to_owned()),
+        },
+        waived_by,
+    }
+}
+
+async fn judged_on(finding: JudgedFinding) -> Value {
+    let (_, verdicts) = get_finding(
+        vec![finding],
+        vec![placement("released/app")],
+        vec![(
+            "released/app",
+            Verdict::Compliant {
+                key: key("released/app"),
+            },
+        )],
+        DIGEST,
+    )
+    .await;
+    verdicts["verdicts"][0]["findings"].clone()
+}
+
+#[tokio::test]
+async fn carries_the_findings_it_was_judged_on() {
+    let findings = judged_on(high_finding(None)).await;
+
+    assert_eq!(
+        findings,
+        json!([{
+            "advisory": "CVE-2026-1234",
+            "component": "pkg:deb/debian/openssl@3.0.9-1",
+            "severity": "high",
+        }])
+    );
+}
+
+#[tokio::test]
+async fn marks_a_finding_a_waiver_covered_with_that_waiver() {
+    let waiver = Uuid::from_u128(9);
+
+    let findings = judged_on(high_finding(Some(waiver))).await;
+
+    assert_eq!(findings[0]["waivedBy"], json!(waiver.to_string()));
 }
 
 #[tokio::test]

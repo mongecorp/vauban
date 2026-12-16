@@ -6,14 +6,14 @@ use vauban_registry::contract::{ArtefactPlacements, ArtefactTags, PlacementsErro
 use vauban_storage::contract::Digest;
 
 use super::artefact_verdicts::verdict_in;
-use super::port::ForeseeVerdict;
+use super::port::ForeseeJudgement;
 use super::{ArtefactVerdictsError, RepositoryVerdict};
 
 /// The verdict a pull of `reference` from `repository` would meet; none alike for a reference
 /// the repository does not hold and one in a repository the caller may not read.
 pub async fn verdict_by_reference(
     placements: &(impl ArtefactPlacements + ArtefactTags),
-    judging: &impl ForeseeVerdict,
+    judging: &impl ForeseeJudgement,
     caller: &Caller,
     repository: &str,
     reference: &str,

@@ -7,9 +7,9 @@ use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
 use vauban_storage::contract::Digest;
 
 use super::JudgingError;
-use super::port::ForeseeVerdict;
+use super::port::{ForeseeJudgement, Judgement};
 use super::pull_enforcement::pull_decision;
-use crate::domain::Verdict;
+use crate::domain::{JudgedFinding, Verdict};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ArtefactVerdictsError {
@@ -20,19 +20,21 @@ pub enum ArtefactVerdictsError {
 }
 
 /// The verdict a pull from `repository` would meet, and what that pull would decide of it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RepositoryVerdict {
     pub repository: String,
     pub verdict: Verdict,
     /// Decided as a pull decides it, so the two never disagree on what fails open.
     pub decision: PullDecision,
+    /// The findings it was judged on.
+    pub findings: Vec<JudgedFinding>,
 }
 
 /// One verdict per repository the caller may read that holds the artefact; none alike when it
 /// may read none of them and when none holds it.
 pub async fn artefact_verdicts(
     placements: &impl ArtefactPlacements,
-    judging: &impl ForeseeVerdict,
+    judging: &impl ForeseeJudgement,
     caller: &Caller,
     digest: &Digest,
     now: OffsetDateTime,
@@ -50,13 +52,13 @@ pub async fn artefact_verdicts(
 
 /// The verdict a pull of `digest` from where `placement` holds it would meet.
 pub(super) async fn verdict_in(
-    judging: &impl ForeseeVerdict,
+    judging: &impl ForeseeJudgement,
     placement: Placement,
     digest: &Digest,
     now: OffsetDateTime,
 ) -> Result<RepositoryVerdict, JudgingError> {
-    let verdict = judging
-        .foresee(
+    let Judgement { verdict, findings } = judging
+        .foresee_judgement(
             &placement.repository,
             placement.authority,
             digest,
@@ -69,5 +71,6 @@ pub(super) async fn verdict_in(
         repository: placement.repository,
         verdict,
         decision,
+        findings,
     })
 }

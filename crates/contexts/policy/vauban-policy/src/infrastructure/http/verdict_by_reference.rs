@@ -16,7 +16,7 @@ use vauban_registry::contract::{ArtefactPlacements, ArtefactTags};
 
 use super::artefact_verdicts::{RepositoryVerdictView, unknown};
 use super::denials::{Problem, caller, problem};
-use crate::application::port::ForeseeVerdict;
+use crate::application::port::ForeseeJudgement;
 use crate::application::verdict_by_reference;
 
 pub const VERDICT: &str = "/api/verdict";
@@ -78,7 +78,7 @@ pub async fn read<P, J, S>(
 ) -> Response
 where
     P: ArtefactPlacements + ArtefactTags,
-    J: ForeseeVerdict,
+    J: ForeseeJudgement,
     S: Sessions,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
@@ -106,7 +106,7 @@ where
 pub fn verdict_by_reference_router<P, J, S>(api: VerdictByReferenceApi<P, J, S>) -> Router
 where
     P: ArtefactPlacements + ArtefactTags + 'static,
-    J: ForeseeVerdict + 'static,
+    J: ForeseeJudgement + 'static,
     S: Sessions + 'static,
 {
     Router::new()
