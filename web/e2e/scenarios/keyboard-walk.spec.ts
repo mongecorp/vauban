@@ -5,8 +5,8 @@ import { expect, test } from './scenario';
 
 /** The routes a person reaches before signing in. */
 const SIGNED_OUT_ROUTES: readonly string[] = ['/login', '/signup', '/join'];
-/** More stops than any screen holds: a walk that takes them all never left the page. */
-const MOST_STOPS = 300;
+/** Stops an action may take, a date field's parts among them: a walk past them never left the page. */
+const STOPS_PER_ACTION = 4;
 
 /** Where focus rests after one press of Tab, as the walk saw it. */
 interface Stop {
@@ -29,31 +29,31 @@ const COMPOSITES =
 
 /**
  * Marks every action a person could take on the page as it shows now, with how it looks at rest
- * and the widget it moves within, if any.
+ * and the widget it moves within, if any; answers how many it marked.
  */
-function markActionsShown(page: Page): Promise<void> {
+function markActionsShown(page: Page): Promise<number> {
   return page.evaluate((composites) => {
     const actionable =
       'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
-    [...document.querySelectorAll<HTMLElement>(actionable)]
-      .filter(
-        (element) =>
-          !element.matches(':disabled') &&
-          !element.closest('[inert], [aria-hidden="true"]') &&
-          element.checkVisibility({ visibilityProperty: true, opacityProperty: true }),
-      )
-      .forEach((element, at) => {
-        const composite = element.closest<HTMLElement>(composites);
-        const radios = element.matches('input[type="radio"]') && (element as HTMLInputElement).name;
-        element.dataset['walk'] = `${at}`;
-        element.dataset['walkResting'] = getComputedStyle(element).boxShadow;
-        if (composite) {
-          composite.dataset['walkComposite'] ??= `${at}`;
-        }
-        element.dataset['walkWithin'] = radios
-          ? `radios ${radios}`
-          : (composite?.dataset['walkComposite'] ?? '');
-      });
+    const shown = [...document.querySelectorAll<HTMLElement>(actionable)].filter(
+      (element) =>
+        !element.matches(':disabled') &&
+        !element.closest('[inert], [aria-hidden="true"]') &&
+        element.checkVisibility({ visibilityProperty: true, opacityProperty: true }),
+    );
+    shown.forEach((element, at) => {
+      const composite = element.closest<HTMLElement>(composites);
+      const radios = element.matches('input[type="radio"]') && (element as HTMLInputElement).name;
+      element.dataset['walk'] = `${at}`;
+      element.dataset['walkResting'] = getComputedStyle(element).boxShadow;
+      if (composite) {
+        composite.dataset['walkComposite'] ??= `${at}`;
+      }
+      element.dataset['walkWithin'] = radios
+        ? `radios ${radios}`
+        : (composite?.dataset['walkComposite'] ?? '');
+    });
+    return shown.length;
   }, COMPOSITES);
 }
 
@@ -83,11 +83,19 @@ async function stepped(page: Page, key: 'Tab' | 'Shift+Tab'): Promise<Stop> {
       return { mark: undefined, said: 'left the page', isFocusShown: true };
     }
     focused.dataset['walk'] ??= 'shown later';
-    await Promise.all(focused.getAnimations().map((animation) => animation.finished));
-    const style = getComputedStyle(focused);
-    const hasOutline = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0;
-    const hasRing =
-      style.boxShadow !== 'none' && style.boxShadow !== focused.dataset['walkResting'];
+    const isShown = () => {
+      const style = getComputedStyle(focused);
+      const hasOutline = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0;
+      const hasRing =
+        style.boxShadow !== 'none' && style.boxShadow !== focused.dataset['walkResting'];
+      return hasOutline || hasRing;
+    };
+    if (!isShown()) {
+      const settling = focused
+        .getAnimations()
+        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
+      await Promise.all(settling.map((animation) => animation.finished));
+    }
     const said =
       focused.getAttribute('aria-label') ??
       focused.textContent?.trim().replace(/\s+/g, ' ').slice(0, 60) ??
@@ -95,15 +103,15 @@ async function stepped(page: Page, key: 'Tab' | 'Shift+Tab'): Promise<Stop> {
     return {
       mark: focused.dataset['walk'],
       said: `${focused.tagName.toLowerCase()} “${said || focused.getAttribute('placeholder') || focused.id}”`,
-      isFocusShown: hasOutline || hasRing,
+      isFocusShown: isShown(),
     };
   });
 }
 
-/** Presses `key` until focus leaves the page, or until it plainly never will. */
-async function walked(page: Page, key: 'Tab' | 'Shift+Tab'): Promise<Stop[]> {
+/** Presses `key` until focus leaves the page, or until `most` stops show it never will. */
+async function walked(page: Page, key: 'Tab' | 'Shift+Tab', most: number): Promise<Stop[]> {
   const stops: Stop[] = [];
-  while (stops.length < MOST_STOPS) {
+  while (stops.length < most) {
     const stop = await stepped(page, key);
     stops.push(stop);
     if (stop.mark === undefined) {
@@ -137,14 +145,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await expect(page.getByRole('button', { name: /^Signed in as / })).toBeVisible();
       }
       await opened(page, route);
-      await markActionsShown(page);
+      const most = STOPS_PER_ACTION * (await markActionsShown(page)) + 1;
 
-      const forward = await walked(page, 'Tab');
+      const forward = await walked(page, 'Tab', most);
       await testInfo.attach(`focus order, ${colorScheme}`, {
         body: forward.map((stop) => stop.said).join('\n'),
         contentType: 'text/plain',
       });
-      const backward = await walked(page, 'Shift+Tab');
+      const backward = await walked(page, 'Shift+Tab', most);
 
       expect(forward.at(-1)?.mark, 'Tab leaves the page').toBeUndefined();
       expect(backward.at(-1)?.mark, 'Shift+Tab leaves the page').toBeUndefined();
