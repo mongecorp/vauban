@@ -14,16 +14,16 @@
 Walk every check in each of these, reached as the spec named reaches it, or by hand where none
 does yet.
 
-| State                              | What the screen shows                                                   | Reached by                                                             |
-| ---------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Not served                         | "This install serves no artefacts."                                     | not seeded yet                                                         |
-| Loading                            | skeleton rows, hidden from assistive technology                         | every visit (not asserted)                                             |
-| Refused                            | the server's words, or "Artefacts cannot be read for now…"              | not seeded yet                                                         |
-| Nothing pushed yet                 | "Nothing you may read has been pushed yet. Log in, then push an image:" | not seeded yet                                                         |
-| Nothing in this page, more to come | "None found in what was read so far; more may follow."                  | not seeded yet                                                         |
-| No match                           | "No artefact matches these filters." and a button per filter            | `journeys/artefacts.spec.ts` › "a person whose filters match nothing…" |
-| Narrowed                           | "Showing artefacts pending, newest push first."                         | `journeys/artefacts.spec.ts` › "a person narrows the list…"            |
-| Each verdict in a row              | Compliant / Non-compliant / Not evaluated / Pending                     | not seeded yet                                                         |
+| State                              | What the screen shows                                                   | Reached by                                                                                                                   |
+| ---------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Not served                         | "This install serves no artefacts."                                     | not reachable yet: the home offers it to every principal, whoever asks (#743)                                                |
+| Loading                            | skeleton rows, hidden from assistive technology                         | every visit (not asserted)                                                                                                   |
+| Refused                            | the server's words, or "Artefacts cannot be read for now…"              | `scenarios/artefacts-states.spec.ts` › "a list asked for by an address it cannot answer…"                                    |
+| Nothing pushed yet                 | "Nothing you may read has been pushed yet. Log in, then push an image:" | `scenarios/artefacts-states.spec.ts` › "a person who may read nothing…"                                                      |
+| Nothing in this page, more to come | "None found in what was read so far; more may follow."                  | not seeded: a narrowed list reads 200 placements before it answers, so it needs more than 200 artefacts held; walked by hand |
+| No match                           | "No artefact matches these filters." and a button per filter            | `journeys/artefacts.spec.ts` › "a person whose filters match nothing…"                                                       |
+| Narrowed                           | "Showing artefacts pending, newest push first."                         | `journeys/artefacts.spec.ts` › "a person narrows the list…"                                                                  |
+| Each verdict in a row              | Compliant / Non-compliant / Not evaluated / Pending                     | `scenarios/artefacts-states.spec.ts` › "each row says its verdict in words…" (compliant, non-compliant, pending)             |
 
 ## Checks
 

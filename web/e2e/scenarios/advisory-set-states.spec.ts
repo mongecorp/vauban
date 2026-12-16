@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Page } from '@playwright/test';
 import { pushedImage } from '../fixtures/registry';
@@ -14,13 +14,12 @@ import {
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const REPOSITORY = 'scenarios/advisory-sets';
-/** The advisory the scenarios' feed already holds, exactly as it holds it. */
-const HELD = JSON.parse(
-  readFileSync(
-    join(__dirname, '../../../tests/scenarios/advisories/scenarios-policies.json'),
-    'utf8',
-  ),
-) as { id: string };
+/** Where tests/scenarios/advisories keeps what the scenarios' feed holds. */
+const SEEDED = join(__dirname, '../../../tests/scenarios/advisories');
+/** Every advisory the scenarios' feed holds, exactly as it holds it. */
+const HELD = readdirSync(SEEDED).map(
+  (file) => JSON.parse(readFileSync(join(SEEDED, file), 'utf8')) as { id: string },
+);
 
 test.use({
   refusals: [
@@ -59,7 +58,9 @@ test('a set whose only advisory changed again in a later set says it changed no 
   page,
 }) => {
   await signedIn(page);
-  syncAdvisory({ ...HELD, modified: new Date().toISOString() });
+  for (const held of HELD) {
+    syncAdvisory({ ...held, modified: new Date().toISOString() });
+  }
   await page.goto('/supply/advisories/1');
 
   await expect(page.getByText('It changed no advisory.')).toBeVisible();
@@ -77,7 +78,10 @@ test('an advisory set that cannot be read is said to be unavailable for now', as
     .poll(
       async () => {
         await page.goto(`/supply/artefacts/${digest}`);
-        await page.getByRole('tab', { name: /^Findings/ }).click();
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        const findings = page.getByRole('tab', { name: /^Findings/ });
+        await findings.click();
+        await expect(findings).toHaveAttribute('aria-selected', 'true');
         return page
           .getByRole('tabpanel')
           .getByRole('link', { name: /advisory set/ })

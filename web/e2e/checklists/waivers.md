@@ -13,17 +13,17 @@
 Walk every check in each of these, reached as the spec named reaches it, or by hand where none
 does yet.
 
-| State                         | What the screen shows                                                | Reached by                                                                             |
-| ----------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| No register                   | "This install keeps no waiver register."                             | not seeded yet                                                                         |
-| Refused                       | the server's words, or "The waiver register is unavailable for now…" | not seeded yet                                                                         |
-| None expiring                 | "None expires within 7 days."                                        | `journeys/waivers.spec.ts` › "the waiver register opens from the rail…" (not asserted) |
-| Expiring                      | "expires YYYY-MM-DD" under "Expiring within 7 days"                  | not seeded yet                                                                         |
-| Revoked                       | "revoked YYYY-MM-DD · kept for audit"                                | `scenarios/waivers.spec.ts`; `journeys/waivers.spec.ts`                                |
-| Expired, or lapsed            | "expired … · kept for audit" / "lapsed … · kept for audit"           | not seeded yet                                                                         |
-| Repository no longer declared | "a repository no longer declared"                                    | not seeded yet                                                                         |
-| May grant nowhere             | "You may grant a waiver in no repository."                           | not seeded yet                                                                         |
-| Grant or revoke refused       | the server's words in the form or the row                            | not seeded yet                                                                         |
+| State                         | What the screen shows                                                | Reached by                                                                                                                        |
+| ----------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| No register                   | "This install keeps no waiver register."                             | not reachable yet: the home offers it to every principal, whoever asks (#743)                                                     |
+| Refused                       | the server's words, or "The waiver register is unavailable for now…" | `scenarios/waiver-states.spec.ts` › "a register that cannot be read…"                                                             |
+| None expiring                 | "None expires within 7 days."                                        | `journeys/waivers.spec.ts` › "the waiver register opens from the rail…" (not asserted)                                            |
+| Expiring                      | "expires YYYY-MM-DD" under "Expiring within 7 days"                  | `scenarios/waiver-states.spec.ts` › "a waiver expiring within seven days…"                                                        |
+| Revoked                       | "revoked YYYY-MM-DD · kept for audit"                                | `scenarios/waivers.spec.ts`; `journeys/waivers.spec.ts`                                                                           |
+| Expired, or lapsed            | "expired … · kept for audit" / "lapsed … · kept for audit"           | `scenarios/waiver-states.spec.ts` › "a waiver past its expiry reads expired, then lapsed…"                                        |
+| Repository no longer declared | "a repository no longer declared"                                    | not reachable: a retired repository keeps its name, so a waiver always names its repository                                       |
+| May grant nowhere             | "You may grant a waiver in no repository."                           | `scenarios/waiver-states.spec.ts` › "a person who may waive nowhere…"                                                             |
+| Grant or revoke refused       | the server's words in the form or the row                            | `scenarios/waiver-states.spec.ts` › "a waiver beyond the longest one may last…"; "revoking a waiver another tab already revoked…" |
 
 ## Checks
 

@@ -1,0 +1,16 @@
+{
+  "id": "SCENARIOS-WAIVED-1",
+  "modified": "2026-12-16T00:00:00Z",
+  "summary": "A flaw in scenarios-waived-lib, the package the waiver scenarios waive.",
+  "affected": [
+    {
+      "package": { "ecosystem": "Debian:12", "name": "scenarios-waived-lib" },
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [{ "introduced": "0" }, { "fixed": "2.0.1" }]
+        }
+      ]
+    }
+  ]
+}
