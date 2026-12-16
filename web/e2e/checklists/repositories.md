@@ -16,7 +16,7 @@ does yet.
 
 | State              | What the screen shows                                              | Reached by                                                                                                                  |
 | ------------------ | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| Not served         | "This install serves no repositories."                             | not reachable yet: the home offers it to every principal, whoever asks (#743)                                               |
+| Not served         | "This install serves no repositories."                             | not reachable, by design: the home offers it to every signed-in principal                                                   |
 | Refused            | the server's words, or "The repositories are unavailable for now…" | `scenarios/repository-states.spec.ts` › "repositories that cannot be read are said to be unavailable for now"               |
 | No match           | "No repository matches."                                           | `scenarios/repository-states.spec.ts` › "a name no repository starts with says no repository matches"                       |
 | Narrowed           | "Showing repositories whose name starts with “…”."                 | `journeys/repositories.spec.ts` › "a person finds a repository…"                                                            |
