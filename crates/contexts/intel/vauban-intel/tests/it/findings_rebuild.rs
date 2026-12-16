@@ -182,6 +182,33 @@ async fn a_rebuild_leaves_the_summary_as_the_rebuilt_findings_count_it() {
     );
 }
 
+/// How many times the outbox asks for what every advisory reaches to be refreshed from the start.
+async fn exposure_rebuilds_asked(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM outbox
+          WHERE topic = 'exposure.rebuild_requested' AND payload = '{\"after\": null}'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("the outbox is readable")
+}
+
+#[tokio::test]
+async fn a_rebuild_asks_for_what_every_advisory_reaches_to_be_counted_again() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let (artefact, corpus) = holding(&package);
+    kept_affecting(&app, &unique("GHSA"), &package).await;
+    stale_finding_of(&app, &artefact).await;
+    requested(&migration).await;
+    let before = exposure_rebuilds_asked(&app).await;
+
+    rebuilt(&app, &migration, &corpus).await;
+
+    assert_eq!(exposure_rebuilds_asked(&app).await, before + 1);
+}
+
 /// The artefacts the summary counts for each advisory, whatever its feed; none without a row.
 async fn summarised(pool: &PgPool, advisories: &[&str]) -> Vec<Option<i64>> {
     let mut counts = Vec::new();

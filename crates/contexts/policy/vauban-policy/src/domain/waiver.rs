@@ -125,18 +125,41 @@ impl Waiver {
         finding: &Finding,
         now: OffsetDateTime,
     ) -> bool {
+        self.suppresses(
+            artefact,
+            repository,
+            authority,
+            &finding.advisory,
+            &finding.component,
+            now,
+        )
+    }
+
+    /// Whether, at `now`, this waiver suppresses `advisory` in `component` of the artefact
+    /// `artefact` in `repository`, judged under `authority`.
+    pub fn suppresses(
+        &self,
+        artefact: &str,
+        repository: &str,
+        authority: Uuid,
+        advisory: &str,
+        component: &str,
+        now: OffsetDateTime,
+    ) -> bool {
         let is_in_scope = match &self.scope {
             WaiverScope::Finding {
                 artefact: waived,
-                component,
-            } => waived == artefact && *component == finding.component,
+                component: waived_component,
+            } => waived == artefact && waived_component == component,
             WaiverScope::Artefact { artefact: waived } => waived == artefact,
             WaiverScope::Repository { repository: waived } => waived == repository,
-            WaiverScope::Component { component } => *component == finding.component,
+            WaiverScope::Component {
+                component: waived_component,
+            } => waived_component == component,
         };
         is_in_scope
             && self.authority == authority
-            && self.advisory == finding.advisory
+            && self.advisory == advisory
             && now < self.expires_at
     }
 }
