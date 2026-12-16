@@ -773,6 +773,20 @@ describe('Artefact', () => {
       'var/lib/dpkg/status',
     ]);
   });
+
+  it('says it cannot be read for now when the home cannot be read', async () => {
+    const unreading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await unreading;
+    const fixture = TestBed.createComponent(Artefact);
+    fixture.componentRef.setInput('digest', DIGEST);
+    fixture.detectChanges();
+    await settled(fixture);
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'The artefact cannot be read for now. Try again in a moment.',
+    );
+  });
 });
 
 describe('Artefact, inside the frame', () => {
