@@ -1,12 +1,14 @@
 const utilities =
-  'text|bg|border|ring|ring-offset|outline|fill|stroke|from|via|to|decoration|divide|accent|caret|shadow|placeholder';
+  'text|bg|border(?:-[xytrblse])?|ring|ring-offset|inset-ring|outline|fill|stroke|from|via|to|decoration|divide|accent|caret|shadow|inset-shadow|drop-shadow|placeholder';
 const palette =
   'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|black|white';
 const paletteClass = new RegExp(
   `(?:^|[\\s:'"!])(?:${utilities})-(?:${palette})(?:-\\d{2,3})?(?:\\/\\d+)?(?=$|[\\s'"])`,
 );
-const hexColour = /(?:^|[\s:(,'"])#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})(?=$|[\s;),'"])/i;
+const hexColour = /(?:^|[\s:(,'"[])#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})(?=$|[\s;),'"\]])/i;
 const colourFunction = /\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color|color-mix)\(/;
+const namedColourInStyle =
+  /(?:^|[;\s])(?:color|background(?:-color)?|border(?:-[a-z]+)*-color|fill|stroke|outline-color)\s*:[^;]*\b(?:red|green|blue|white|black|gray|grey|orange|yellow|purple|pink)\b/i;
 
 /** A component's inline template, which the template rule reads as a template. */
 function isComponentTemplate(node) {
@@ -20,7 +22,12 @@ function isComponentTemplate(node) {
 }
 
 function isColour(text) {
-  return paletteClass.test(text) || hexColour.test(text) || colourFunction.test(text);
+  return (
+    paletteClass.test(text) ||
+    hexColour.test(text) ||
+    colourFunction.test(text) ||
+    namedColourInStyle.test(text)
+  );
 }
 
 export default {

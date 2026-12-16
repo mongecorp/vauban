@@ -22,6 +22,11 @@ new RuleTester({ languageOptions: { parser: tsParser } }).run(
         code: "const s = 'hover:bg-accent dark:text-muted-foreground';",
       },
       { name: 'a size, not a colour', code: "const s = 'text-sm border-2 ring-3';" },
+      {
+        name: 'colours that are not from the palette',
+        code: "const s = 'bg-transparent text-current';",
+      },
+      { name: 'a border side with a width', code: "const s = 'border-t-2 border-x';" },
       { name: 'an element id', code: "const s = document.querySelector('#waiver-justification');" },
       { name: 'a word containing a colour name', code: "const s = 'redirect to the blueprint';" },
       {
@@ -42,6 +47,29 @@ new RuleTester({ languageOptions: { parser: tsParser } }).run(
       { name: 'a short hex colour', code: "const s = 'color: #fff';", errors: reported },
       { name: 'an rgb colour', code: "const s = 'rgb(255 0 0)';", errors: reported },
       { name: 'an oklch colour', code: 'const s = `oklch(0.6 0.1 40)`;', errors: reported },
+      { name: 'an arbitrary hex background', code: "const s = 'bg-[#fff]';", errors: reported },
+      { name: 'an arbitrary hex text colour', code: "const s = 'text-[#c00]';", errors: reported },
+      {
+        name: 'a palette colour on one border side',
+        code: "const s = 'border-t-red-500';",
+        errors: reported,
+      },
+      {
+        name: 'a palette colour on a border axis',
+        code: "const s = 'border-x-amber-200';",
+        errors: reported,
+      },
+      {
+        name: 'a palette colour on a logical border',
+        code: "const s = 'border-s-sky-300';",
+        errors: reported,
+      },
+      {
+        name: 'a palette drop shadow',
+        code: "const s = 'drop-shadow-rose-500';",
+        errors: reported,
+      },
+      { name: 'a palette inset ring', code: "const s = 'inset-ring-lime-400';", errors: reported },
     ],
   },
 );
@@ -68,6 +96,12 @@ new RuleTester({ languageOptions: { parser: templateParser } }).run(
       {
         name: 'a literal colour in a style',
         code: '<p style="color: #c00">x</p>',
+        errors: reported,
+      },
+      { name: 'a named colour in a style', code: '<p style="color: red">x</p>', errors: reported },
+      {
+        name: 'a named background in a style',
+        code: '<p style="background: white">x</p>',
         errors: reported,
       },
     ],
