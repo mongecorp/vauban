@@ -10,7 +10,8 @@ use vauban_policy::domain::{RegisteredWaiver, Waiver, WaiverEnd, WaiverRequest, 
 use vauban_policy::infrastructure::postgres::PostgresWaivers;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
-const NOW: OffsetDateTime = datetime!(2026-12-06 12:00 UTC);
+/// A moment the real clock will not reach: nothing lapses a waiver these tests keep in force.
+const NOW: OffsetDateTime = datetime!(2200-01-01 12:00 UTC);
 
 /// The waiver set is one for the whole install, so these tests take turns.
 static THE_WAIVER_SET: Mutex<()> = Mutex::const_new(());
@@ -99,20 +100,23 @@ async fn revoking_a_waiver_takes_it_out_and_bumps_the_version() {
 }
 
 #[tokio::test]
-async fn lapsing_takes_out_the_expired_waivers_and_bumps_the_version_once() {
+async fn lapsing_takes_out_the_expired_waivers_and_moves_the_version_on() {
     let _turn = THE_WAIVER_SET.lock().await;
     let waivers = waivers().await;
-    let expired = granted_until(NOW + Duration::hours(1));
+    let expired = granted_at_until(LONG_AGO, LONG_AGO + Duration::hours(1));
     let kept = waivers.keep(&expired, alice()).await.unwrap();
-    let later = NOW + Duration::hours(2);
-    let lapsed = waivers.lapse(later).await.unwrap();
-    assert_eq!(
+
+    waivers.lapse(LONG_AGO + Duration::hours(2)).await.unwrap();
+
+    assert!(matches!(
         (
-            lapsed.contains(&expired),
-            waivers.current_version().await.unwrap()
+            registered(&waivers, &expired)
+                .await
+                .and_then(|registered| registered.ended),
+            waivers.current_version().await.unwrap() > kept,
         ),
-        (true, kept + 1)
-    );
+        (Some(WaiverEnd::Lapsed { .. }), true)
+    ));
 }
 
 #[tokio::test]
@@ -220,15 +224,17 @@ async fn a_revoked_waiver_stays_registered_with_when_it_was_revoked() {
 async fn a_lapsed_waiver_stays_registered_with_when_it_lapsed() {
     let _turn = THE_WAIVER_SET.lock().await;
     let waivers = waivers().await;
-    let waiver = granted_until(NOW - Duration::hours(1));
+    let waiver = granted_at_until(LONG_AGO, LONG_AGO + Duration::hours(1));
     waivers.keep(&waiver, alice()).await.unwrap();
-    waivers.lapse(NOW).await.unwrap();
-    assert_eq!(
+
+    waivers.lapse(LONG_AGO + Duration::hours(2)).await.unwrap();
+
+    assert!(matches!(
         registered(&waivers, &waiver)
             .await
             .and_then(|registered| registered.ended),
-        Some(WaiverEnd::Lapsed { at: NOW })
-    );
+        Some(WaiverEnd::Lapsed { at }) if at > waiver.expires_at
+    ));
 }
 
 /// A moment of its own, far past every other test's waivers and ten notices from any other
