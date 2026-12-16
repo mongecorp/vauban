@@ -15,6 +15,18 @@ const REMOVED_PRINCIPAL: &str = "a removed principal";
 pub struct AuthorNames(HashMap<String, Option<String>>);
 
 impl AuthorNames {
+    /// What `authors` are called when their names could not be read: no principal is named, and
+    /// an author that is no principal id reads as written.
+    pub fn unread<'a>(authors: impl IntoIterator<Item = &'a str>) -> Self {
+        Self(
+            authors
+                .into_iter()
+                .filter(|author| author.parse::<uuid::Uuid>().is_ok())
+                .map(|author| (author.to_owned(), None))
+                .collect(),
+        )
+    }
+
     /// The name `author` signs in with; an author that is no principal id, as written; none for
     /// a principal that was removed.
     pub fn of(&self, author: &str) -> Option<String> {

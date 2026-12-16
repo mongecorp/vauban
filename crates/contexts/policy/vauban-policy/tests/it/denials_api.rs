@@ -509,6 +509,53 @@ impl Denials for Unreadable {
     }
 }
 
+/// Identity, unreachable.
+struct Unreachable;
+
+impl PrincipalNames for Unreachable {
+    async fn names(
+        &self,
+        _: &[PrincipalId],
+    ) -> Result<HashMap<PrincipalId, String>, IdentityError> {
+        Err(IdentityError::Unavailable("identity is down".into()))
+    }
+}
+
+#[tokio::test]
+async fn answers_the_denial_without_a_name_when_names_cannot_be_read() {
+    let denial = set_by(dana());
+    let reference = denial.reference.as_str().to_owned();
+    let router = denials_router(DenialsApi::new(
+        Kept(denial),
+        readers(true),
+        unjudged(),
+        unjudged(),
+        Session,
+        Unreachable,
+    ));
+    let response = router
+        .oneshot(
+            Request::get(format!("/api/denials/{reference}"))
+                .header("cookie", SESSION)
+                .body(Body::empty())
+                .expect("a request"),
+        )
+        .await
+        .expect("a response");
+    let status = response.status();
+    let body: serde_json::Value = serde_json::from_slice(
+        &to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("a body"),
+    )
+    .expect("a JSON body");
+
+    assert_eq!(
+        (status, body["rule"].as_str(), body.get("ruleAuthorName")),
+        (StatusCode::OK, Some("no-critical"), None)
+    );
+}
+
 #[tokio::test]
 async fn denials_that_cannot_be_read_answer_service_unavailable() {
     let router = denials_router(DenialsApi::new(

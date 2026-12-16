@@ -1,7 +1,6 @@
 //! `/api/artefacts/{digest}/promotion-targets` and `…/promotion-preview`: where the caller may promote an artefact it reads, and
 //! what policy would decide of that promotion now, recording nothing.
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, to_bytes};
@@ -12,7 +11,7 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_ecosystem::contract::Ecosystem;
-use vauban_identity_contract::{Caller, IdentityError, PrincipalId, PrincipalNames, Sessions};
+use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy_contract::{
     DenialReference, PromotionDecision, PromotionPreview, Refusal, RefusalKind, Unevaluable,
 };
@@ -217,35 +216,11 @@ impl Sessions for Session {
     }
 }
 
-fn dana() -> PrincipalId {
-    PrincipalId::from_uuid(Uuid::from_u128(9))
-}
-
-/// A principal the install no longer holds.
-fn removed() -> PrincipalId {
-    PrincipalId::from_uuid(Uuid::from_u128(11))
-}
-
-/// The principals the install holds: dana alone.
-struct Directory;
-
-impl PrincipalNames for Directory {
-    async fn names(
-        &self,
-        principals: &[PrincipalId],
-    ) -> Result<HashMap<PrincipalId, String>, IdentityError> {
-        Ok(principals
-            .iter()
-            .filter(|principal| **principal == dana())
-            .map(|principal| (*principal, "dana".to_owned()))
-            .collect())
-    }
-}
-
-/// The refusal, its rule last changed by `author` and kept by their id.
-fn set_by(author: PrincipalId) -> Refusal {
+/// The refusal, its rule's author named by policy as `name`, or not named.
+fn named(name: Option<&str>) -> Refusal {
     Refusal {
-        rule_author: author.as_uuid().to_string(),
+        rule_author: "01a263f8-4343-7407-b44e-3b6f6a39c127".to_owned(),
+        rule_author_name: name.map(str::to_owned),
         ..refusal()
     }
 }
@@ -256,6 +231,7 @@ fn refusal() -> Refusal {
         reference: DenialReference::new("dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6".to_owned()),
         rule: "no-critical".to_owned(),
         rule_author: "a lead".to_owned(),
+        rule_author_name: Some("a lead".to_owned()),
         rule_modified_at: datetime!(2026-11-01 09:00 UTC),
         advisory: Some("CVE-2026-1234".to_owned()),
         component: Some("pkg:npm/rxjs@7.8.1".to_owned()),
@@ -280,7 +256,6 @@ async fn get_in(
         MayPromote(vec![authority(2), authority(4)]),
         foreseen.clone(),
         Session,
-        Directory,
     ));
     let request = Request::get(uri)
         .header(header::COOKIE, SESSION)
@@ -417,7 +392,7 @@ async fn foresees_a_refusal_with_the_rule_and_the_finding_behind_it() {
 
 #[tokio::test]
 async fn names_who_set_the_rule_a_promotion_would_be_refused_by() {
-    let foreseen = Foreseen::deciding(PromotionDecision::Refuse(set_by(dana())));
+    let foreseen = Foreseen::deciding(PromotionDecision::Refuse(named(Some("dana"))));
 
     let (_, answer) = get(
         vec![placement("team/app")],
@@ -430,8 +405,8 @@ async fn names_who_set_the_rule_a_promotion_would_be_refused_by() {
 }
 
 #[tokio::test]
-async fn names_no_one_for_a_foreseen_refusal_whose_rule_author_was_removed() {
-    let foreseen = Foreseen::deciding(PromotionDecision::Refuse(set_by(removed())));
+async fn names_no_one_when_policy_names_no_one_for_the_foreseen_rule_s_author() {
+    let foreseen = Foreseen::deciding(PromotionDecision::Refuse(named(None)));
 
     let (_, answer) = get(
         vec![placement("team/app")],

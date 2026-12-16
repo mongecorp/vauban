@@ -345,13 +345,15 @@ where
             return unavailable();
         }
     };
-    match author_names(&api.names, [denial.denial.rule_author.as_str()]).await {
-        Ok(names) => Json(DenialView::of(denial, &names)).into_response(),
+    let author = [denial.denial.rule_author.as_str()];
+    let names = match author_names(&api.names, author).await {
+        Ok(names) => names,
         Err(error) => {
-            tracing::error!(%error, "who set a denial's rule could not be named");
-            unavailable()
+            tracing::warn!(%error, "who set a denial's rule could not be named");
+            AuthorNames::unread(author)
         }
-    }
+    };
+    Json(DenialView::of(denial, &names)).into_response()
 }
 
 /// Who the session names, or the anonymous principal without one: an address a CLI prints is

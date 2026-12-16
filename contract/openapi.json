@@ -7048,7 +7048,7 @@
               "string",
               "null"
             ],
-            "description": "The name that author signs in with now; absent when their principal was removed.",
+            "description": "The name that author signs in with now; absent when their principal was removed or the\nname could not be read.",
             "example": "operator"
           },
           "ruleModifiedAt": {
@@ -8692,7 +8692,7 @@
               "string",
               "null"
             ],
-            "description": "The name that author signs in with now; absent when their principal was removed.",
+            "description": "The name that author signs in with now; absent when their principal was removed or the\nname could not be read.",
             "example": "operator"
           },
           "ruleModifiedAt": {

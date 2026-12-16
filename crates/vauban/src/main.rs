@@ -81,7 +81,7 @@ use vauban_policy::application::port::{
 };
 use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
-    LiveWaivers, NewlyEnforcedJudging, PageVerdicts, PreviewPages, PullEnforcement,
+    LiveWaivers, NamedRefusals, NewlyEnforcedJudging, PageVerdicts, PreviewPages, PullEnforcement,
     ReleasedReevaluation, UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers,
     keep_flushing_unevaluated_pulls, lapse_waivers,
 };
@@ -1063,10 +1063,12 @@ async fn oci_registry(
             manifests: PostgresManifests::new(pool.clone()),
             trail: trail(),
             access: promotion_access,
-            gate: artefact_judging(pool.clone()),
+            gate: NamedRefusals::new(
+                artefact_judging(pool.clone()),
+                PostgresAuditNames::new(pool.clone()),
+            ),
         },
         SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
-        PostgresAuditNames::new(pool.clone()),
     );
     let trail = trail();
     let manifests = PostgresManifests::new(pool);
@@ -1635,9 +1637,11 @@ async fn web_session(
                 ),
                 PostgresRepositories::new(pool.clone()),
                 RegistryReading::new(authorisation()),
-                artefact_judging(pool.clone()),
+                NamedRefusals::new(
+                    artefact_judging(pool.clone()),
+                    PostgresAuditNames::new(pool.clone()),
+                ),
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
-                PostgresAuditNames::new(pool.clone()),
             ),
         ))
         .merge(oci::artefacts_router(oci::ArtefactsApi::new(

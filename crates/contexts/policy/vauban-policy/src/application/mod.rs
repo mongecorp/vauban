@@ -9,6 +9,7 @@ mod enforcement_preview;
 mod held_rejudging;
 mod impact_tally;
 mod live_waivers;
+mod named_refusals;
 mod newly_enforced_judging;
 mod page_verdicts;
 mod policy_change;
@@ -42,6 +43,7 @@ pub use draft_preview::{
 pub use enforcement_preview::EnforcementPreview;
 pub use held_rejudging::{HOLDINGS_AT_A_TIME, HeldRejudging, Rejudged, RejudgingError};
 pub use live_waivers::LiveWaivers;
+pub use named_refusals::NamedRefusals;
 pub use newly_enforced_judging::NewlyEnforcedJudging;
 pub use page_verdicts::PageVerdicts;
 pub use policy_change::{

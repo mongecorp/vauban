@@ -9,7 +9,6 @@ mod pull_activity;
 mod read_repositories;
 mod readable_placements;
 mod retire_undeclared_repositories;
-mod rule_author;
 
 pub use apply_retention::{RetentionError, apply_retention};
 pub use attach_referrer::ReferrerAttachment;
@@ -28,4 +27,3 @@ pub use readable_placements::{
     VERDICT_SCAN_PAGES,
 };
 pub use retire_undeclared_repositories::retire_undeclared_repositories;
-pub use rule_author::rule_author_name;

@@ -40,6 +40,7 @@ fn refused() -> PullDecision {
         reference: DenialReference::new("dn_0000".to_owned()),
         rule: "no-critical".to_owned(),
         rule_author: "alice".to_owned(),
+        rule_author_name: None,
         rule_modified_at: datetime!(2026-12-01 09:00 UTC),
         advisory: Some("CVE-2026-1234".to_owned()),
         component: Some("pkg:deb/debian/openssl@3.0.1".to_owned()),

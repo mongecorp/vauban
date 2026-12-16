@@ -12,14 +12,14 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, OpenApi, ToSchema};
-use vauban_identity_contract::{PrincipalNames, Sessions};
+use vauban_identity_contract::Sessions;
 use vauban_policy_contract::{PromotionDecision, PromotionPreview, Refusal, Unevaluable};
 use vauban_storage::contract::Digest;
 
 use super::promotions::PROMOTIONS;
 use super::repositories::{Affordance, Problem, caller, problem};
 use crate::application::port::{Promoting, Repositories};
-use crate::application::{PromotionPreviewError, PromotionPreviews, rule_author_name};
+use crate::application::{PromotionPreviewError, PromotionPreviews};
 use crate::contract::ArtefactPlacements;
 use crate::domain::Repository;
 
@@ -27,21 +27,13 @@ pub const PROMOTION_TARGETS: &str = "/api/artefacts/{digest}/promotion-targets";
 pub const PROMOTION_PREVIEW: &str = "/api/artefacts/{digest}/promotion-preview";
 
 /// What the promotion preview answers from, and who is calling.
-pub struct ArtefactPromotionApi<L, R, M, G, S, N> {
+pub struct ArtefactPromotionApi<L, R, M, G, S> {
     previews: PromotionPreviews<L, R, M, G>,
     sessions: S,
-    names: N,
 }
 
-impl<L, R, M, G, S, N> ArtefactPromotionApi<L, R, M, G, S, N> {
-    pub fn new(
-        placements: L,
-        repositories: R,
-        promoting: M,
-        preview: G,
-        sessions: S,
-        names: N,
-    ) -> Self {
+impl<L, R, M, G, S> ArtefactPromotionApi<L, R, M, G, S> {
+    pub fn new(placements: L, repositories: R, promoting: M, preview: G, sessions: S) -> Self {
         Self {
             previews: PromotionPreviews {
                 placements,
@@ -50,12 +42,11 @@ impl<L, R, M, G, S, N> ArtefactPromotionApi<L, R, M, G, S, N> {
                 preview,
             },
             sessions,
-            names,
         }
     }
 }
 
-type Shared<L, R, M, G, S, N> = State<Arc<ArtefactPromotionApi<L, R, M, G, S, N>>>;
+type Shared<L, R, M, G, S> = State<Arc<ArtefactPromotionApi<L, R, M, G, S>>>;
 
 /// The repository the artefact would come from.
 #[derive(Debug, Deserialize, IntoParams)]
@@ -145,7 +136,8 @@ pub struct ForeseenRefusalView {
     rule: String,
     /// Who last changed the rule, as kept: a principal's id, or a name such as `vauban`.
     rule_author: String,
-    /// The name that author signs in with now; absent when their principal was removed.
+    /// The name that author signs in with now; absent when their principal was removed or the
+    /// name could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "operator")]
     rule_author_name: Option<String>,
@@ -159,12 +151,12 @@ pub struct ForeseenRefusalView {
     path: Option<String>,
 }
 
-impl ForeseenRefusalView {
-    fn of(refusal: Refusal, rule_author_name: Option<String>) -> Self {
+impl From<Refusal> for ForeseenRefusalView {
+    fn from(refusal: Refusal) -> Self {
         Self {
             rule: refusal.rule,
             rule_author: refusal.rule_author,
-            rule_author_name,
+            rule_author_name: refusal.rule_author_name,
             rule_modified_at: refusal
                 .rule_modified_at
                 .format(&Rfc3339)
@@ -189,15 +181,10 @@ fn preview_view(
     from: String,
     to: String,
     decision: PromotionDecision,
-    rule_author_name: Option<String>,
 ) -> Option<PromotionPreviewView> {
     let (decision, refusal, unevaluable) = match decision {
         PromotionDecision::Promote => ("promotable", None, None),
-        PromotionDecision::Refuse(refusal) => (
-            "refused",
-            Some(ForeseenRefusalView::of(refusal, rule_author_name)),
-            None,
-        ),
+        PromotionDecision::Refuse(refusal) => ("refused", Some(refusal.into()), None),
         PromotionDecision::RefuseUnevaluable(why) => ("refused", None, Some(reason(why))),
         PromotionDecision::RefuseUnavailable => return None,
     };
@@ -280,8 +267,8 @@ fn failed(error: PromotionPreviewError) -> Response {
         (status = 503, description = "Access could not be asked", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn targets<L, R, M, G, S, N>(
-    State(api): Shared<L, R, M, G, S, N>,
+pub async fn targets<L, R, M, G, S>(
+    State(api): Shared<L, R, M, G, S>,
     Path(digest): Path<String>,
     Query(query): Query<TargetsQuery>,
     headers: HeaderMap,
@@ -292,7 +279,6 @@ where
     M: Promoting,
     G: PromotionPreview,
     S: Sessions,
-    N: PrincipalNames,
 {
     let caller = match caller(&api.sessions, &headers).await {
         Ok(caller) => caller,
@@ -324,8 +310,8 @@ where
         (status = 503, description = "Policy or access could not be asked", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn preview<L, R, M, G, S, N>(
-    State(api): Shared<L, R, M, G, S, N>,
+pub async fn preview<L, R, M, G, S>(
+    State(api): Shared<L, R, M, G, S>,
     Path(digest): Path<String>,
     Query(query): Query<PreviewQuery>,
     headers: HeaderMap,
@@ -336,7 +322,6 @@ where
     M: Promoting,
     G: PromotionPreview,
     S: Sessions,
-    N: PrincipalNames,
 {
     let caller = match caller(&api.sessions, &headers).await {
         Ok(caller) => caller,
@@ -347,40 +332,26 @@ where
         return unknown();
     };
     match api.previews.preview(&caller, &digest, &from, &to).await {
-        Ok(Some(decision)) => {
-            let rule_author_name = match &decision {
-                PromotionDecision::Refuse(refusal) => {
-                    match rule_author_name(&api.names, &refusal.rule_author).await {
-                        Ok(name) => name,
-                        Err(_) => return unavailable(),
-                    }
-                }
-                _ => None,
-            };
-            match preview_view(from, to, decision, rule_author_name) {
-                Some(view) => Json(view).into_response(),
-                None => unavailable(),
-            }
-        }
+        Ok(Some(decision)) => match preview_view(from, to, decision) {
+            Some(view) => Json(view).into_response(),
+            None => unavailable(),
+        },
         Ok(None) => unknown(),
         Err(error) => failed(error),
     }
 }
 
-pub fn artefact_promotion_router<L, R, M, G, S, N>(
-    api: ArtefactPromotionApi<L, R, M, G, S, N>,
-) -> Router
+pub fn artefact_promotion_router<L, R, M, G, S>(api: ArtefactPromotionApi<L, R, M, G, S>) -> Router
 where
     L: ArtefactPlacements + 'static,
     R: Repositories + 'static,
     M: Promoting + 'static,
     G: PromotionPreview + 'static,
     S: Sessions + 'static,
-    N: PrincipalNames + 'static,
 {
     Router::new()
-        .route(PROMOTION_TARGETS, get(targets::<L, R, M, G, S, N>))
-        .route(PROMOTION_PREVIEW, get(preview::<L, R, M, G, S, N>))
+        .route(PROMOTION_TARGETS, get(targets::<L, R, M, G, S>))
+        .route(PROMOTION_PREVIEW, get(preview::<L, R, M, G, S>))
         .with_state(Arc::new(api))
 }
 

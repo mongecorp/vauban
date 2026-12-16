@@ -1824,7 +1824,8 @@ export interface components {
             /** @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`. */
             ruleAuthor: string;
             /**
-             * @description The name that author signs in with now; absent when their principal was removed.
+             * @description The name that author signs in with now; absent when their principal was removed or the
+             *     name could not be read.
              * @example operator
              */
             ruleAuthorName?: string | null;
@@ -2383,7 +2384,8 @@ export interface components {
             /** @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`. */
             ruleAuthor: string;
             /**
-             * @description The name that author signs in with now; absent when their principal was removed.
+             * @description The name that author signs in with now; absent when their principal was removed or the
+             *     name could not be read.
              * @example operator
              */
             ruleAuthorName?: string | null;
