@@ -1,0 +1,235 @@
+//! The packument: everything npm reads of a package, assembled from the versions kept.
+
+use serde_json::{Map, Value, json};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+
+/// A version a repository keeps, as the packument serves it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NpmVersion {
+    pub version: String,
+    /// The version's metadata, exactly as it was published.
+    pub metadata: Value,
+    pub integrity: String,
+    pub published_at: OffsetDateTime,
+}
+
+/// The fields of a version npm's abbreviated form keeps, as npm documents them.
+const ABBREVIATED_FIELDS: [&str; 17] = [
+    "name",
+    "version",
+    "dist",
+    "dependencies",
+    "optionalDependencies",
+    "devDependencies",
+    "bundleDependencies",
+    "peerDependencies",
+    "peerDependenciesMeta",
+    "bin",
+    "directories",
+    "engines",
+    "cpu",
+    "os",
+    "_hasShrinkwrap",
+    "deprecated",
+    "hasInstallScript",
+];
+
+/// The full packument of `package`, its tarballs under `tarballs`; none without a version.
+/// `versions` come in the order they were published.
+pub fn packument(package: &str, versions: &[NpmVersion], tarballs: &str) -> Option<Value> {
+    let (first, latest) = (versions.first()?, versions.last()?);
+    let mut time = Map::new();
+    time.insert("created".to_owned(), json!(written(first.published_at)));
+    time.insert("modified".to_owned(), json!(written(latest.published_at)));
+    for kept in versions {
+        time.insert(kept.version.clone(), json!(written(kept.published_at)));
+    }
+    let served = versions
+        .iter()
+        .map(|kept| (kept.version.clone(), served(package, kept, tarballs)))
+        .collect::<Map<_, _>>();
+    Some(json!({
+        "name": package,
+        "dist-tags": { "latest": latest.version },
+        "versions": served,
+        "time": time,
+    }))
+}
+
+/// The abbreviated packument `npm install` asks for, from the same versions.
+pub fn abbreviated_packument(
+    package: &str,
+    versions: &[NpmVersion],
+    tarballs: &str,
+) -> Option<Value> {
+    let latest = versions.last()?;
+    let abbreviated = versions
+        .iter()
+        .map(|kept| {
+            let served = served(package, kept, tarballs);
+            let fields = ABBREVIATED_FIELDS
+                .iter()
+                .filter_map(|field| Some(((*field).to_owned(), served.get(*field)?.clone())))
+                .collect::<Map<_, _>>();
+            (kept.version.clone(), Value::Object(fields))
+        })
+        .collect::<Map<_, _>>();
+    Some(json!({
+        "name": package,
+        "modified": written(latest.published_at),
+        "dist-tags": { "latest": latest.version },
+        "versions": abbreviated,
+    }))
+}
+
+/// The version's metadata as published, its tarball at Vauban and its integrity as kept.
+fn served(package: &str, kept: &NpmVersion, tarballs: &str) -> Value {
+    let mut served = kept.metadata.clone();
+    let tarball = format!("{tarballs}/{package}/-/{package}-{}.tgz", kept.version);
+    served["dist"]["tarball"] = json!(tarball);
+    served["dist"]["integrity"] = json!(kept.integrity);
+    served
+}
+
+fn written(moment: OffsetDateTime) -> String {
+    moment
+        .format(&Rfc3339)
+        .expect("a timestamp from the database is RFC 3339")
+}
+
+#[cfg(test)]
+mod tests {
+    use time::macros::datetime;
+
+    use super::*;
+
+    const TARBALLS: &str = "https://vauban.example/npm/team/js";
+
+    fn left_pad(version: &str, published_at: OffsetDateTime) -> NpmVersion {
+        NpmVersion {
+            version: version.to_owned(),
+            metadata: json!({
+                "name": "left-pad",
+                "version": version,
+                "description": "Pads a string on the left",
+                "dependencies": { "pad-core": "^1.0.0" },
+                "scripts": { "test": "node test.js" },
+                "dist": {
+                    "integrity": format!("sha512-of/{version}+=="),
+                    "shasum": "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d",
+                    "tarball": "http://elsewhere.example/left-pad.tgz"
+                }
+            }),
+            integrity: format!("sha512-of/{version}+=="),
+            published_at,
+        }
+    }
+
+    fn kept() -> Vec<NpmVersion> {
+        vec![
+            left_pad("1.0.0", datetime!(2026-12-01 10:00 UTC)),
+            left_pad("1.1.0", datetime!(2026-12-02 10:00 UTC)),
+        ]
+    }
+
+    #[test]
+    fn points_each_version_s_tarball_at_vauban() {
+        let packument = packument("left-pad", &kept(), TARBALLS).unwrap();
+
+        assert_eq!(
+            packument["versions"]["1.0.0"]["dist"]["tarball"],
+            "https://vauban.example/npm/team/js/left-pad/-/left-pad-1.0.0.tgz"
+        );
+    }
+
+    #[test]
+    fn keeps_each_version_s_integrity_exactly_as_published() {
+        let packument = packument("left-pad", &kept(), TARBALLS).unwrap();
+
+        assert_eq!(
+            packument["versions"]["1.1.0"]["dist"]["integrity"],
+            "sha512-of/1.1.0+=="
+        );
+    }
+
+    #[test]
+    fn serves_each_version_s_metadata_as_published_but_for_its_tarball() {
+        let packument = packument("left-pad", &kept(), TARBALLS).unwrap();
+
+        let mut served = packument["versions"]["1.0.0"].clone();
+        let mut published = kept()[0].metadata.clone();
+        served["dist"]["tarball"] = Value::Null;
+        published["dist"]["tarball"] = Value::Null;
+        assert_eq!(served, published);
+    }
+
+    #[test]
+    fn names_the_package_its_latest_version_and_when_each_was_published() {
+        let packument = packument("left-pad", &kept(), TARBALLS).unwrap();
+
+        assert_eq!(
+            (
+                &packument["name"],
+                &packument["dist-tags"],
+                &packument["time"]
+            ),
+            (
+                &json!("left-pad"),
+                &json!({ "latest": "1.1.0" }),
+                &json!({
+                    "created": "2026-12-01T10:00:00Z",
+                    "modified": "2026-12-02T10:00:00Z",
+                    "1.0.0": "2026-12-01T10:00:00Z",
+                    "1.1.0": "2026-12-02T10:00:00Z"
+                })
+            )
+        );
+    }
+
+    #[test]
+    fn serves_no_packument_for_a_package_without_a_version() {
+        assert_eq!(packument("left-pad", &[], TARBALLS), None);
+    }
+
+    #[test]
+    fn abbreviates_each_version_to_what_installing_it_needs() {
+        let abbreviated = abbreviated_packument("left-pad", &kept(), TARBALLS).unwrap();
+
+        assert_eq!(
+            abbreviated,
+            json!({
+                "name": "left-pad",
+                "modified": "2026-12-02T10:00:00Z",
+                "dist-tags": { "latest": "1.1.0" },
+                "versions": {
+                    "1.0.0": {
+                        "name": "left-pad",
+                        "version": "1.0.0",
+                        "dependencies": { "pad-core": "^1.0.0" },
+                        "dist": {
+                            "integrity": "sha512-of/1.0.0+==",
+                            "shasum": "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d",
+                            "tarball": "https://vauban.example/npm/team/js/left-pad/-/left-pad-1.0.0.tgz"
+                        }
+                    },
+                    "1.1.0": {
+                        "name": "left-pad",
+                        "version": "1.1.0",
+                        "dependencies": { "pad-core": "^1.0.0" },
+                        "dist": {
+                            "integrity": "sha512-of/1.1.0+==",
+                            "shasum": "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d",
+                            "tarball": "https://vauban.example/npm/team/js/left-pad/-/left-pad-1.1.0.tgz"
+                        }
+                    }
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn serves_no_abbreviated_packument_for_a_package_without_a_version() {
+        assert_eq!(abbreviated_packument("left-pad", &[], TARBALLS), None);
+    }
+}
