@@ -24,11 +24,45 @@ fn refusal() -> Refusal {
         reference: DenialReference::new("dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6".to_owned()),
         rule: "no-critical".to_owned(),
         rule_author: "alice".to_owned(),
+        rule_author_name: Some("alice".to_owned()),
         rule_modified_at: time::macros::datetime!(2026-12-01 09:00 UTC),
         advisory: Some("CVE-2026-1234".to_owned()),
         component: Some("pkg:deb/debian/openssl@3.0.9-1".to_owned()),
         path: Some("/var/lib/dpkg/status".to_owned()),
     }
+}
+
+/// The refusal, its rule's author named by policy as `name`, or not named.
+fn named(name: Option<&str>) -> Refusal {
+    Refusal {
+        rule_author: "01a263f8-4343-7407-b44e-3b6f6a39c127".to_owned(),
+        rule_author_name: name.map(str::to_owned),
+        ..refusal()
+    }
+}
+
+#[tokio::test]
+async fn names_who_set_the_rule_that_refuses_a_promotion() {
+    let (registry, target) = source_and_target("").await;
+    let registry = registry.promoting(AskedGate::deciding(PromotionDecision::Refuse(named(Some(
+        "dana",
+    )))));
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+
+    let response = registry.promote(&target, &digest, "1.0", None).await;
+
+    assert_eq!(response.json()["ruleAuthorName"], "dana");
+}
+
+#[tokio::test]
+async fn names_no_one_when_policy_names_no_one_for_the_rule_s_author() {
+    let (registry, target) = source_and_target("").await;
+    let registry = registry.promoting(AskedGate::deciding(PromotionDecision::Refuse(named(None))));
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+
+    let response = registry.promote(&target, &digest, "1.0", None).await;
+
+    assert_eq!(response.json().get("ruleAuthorName"), None);
 }
 
 #[tokio::test]
