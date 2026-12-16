@@ -14,6 +14,7 @@ mod hybrid_key_exchange;
 mod install_administration;
 mod lineage_reading;
 mod migration_timings;
+mod npm_protocol;
 mod preflight;
 mod read_cache_signals;
 mod repository_reading;

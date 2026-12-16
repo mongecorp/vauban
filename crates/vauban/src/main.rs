@@ -21,6 +21,11 @@ use vauban_composition::infrastructure::{
     PostgresCompositionRecords, PostgresLineage, StoredImageManifests, StoredLayerTraversal,
     TemporaryRpmSqlite,
 };
+use vauban_ecosystem::application::port::{
+    NpmRepositories, NpmRepositoriesUnavailable, NpmRepository,
+};
+use vauban_ecosystem::contract::Ecosystem;
+use vauban_ecosystem::infrastructure::http::npm::{self, Npm};
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
     appoint_install_administrator, bootstrap_principal, close_ended_passkey_ceremonies,
@@ -54,7 +59,9 @@ use vauban_identity::infrastructure::postgres::{
 use vauban_identity::infrastructure::registry_token::{
     InvalidSigningKeys, SigningKeys, TokenIdentity,
 };
-use vauban_identity_contract::{Action, Caller, Identity, IdentityError, Resource};
+use vauban_identity_contract::{
+    Action, Authorisation, Caller, Identity, IdentityError, Reach, Resource,
+};
 use vauban_intel::application::{
     AffectedBy, ArtefactMatching, ExposurePages, ExposureRefresh, feed_age, rebuild_findings,
     rematch_advisories, sync_advisories,
@@ -108,7 +115,9 @@ use vauban_policy_contract::{
     VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
-use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
+use vauban_registry::application::port::{
+    DeclarationTurns, Repositories, RepositoriesError, RepositoryReading,
+};
 use vauban_registry::application::{
     PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
     keep_flushing, retire_undeclared_repositories,
@@ -1038,6 +1047,16 @@ async fn oci_registry(
     };
     let promotion_access = access();
     let access = access();
+    let npm = npm::router(Npm::new(
+        TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
+        DeclaredNpmRepositories {
+            repositories: PostgresRepositories::new(pool.clone()),
+            reading: RegistryReading::new(CachedAuthorisation::new(
+                LocalAuthorisation::new(grants.clone()),
+                DEFAULT_LIFETIME,
+            )),
+        },
+    ));
     let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
         tokens,
         PostgresSignInThrottle::new(pool.clone()),
@@ -1104,10 +1123,16 @@ async fn oci_registry(
         Some(public_url) => oci.addressing_denials_at(&public_url),
         None => oci,
     };
-    let router = vauban_api::protocols(vec![vauban_api::ProtocolRoutes {
-        prefix: oci::PREFIX,
-        router: oci::router(oci.enforcing(enforcement)),
-    }])?
+    let router = vauban_api::protocols(vec![
+        vauban_api::ProtocolRoutes {
+            prefix: oci::PREFIX,
+            router: oci::router(oci.enforcing(enforcement)),
+        },
+        vauban_api::ProtocolRoutes {
+            prefix: npm::PREFIX,
+            router: npm,
+        },
+    ])?
     .merge(token_endpoint)
     .merge(promotions)
     .merge(vauban_api::metrics(move || {
@@ -1837,6 +1862,46 @@ impl RepositoryNames for DeclaredRepositories {
             .map(|(id, name)| (id.as_uuid(), name.to_string()))
             .collect())
     }
+}
+
+/// The registry's declared npm repositories, as far as a caller may read them.
+struct DeclaredNpmRepositories<Z> {
+    repositories: PostgresRepositories,
+    reading: RegistryReading<Z>,
+}
+
+impl<Z: Authorisation + Reach> NpmRepositories for DeclaredNpmRepositories<Z> {
+    async fn find(
+        &self,
+        caller: &Caller,
+        name: &str,
+    ) -> Result<Option<NpmRepository>, NpmRepositoriesUnavailable> {
+        let Ok(name) = name.parse() else {
+            return Ok(None);
+        };
+        let found = self
+            .repositories
+            .find(&name)
+            .await
+            .map_err(npm_unavailable)?;
+        let Some(repository) = found.filter(|found| found.ecosystem() == Ecosystem::Npm) else {
+            return Ok(None);
+        };
+        let may_read = self
+            .reading
+            .may_read(caller, repository.authority())
+            .await
+            .map_err(npm_unavailable)?;
+        Ok(may_read.then(|| NpmRepository {
+            name: name.to_string(),
+        }))
+    }
+}
+
+fn npm_unavailable(
+    error: impl std::error::Error + Send + Sync + 'static,
+) -> NpmRepositoriesUnavailable {
+    NpmRepositoriesUnavailable(Box::new(error))
 }
 
 fn directory_error(error: RepositoriesError) -> IdentityStoreError {
