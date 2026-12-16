@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO advisory_exposure_total (feed, advisory_id, affected, released)\n         SELECT changed.feed, changed.advisory_id, changed.holdings, changed.released\n           FROM unnest($1::text[], $2::text[], $3::int8[], $4::int8[])\n                AS changed (feed, advisory_id, holdings, released)\n          WHERE NOT EXISTS (\n                SELECT 1 FROM advisory_exposure_total AS total\n                 WHERE total.feed = changed.feed AND total.advisory_id = changed.advisory_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7ca11571bb686ed58f5425aa95f3f2de37c04aa313c4628e7fbe8e67f72a1504"
+}

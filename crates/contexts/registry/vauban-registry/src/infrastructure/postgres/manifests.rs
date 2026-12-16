@@ -3,7 +3,7 @@
 use sqlx::{PgConnection, PgPool};
 
 use crate::application::port::{Manifests, ManifestsError, RepositoryUsage, UsageError};
-use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested};
+use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, HOLDINGS_CHANGED, HoldingsChanged};
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::Digest;
 
@@ -450,6 +450,7 @@ async fn keep(
     .map_err(unavailable)?;
     if inserted.is_some() {
         count_references(transaction, manifest).await?;
+        publish_holdings_changed(transaction, &digest).await?;
     }
     if let Some(quota) = quota
         && usage_of(transaction, &repository).await? > quota
@@ -618,7 +619,23 @@ async fn delete(
     .execute(&mut *transaction)
     .await
     .map_err(unavailable)?;
-    Ok(deleted.rows_affected() > 0)
+    let is_deleted = deleted.rows_affected() > 0;
+    if is_deleted {
+        publish_holdings_changed(transaction, &digest).await?;
+    }
+    Ok(is_deleted)
+}
+
+async fn publish_holdings_changed(
+    transaction: &mut PgConnection,
+    digest: &str,
+) -> Result<(), ManifestsError> {
+    let changed = HoldingsChanged {
+        digest: digest.to_owned(),
+    };
+    vauban_outbox::enqueue(transaction, HOLDINGS_CHANGED, &changed)
+        .await
+        .map_err(unavailable)
 }
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> ManifestsError {

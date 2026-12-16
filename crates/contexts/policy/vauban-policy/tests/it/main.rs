@@ -12,6 +12,7 @@ mod enforcement_preview;
 mod held_rejudging;
 mod judging;
 mod judging_after_matching;
+mod live_waivers;
 mod nothing_verified;
 mod page_verdicts;
 mod policy_api;

@@ -6,6 +6,7 @@ use vauban_identity::domain::Grant;
 use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
 use vauban_identity_contract::{Action, Caller, PrincipalId, Resource};
 use vauban_registry::application::port::RepositoryReading;
+use vauban_registry::contract::ReadableAuthorities;
 use vauban_registry::domain::RepositoryId;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
 
@@ -32,6 +33,10 @@ async fn readable_by_anyone(pool: &PgPool) -> RepositoryId {
 }
 
 fn reading(pool: &PgPool) -> impl RepositoryReading {
+    AuthorisedReading::new(LocalAuthorisation::new(PostgresGrants::new(pool.clone())))
+}
+
+fn authorities(pool: &PgPool) -> impl ReadableAuthorities {
     AuthorisedReading::new(LocalAuthorisation::new(PostgresGrants::new(pool.clone())))
 }
 
@@ -146,4 +151,30 @@ async fn listing_and_showing_agree_on_every_repository_a_principal_may_or_may_no
     listing_agrees_with_showing(&pool, &Caller::unscoped(principal), &repositories).await;
     listing_agrees_with_showing(&pool, &Caller::anonymous(), &repositories).await;
     listing_agrees_with_showing(&pool, &scoped_elsewhere(), &repositories).await;
+}
+
+#[tokio::test]
+async fn another_context_reads_the_authorities_a_caller_may_read() {
+    let pool = pool().await;
+    let authority = readable_by_anyone(&pool).await;
+
+    let readable = authorities(&pool)
+        .readable(&Caller::anonymous())
+        .await
+        .unwrap();
+
+    assert!(readable.contains(&authority.as_uuid()));
+}
+
+#[tokio::test]
+async fn another_context_reads_no_authority_a_credential_s_scope_leaves_out() {
+    let pool = pool().await;
+    let authority = readable_by_anyone(&pool).await;
+
+    let readable = authorities(&pool)
+        .readable(&scoped_elsewhere())
+        .await
+        .unwrap();
+
+    assert!(!readable.contains(&authority.as_uuid()));
 }

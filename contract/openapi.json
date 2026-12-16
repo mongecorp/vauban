@@ -1186,6 +1186,67 @@
         }
       }
     },
+    "/api/findings": {
+      "get": {
+        "tags": [
+          "findings"
+        ],
+        "operationId": "read_findings_register",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page to read, as a previous answer's `next` names it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the advisories reaching a holding the caller may read, most released first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingsRegisterView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A page that was not offered",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The register cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/frame": {
       "get": {
         "tags": [
@@ -6899,6 +6960,46 @@
           }
         }
       },
+      "FindingsRegisterView": {
+        "type": "object",
+        "description": "A page of the register, and how to read the next.",
+        "required": [
+          "advisorySet",
+          "advisories"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegisteredAdvisoryView"
+            }
+          },
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The advisory set the findings were matched against.",
+            "example": 12
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refreshedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the least recently refreshed feed was last refreshed; absent before the first sync.",
+            "example": "2026-12-10T11:46:00Z"
+          }
+        }
+      },
       "ForeseenRefusalView": {
         "type": "object",
         "required": [
@@ -7218,6 +7319,17 @@
               {
                 "$ref": "#/components/schemas/AffordanceTemplate",
                 "description": "One denial, by the reference a refusal names: the address a CLI error prints."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "findings": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The findings register: each advisory found, most widespread first, a page at a time."
               },
               {
                 "type": "null"
@@ -8725,6 +8837,77 @@
           "repository": {
             "type": "string",
             "example": "team-a/api"
+          }
+        }
+      },
+      "RegisteredAdvisoryLinks": {
+        "type": "object",
+        "required": [
+          "affected"
+        ],
+        "properties": {
+          "affected": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "What the advisory affects across the install, artefact by artefact."
+          }
+        }
+      },
+      "RegisteredAdvisoryView": {
+        "type": "object",
+        "description": "An advisory found in at least one artefact.",
+        "required": [
+          "advisory",
+          "feed",
+          "isFixAvailable",
+          "affectedHoldings",
+          "released",
+          "waived",
+          "links"
+        ],
+        "properties": {
+          "advisory": {
+            "type": "string",
+            "example": "GHSA-7fh5-64p2-3v2j"
+          },
+          "affectedHoldings": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The holdings of an artefact it is found in.",
+            "example": 12,
+            "minimum": 0
+          },
+          "feed": {
+            "type": "string",
+            "example": "GHSA"
+          },
+          "isFixAvailable": {
+            "type": "boolean",
+            "description": "A version that fixes it is published."
+          },
+          "links": {
+            "$ref": "#/components/schemas/RegisteredAdvisoryLinks"
+          },
+          "released": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, the holdings in a repository declared immutable.",
+            "example": 3,
+            "minimum": 0
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As the feed states it; absent when it states none.",
+            "example": "HIGH"
+          },
+          "waived": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The released holdings in which a waiver in force suppresses every finding of it.",
+            "example": 1,
+            "minimum": 0
           }
         }
       },

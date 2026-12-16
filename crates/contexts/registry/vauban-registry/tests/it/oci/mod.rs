@@ -925,6 +925,18 @@ impl Registry {
         (digest, content)
     }
 
+    /// How many times the outbox says the holdings of `digest` changed.
+    pub async fn published_holdings_changes(&self, digest: &str) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'digest' = $2",
+        )
+        .bind(vauban_registry::contract::HOLDINGS_CHANGED)
+        .bind(digest)
+        .fetch_one(&self.pool)
+        .await
+        .expect("the outbox is readable")
+    }
+
     pub async fn holds_blob(&self, digest: &str) -> bool {
         let parsed: Digest = digest.parse().expect("a valid digest");
         self.store.exists(&parsed).await.expect("the store answers")

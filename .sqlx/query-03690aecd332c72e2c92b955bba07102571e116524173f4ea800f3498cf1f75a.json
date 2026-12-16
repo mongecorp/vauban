@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM advisory_exposure_total",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "03690aecd332c72e2c92b955bba07102571e116524173f4ea800f3498cf1f75a"
+}

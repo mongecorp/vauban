@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT severity FROM finding\n                    WHERE feed = $1 AND advisory_id = $2 AND severity IS NOT NULL\n                    LIMIT 1) AS severity,\n                  EXISTS (SELECT 1 FROM finding\n                           WHERE feed = $1 AND advisory_id = $2\n                             AND fixed_version IS NOT NULL) AS \"is_fix_available!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "is_fix_available!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "e85e1f7328f9453e7caf9ad8ca31aca7aaf78545b9aee34363bf0eef97bfda83"
+}

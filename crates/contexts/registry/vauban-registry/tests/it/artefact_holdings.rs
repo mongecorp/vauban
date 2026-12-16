@@ -7,8 +7,8 @@ use axum::http::{Method, StatusCode};
 use oci::{OCI_MANIFEST, Registry};
 use vauban_registry::application::port::Placements;
 use vauban_registry::contract::{
-    ArtefactHoldings, EnforcedHoldings, Holding, HoldingCursor, RegistryProgress,
-    RepositoryHoldings,
+    ArtefactHoldings, EnforcedHoldings, Holding, HoldingCursor, HoldingsByRepository,
+    RegistryProgress, RepositoryHoldings,
 };
 use vauban_storage::contract::Digest;
 
@@ -496,4 +496,51 @@ async fn what_a_repository_holds_is_not_read_while_it_does_not_enforce_policy() 
     registry.pushed_manifest("1.0").await;
 
     assert_eq!(enforced_in(&registry, &registry.name, None, 10).await, []);
+}
+
+/// The page of what `repository` holds after the artefact `after`, by digest.
+async fn held_in(
+    registry: &Registry,
+    repository: &str,
+    after: Option<&str>,
+    limit: usize,
+) -> Vec<String> {
+    registry
+        .holdings()
+        .held_in(repository, after, limit)
+        .await
+        .expect("the holdings are readable")
+        .into_iter()
+        .map(|holding: Holding| holding.digest.to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn what_one_repository_holds_is_read_a_page_at_a_time_each_once() {
+    let registry = Registry::start().await;
+    let mut pushed = Vec::new();
+    for tag in ["1.0", "2.0", "3.0"] {
+        pushed.push(registry.pushed_manifest(tag).await.1);
+    }
+    pushed.sort();
+
+    let first = held_in(&registry, &registry.name, None, 2).await;
+    let last = first.last().expect("a full page").clone();
+    let next = held_in(&registry, &registry.name, Some(&last), 2).await;
+
+    let mut read = [first, next].concat();
+    read.sort();
+    assert_eq!(read, pushed);
+}
+
+#[tokio::test]
+async fn another_repository_s_holdings_are_not_read_in_this_one() {
+    let registry = Registry::start().await;
+    registry.pushed_manifest("1.0").await;
+    let elsewhere = format!("{}-elsewhere", registry.name);
+
+    assert_eq!(
+        held_in(&registry, &elsewhere, None, 10).await,
+        Vec::<String>::new()
+    );
 }

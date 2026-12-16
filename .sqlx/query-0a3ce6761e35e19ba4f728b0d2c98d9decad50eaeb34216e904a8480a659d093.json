@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO held_digest (digest, authority, holdings, released_holdings)\n         SELECT $1, authority, holdings, released\n           FROM unnest($2::uuid[], $3::int8[], $4::int8[]) AS held (authority, holdings, released)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "UuidArray",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0a3ce6761e35e19ba4f728b0d2c98d9decad50eaeb34216e904a8480a659d093"
+}

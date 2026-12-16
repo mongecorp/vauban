@@ -118,6 +118,9 @@ pub struct HomeAffordances {
     /// The audit record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audit: Option<Affordance>,
+    /// The findings register: each advisory found, most widespread first, a page at a time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub findings: Option<Affordance>,
     /// What the read cache did over the last day.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache_signals: Option<Affordance>,

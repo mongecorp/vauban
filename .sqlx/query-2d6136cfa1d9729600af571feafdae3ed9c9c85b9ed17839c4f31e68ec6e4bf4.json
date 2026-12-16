@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM advisory_exposure AS exposure\n          USING unnest($1::uuid[], $2::text[], $3::text[]) AS changed (authority, feed, advisory_id)\n          WHERE exposure.authority = changed.authority AND exposure.feed = changed.feed\n            AND exposure.advisory_id = changed.advisory_id AND exposure.affected = 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2d6136cfa1d9729600af571feafdae3ed9c9c85b9ed17839c4f31e68ec6e4bf4"
+}

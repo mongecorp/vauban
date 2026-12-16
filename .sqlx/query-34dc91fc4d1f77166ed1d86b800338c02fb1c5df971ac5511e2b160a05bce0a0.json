@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT authority, holdings, released_holdings FROM held_digest WHERE digest = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "authority",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "held_digest",
+            "name": "authority"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "holdings",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "held_digest",
+            "name": "holdings"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "released_holdings",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "held_digest",
+            "name": "released_holdings"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "34dc91fc4d1f77166ed1d86b800338c02fb1c5df971ac5511e2b160a05bce0a0"
+}
