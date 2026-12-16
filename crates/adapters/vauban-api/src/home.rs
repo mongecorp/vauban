@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, header};
+use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
 use vauban_identity_contract::Sessions;
@@ -28,28 +29,39 @@ struct HomeApi<S, A> {
 async fn offered<S: Sessions, A: InstallAdministration>(
     State(api): State<Arc<HomeApi<S, A>>>,
     headers: HeaderMap,
-) -> Json<ApiHome> {
+) -> impl IntoResponse {
     let affordances = if is_administering(&api, &headers).await {
         &api.offers.to_administrators
     } else {
         &api.offers.to_everyone
     };
-    Json(ApiHome {
-        affordances: affordances.clone(),
-    })
+    (
+        [(header::CACHE_CONTROL, "private, no-store")],
+        Json(ApiHome {
+            affordances: affordances.clone(),
+        }),
+    )
 }
 
 async fn is_administering<S: Sessions, A: InstallAdministration>(
     api: &HomeApi<S, A>,
     headers: &HeaderMap,
 ) -> bool {
-    let Ok(Some(caller)) = caller(&api.sessions, headers).await else {
-        return false;
+    let caller = match caller(&api.sessions, headers).await {
+        Ok(Some(caller)) => caller,
+        Ok(None) => return false,
+        Err(()) => {
+            tracing::warn!("the home offers what everyone may: the session cannot be read");
+            return false;
+        }
     };
     api.administration
         .is_administering(&caller)
         .await
-        .unwrap_or(false)
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "the home offers what everyone may");
+            false
+        })
 }
 
 /// The home route, offering each caller what the composition root says it may follow.
@@ -70,7 +82,8 @@ where
 #[cfg(test)]
 mod tests {
     use axum::body::{Body, to_bytes};
-    use axum::http::Request;
+    use axum::http::{Request, header};
+    use axum::response::Response;
     use serde_json::{Value, json};
     use tower::ServiceExt;
     use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
@@ -113,16 +126,19 @@ mod tests {
         }
     }
 
-    async fn home(is_administering: Option<bool>, cookie: Option<&str>) -> Value {
+    async fn answer(is_administering: Option<bool>, cookie: Option<&str>) -> Response {
         let app = offering_home_router(offers(), Session, Administering(is_administering));
         let mut request = Request::get("/api");
         if let Some(cookie) = cookie {
             request = request.header("cookie", cookie);
         }
-        let response = app
-            .oneshot(request.body(Body::empty()).unwrap())
+        app.oneshot(request.body(Body::empty()).unwrap())
             .await
-            .unwrap();
+            .unwrap()
+    }
+
+    async fn home(is_administering: Option<bool>, cookie: Option<&str>) -> Value {
+        let response = answer(is_administering, cookie).await;
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         serde_json::from_slice(&bytes).unwrap()
     }
@@ -167,6 +183,16 @@ mod tests {
         assert_eq!(
             home["affordances"],
             json!({ "artefacts": { "method": "GET", "href": "/api/artefacts" } })
+        );
+    }
+
+    #[tokio::test]
+    async fn is_kept_by_no_shared_cache_since_it_answers_each_caller() {
+        let response = answer(Some(true), Some(SESSION)).await;
+
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "private, no-store"
         );
     }
 }
