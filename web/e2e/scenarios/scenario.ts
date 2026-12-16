@@ -20,6 +20,9 @@ interface Breaches {
  */
 type Refusal = string;
 
+/** Whether a scenario stopped serve, so the edge answers 502 to whatever the page reads. */
+let isServeStopped = false;
+
 /** Signed out, the shell asks for the session and is refused it. */
 const SIGNED_OUT: Refusal = '401 GET /api/session';
 
@@ -46,6 +49,9 @@ export const test = base.extend<{ page: Page; refusals: Refusal[] }>({
     page.on('response', (response) => {
       const answer = `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`;
       if ([...expected].some((refusal) => isAnswered(refusal, answer))) {
+        return;
+      }
+      if (response.status() === 502 && isServeStopped) {
         return;
       }
       if (response.status() >= 500) {
@@ -150,11 +156,13 @@ export async function signUpLeft(page: Page, state: 'open' | 'closed'): Promise<
 /** Runs `act` while serve is stopped, as an outage leaves the edge with nothing to answer. */
 export async function whileServeIsStopped(act: () => Promise<void>): Promise<void> {
   execFileSync('docker', ['stop', 'scenarios-serve']);
+  isServeStopped = true;
   try {
     await act();
   } finally {
     execFileSync('docker', ['start', 'scenarios-serve']);
     await untilServeAnswers();
+    isServeStopped = false;
   }
 }
 

@@ -13,8 +13,8 @@ import {
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 /** A repository the operator may waive in. */
 const REPOSITORY = 'scenarios/waiver-states';
-/** The advisory tests/scenarios/advisories gives the scenarios. */
-const ADVISORY = 'SCENARIOS-POLICIES-1';
+/** The advisory tests/scenarios/advisories gives the scenarios that waive. */
+const ADVISORY = 'SCENARIOS-WAIVED-1';
 const SAME_ORIGIN = { 'sec-fetch-site': 'same-origin' };
 
 test.use({
@@ -164,7 +164,7 @@ test('a waiver beyond the longest one may last is refused in the form', async ({
   await page.getByLabel('Artefact digest (required)').fill(`sha256:${'1'.repeat(64)}`);
   await page
     .getByLabel('Component purl (required)')
-    .fill('pkg:deb/debian/scenarios-policies-lib@2.0');
+    .fill('pkg:deb/debian/scenarios-waived-lib@2.0');
   await page.getByLabel('Justification (required)').fill('Accepted until the upstream fix ships.');
   await page.getByLabel('Expires on (required)').fill('2099-01-01');
   await page.getByRole('button', { name: 'Review' }).click();
