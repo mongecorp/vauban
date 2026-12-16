@@ -13,6 +13,7 @@ mod held_rejudging;
 mod judging;
 mod judging_after_matching;
 mod live_waivers;
+mod named_refusals;
 mod nothing_verified;
 mod page_verdicts;
 mod policy_api;
