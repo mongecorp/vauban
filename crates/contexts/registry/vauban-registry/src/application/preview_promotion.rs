@@ -6,7 +6,9 @@ use vauban_policy_contract::{PromotionDecision, PromotionPreview};
 use vauban_storage::contract::Digest;
 
 use super::port::{Promoting, ReadingError, Repositories, RepositoriesError};
-use crate::contract::{ArtefactPlacements, Placement, PlacementsError};
+use crate::contract::{
+    ArtefactPlacements, Placement, PlacementsError, PromotionTargets, PromotionTargetsError,
+};
 use crate::domain::Repository;
 
 #[derive(Debug, thiserror::Error)]
@@ -80,7 +82,14 @@ where
             .await;
         Ok(Some(decision))
     }
+}
 
+impl<L, R, M, G> PromotionPreviews<L, R, M, G>
+where
+    L: ArtefactPlacements,
+    R: Repositories,
+    M: Promoting,
+{
     async fn source(
         &self,
         caller: &Caller,
@@ -114,5 +123,34 @@ where
             }
         }
         Ok(targets)
+    }
+}
+
+impl<L, R, M, G> PromotionTargets for PromotionPreviews<L, R, M, G>
+where
+    L: ArtefactPlacements,
+    R: Repositories,
+    M: Promoting,
+    G: Send + Sync,
+{
+    async fn has_target(
+        &self,
+        caller: &Caller,
+        digest: &Digest,
+        source: &str,
+    ) -> Result<bool, PromotionTargetsError> {
+        if self
+            .source(caller, digest, source)
+            .await
+            .map_err(|error| PromotionTargetsError(Box::new(error)))?
+            .is_none()
+        {
+            return Ok(false);
+        }
+        let targets = self
+            .released_targets(caller, source)
+            .await
+            .map_err(|error| PromotionTargetsError(Box::new(error)))?;
+        Ok(!targets.is_empty())
     }
 }
