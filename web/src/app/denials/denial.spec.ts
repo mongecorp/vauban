@@ -130,6 +130,14 @@ describe('Denial', () => {
     );
   });
 
+  it('says the built-in policy set a rule as written, not as a removed principal', async () => {
+    const fixture = await opened(denial({ ruleAuthor: 'vauban', ruleAuthorName: 'vauban' }));
+
+    expect(region(fixture, 'Who set this rule')).toContain(
+      'vauban, last changed 2026-12-01 09:00 UTC',
+    );
+  });
+
   it('says who set the rule, and when they last changed it', async () => {
     const fixture = await opened();
 
