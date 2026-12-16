@@ -93,7 +93,13 @@ pub struct PromotionRefusedProblem {
     #[schema(example = "dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6")]
     reference: String,
     rule: String,
+    /// Who last changed the rule, as kept: a principal's id, or a name such as `vauban`.
     rule_author: String,
+    /// The name that author signs in with now; absent when their principal was removed or the
+    /// name could not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "operator")]
+    rule_author_name: Option<String>,
     /// RFC 3339.
     rule_modified_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -218,6 +224,7 @@ fn refused(refusal: Refusal) -> Response {
         reference: refusal.reference.as_str().to_owned(),
         rule: refusal.rule,
         rule_author: refusal.rule_author,
+        rule_author_name: refusal.rule_author_name,
         rule_modified_at: refusal
             .rule_modified_at
             .format(&Rfc3339)

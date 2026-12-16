@@ -17,7 +17,7 @@ use vauban_identity_contract::{PrincipalNames, Sessions};
 use super::denials::{Affordance, Problem, caller, problem};
 use super::policy::{PolicyRuleView, rules_of, unreadable};
 use crate::application::port::PreviewDraft;
-use crate::application::{AuthorNames, DraftImpact, DraftPreviewError, author_names};
+use crate::application::{AuthorNames, DraftImpact, DraftPreviewError, author_names, authors_of};
 
 pub const POLICY_PREVIEWS: &str = "/api/policy-previews";
 pub const POLICY_PREVIEW: &str = "/api/policy-previews/{preview}";
@@ -201,7 +201,7 @@ where
     let now = OffsetDateTime::now_utc();
     match api.preview.start(&caller, &draft, now).await {
         Ok(impact) => {
-            let Ok(names) = author_names(&api.names, &impact.rules).await else {
+            let Ok(names) = author_names(&api.names, authors_of(&impact.rules)).await else {
                 return unavailable();
             };
             let view = PolicyPreviewView::at(impact, now, &names);
@@ -248,7 +248,7 @@ where
         return unknown();
     };
     match api.preview.read(&caller, preview).await {
-        Ok(Some(impact)) => match author_names(&api.names, &impact.rules).await {
+        Ok(Some(impact)) => match author_names(&api.names, authors_of(&impact.rules)).await {
             Ok(names) => Json(PolicyPreviewView::at(
                 impact,
                 OffsetDateTime::now_utc(),

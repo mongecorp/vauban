@@ -1,6 +1,7 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { components } from '@contract';
+import { authorSaid } from '@shared/author-said';
 
 type PolicyRuleView = components['schemas']['PolicyRuleView'];
 
@@ -23,7 +24,7 @@ type PolicyRuleView = components['schemas']['PolicyRuleView'];
             </ul>
           }
           <p class="text-muted-foreground" i18n>
-            Last changed by {{ rule.authorName ?? removedPrincipal }} on
+            Last changed by {{ authorSaid(rule.authorName) }} on
             {{ rule.modifiedAt | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC
           </p>
           @if (rule.disabledFor.length > 0) {
@@ -39,5 +40,5 @@ type PolicyRuleView = components['schemas']['PolicyRuleView'];
 export class RuleList {
   readonly rules = input.required<PolicyRuleView[]>();
 
-  protected readonly removedPrincipal = $localize`:@@principal.removed:a removed principal`;
+  protected readonly authorSaid = authorSaid;
 }

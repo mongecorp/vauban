@@ -71,7 +71,11 @@ pub struct Refusal {
     pub kind: RefusalKind,
     pub reference: DenialReference,
     pub rule: String,
+    /// Who last changed the rule, as policy keeps them.
     pub rule_author: String,
+    /// The name that author signs in with now; absent when their principal was removed, when
+    /// the name could not be read, or where it was not asked for.
+    pub rule_author_name: Option<String>,
     pub rule_modified_at: OffsetDateTime,
     /// The finding behind the refusal, where its rule judged one: absent for a rule about the
     /// artefact as a whole, and `advisory` absent for a licence.
