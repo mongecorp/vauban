@@ -44,15 +44,12 @@ fn the_home_names_no_frame_when_identity_is_not_served() {
 }
 
 #[test]
-fn the_home_leads_to_getting_started_when_identity_is_served() {
+fn the_home_offers_a_signed_out_visitor_no_getting_started() {
     let serving = serving(Some(AUDIT));
 
     let home = json_at(&serving, "/api");
 
-    assert_eq!(
-        home["affordances"]["gettingStarted"],
-        json!({ "method": "GET", "href": "/api/getting-started" })
-    );
+    assert_eq!(home["affordances"].get("gettingStarted"), None);
 }
 
 #[test]

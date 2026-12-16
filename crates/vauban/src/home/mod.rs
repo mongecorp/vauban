@@ -35,10 +35,11 @@ mod tests {
 
     use super::*;
 
-    const ADMINISTERED: [(&str, &str); 9] = [
+    const ADMINISTERED: [(&str, &str); 10] = [
         ("advisoryFeeds", "/api/advisory-feeds"),
         ("audit", "/api/audit"),
         ("cacheSignals", "/api/cache-signals"),
+        ("gettingStarted", "/api/getting-started"),
         ("invitations", "/api/invitations"),
         ("outboundDestinations", "/api/outbound-destinations"),
         ("principals", "/api/principals"),
