@@ -466,6 +466,8 @@ const AUDIT_MONTHS_AHEAD: i32 = 2;
 struct ExtractionSettings {
     #[arg(long, env = "VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER")]
     extraction_inflated_bytes_per_layer: Option<u64>,
+    #[arg(long, env = "VAUBAN_EXTRACTION_INFLATED_BYTES_PER_IMAGE")]
+    extraction_inflated_bytes_per_image: Option<u64>,
     #[arg(long, env = "VAUBAN_EXTRACTION_ENTRIES")]
     extraction_entries: Option<usize>,
     #[arg(long, env = "VAUBAN_EXTRACTION_PATH_DEPTH")]
@@ -483,6 +485,9 @@ impl ExtractionSettings {
             inflated_bytes_per_layer: self
                 .extraction_inflated_bytes_per_layer
                 .unwrap_or(default.inflated_bytes_per_layer),
+            inflated_bytes_per_image: self
+                .extraction_inflated_bytes_per_image
+                .unwrap_or(default.inflated_bytes_per_image),
             entries: self.extraction_entries.unwrap_or(default.entries),
             path_depth: self.extraction_path_depth.unwrap_or(default.path_depth),
             package_database_bytes: self
