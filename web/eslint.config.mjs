@@ -1,6 +1,7 @@
 import angularTemplate from '@angular-eslint/eslint-plugin-template';
 import templateParser from '@angular-eslint/template-parser';
 import tsParser from '@typescript-eslint/parser';
+import colourOutsideTokens from './lint/colour-outside-tokens.mjs';
 import textInTemplateExpressions from './lint/text-in-template-expressions.mjs';
 import textOutsideLocalize from './lint/text-outside-localize.mjs';
 
@@ -11,19 +12,33 @@ export default [
     languageOptions: { parser: tsParser },
     plugins: {
       '@angular-eslint/template': angularTemplate,
-      vauban: { rules: { 'text-outside-localize': textOutsideLocalize } },
+      vauban: {
+        rules: {
+          'colour-outside-tokens': colourOutsideTokens,
+          'text-outside-localize': textOutsideLocalize,
+        },
+      },
     },
     processor: '@angular-eslint/template/extract-inline-html',
-    rules: { 'vauban/text-outside-localize': 'error' },
+    rules: {
+      'vauban/colour-outside-tokens': 'error',
+      'vauban/text-outside-localize': 'error',
+    },
   },
   {
     files: ['src/app/**/*.html'],
     languageOptions: { parser: templateParser },
     plugins: {
       '@angular-eslint/template': angularTemplate,
-      vauban: { rules: { 'text-in-template-expressions': textInTemplateExpressions } },
+      vauban: {
+        rules: {
+          'colour-outside-tokens': colourOutsideTokens,
+          'text-in-template-expressions': textInTemplateExpressions,
+        },
+      },
     },
     rules: {
+      'vauban/colour-outside-tokens': 'error',
       'vauban/text-in-template-expressions': 'error',
       '@angular-eslint/template/i18n': [
         'error',
