@@ -10979,6 +10979,17 @@
               }
             ]
           },
+          "promote": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Choosing where to promote it from this repository, offered to whoever may promote it into\nsome target; each target judges it under its own policy."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "waive": {
             "oneOf": [
               {

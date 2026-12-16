@@ -2,7 +2,9 @@
 
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
-use vauban_registry::contract::{ArtefactPlacements, ArtefactTags, PlacementsError};
+use vauban_registry::contract::{
+    ArtefactPlacements, ArtefactTags, PlacementsError, PromotionTargets,
+};
 use vauban_storage::contract::Digest;
 
 use super::artefact_verdicts::verdict_in;
@@ -13,8 +15,11 @@ use super::{ArtefactVerdictsError, RepositoryVerdict};
 /// the repository does not hold and one in a repository the caller may not read.
 pub async fn verdict_by_reference(
     placements: &(impl ArtefactPlacements + ArtefactTags),
-    judging: &impl ForeseeJudgement,
-    access: &impl WaiverAccess,
+    (judging, access, targets): (
+        &impl ForeseeJudgement,
+        &impl WaiverAccess,
+        &impl PromotionTargets,
+    ),
     caller: &Caller,
     repository: &str,
     reference: &str,
@@ -32,7 +37,7 @@ pub async fn verdict_by_reference(
         return Ok(None);
     };
     Ok(Some(
-        verdict_in(judging, access, caller, placement, &digest, now).await?,
+        verdict_in((judging, access, targets), caller, placement, &digest, now).await?,
     ))
 }
 

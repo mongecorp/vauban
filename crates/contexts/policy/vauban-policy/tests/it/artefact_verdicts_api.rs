@@ -19,7 +19,9 @@ use vauban_policy::domain::{
     Denial, Finding, JudgedFinding, Severity, UnevaluableReason, Verdict, VerdictKey,
 };
 use vauban_policy::infrastructure::http::{ArtefactVerdictsApi, artefact_verdicts_router};
-use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
+use vauban_registry::contract::{
+    ArtefactPlacements, Placement, PlacementsError, PromotionTargets, PromotionTargetsError,
+};
 use vauban_storage::contract::Digest;
 
 const SESSION: &str = "vauban_session=a-live-session";
@@ -128,6 +130,20 @@ impl WaiverAccess for Waiving {
     }
 }
 
+/// Whether the caller may promote the artefact into some target, wherever it is asked.
+struct Promotable(bool);
+
+impl PromotionTargets for Promotable {
+    async fn has_target(
+        &self,
+        _: &Caller,
+        _: &Digest,
+        _: &str,
+    ) -> Result<bool, PromotionTargetsError> {
+        Ok(self.0)
+    }
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -158,12 +174,26 @@ async fn asked_by(may_waive: bool, verdicts: Vec<(&str, Verdict)>) -> (StatusCod
     answered(
         Vec::new(),
         false,
-        may_waive,
+        (may_waive, false),
         vec![placement("released/app")],
         verdicts,
         DIGEST,
     )
     .await
+}
+
+/// The verdict `verdict` in `released/app`, as a caller who may promote it somewhere or not asks.
+async fn promotable_by(may_promote: bool, verdict: Verdict) -> Value {
+    let (_, verdicts) = answered(
+        Vec::new(),
+        false,
+        (false, may_promote),
+        vec![placement("released/app")],
+        vec![("released/app", verdict)],
+        DIGEST,
+    )
+    .await;
+    verdicts["verdicts"][0]["affordances"].clone()
 }
 
 async fn asked(
@@ -173,13 +203,21 @@ async fn asked(
     verdicts: Vec<(&str, Verdict)>,
     digest: &str,
 ) -> (StatusCode, Value) {
-    answered(findings, is_kept, false, readable, verdicts, digest).await
+    answered(
+        findings,
+        is_kept,
+        (false, false),
+        readable,
+        verdicts,
+        digest,
+    )
+    .await
 }
 
 async fn answered(
     findings: Vec<JudgedFinding>,
     is_kept: bool,
-    may_waive: bool,
+    (may_waive, may_promote): (bool, bool),
     readable: Vec<Placement>,
     verdicts: Vec<(&str, Verdict)>,
     digest: &str,
@@ -195,6 +233,7 @@ async fn answered(
             is_kept,
         ),
         Waiving(may_waive),
+        Promotable(may_promote),
         Session,
     ));
     let request = Request::get(format!("/api/artefacts/{digest}/verdicts"))
@@ -504,4 +543,59 @@ async fn offers_no_waiver_of_a_verdict_that_refuses_nothing() {
     .await;
 
     assert_eq!(verdicts["verdicts"][0]["affordances"], json!({}));
+}
+
+#[tokio::test]
+async fn offers_no_waiver_of_a_refusal_that_names_no_advisory() {
+    let licence_only = Verdict::NonCompliant {
+        key: key("released/app"),
+        denial: Box::new(Denial::mint(
+            "no-gpl".to_owned(),
+            "bob".to_owned(),
+            datetime!(2026-12-01 09:00 UTC),
+        )),
+    };
+
+    let (_, verdicts) = asked_by(true, vec![("released/app", licence_only)]).await;
+
+    assert_eq!(verdicts["verdicts"][0]["affordances"], json!({}));
+}
+
+#[tokio::test]
+async fn offers_choosing_where_to_promote_it_to_whoever_may_promote_it_somewhere() {
+    let affordances = promotable_by(
+        true,
+        Verdict::Compliant {
+            key: key("released/app"),
+        },
+    )
+    .await;
+
+    assert_eq!(
+        affordances["promote"],
+        json!({
+            "method": "GET",
+            "href": format!("/api/artefacts/{DIGEST}/promotion-targets?from=released/app"),
+        })
+    );
+}
+
+#[tokio::test]
+async fn offers_no_promoting_to_whoever_may_promote_it_nowhere() {
+    let affordances = promotable_by(
+        false,
+        Verdict::Compliant {
+            key: key("released/app"),
+        },
+    )
+    .await;
+
+    assert_eq!(affordances.get("promote"), None);
+}
+
+#[tokio::test]
+async fn offers_promoting_a_refused_artefact_since_its_target_judges_it_under_its_own_policy() {
+    let affordances = promotable_by(true, refused()).await;
+
+    assert!(affordances.get("promote").is_some(), "{affordances}");
 }

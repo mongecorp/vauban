@@ -17,7 +17,10 @@ use vauban_policy::application::port::{
 };
 use vauban_policy::domain::{Finding, JudgedFinding, Severity, Verdict, VerdictKey};
 use vauban_policy::infrastructure::http::{VerdictByReferenceApi, verdict_by_reference_router};
-use vauban_registry::contract::{ArtefactPlacements, ArtefactTags, Placement, PlacementsError};
+use vauban_registry::contract::{
+    ArtefactPlacements, ArtefactTags, Placement, PlacementsError, PromotionTargets,
+    PromotionTargetsError,
+};
 use vauban_storage::contract::Digest;
 
 const SESSION: &str = "vauban_session=a-live-session";
@@ -148,6 +151,20 @@ impl WaiverAccess for NoWaiving {
     }
 }
 
+/// Nowhere the caller may promote the artefact.
+struct NoTarget;
+
+impl PromotionTargets for NoTarget {
+    async fn has_target(
+        &self,
+        _: &Caller,
+        _: &Digest,
+        _: &str,
+    ) -> Result<bool, PromotionTargetsError> {
+        Ok(false)
+    }
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -197,6 +214,7 @@ async fn asked(
         Held(held),
         Foresee,
         NoWaiving,
+        NoTarget,
         Session,
         Bearers,
     ));

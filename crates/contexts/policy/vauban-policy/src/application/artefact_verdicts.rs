@@ -3,7 +3,9 @@
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 use vauban_policy_contract::PullDecision;
-use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
+use vauban_registry::contract::{
+    ArtefactPlacements, Placement, PlacementsError, PromotionTargets, PromotionTargetsError,
+};
 use vauban_storage::contract::Digest;
 
 use super::JudgingError;
@@ -20,6 +22,8 @@ pub enum ArtefactVerdictsError {
     Judging(#[from] JudgingError),
     #[error(transparent)]
     WaiverAccess(#[from] WaiverAccessError),
+    #[error(transparent)]
+    PromotionTargets(#[from] PromotionTargetsError),
 }
 
 /// The verdict a pull from `repository` would meet, and what that pull would decide of it.
@@ -35,6 +39,8 @@ pub struct RepositoryVerdict {
     pub is_kept: bool,
     /// The refusal's finding, where the caller may waive it there.
     pub waivable: Option<WaivableFinding>,
+    /// The caller may promote it from there into some target, judged there by its own policy.
+    pub is_promotable: bool,
 }
 
 /// One verdict per repository the caller may read that holds the artefact; none alike when it
@@ -43,6 +49,7 @@ pub async fn artefact_verdicts(
     placements: &impl ArtefactPlacements,
     judging: &impl ForeseeJudgement,
     access: &impl WaiverAccess,
+    targets: &impl PromotionTargets,
     caller: &Caller,
     digest: &Digest,
     now: OffsetDateTime,
@@ -53,15 +60,19 @@ pub async fn artefact_verdicts(
     }
     let mut verdicts = Vec::new();
     for placement in readable {
-        verdicts.push(verdict_in(judging, access, caller, placement, digest, now).await?);
+        verdicts
+            .push(verdict_in((judging, access, targets), caller, placement, digest, now).await?);
     }
     Ok(Some(verdicts))
 }
 
 /// The verdict a pull of `digest` from where `placement` holds it would meet.
 pub(super) async fn verdict_in(
-    judging: &impl ForeseeJudgement,
-    access: &impl WaiverAccess,
+    (judging, access, targets): (
+        &impl ForeseeJudgement,
+        &impl WaiverAccess,
+        &impl PromotionTargets,
+    ),
     caller: &Caller,
     placement: Placement,
     digest: &Digest,
@@ -81,6 +92,9 @@ pub(super) async fn verdict_in(
         )
         .await?;
     let waivable = waivable(access, caller, &placement, &verdict, digest).await?;
+    let is_promotable = targets
+        .has_target(caller, digest, &placement.repository)
+        .await?;
     let decision = pull_decision(Some(verdict.clone().decision()));
     Ok(RepositoryVerdict {
         repository: placement.repository,
@@ -89,6 +103,7 @@ pub(super) async fn verdict_in(
         findings,
         is_kept,
         waivable,
+        is_promotable,
     })
 }
 

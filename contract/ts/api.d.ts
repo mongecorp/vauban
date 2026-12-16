@@ -2912,6 +2912,7 @@ export interface components {
         /** @description What the caller may do next about this verdict, each present only when permitted and possible. */
         VerdictAffordances: {
             consequence?: components["schemas"]["Affordance"] | null;
+            promote?: components["schemas"]["Affordance"] | null;
             waive?: components["schemas"]["WaiveAffordance"] | null;
         };
         /** @description The versions of every input the verdict was judged on. */

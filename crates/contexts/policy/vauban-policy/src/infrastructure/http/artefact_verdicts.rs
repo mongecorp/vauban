@@ -13,7 +13,7 @@ use time::OffsetDateTime;
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
 use vauban_policy_contract::PullDecision;
-use vauban_registry::contract::ArtefactPlacements;
+use vauban_registry::contract::{ArtefactPlacements, PROMOTION_TARGETS, PromotionTargets};
 use vauban_storage::contract::Digest;
 
 use super::denials::{Affordance, Problem, WaiveAffordance, caller, problem};
@@ -25,25 +25,27 @@ use crate::domain::{JudgedFinding, UnevaluableReason, Verdict};
 const ARTEFACT_VERDICTS: &str = "/api/artefacts/{digest}/verdicts";
 
 /// What the verdict route answers from.
-pub struct ArtefactVerdictsApi<P, J, W, S> {
+pub struct ArtefactVerdictsApi<P, J, W, T, S> {
     placements: P,
     judging: J,
     waivers: W,
+    targets: T,
     sessions: S,
 }
 
-impl<P, J, W, S> ArtefactVerdictsApi<P, J, W, S> {
-    pub fn new(placements: P, judging: J, waivers: W, sessions: S) -> Self {
+impl<P, J, W, T, S> ArtefactVerdictsApi<P, J, W, T, S> {
+    pub fn new(placements: P, judging: J, waivers: W, targets: T, sessions: S) -> Self {
         Self {
             placements,
             judging,
             waivers,
+            targets,
             sessions,
         }
     }
 }
 
-type Shared<P, J, W, S> = State<Arc<ArtefactVerdictsApi<P, J, W, S>>>;
+type Shared<P, J, W, T, S> = State<Arc<ArtefactVerdictsApi<P, J, W, T, S>>>;
 
 /// The versions of every input the verdict was judged on.
 #[derive(Debug, Serialize, ToSchema)]
@@ -130,6 +132,10 @@ pub struct VerdictAffordances {
     /// What that waiver would suppress, asked before granting it.
     #[serde(skip_serializing_if = "Option::is_none")]
     consequence: Option<Affordance>,
+    /// Choosing where to promote it from this repository, offered to whoever may promote it into
+    /// some target; each target judges it under its own policy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    promote: Option<Affordance>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -149,6 +155,9 @@ fn reason(reason: UnevaluableReason) -> &'static str {
 impl From<RepositoryVerdict> for RepositoryVerdictView {
     fn from(judged: RepositoryVerdict) -> Self {
         let key = judged.verdict.key();
+        let promote = judged
+            .is_promotable
+            .then(|| promotion_targets(&key.artefact_digest, &judged.repository));
         let as_of = VerdictAsOfView {
             policy_version: key.policy_version,
             advisory_set: key.advisory_set_version,
@@ -189,8 +198,20 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                     href: CONSEQUENCES.to_owned(),
                 }),
                 waive: judged.waivable.map(WaiveAffordance::from),
+                promote,
             },
         }
+    }
+}
+
+/// Where the caller chooses a target to promote `digest` into from `source`.
+fn promotion_targets(digest: &str, source: &str) -> Affordance {
+    Affordance {
+        method: "GET",
+        href: format!(
+            "{}?from={source}",
+            PROMOTION_TARGETS.replace("{digest}", digest)
+        ),
     }
 }
 
@@ -231,8 +252,8 @@ fn unavailable() -> Response {
         (status = 503, description = "The verdicts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, J, W, S>(
-    State(api): Shared<P, J, W, S>,
+pub async fn read<P, J, W, T, S>(
+    State(api): Shared<P, J, W, T, S>,
     Path(digest): Path<String>,
     headers: HeaderMap,
 ) -> Response
@@ -240,6 +261,7 @@ where
     P: ArtefactPlacements,
     J: ForeseeJudgement,
     W: WaiverAccess,
+    T: PromotionTargets,
     S: Sessions,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
@@ -252,6 +274,7 @@ where
         &api.placements,
         &api.judging,
         &api.waivers,
+        &api.targets,
         &caller,
         &digest,
         OffsetDateTime::now_utc(),
@@ -273,15 +296,16 @@ where
     }
 }
 
-pub fn artefact_verdicts_router<P, J, W, S>(api: ArtefactVerdictsApi<P, J, W, S>) -> Router
+pub fn artefact_verdicts_router<P, J, W, T, S>(api: ArtefactVerdictsApi<P, J, W, T, S>) -> Router
 where
     P: ArtefactPlacements + 'static,
     J: ForeseeJudgement + 'static,
     W: WaiverAccess + 'static,
+    T: PromotionTargets + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(ARTEFACT_VERDICTS, get(read::<P, J, W, S>))
+        .route(ARTEFACT_VERDICTS, get(read::<P, J, W, T, S>))
         .with_state(Arc::new(api))
 }
 
