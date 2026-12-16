@@ -36,20 +36,26 @@ pub enum UnknownReason {
 #[serde(rename_all = "snake_case")]
 pub enum Limit {
     InflatedBytesPerLayer,
+    InflatedBytesPerImage,
     Entries,
     PathDepth,
     PackageDatabaseBytes,
     Duration,
+    /// A limit a later release named, read by one that does not know it.
+    #[serde(other)]
+    Unrecognised,
 }
 
 impl fmt::Display for Limit {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let name = match self {
             Self::InflatedBytesPerLayer => "inflated bytes per layer",
+            Self::InflatedBytesPerImage => "inflated bytes per image",
             Self::Entries => "entry count",
             Self::PathDepth => "path depth",
             Self::PackageDatabaseBytes => "package database size",
             Self::Duration => "duration",
+            Self::Unrecognised => "unrecognised",
         };
         formatter.write_str(name)
     }

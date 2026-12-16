@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use std::time::Duration;
 
-use support::{DPKG_STATUS, Entry, MemoryStore, layer, position_digest};
+use support::{DPKG_STATUS, Entry, MemoryStore, bomb, layer, position_digest};
 use vauban_composition::application::port::{LayerTraversal, TraversalError};
 use vauban_composition::contract::Limit;
 use vauban_composition::domain::{PackageDatabases, TraversalLimits};
@@ -245,4 +245,29 @@ async fn a_layer_missing_from_the_store_is_named() {
         traversed,
         Err(TraversalError::MissingLayer { digest }) if digest == missing
     ));
+}
+
+#[tokio::test]
+async fn layers_each_within_their_budget_are_stopped_at_the_image_budget_together() {
+    let limits = TraversalLimits {
+        inflated_bytes_per_layer: 8 << 20,
+        inflated_bytes_per_image: 12 << 20,
+        ..TraversalLimits::default()
+    };
+    let layers = [bomb(6 << 20), bomb(6 << 20), bomb(6 << 20)];
+    assert_eq!(
+        crossed_limit(&layers, limits).await,
+        Limit::InflatedBytesPerImage
+    );
+}
+
+#[tokio::test]
+async fn an_image_within_its_budget_is_traversed_whole() {
+    let limits = TraversalLimits {
+        inflated_bytes_per_layer: 8 << 20,
+        inflated_bytes_per_image: 32 << 20,
+        ..TraversalLimits::default()
+    };
+    let layers = [bomb(6 << 20), bomb(6 << 20), bomb(6 << 20)];
+    assert!(traverse(&layers, limits).await.is_ok());
 }
