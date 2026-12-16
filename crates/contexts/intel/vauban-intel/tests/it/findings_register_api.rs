@@ -272,3 +272,20 @@ async fn answers_whoever_does_not_administer_the_install_with_what_they_may_read
         (StatusCode::OK, Some(50))
     );
 }
+
+#[tokio::test]
+async fn offers_whoever_administers_the_install_what_each_advisory_affects() {
+    let (_, body) = get(a_page_and_one(), true, "/api/findings", Some(SESSION)).await;
+
+    assert_eq!(
+        body["advisories"][0]["links"]["affected"],
+        json!({ "method": "GET", "href": "/api/advisories/GHSA-0000/affected" })
+    );
+}
+
+#[tokio::test]
+async fn offers_no_one_else_what_each_advisory_affects() {
+    let (_, body) = get(a_page_and_one(), false, "/api/findings", Some(SESSION)).await;
+
+    assert_eq!(body["advisories"][0]["links"], json!({}));
+}

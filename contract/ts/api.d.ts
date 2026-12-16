@@ -2445,8 +2445,7 @@ export interface components {
             repository: string;
         };
         RegisteredAdvisoryLinks: {
-            /** @description What the advisory affects across the install, artefact by artefact. */
-            affected: components["schemas"]["Affordance"];
+            affected?: components["schemas"]["Affordance"] | null;
         };
         /** @description An advisory found in at least one artefact. */
         RegisteredAdvisoryView: {
