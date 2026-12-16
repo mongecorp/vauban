@@ -3,11 +3,12 @@
 
 use std::io::Write;
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use sqlx::PgPool;
 
 use crate::corpus::{FEED, changed_record, generated};
+use crate::deadline::finished_within;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
@@ -24,21 +25,48 @@ async fn migration() -> PgPool {
         .expect("the migrated database `just up` starts")
 }
 
-/// How long one `vauban maintain` run takes, with `settings` added to its environment.
-fn maintained(settings: &[(&str, &str)]) -> Duration {
-    let started = Instant::now();
-    let status = Command::new(env!("CARGO_BIN_EXE_vauban"))
+async fn app() -> PgPool {
+    PgPool::connect(&setting("DATABASE_URL", APP))
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+/// How long one `vauban maintain` run takes, with `settings` added to its environment, or `None`
+/// once it outlasts `budget`.
+async fn maintained_within(
+    budget: Duration,
+    settings: &[(&str, &str)],
+    migration: &PgPool,
+) -> Option<Duration> {
+    let mut maintain = Command::new(env!("CARGO_BIN_EXE_vauban"));
+    maintain
         .arg("maintain")
         .env("DATABASE_URL", setting("DATABASE_URL", APP))
         .env(
             "VAUBAN_MIGRATION_DATABASE_URL",
             setting("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION),
         )
-        .envs(settings.iter().copied())
-        .status()
-        .expect("vauban maintain runs");
+        .envs(settings.iter().copied());
+    let (status, took) = finished_within(maintain, budget, &[&app().await, migration]).await?;
     assert!(status.success(), "vauban maintain succeeds");
-    started.elapsed()
+    Some(took)
+}
+
+/// How long the requested rebuild takes, or `None` once it outlasts `budget`: the request and the
+/// tables it began are then withdrawn, so no later `maintain` takes it up.
+async fn rebuilt_within(budget: Duration, migration: &PgPool) -> Option<Duration> {
+    let took = maintained_within(budget, &[], migration).await;
+    if took.is_none() {
+        sqlx::raw_sql(
+            "DELETE FROM findings_rebuild WHERE rebuilt_at IS NULL;
+             DROP TABLE IF EXISTS finding_next;
+             DROP TABLE IF EXISTS advisory_summary_next;",
+        )
+        .execute(migration)
+        .await
+        .expect("the outlasted rebuild is withdrawn");
+    }
+    took
 }
 
 /// A bundle laid out as OSV publishes it, holding the first 200 advisories, changed.
@@ -71,9 +99,12 @@ async fn a_full_rebuild_of_the_findings_completes_within_its_budget() {
         .await
         .expect("a rebuild is requested");
 
-    let took = maintained(&[]);
+    let took = rebuilt_within(REBUILD_BUDGET, &migration).await;
 
-    assert!(took < REBUILD_BUDGET, "the rebuild took {took:?}");
+    assert!(
+        took.is_some(),
+        "the rebuild outlasted its budget of {REBUILD_BUDGET:?}"
+    );
 }
 
 #[tokio::test]
@@ -82,13 +113,21 @@ async fn a_sync_of_200_changed_advisories_is_matched_and_judged_within_its_budge
     generated(&migration).await;
     let bundle = two_hundred_changed();
 
-    let took = maintained(&[
-        ("VAUBAN_ADVISORY_FEEDS", FEED),
-        (
-            "VAUBAN_ADVISORY_MIRROR",
-            bundle.path().to_str().expect("a UTF-8 path"),
-        ),
-    ]);
+    let took = maintained_within(
+        SYNC_BUDGET,
+        &[
+            ("VAUBAN_ADVISORY_FEEDS", FEED),
+            (
+                "VAUBAN_ADVISORY_MIRROR",
+                bundle.path().to_str().expect("a UTF-8 path"),
+            ),
+        ],
+        &migration,
+    )
+    .await;
 
-    assert!(took < SYNC_BUDGET, "the sync took {took:?}");
+    assert!(
+        took.is_some(),
+        "the sync outlasted its budget of {SYNC_BUDGET:?}"
+    );
 }
