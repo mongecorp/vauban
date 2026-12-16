@@ -25,6 +25,7 @@ mod pull_enforcement;
 mod readable_waivers;
 mod reevaluations_store;
 mod rejudging_pages;
+mod released_judging;
 mod released_reevaluation;
 mod repository_policy;
 mod unevaluated_pull_log;

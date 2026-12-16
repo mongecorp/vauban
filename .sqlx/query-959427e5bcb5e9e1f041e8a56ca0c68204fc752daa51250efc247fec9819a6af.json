@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE released_judging_walk\n             SET walk = walk + 1, judged_up_to_repository = NULL, judged_up_to_digest = NULL\n             RETURNING walk",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "walk",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "released_judging_walk",
+            "name": "walk"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "959427e5bcb5e9e1f041e8a56ca0c68204fc752daa51250efc247fec9819a6af"
+}
