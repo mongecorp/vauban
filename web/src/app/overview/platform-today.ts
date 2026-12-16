@@ -195,6 +195,9 @@ export class PlatformToday {
   async load(): Promise<void> {
     const offered = this.home.affordances().overview;
     if (!offered) {
+      if (this.home.isUnreadable()) {
+        this.refusal.set(UNAVAILABLE);
+      }
       return;
     }
     try {

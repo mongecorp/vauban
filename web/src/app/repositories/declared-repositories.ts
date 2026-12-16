@@ -21,7 +21,9 @@ export class DeclaredRepositories {
   private readonly server = inject(RepositoriesService);
   private readonly home = inject(ApiHome);
 
-  readonly isServed = computed(() => this.home.affordances().repositories != null);
+  readonly isServed = computed(
+    () => this.home.affordances().repositories != null || this.home.isUnreadable(),
+  );
   readonly repositories = signal<RepositorySummaryView[] | undefined>(undefined);
   readonly filter = signal<RepositoryFilter>({});
   readonly refusal = signal<Problem | undefined>(undefined);
@@ -67,6 +69,9 @@ export async function listed(
   filter: RepositoryFilter,
 ): Promise<{ readonly repositories: RepositorySummaryView[] } | { readonly problem: Problem }> {
   const offered = home.affordances().repositories;
+  if (!offered && home.isUnreadable()) {
+    return { problem: UNAVAILABLE };
+  }
   if (!offered) {
     return { repositories: [] };
   }

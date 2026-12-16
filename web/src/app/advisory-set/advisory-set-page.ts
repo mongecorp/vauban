@@ -33,6 +33,9 @@ export class AdvisorySetPage {
   private async readChanges(version: string): Promise<void> {
     const template = this.home.affordances().advisorySet;
     if (!template) {
+      if (this.home.isUnreadable()) {
+        this.refusal.set(UNAVAILABLE);
+      }
       return;
     }
     try {

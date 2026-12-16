@@ -331,4 +331,18 @@ describe('Waivers', () => {
 
     expect(section('ended')).toContain('revoked 2026-12-06 · kept for audit');
   });
+
+  it('says the waiver register cannot be read for now when the home cannot be read', async () => {
+    const unreading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await unreading;
+    const fixture = TestBed.createComponent(Waivers);
+    fixture.detectChanges();
+    await settled(fixture);
+
+    expect([
+      document.querySelector('[role="alert"]')?.textContent?.trim(),
+      text(fixture).includes('This install keeps no waiver register.'),
+    ]).toEqual(['The waiver register is unavailable for now. Try again in a moment.', false]);
+  });
 });

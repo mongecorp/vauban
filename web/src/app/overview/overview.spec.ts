@@ -438,4 +438,20 @@ describe('Overview', () => {
     expect(alert?.textContent).toContain('urn:vauban:problem:overview-unavailable');
     expect(text(fixture)).not.toContain('Since yesterday');
   });
+
+  it('says how the platform is working cannot be read for now when the home cannot be read', async () => {
+    await served({ overview: OVERVIEW });
+    const unreading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await unreading;
+    const fixture = TestBed.createComponent(Overview);
+    fixture.detectChanges();
+    await new Promise((answered) => setTimeout(answered));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'How the platform is working cannot be read for now.',
+    );
+  });
 });
