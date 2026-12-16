@@ -40,6 +40,7 @@ use axum::{Json, Router};
 use futures_util::TryStreamExt;
 use tokio::io::AsyncRead;
 use tokio_util::io::StreamReader;
+use vauban_ecosystem::contract::Ecosystem;
 use vauban_policy_contract::{Enforcement, PullDecision};
 use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
 
@@ -210,16 +211,20 @@ impl Enforcement for Unenforced {
 }
 
 impl<R: Repositories, M, S, T, G, E> Oci<R, M, S, T, G, E> {
-    /// The repository a request names, if configuration declared it.
+    /// The OCI repository a request names, if configuration declared it.
     async fn declared(&self, name: &str) -> Result<Repository, OciError> {
         let name: RepositoryName = name.parse().map_err(|_| OciError::NameInvalid)?;
-        match self.repositories.find(&name).await {
-            Ok(Some(repository)) => Ok(repository),
-            Ok(None) => self.below_a_declared(name).await,
+        let repository = match self.repositories.find(&name).await {
+            Ok(Some(repository)) => repository,
+            Ok(None) => self.below_a_declared(name).await?,
             Err(error) => {
                 tracing::error!(%error, "the repositories failed a request");
-                Err(OciError::Unavailable)
+                return Err(OciError::Unavailable);
             }
+        };
+        match repository.ecosystem() {
+            Ecosystem::Oci => Ok(repository),
+            Ecosystem::Npm => Err(OciError::NameUnknown),
         }
     }
 
