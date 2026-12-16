@@ -66,7 +66,7 @@ pub struct VerdictRefusalView {
 /// served, never refused, for it.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct RepositoryVerdictView {
+pub(super) struct RepositoryVerdictView {
     #[schema(example = "released/app")]
     repository: String,
     /// `compliant`, `non-compliant` or `unevaluable`.
@@ -138,7 +138,7 @@ fn unevaluable_reason(verdict: &Verdict) -> Option<&'static str> {
 }
 
 /// One answer for an artefact never held and one the caller may read nowhere.
-fn unknown() -> Response {
+pub(super) fn unknown() -> Response {
     problem(
         StatusCode::NOT_FOUND,
         "urn:vauban:problem:artefact-unknown",

@@ -1,0 +1,185 @@
+//! `/api/verdict`: the verdict a pull of a reference, a tag or a digest, from one repository
+//! would meet.
+
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode, header};
+use serde_json::{Value, json};
+use time::OffsetDateTime;
+use time::macros::datetime;
+use tower::ServiceExt;
+use uuid::Uuid;
+use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_policy::application::JudgingError;
+use vauban_policy::application::port::ForeseeVerdict;
+use vauban_policy::domain::{Verdict, VerdictKey};
+use vauban_policy::infrastructure::http::{VerdictByReferenceApi, verdict_by_reference_router};
+use vauban_registry::contract::{ArtefactPlacements, ArtefactTags, Placement, PlacementsError};
+use vauban_storage::contract::Digest;
+
+const SESSION: &str = "vauban_session=a-live-session";
+const DIGEST: &str = "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e";
+const REPOSITORY: &str = "released/app";
+const TAG: &str = "1.4.2";
+
+fn placement(repository: &str) -> Placement {
+    Placement {
+        repository: repository.to_owned(),
+        authority: Uuid::from_u128(1),
+        media_type: "application/vnd.oci.image.manifest.v1+json".to_owned(),
+        tags: vec![TAG.to_owned()],
+        is_released: true,
+        pushed_at: datetime!(2026-12-01 09:00 UTC),
+    }
+}
+
+fn compliant(repository: &str) -> Verdict {
+    Verdict::Compliant {
+        key: VerdictKey {
+            repository: repository.to_owned(),
+            artefact_digest: DIGEST.to_owned(),
+            artefact_facts_version: 1,
+            matched_facts_version: 0,
+            policy_version: 7,
+            advisory_set_version: 42,
+            waiver_set_version: 3,
+        },
+    }
+}
+
+/// Where the caller may read the artefact: the registry's check, as a double.
+struct Held(Vec<Placement>);
+
+impl ArtefactPlacements for Held {
+    async fn readable(
+        &self,
+        _: &Caller,
+        digest: &Digest,
+    ) -> Result<Vec<Placement>, PlacementsError> {
+        Ok(if digest.to_string() == DIGEST {
+            self.0.clone()
+        } else {
+            Vec::new()
+        })
+    }
+}
+
+impl ArtefactTags for Held {
+    async fn tagged(
+        &self,
+        _: &Caller,
+        repository: &str,
+        tag: &str,
+    ) -> Result<Option<Digest>, PlacementsError> {
+        let is_tagged = self.0.iter().any(|placement| {
+            placement.repository == repository && placement.tags.contains(&tag.to_owned())
+        });
+        Ok(is_tagged.then(|| DIGEST.parse().expect("a digest")))
+    }
+}
+
+/// Every repository's verdict is compliant.
+struct Foresee;
+
+impl ForeseeVerdict for Foresee {
+    async fn foresee(
+        &self,
+        repository: &str,
+        _: Uuid,
+        _: &Digest,
+        _: OffsetDateTime,
+        _: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        Ok(compliant(repository))
+    }
+}
+
+struct Session;
+
+impl Sessions for Session {
+    async fn caller(&self, cookie_header: &str) -> Result<Option<Caller>, IdentityError> {
+        Ok((cookie_header == SESSION)
+            .then(|| Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7)))))
+    }
+}
+
+async fn get(held: Vec<Placement>, repository: &str, reference: &str) -> (StatusCode, Value) {
+    let router =
+        verdict_by_reference_router(VerdictByReferenceApi::new(Held(held), Foresee, Session));
+    let request = Request::get(format!(
+        "/api/verdict?repository={repository}&reference={reference}"
+    ))
+    .header(header::COOKIE, SESSION)
+    .body(Body::empty())
+    .expect("a request");
+    let response = router.oneshot(request).await.expect("a response");
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn answers_the_verdict_a_pull_of_a_tag_from_the_repository_would_meet() {
+    let (status, verdict) = get(vec![placement(REPOSITORY)], REPOSITORY, TAG).await;
+
+    assert_eq!(
+        (status, verdict),
+        (
+            StatusCode::OK,
+            json!({
+                "repository": REPOSITORY,
+                "verdict": "compliant",
+                "asOf": { "policyVersion": 7, "advisorySet": 42, "waiverSet": 3 },
+            })
+        )
+    );
+}
+
+#[tokio::test]
+async fn answers_the_same_verdict_by_digest_as_by_tag() {
+    let by_tag = get(vec![placement(REPOSITORY)], REPOSITORY, TAG).await;
+
+    let by_digest = get(vec![placement(REPOSITORY)], REPOSITORY, DIGEST).await;
+
+    assert_eq!(by_digest, (StatusCode::OK, by_tag.1));
+}
+
+#[tokio::test]
+async fn answers_a_problem_for_a_tag_the_repository_does_not_hold() {
+    let (status, problem) = get(vec![placement(REPOSITORY)], REPOSITORY, "9.9.9").await;
+
+    assert_eq!(
+        (status, problem["type"].clone()),
+        (
+            StatusCode::NOT_FOUND,
+            json!("urn:vauban:problem:artefact-unknown")
+        )
+    );
+}
+
+#[tokio::test]
+async fn answers_a_problem_for_a_digest_held_only_in_another_repository() {
+    let (status, problem) = get(vec![placement("team/app")], REPOSITORY, DIGEST).await;
+
+    assert_eq!(
+        (status, problem["type"].clone()),
+        (
+            StatusCode::NOT_FOUND,
+            json!("urn:vauban:problem:artefact-unknown")
+        )
+    );
+}
+
+#[tokio::test]
+async fn answers_a_problem_for_a_reference_the_caller_may_read_nowhere() {
+    let (status, problem) = get(Vec::new(), REPOSITORY, DIGEST).await;
+
+    assert_eq!(
+        (status, problem["type"].clone()),
+        (
+            StatusCode::NOT_FOUND,
+            json!("urn:vauban:problem:artefact-unknown")
+        )
+    );
+}

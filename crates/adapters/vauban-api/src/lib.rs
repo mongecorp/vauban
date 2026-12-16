@@ -178,6 +178,9 @@ pub struct HomeAffordances {
     /// What one advisory set changed, by its version: where a verdict's "as of" leads.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub advisory_set: Option<AffordanceTemplate>,
+    /// The verdict a pull of a reference, a tag or a digest, from one repository would meet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<AffordanceTemplate>,
 }
 
 const REFERENCE_PATH: &str = "/api/reference";
