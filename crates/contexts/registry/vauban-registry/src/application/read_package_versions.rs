@@ -37,7 +37,8 @@ where
         else {
             return Ok(Vec::new());
         };
-        if self.access.decide(caller, Action::Read, &kept).await == Access::Refused {
+        let access = self.access.decide(caller, Action::Read, &kept).await;
+        if access == Access::Refused {
             return Ok(Vec::new());
         }
         self.versions
