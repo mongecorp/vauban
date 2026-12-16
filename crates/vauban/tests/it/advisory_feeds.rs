@@ -1,7 +1,7 @@
 use std::io::Write;
 use std::process::Command;
 
-use sqlx::PgPool;
+use sqlx::{Connection, PgConnection, PgPool};
 use uuid::Uuid;
 use vauban_composition::application::port::CompositionRecords;
 use vauban_composition::contract::{CompositionQuality, Licence};
@@ -13,6 +13,22 @@ const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban
 
 fn database_url() -> String {
     std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned())
+}
+
+/// The key every spec that syncs feeds locks: the install keeps one open advisory set for all.
+const SYNCING_FEEDS: i64 = 0xFEED;
+
+/// A session holding the feed sync to this spec alone, until it is dropped.
+async fn syncing_alone() -> PgConnection {
+    let mut session = PgConnection::connect(&database_url())
+        .await
+        .expect("the migrated database");
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(SYNCING_FEEDS)
+        .execute(&mut session)
+        .await
+        .expect("the feed sync is locked");
+    session
 }
 
 /// A bundle laid out as OSV publishes it, holding one record for `feed`.
@@ -83,6 +99,7 @@ async fn advisory_kept_for(feed: &str) -> Option<String> {
 
 #[tokio::test]
 async fn maintain_downloads_the_configured_feeds_before_importing_them() {
+    let _syncing = syncing_alone().await;
     let feed = format!("test-{}", Uuid::now_v7().simple());
     let advisory = format!("OSV-{}", Uuid::now_v7().simple());
     let published = bundle_for(&feed, &advisory);
@@ -104,6 +121,7 @@ async fn maintain_downloads_the_configured_feeds_before_importing_them() {
 
 #[tokio::test]
 async fn maintain_imports_the_configured_feeds_from_the_mirror_bundle() {
+    let _syncing = syncing_alone().await;
     let feed = format!("test-{}", Uuid::now_v7().simple());
     let advisory = format!("OSV-{}", Uuid::now_v7().simple());
     let bundle = bundle_for(&feed, &advisory);
@@ -164,6 +182,7 @@ async fn recorded_holding(package: &str) -> String {
 
 #[tokio::test]
 async fn maintain_matches_an_imported_advisory_against_the_artefacts_already_recorded() {
+    let _syncing = syncing_alone().await;
     let feed = format!("test-{}", Uuid::now_v7().simple());
     let package = format!("pkg-{}", Uuid::now_v7().simple());
     let artefact = recorded_holding(&package).await;
@@ -233,6 +252,7 @@ async fn released_in_a_repository_of_its_own(artefact: &str) -> String {
 
 #[tokio::test]
 async fn maintain_judges_at_once_a_released_artefact_whose_findings_the_sync_changed() {
+    let _syncing = syncing_alone().await;
     let feed = format!("test-{}", Uuid::now_v7().simple());
     let package = format!("pkg-{}", Uuid::now_v7().simple());
     let artefact = recorded_holding(&package).await;
