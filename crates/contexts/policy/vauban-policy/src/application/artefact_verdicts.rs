@@ -3,9 +3,7 @@
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 use vauban_policy_contract::PullDecision;
-use vauban_registry::contract::{
-    ArtefactPlacements, Placement, PlacementsError, PromotionTargets, PromotionTargetsError,
-};
+use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError, PromotionTargets};
 use vauban_storage::contract::Digest;
 
 use super::JudgingError;
@@ -20,10 +18,13 @@ pub enum ArtefactVerdictsError {
     Placements(#[from] PlacementsError),
     #[error(transparent)]
     Judging(#[from] JudgingError),
-    #[error(transparent)]
-    WaiverAccess(#[from] WaiverAccessError),
-    #[error(transparent)]
-    PromotionTargets(#[from] PromotionTargetsError),
+}
+
+/// What reading a verdict asks: judging, who may waive, and where the artefact may be promoted.
+pub struct VerdictReading<'a, J, A, T> {
+    pub judging: &'a J,
+    pub access: &'a A,
+    pub targets: &'a T,
 }
 
 /// The verdict a pull from `repository` would meet, and what that pull would decide of it.
@@ -45,44 +46,48 @@ pub struct RepositoryVerdict {
 
 /// One verdict per repository the caller may read that holds the artefact; none alike when it
 /// may read none of them and when none holds it.
-pub async fn artefact_verdicts(
+pub async fn artefact_verdicts<J, A, T>(
     placements: &impl ArtefactPlacements,
-    judging: &impl ForeseeJudgement,
-    access: &impl WaiverAccess,
-    targets: &impl PromotionTargets,
+    reading: &VerdictReading<'_, J, A, T>,
     caller: &Caller,
     digest: &Digest,
     now: OffsetDateTime,
-) -> Result<Option<Vec<RepositoryVerdict>>, ArtefactVerdictsError> {
+) -> Result<Option<Vec<RepositoryVerdict>>, ArtefactVerdictsError>
+where
+    J: ForeseeJudgement,
+    A: WaiverAccess,
+    T: PromotionTargets,
+{
     let readable = placements.readable(caller, digest).await?;
     if readable.is_empty() {
         return Ok(None);
     }
     let mut verdicts = Vec::new();
     for placement in readable {
-        verdicts
-            .push(verdict_in((judging, access, targets), caller, placement, digest, now).await?);
+        verdicts.push(verdict_in(reading, caller, placement, digest, now).await?);
     }
     Ok(Some(verdicts))
 }
 
 /// The verdict a pull of `digest` from where `placement` holds it would meet.
-pub(super) async fn verdict_in(
-    (judging, access, targets): (
-        &impl ForeseeJudgement,
-        &impl WaiverAccess,
-        &impl PromotionTargets,
-    ),
+pub(super) async fn verdict_in<J, A, T>(
+    reading: &VerdictReading<'_, J, A, T>,
     caller: &Caller,
     placement: Placement,
     digest: &Digest,
     now: OffsetDateTime,
-) -> Result<RepositoryVerdict, ArtefactVerdictsError> {
+) -> Result<RepositoryVerdict, ArtefactVerdictsError>
+where
+    J: ForeseeJudgement,
+    A: WaiverAccess,
+    T: PromotionTargets,
+{
     let Judgement {
         verdict,
         findings,
         is_kept,
-    } = judging
+    } = reading
+        .judging
         .foresee_judgement(
             &placement.repository,
             placement.authority,
@@ -91,10 +96,20 @@ pub(super) async fn verdict_in(
             now,
         )
         .await?;
-    let waivable = waivable(access, caller, &placement, &verdict, digest).await?;
-    let is_promotable = targets
+    let waivable = waivable(reading.access, caller, &placement, &verdict, digest)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "a verdict offers no waiver: who may waive cannot be told");
+            None
+        });
+    let is_promotable = reading
+        .targets
         .has_target(caller, digest, &placement.repository)
-        .await?;
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "a verdict offers no promotion: where it may go cannot be told");
+            false
+        });
     let decision = pull_decision(Some(verdict.clone().decision()));
     Ok(RepositoryVerdict {
         repository: placement.repository,

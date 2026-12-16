@@ -30,7 +30,9 @@ pub use advisory_set_report::{
     AdvisorySetReport, AdvisorySetReportError, BecameNonCompliantArtefact, report_advisory_set,
 };
 pub use artefact_judging::{ArtefactJudging, JudgingError};
-pub use artefact_verdicts::{ArtefactVerdictsError, RepositoryVerdict, artefact_verdicts};
+pub use artefact_verdicts::{
+    ArtefactVerdictsError, RepositoryVerdict, VerdictReading, artefact_verdicts,
+};
 pub use artefact_waivers::{
     ArtefactWaiversError, CoveringWaiver, RepositoryWaivers, artefact_waivers,
 };

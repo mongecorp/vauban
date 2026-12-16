@@ -17,7 +17,7 @@ use vauban_registry::contract::{ArtefactPlacements, ArtefactTags, PromotionTarge
 use super::artefact_verdicts::{RepositoryVerdictView, unknown};
 use super::denials::{Problem, caller, problem};
 use crate::application::port::{ForeseeJudgement, WaiverAccess};
-use crate::application::verdict_by_reference;
+use crate::application::{VerdictReading, verdict_by_reference};
 
 pub const VERDICT: &str = "/api/verdict";
 
@@ -123,7 +123,11 @@ where
     };
     let judged = verdict_by_reference(
         &api.placements,
-        (&api.judging, &api.waivers, &api.targets),
+        &VerdictReading {
+            judging: &api.judging,
+            access: &api.waivers,
+            targets: &api.targets,
+        },
         &caller,
         &query.repository,
         &query.reference,

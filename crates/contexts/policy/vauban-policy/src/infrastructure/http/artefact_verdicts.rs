@@ -19,7 +19,7 @@ use vauban_storage::contract::Digest;
 use super::denials::{Affordance, Problem, WaiveAffordance, caller, problem};
 use super::waivers::CONSEQUENCES;
 use crate::application::port::{ForeseeJudgement, WaiverAccess};
-use crate::application::{RepositoryVerdict, artefact_verdicts};
+use crate::application::{RepositoryVerdict, VerdictReading, artefact_verdicts};
 use crate::domain::{JudgedFinding, UnevaluableReason, Verdict};
 
 const ARTEFACT_VERDICTS: &str = "/api/artefacts/{digest}/verdicts";
@@ -272,9 +272,11 @@ where
     };
     let judged = artefact_verdicts(
         &api.placements,
-        &api.judging,
-        &api.waivers,
-        &api.targets,
+        &VerdictReading {
+            judging: &api.judging,
+            access: &api.waivers,
+            targets: &api.targets,
+        },
         &caller,
         &digest,
         OffsetDateTime::now_utc(),

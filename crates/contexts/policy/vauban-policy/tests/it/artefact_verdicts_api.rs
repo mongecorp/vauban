@@ -93,8 +93,8 @@ impl ForeseeJudgement for Foresee {
     }
 }
 
-/// Whether the caller may waive, wherever it is asked.
-struct Waiving(bool);
+/// Whether the caller may waive, wherever it is asked; `None` while it cannot be told.
+struct Waiving(Option<bool>);
 
 impl WaiverAccess for Waiving {
     async fn may_read(&self, _: &Caller, _: Uuid) -> Result<bool, WaiverAccessError> {
@@ -102,7 +102,8 @@ impl WaiverAccess for Waiving {
     }
 
     async fn may_waive(&self, _: &Caller, _: Uuid) -> Result<bool, WaiverAccessError> {
-        Ok(self.0)
+        self.0
+            .ok_or_else(|| WaiverAccessError("identity is down".into()))
     }
 
     async fn waivable(&self, _: &Caller) -> Result<Vec<Uuid>, WaiverAccessError> {
@@ -122,7 +123,7 @@ impl WaiverAccess for Waiving {
         _: &Caller,
         authorities: &[Uuid],
     ) -> Result<HashSet<Uuid>, WaiverAccessError> {
-        Ok(if self.0 {
+        Ok(if self.0 == Some(true) {
             authorities.iter().copied().collect()
         } else {
             HashSet::new()
@@ -130,8 +131,9 @@ impl WaiverAccess for Waiving {
     }
 }
 
-/// Whether the caller may promote the artefact into some target, wherever it is asked.
-struct Promotable(bool);
+/// Whether the caller may promote the artefact into some target, wherever it is asked; `None`
+/// while it cannot be told.
+struct Promotable(Option<bool>);
 
 impl PromotionTargets for Promotable {
     async fn has_target(
@@ -140,7 +142,8 @@ impl PromotionTargets for Promotable {
         _: &Digest,
         _: &str,
     ) -> Result<bool, PromotionTargetsError> {
-        Ok(self.0)
+        self.0
+            .ok_or_else(|| PromotionTargetsError("the registry is down".into()))
     }
 }
 
@@ -174,7 +177,7 @@ async fn asked_by(may_waive: bool, verdicts: Vec<(&str, Verdict)>) -> (StatusCod
     answered(
         Vec::new(),
         false,
-        (may_waive, false),
+        (Some(may_waive), Some(false)),
         vec![placement("released/app")],
         verdicts,
         DIGEST,
@@ -187,7 +190,7 @@ async fn promotable_by(may_promote: bool, verdict: Verdict) -> Value {
     let (_, verdicts) = answered(
         Vec::new(),
         false,
-        (false, may_promote),
+        (Some(false), Some(may_promote)),
         vec![placement("released/app")],
         vec![("released/app", verdict)],
         DIGEST,
@@ -206,7 +209,7 @@ async fn asked(
     answered(
         findings,
         is_kept,
-        (false, false),
+        (Some(false), Some(false)),
         readable,
         verdicts,
         digest,
@@ -217,7 +220,7 @@ async fn asked(
 async fn answered(
     findings: Vec<JudgedFinding>,
     is_kept: bool,
-    (may_waive, may_promote): (bool, bool),
+    (may_waive, may_promote): (Option<bool>, Option<bool>),
     readable: Vec<Placement>,
     verdicts: Vec<(&str, Verdict)>,
     digest: &str,
@@ -598,4 +601,38 @@ async fn offers_promoting_a_refused_artefact_since_its_target_judges_it_under_it
     let affordances = promotable_by(true, refused()).await;
 
     assert!(affordances.get("promote").is_some(), "{affordances}");
+}
+
+/// A refused verdict, as asked while who may waive or promote can be told, or not.
+async fn told(may_waive: Option<bool>, may_promote: Option<bool>) -> (StatusCode, Value) {
+    let (status, verdicts) = answered(
+        Vec::new(),
+        false,
+        (may_waive, may_promote),
+        vec![placement("released/app")],
+        vec![("released/app", refused())],
+        DIGEST,
+    )
+    .await;
+    (status, verdicts["verdicts"][0]["affordances"].clone())
+}
+
+#[tokio::test]
+async fn answers_the_verdict_offering_no_waiver_while_who_may_waive_cannot_be_told() {
+    let answer = told(None, Some(true)).await;
+
+    assert_eq!(
+        (answer.0, answer.1.get("waive").is_some()),
+        (StatusCode::OK, false)
+    );
+}
+
+#[tokio::test]
+async fn answers_the_verdict_offering_no_promotion_while_where_it_may_go_cannot_be_told() {
+    let answer = told(Some(true), None).await;
+
+    assert_eq!(
+        (answer.0, answer.1.get("promote").is_some()),
+        (StatusCode::OK, false)
+    );
 }
