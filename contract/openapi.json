@@ -8904,13 +8904,17 @@
       },
       "RegisteredAdvisoryLinks": {
         "type": "object",
-        "required": [
-          "affected"
-        ],
         "properties": {
           "affected": {
-            "$ref": "#/components/schemas/Affordance",
-            "description": "What the advisory affects across the install, artefact by artefact."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What the advisory affects across the install, artefact by artefact: offered to whoever\nadministers it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
