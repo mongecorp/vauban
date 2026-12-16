@@ -4,6 +4,7 @@ use vauban_identity_contract::PrincipalId;
 
 use vauban_identity_contract::{Audit, Authorisation};
 
+use super::fresh_session::{FreshProofRequired, require_fresh_session};
 use super::second_step::{challenge, is_proven_by_passkey, is_proven_by_totp};
 use super::{
     HeldSession, IdentityStoreError, OwnCredentials, PasskeyCeremonies, PasskeyCeremony, Passkeys,
@@ -47,6 +48,9 @@ pub enum ProofError {
     /// The principal holds these factors, and nothing offered proves one now.
     #[error("a fresh proof of the second factor is required")]
     Required(HeldFactorKinds),
+    /// The principal holds no second factor, and its session is no longer fresh.
+    #[error(transparent)]
+    Stale(#[from] FreshProofRequired),
     #[error("too many attempts; try again in {} seconds", .0.as_secs())]
     Throttled(Duration),
     #[error(transparent)]
@@ -54,8 +58,8 @@ pub enum ProofError {
 }
 
 impl<F: TotpFactors, P: Passkeys, T: SignInThrottle> FreshProofCheck<'_, F, P, T> {
-    /// Passes a principal holding no factor, a session whose second step is fresh, or a
-    /// current code of one of its TOTP factors, used up as at sign-in.
+    /// Passes a session whose second step is fresh, a principal holding no factor whose session is
+    /// fresh, or a current code of one of its TOTP factors, used up as at sign-in.
     pub(super) async fn require(
         &self,
         session: &HeldSession,
@@ -64,7 +68,7 @@ impl<F: TotpFactors, P: Passkeys, T: SignInThrottle> FreshProofCheck<'_, F, P, T
         let principal = session.principal.id;
         let held = self.held_by(principal).await?;
         if !held.holds_any() {
-            return Ok(());
+            return Ok(require_fresh_session(session)?);
         }
         if session
             .proven_age

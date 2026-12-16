@@ -119,6 +119,7 @@ type Problem = components['schemas']['Problem'];
         [asked]="own.proof.asked()"
         [refusal]="own.proof.refusal()"
         (code)="own.proof.proveWithCode($event)"
+        (password)="own.proof.proveWithPassword($event)"
         (passkey)="own.proof.proveWithPasskey()"
         (cancelled)="own.proof.cancel()"
       />

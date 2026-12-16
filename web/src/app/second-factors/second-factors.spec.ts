@@ -364,6 +364,29 @@ describe('SecondFactors', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('asks for the password when the server offers it, and completes the change with it', async () => {
+    const fixture = await opened();
+
+    control('Remove Phone')!.click();
+    answer(
+      { method: 'DELETE', url: PHONE.remove.href },
+      proofRequired({ proveWithPassword: PROVE_WITH_CODE }),
+      FORBIDDEN,
+    );
+    await settled(fixture);
+    type('Your password (required)', 'correct horse battery staple');
+    control('Confirm')!.click();
+    await settled(fixture);
+    const proven = answer({ method: 'POST', url: PROVE_WITH_CODE.href }, null, NO_CONTENT);
+    await settled(fixture);
+    answer({ method: 'DELETE', url: PHONE.remove.href }, null, NO_CONTENT);
+    await settled(fixture);
+    await reread(fixture, { ...FACTORS, totp: [] });
+
+    expect(proven).toEqual({ password: 'correct horse battery staple' });
+    expect(dialog()).toBeNull();
+  });
+
   it('shows the refusal to remove the last factor under the factor, with its code', async () => {
     const fixture = await opened({ ...FACTORS, passkeys: [] });
 
