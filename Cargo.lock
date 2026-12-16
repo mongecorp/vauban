@@ -5176,6 +5176,9 @@ name = "vauban-ecosystem"
 version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+ "vauban-identity-contract",
 ]
 
 [[package]]

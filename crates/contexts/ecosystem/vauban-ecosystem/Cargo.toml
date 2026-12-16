@@ -10,3 +10,8 @@ publish.workspace = true
 
 [dependencies]
 thiserror.workspace = true
+vauban-identity-contract.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true }
+uuid.workspace = true
