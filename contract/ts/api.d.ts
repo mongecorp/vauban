@@ -7314,6 +7314,15 @@ export interface operations {
                     "application/json": components["schemas"]["RepositoryVerdictView"];
                 };
             };
+            /** @description A bearer token that names nobody */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description The repository holds nothing the caller may read under this reference */
             404: {
                 headers: {
