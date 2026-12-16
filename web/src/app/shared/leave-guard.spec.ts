@@ -6,7 +6,9 @@ import { asksBeforeLosingASecret, ShowsASecret } from './leave-guard';
 
 @Component({ template: '' })
 class ShowingPage implements ShowsASecret {
-  readonly shownSecret = signal<string | undefined>('the token jordan-laptop');
+  readonly leavingQuestion = signal<string | undefined>(
+    'Leave? The token jordan-laptop is shown only here, and leaving loses it.',
+  );
 }
 
 @Component({ template: '' })
@@ -29,7 +31,7 @@ describe('asksBeforeLosingASecret', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it('asks before leaving a page that shows a secret, naming what leaving loses', async () => {
+  it('asks the page’s own question before leaving a page that shows a secret', async () => {
     const asked = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await onShowingPage();
 
@@ -53,7 +55,7 @@ describe('asksBeforeLosingASecret', () => {
   it('leaves without asking once no secret is shown', async () => {
     const asked = vi.spyOn(window, 'confirm');
     const { page } = await onShowingPage();
-    page.shownSecret.set(undefined);
+    page.leavingQuestion.set(undefined);
 
     await TestBed.inject(Router).navigateByUrl('/elsewhere');
 
