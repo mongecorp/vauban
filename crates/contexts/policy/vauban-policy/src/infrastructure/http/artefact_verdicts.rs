@@ -79,9 +79,14 @@ impl From<JudgedFinding> for VerdictFindingView {
     }
 }
 
-/// Why a pull would be refused: the rule, and the finding behind it.
+/// Why a pull would be refused: the rule, the finding behind it, and the denial it was kept as.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct VerdictRefusalView {
+    /// The denial's permanent address, `dn_…`, resolved through the home's `denial` template;
+    /// absent for a refusal foreseen but not yet met.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "dn_01936f3c2a7b7c4e9d1f2a3b4c5d6e7f")]
+    reference: Option<String>,
     #[schema(example = "no-critical")]
     rule: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -139,6 +144,9 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
             PullDecision::Refuse(refusal) => (
                 "non-compliant",
                 Some(VerdictRefusalView {
+                    reference: judged
+                        .is_kept
+                        .then(|| refusal.reference.as_str().to_owned()),
                     rule: refusal.rule,
                     advisory: refusal.advisory,
                     component: refusal.component,

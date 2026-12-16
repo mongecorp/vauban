@@ -28,6 +28,8 @@ pub struct RepositoryVerdict {
     pub decision: PullDecision,
     /// The findings it was judged on.
     pub findings: Vec<JudgedFinding>,
+    /// Kept, so a refusal's denial resolves at its reference.
+    pub is_kept: bool,
 }
 
 /// One verdict per repository the caller may read that holds the artefact; none alike when it
@@ -57,7 +59,11 @@ pub(super) async fn verdict_in(
     digest: &Digest,
     now: OffsetDateTime,
 ) -> Result<RepositoryVerdict, JudgingError> {
-    let Judgement { verdict, findings } = judging
+    let Judgement {
+        verdict,
+        findings,
+        is_kept,
+    } = judging
         .foresee_judgement(
             &placement.repository,
             placement.authority,
@@ -72,5 +78,6 @@ pub(super) async fn verdict_in(
         verdict,
         decision,
         findings,
+        is_kept,
     })
 }

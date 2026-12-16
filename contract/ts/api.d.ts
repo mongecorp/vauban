@@ -2937,10 +2937,16 @@ export interface components {
              */
             waivedBy?: string | null;
         };
-        /** @description Why a pull would be refused: the rule, and the finding behind it. */
+        /** @description Why a pull would be refused: the rule, the finding behind it, and the denial it was kept as. */
         VerdictRefusalView: {
             advisory?: string | null;
             component?: string | null;
+            /**
+             * @description The denial's permanent address, `dn_…`, resolved through the home's `denial` template;
+             *     absent for a refusal foreseen but not yet met.
+             * @example dn_01936f3c2a7b7c4e9d1f2a3b4c5d6e7f
+             */
+            reference?: string | null;
             /** @example no-critical */
             rule: string;
         };
