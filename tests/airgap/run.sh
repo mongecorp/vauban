@@ -200,10 +200,11 @@ push_blob() {
     --data-binary "@$file" "$base/v2/airgap/local/blobs/uploads/?digest=$digest"
   echo "$digest"
 }
-mkdir -p "$traces/rootfs/var/lib/dpkg"
+mkdir -p "$traces/rootfs/var/lib/dpkg" "$traces/rootfs/etc"
 printf 'Package: zlib1g\nStatus: install ok installed\nVersion: 1.3\nArchitecture: amd64\n' \
   >"$traces/rootfs/var/lib/dpkg/status"
-tar -C "$traces/rootfs" -cf "$traces/layer" var
+printf 'ID=debian\nVERSION_ID="12"\n' >"$traces/rootfs/etc/os-release"
+tar -C "$traces/rootfs" -cf "$traces/layer" var etc
 printf '{"architecture":"amd64","os":"linux","rootfs":{"type":"layers","diff_ids":["sha256:%s"]}}' \
   "$(sha256sum "$traces/layer" | cut -d' ' -f1)" >"$traces/config"
 layer_digest=$(push_blob "$traces/layer")
@@ -243,8 +244,36 @@ else
   echo "FAIL: work recorded no composition for the pushed image $image" >&2; failures=$((failures + 1))
 fi
 
-traced maintain ./target/debug/vauban maintain >/dev/null
+# The advisories, as an operator carries a feed's bundle across the gap: one affects the image.
+mirror="$traces/mirror"
+mkdir -p "$mirror/airgap"
+jq -n '{id: "AIRGAP-1", modified: "2026-12-16T00:00:00Z", affected: [{
+    package: {ecosystem: "Debian:12", name: "zlib1g"},
+    ranges: [{type: "ECOSYSTEM", events: [{introduced: "0"}, {fixed: "1.3.1"}]}]}]}' >"$traces/AIRGAP-1.json"
+zip -qj "$mirror/airgap/all.zip" "$traces/AIRGAP-1.json"
+traced maintain env VAUBAN_ADVISORY_FEEDS=airgap VAUBAN_ADVISORY_MIRROR="$mirror" \
+  ./target/debug/vauban maintain >/dev/null
 check maintain
+
+# What a person reads of the pushed image: its findings, and the verdict a pull would meet.
+serve_traced serve-reading-a-verdict "$SERVE_PORT"
+cookie="$(curl -sf -i "${same_origin[@]}" -d "{\"name\":\"${PRINCIPAL}\",\"password\":\"${PASSWORD}\"}" \
+  "$base/api/session" | sed -n 's/^set-cookie: \([^;]*\).*/\1/Ip' | tr -d '\r')"
+read_as_signed_in() { curl -sf -H "cookie: ${cookie}" "$base/api/artefacts/$image/$1"; }
+found=$(read_as_signed_in findings | jq -r '[.findings[].advisory] | join(" ")')
+verdict=$(read_as_signed_in verdicts | jq -r '.verdicts[] | select(.repository == "airgap/local") | .verdict')
+stop_serving
+check serve-reading-a-verdict
+if [[ " $found " == *" AIRGAP-1 "* ]]; then
+  echo "  the advisory imported from the mirror is found in the pushed image"
+else
+  echo "FAIL: the pushed image's findings are '$found', without AIRGAP-1 from the mirror" >&2; failures=$((failures + 1))
+fi
+if [[ $verdict == compliant || $verdict == non-compliant ]]; then
+  echo "  a pull of the pushed image meets a verdict: $verdict"
+else
+  echo "FAIL: the pushed image has no verdict in airgap/local, '${verdict}'" >&2; failures=$((failures + 1))
+fi
 
 # The check itself: an issuer nobody configured, on a port nothing listens on, is caught.
 serve_traced serve-with-an-unconfigured-issuer "$ISSUER_TEST_PORT" VAUBAN_OIDC_ISSUER=http://127.0.0.1:1 \
