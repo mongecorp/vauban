@@ -1,0 +1,48 @@
+import { Browser, Page } from '@playwright/test';
+import { signInAsOperator } from '../principal';
+import { expect, expectAccessible, test } from './scenario';
+
+const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
+
+/** A person the operator invited, who joined by the link and is signed in on `page`. */
+async function joined(browser: Browser, page: Page): Promise<string> {
+  const name = `avery-${Date.now()}`;
+  const administrator = await (await browser.newContext()).newPage();
+  await administrator.goto('/login');
+  await signInAsOperator(administrator);
+  await expect(
+    administrator.getByRole('button', { name: `Signed in as ${OPERATOR}` }),
+  ).toBeVisible();
+  await administrator.goto('/supply/settings/principals');
+  await administrator.getByLabel('Name of the person to invite').fill(name);
+  await administrator.getByRole('button', { name: 'Invite', exact: true }).click();
+  const link = await administrator.getByText(/\/join#/).textContent();
+  await administrator.context().close();
+  await page.goto(link!.trim());
+  await page.getByLabel('Choose a password (required)').fill('violet tractor mumbles quietly');
+  await page.getByRole('button', { name: 'Join' }).click();
+  await expect(page.getByRole('button', { name: `Signed in as ${name}` })).toBeVisible();
+  return name;
+}
+
+test('a person who administers nothing is offered none of the administrator’s settings', async ({
+  page,
+  browser,
+}) => {
+  await joined(browser, page);
+  await page.goto('/supply/settings');
+
+  await expect(page.getByText('This install offers nothing to set here.')).toBeVisible();
+  await expectAccessible(page, 'Settings, for a person who administers nothing');
+});
+
+test('a person who administers nothing is told there are no principals to administer', async ({
+  page,
+  browser,
+}) => {
+  await joined(browser, page);
+  await page.goto('/supply/settings/principals');
+
+  await expect(page.getByText('This install offers no principals to administer.')).toBeVisible();
+  await expectAccessible(page, 'Principals, not offered');
+});
