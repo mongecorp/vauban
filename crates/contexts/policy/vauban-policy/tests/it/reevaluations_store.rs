@@ -237,6 +237,15 @@ fn a_newer_advisory_set() -> i64 {
         .expect("microseconds since the epoch fit in a bigint")
 }
 
+/// How far ahead of the clock a set stays out of reach of every set another spec numbers by it:
+/// a century, in microseconds.
+const AHEAD_OF_EVERY_OTHER_SPECS_SETS: i64 = 100 * 365 * 24 * 60 * 60 * 1_000_000;
+
+/// An advisory set newer than any another spec makes, however late it runs.
+fn a_set_newer_than_any_other_spec_makes() -> i64 {
+    a_newer_advisory_set() + AHEAD_OF_EVERY_OTHER_SPECS_SETS
+}
+
 async fn became_under(pool: &PgPool, advisory_set: i64) {
     let digest = a_new_artefact(pool).await;
     let verdict = refused(key(&digest, advisory_set));
@@ -279,7 +288,7 @@ async fn counts_a_released_artefact_that_became_non_compliant_since_a_moment() {
 #[tokio::test]
 async fn names_the_newest_advisory_set_that_made_one_non_compliant() {
     let pool = pool().await;
-    let newest = a_newer_advisory_set();
+    let newest = a_set_newer_than_any_other_spec_makes();
 
     became_under(&pool, newest).await;
 
