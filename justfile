@@ -284,7 +284,7 @@ s3-compat implementation:
 soak url seconds namespace="":
     ./tests/soak/run.sh {{ url }} {{ seconds }} {{ namespace }}
 
-# The SPA's server — cache rules and no shell for an unknown asset — in a vauban-web image.
+# The SPA's server — cache rules, no shell for an unknown asset, no other origin — in a vauban-web image.
 web-check image:
     #!/usr/bin/env bash
     set -euo pipefail
