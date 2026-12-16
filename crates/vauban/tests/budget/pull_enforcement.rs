@@ -1,6 +1,7 @@
 //! The pull gate over the real stores: the cached verdict under every input's current version
 //! decides, within the pull path's budget.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sqlx::PgPool;
@@ -88,7 +89,7 @@ fn enforcement(pool: &PgPool) -> impl Enforcement + use<> {
     PullEnforcement::new(
         keys(pool),
         PostgresVerdictCache::new(pool.clone()),
-        judging,
+        Arc::new(judging),
         JUDGED_WITHIN,
     )
 }
