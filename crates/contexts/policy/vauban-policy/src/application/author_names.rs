@@ -21,7 +21,7 @@ impl AuthorNames {
         Self(
             authors
                 .into_iter()
-                .filter(|author| author.parse::<uuid::Uuid>().is_ok())
+                .filter(|author| principal_of(author).is_some())
                 .map(|author| (author.to_owned(), None))
                 .collect(),
         )
@@ -60,10 +60,7 @@ pub async fn author_names<'a>(
     names: &impl PrincipalNames,
     authors: impl IntoIterator<Item = &'a str>,
 ) -> Result<AuthorNames, IdentityError> {
-    let principals: Vec<PrincipalId> = authors
-        .into_iter()
-        .filter_map(|author| author.parse().ok().map(PrincipalId::from_uuid))
-        .collect();
+    let principals: Vec<PrincipalId> = authors.into_iter().filter_map(principal_of).collect();
     let named = names.names(&principals).await?;
     Ok(AuthorNames(
         principals
@@ -74,4 +71,9 @@ pub async fn author_names<'a>(
             })
             .collect(),
     ))
+}
+
+/// The principal `author` is, when it is kept as a principal id.
+fn principal_of(author: &str) -> Option<PrincipalId> {
+    author.parse().ok().map(PrincipalId::from_uuid)
 }
