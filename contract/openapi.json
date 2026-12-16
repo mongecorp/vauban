@@ -5457,6 +5457,66 @@
         }
       }
     },
+    "/api/verdict": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "read_verdict_by_reference",
+        "parameters": [
+          {
+            "name": "repository",
+            "in": "query",
+            "description": "The repository's name, slashes and all.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reference",
+            "in": "query",
+            "description": "A tag, or a digest with `sha256:` and all.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The verdict a pull of the reference from the repository would meet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryVerdictView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The repository holds nothing the caller may read under this reference",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The verdict cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/waiver-consequences": {
       "post": {
         "tags": [
@@ -7528,6 +7588,17 @@
               }
             ]
           },
+          "verdict": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "The verdict a pull of a reference, a tag or a digest, from one repository would meet."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "waivers": {
             "oneOf": [
               {
@@ -8904,13 +8975,17 @@
       },
       "RegisteredAdvisoryLinks": {
         "type": "object",
-        "required": [
-          "affected"
-        ],
         "properties": {
           "affected": {
-            "$ref": "#/components/schemas/Affordance",
-            "description": "What the advisory affects across the install, artefact by artefact."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What the advisory affects across the install, artefact by artefact: offered to whoever\nadministers it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

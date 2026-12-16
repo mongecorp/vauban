@@ -1,4 +1,5 @@
-//! The outbox handler for intel's `findings.rebuilt`, behind re-judging's in-port.
+//! The outbox handler for intel's `findings.rebuilt`, behind the in-ports that judge again what
+//! repositories enforcing policy hold and what is released.
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -7,23 +8,25 @@ use vauban_intel::contract::FindingsRebuilt;
 use vauban_outbox::{Failure, Handler, Handling};
 use vauban_policy_contract::{ChangedInput, VerdictInputsChanged};
 
-use crate::application::port::{Policies, RejudgeHeld};
+use crate::application::port::{JudgeReleased, Policies, RejudgeHeld};
 
-pub struct FindingsRebuiltHandler<R, P> {
+pub struct FindingsRebuiltHandler<R, P, L> {
     rejudging: R,
     policies: P,
+    released: L,
 }
 
-impl<R, P> FindingsRebuiltHandler<R, P> {
-    pub fn new(rejudging: R, policies: P) -> Self {
+impl<R, P, L> FindingsRebuiltHandler<R, P, L> {
+    pub fn new(rejudging: R, policies: P, released: L) -> Self {
         Self {
             rejudging,
             policies,
+            released,
         }
     }
 }
 
-impl<R: RejudgeHeld, P: Policies> Handler for FindingsRebuiltHandler<R, P> {
+impl<R: RejudgeHeld, P: Policies, L: JudgeReleased> Handler for FindingsRebuiltHandler<R, P, L> {
     fn handle<'a>(&'a self, payload: &'a Value) -> Handling<'a> {
         Box::pin(async move {
             FindingsRebuilt::deserialize(payload)
@@ -47,6 +50,16 @@ impl<R: RejudgeHeld, P: Policies> Handler for FindingsRebuiltHandler<R, P> {
                 judged = rejudged.judged,
                 unjudged = rejudged.unjudged,
                 "held artefacts judged again after the findings were rebuilt"
+            );
+            let judged = self
+                .released
+                .start_judging_released(OffsetDateTime::now_utc())
+                .await
+                .map_err(|failure| Failure::new(failure.to_string()))?;
+            tracing::info!(
+                judged = judged.judged,
+                unjudged = judged.unjudged,
+                "released artefacts judged again after the findings were rebuilt"
             );
             Ok(())
         })

@@ -60,6 +60,11 @@ async fn released_where_policy_is_not_enforced(pool: &PgPool) -> (String, String
     held_by_a_repository_of_its_own(pool, last_in_every_page_order(), true, false).await
 }
 
+/// The same, on the first page of a walk over every released artefact.
+async fn released_first_where_policy_is_not_enforced(pool: &PgPool) -> (String, String) {
+    held_by_a_repository_of_its_own(pool, first_in_every_page_order(), true, false).await
+}
+
 /// A repository name that sorts before every other, the newest first: the first page of a
 /// re-judging holds it however many artefacts the install holds.
 fn first_in_every_page_order() -> String {
@@ -570,6 +575,46 @@ async fn work_judges_what_an_enforcing_repository_holds_once_the_findings_are_re
             .await
             .is_empty(),
         "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
+    );
+}
+
+#[tokio::test]
+async fn work_judges_a_released_artefact_once_the_findings_are_rebuilt() {
+    let pool = pool().await;
+    let (repository, digest) = released_first_where_policy_is_not_enforced(&pool).await;
+    let rebuilt = findings_rebuilt(&pool).await;
+    let _work = start_work();
+
+    assert!(
+        is_delivered(&pool, rebuilt).await,
+        "work delivered rebuilt within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty(),
+        "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
+    );
+}
+
+#[tokio::test]
+async fn findings_rebuilt_delivered_twice_leaves_a_released_artefacts_verdicts_as_they_were() {
+    let pool = pool().await;
+    let (repository, digest) = released_first_where_policy_is_not_enforced(&pool).await;
+    findings_rebuilt(&pool).await;
+    let _work = start_work();
+    let first = first_verdict_judged(&pool, &repository, &digest).await;
+
+    let replayed = findings_rebuilt(&pool).await;
+
+    assert!(
+        is_delivered(&pool, replayed).await,
+        "work delivered replayed within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .contains(&first)
     );
 }
 
