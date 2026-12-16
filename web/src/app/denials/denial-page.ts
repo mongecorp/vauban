@@ -58,6 +58,9 @@ export class DenialPage {
   async load(reference: string): Promise<void> {
     const template = this.home.affordances().denial;
     if (!template) {
+      if (this.home.isUnreadable()) {
+        this.refusal.set(UNAVAILABLE);
+      }
       return;
     }
     try {

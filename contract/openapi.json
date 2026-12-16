@@ -5457,6 +5457,66 @@
         }
       }
     },
+    "/api/verdict": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "read_verdict_by_reference",
+        "parameters": [
+          {
+            "name": "repository",
+            "in": "query",
+            "description": "The repository's name, slashes and all.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reference",
+            "in": "query",
+            "description": "A tag, or a digest with `sha256:` and all.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The verdict a pull of the reference from the repository would meet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryVerdictView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The repository holds nothing the caller may read under this reference",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The verdict cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/waiver-consequences": {
       "post": {
         "tags": [
@@ -6810,7 +6870,16 @@
             "example": "no-critical"
           },
           "ruleAuthor": {
-            "type": "string"
+            "type": "string",
+            "description": "Who last changed the rule, as kept: a principal's id, or a name such as `vauban`."
+          },
+          "ruleAuthorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name that author signs in with now; absent when their principal was removed.",
+            "example": "operator"
           },
           "ruleModifiedAt": {
             "type": "string",
@@ -7062,7 +7131,16 @@
             "example": "no-critical"
           },
           "ruleAuthor": {
-            "type": "string"
+            "type": "string",
+            "description": "Who last changed the rule, as kept: a principal's id, or a name such as `vauban`."
+          },
+          "ruleAuthorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name that author signs in with now; absent when their principal was removed or the\nname could not be read.",
+            "example": "operator"
           },
           "ruleModifiedAt": {
             "type": "string",
@@ -7504,6 +7582,17 @@
               {
                 "$ref": "#/components/schemas/Affordance",
                 "description": "Whether sign-up is open, and the requests waiting."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verdict": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "The verdict a pull of a reference, a tag or a digest, from one repository would meet."
               },
               {
                 "type": "null"
@@ -8325,22 +8414,16 @@
           "id",
           "kind",
           "parameters",
-          "author",
           "modifiedAt",
           "disabledFor"
         ],
         "properties": {
-          "author": {
-            "type": "string",
-            "description": "Who last changed the rule, as kept: a principal's id, or a name such as `vauban`.",
-            "example": "01a263f8-4343-7407-b44e-3b6f6a39c127"
-          },
           "authorName": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The name that author signs in with now; absent when their principal was removed.",
+            "description": "The name who last changed the rule signs in with now, or a name such as `vauban`; absent\nwhen their principal was removed.",
             "example": "operator"
           },
           "disabledFor": {
@@ -8697,7 +8780,16 @@
             "type": "string"
           },
           "ruleAuthor": {
-            "type": "string"
+            "type": "string",
+            "description": "Who last changed the rule, as kept: a principal's id, or a name such as `vauban`."
+          },
+          "ruleAuthorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name that author signs in with now; absent when their principal was removed or the\nname could not be read.",
+            "example": "operator"
           },
           "ruleModifiedAt": {
             "type": "string",
@@ -8883,13 +8975,17 @@
       },
       "RegisteredAdvisoryLinks": {
         "type": "object",
-        "required": [
-          "affected"
-        ],
         "properties": {
           "affected": {
-            "$ref": "#/components/schemas/Affordance",
-            "description": "What the advisory affects across the install, artefact by artefact."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What the advisory affects across the install, artefact by artefact: offered to whoever\nadministers it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

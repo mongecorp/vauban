@@ -134,7 +134,13 @@ pub struct PromotionPreviewView {
 pub struct ForeseenRefusalView {
     #[schema(example = "no-critical")]
     rule: String,
+    /// Who last changed the rule, as kept: a principal's id, or a name such as `vauban`.
     rule_author: String,
+    /// The name that author signs in with now; absent when their principal was removed or the
+    /// name could not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "operator")]
+    rule_author_name: Option<String>,
     /// RFC 3339.
     rule_modified_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -150,6 +156,7 @@ impl From<Refusal> for ForeseenRefusalView {
         Self {
             rule: refusal.rule,
             rule_author: refusal.rule_author,
+            rule_author_name: refusal.rule_author_name,
             rule_modified_at: refusal
                 .rule_modified_at
                 .format(&Rfc3339)

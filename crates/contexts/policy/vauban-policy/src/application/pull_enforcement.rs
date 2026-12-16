@@ -92,6 +92,7 @@ pub(super) fn refusal(denial: Denial) -> Refusal {
         reference: DenialReference::new(denial.reference.as_str().to_owned()),
         rule: denial.rule,
         rule_author: denial.rule_author,
+        rule_author_name: None,
         rule_modified_at: denial.rule_modified_at,
         advisory: denial.advisory,
         component: denial.component,

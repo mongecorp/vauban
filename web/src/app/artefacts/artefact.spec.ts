@@ -571,7 +571,8 @@ describe('Artefact', () => {
       to: 'releases/app',
       refusal: {
         rule: 'no-critical',
-        ruleAuthor: 'bob',
+        ruleAuthor: '01a263f8-4343-7407-b44e-3b6f6a39c127',
+        ruleAuthorName: 'bob',
         ruleModifiedAt: '2026-12-01T09:00:00Z',
         advisory: 'CVE-2026-1234',
         component: 'pkg:deb/debian/openssl@3.0.9-1',
@@ -580,6 +581,23 @@ describe('Artefact', () => {
 
     expect(section(fixture, 'promotion')).toMatch(
       /Promotion into releases\/app would be refused by rule no-critical, set by bob on 2026-12-01.*CVE-2026-1234.*openssl@3\.0\.9-1/,
+    );
+  });
+
+  it('says a removed principal set the rule a promotion would be refused by, never their id', async () => {
+    const fixture = await previewed({
+      decision: 'refused',
+      from: 'team/app',
+      to: 'releases/app',
+      refusal: {
+        rule: 'no-critical',
+        ruleAuthor: '01a263f8-4343-7407-b44e-3b6f6a39c127',
+        ruleModifiedAt: '2026-12-01T09:00:00Z',
+      },
+    });
+
+    expect(section(fixture, 'promotion')).toContain(
+      'Promotion into releases/app would be refused by rule no-critical, set by a removed principal on 2026-12-01.',
     );
   });
 
@@ -676,7 +694,8 @@ describe('Artefact', () => {
         status: 403,
         reference: 'dn_0190',
         rule: 'no-critical',
-        ruleAuthor: 'bob',
+        ruleAuthor: '01a263f8-4343-7407-b44e-3b6f6a39c127',
+        ruleAuthorName: 'bob',
         ruleModifiedAt: '2026-12-01T09:00:00Z',
         advisory: 'CVE-2026-1234',
         links: { denial: { method: 'GET', href: '/api/denials/dn_0190' } },
@@ -730,7 +749,8 @@ describe('Artefact', () => {
         status: 403,
         reference: 'dn_0190',
         rule: 'no-critical',
-        ruleAuthor: 'bob',
+        ruleAuthor: '01a263f8-4343-7407-b44e-3b6f6a39c127',
+        ruleAuthorName: 'bob',
         ruleModifiedAt: '2026-12-01T09:00:00Z',
         advisory: 'CVE-2026-1234',
         component: 'pkg:deb/debian/openssl@3.0.9-1',
@@ -752,6 +772,20 @@ describe('Artefact', () => {
       'pkg:deb/debian/openssl@3.0.9-1',
       'var/lib/dpkg/status',
     ]);
+  });
+
+  it('says it cannot be read for now when the home cannot be read', async () => {
+    const unreading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await unreading;
+    const fixture = TestBed.createComponent(Artefact);
+    fixture.componentRef.setInput('digest', DIGEST);
+    fixture.detectChanges();
+    await settled(fixture);
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'The artefact cannot be read for now. Try again in a moment.',
+    );
   });
 });
 

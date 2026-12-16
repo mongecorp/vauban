@@ -1262,6 +1262,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/verdict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_verdict_by_reference"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/waiver-consequences": {
         parameters: {
             query?: never;
@@ -1728,7 +1744,13 @@ export interface components {
             repository?: string | null;
             /** @example no-critical */
             rule: string;
+            /** @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`. */
             ruleAuthor: string;
+            /**
+             * @description The name that author signs in with now; absent when their principal was removed.
+             * @example operator
+             */
+            ruleAuthorName?: string | null;
             /** @description RFC 3339. */
             ruleModifiedAt: string;
             /** @example critical */
@@ -1827,7 +1849,14 @@ export interface components {
             path?: string | null;
             /** @example no-critical */
             rule: string;
+            /** @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`. */
             ruleAuthor: string;
+            /**
+             * @description The name that author signs in with now; absent when their principal was removed or the
+             *     name could not be read.
+             * @example operator
+             */
+            ruleAuthorName?: string | null;
             /** @description RFC 3339. */
             ruleModifiedAt: string;
         };
@@ -1944,6 +1973,7 @@ export interface components {
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;
             serviceAccounts?: components["schemas"]["Affordance"] | null;
             signUpRequests?: components["schemas"]["Affordance"] | null;
+            verdict?: components["schemas"]["AffordanceTemplate"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
         };
         /** @description The rules of the policy in force a repository inherits. */
@@ -2252,12 +2282,8 @@ export interface components {
         /** @description One rule: what it asks of an artefact, and who last changed it. */
         PolicyRuleView: {
             /**
-             * @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`.
-             * @example 01a263f8-4343-7407-b44e-3b6f6a39c127
-             */
-            author: string;
-            /**
-             * @description The name that author signs in with now; absent when their principal was removed.
+             * @description The name who last changed the rule signs in with now, or a name such as `vauban`; absent
+             *     when their principal was removed.
              * @example operator
              */
             authorName?: string | null;
@@ -2380,7 +2406,14 @@ export interface components {
             /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
             reference: string;
             rule: string;
+            /** @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`. */
             ruleAuthor: string;
+            /**
+             * @description The name that author signs in with now; absent when their principal was removed or the
+             *     name could not be read.
+             * @example operator
+             */
+            ruleAuthorName?: string | null;
             /** @description RFC 3339. */
             ruleModifiedAt: string;
             /** Format: int32 */
@@ -2429,8 +2462,7 @@ export interface components {
             repository: string;
         };
         RegisteredAdvisoryLinks: {
-            /** @description What the advisory affects across the install, artefact by artefact. */
-            affected: components["schemas"]["Affordance"];
+            affected?: components["schemas"]["Affordance"] | null;
         };
         /** @description An advisory found in at least one artefact. */
         RegisteredAdvisoryView: {
@@ -7222,6 +7254,49 @@ export interface operations {
             };
             /** @description No live token of the caller's has that id */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_verdict_by_reference: {
+        parameters: {
+            query: {
+                /** @description The repository's name, slashes and all. */
+                repository: string;
+                /** @description A tag, or a digest with `sha256:` and all. */
+                reference: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The verdict a pull of the reference from the repository would meet */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepositoryVerdictView"];
+                };
+            };
+            /** @description The repository holds nothing the caller may read under this reference */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The verdict cannot be read for now */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
