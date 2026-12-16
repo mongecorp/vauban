@@ -1,19 +1,17 @@
 import { DOCUMENT, Directive, inject, input } from '@angular/core';
 import { CanDeactivateFn } from '@angular/router';
 
-/** A page that may show a secret once: what leaving it would lose, while it is on screen. */
+/** A page that may show a secret once, and the question leaving asks while it is on screen. */
 export interface ShowsASecret {
-  readonly shownSecret: () => string | undefined;
+  readonly leavingQuestion: () => string | undefined;
 }
 
 /** Asks before leaving a page while the secret it shows once is still on screen. */
 export const asksBeforeLosingASecret: CanDeactivateFn<ShowsASecret> = (page) => {
-  const shown = page.shownSecret();
-  if (!shown) {
+  const asked = page.leavingQuestion();
+  if (!asked) {
     return true;
   }
-  const lost = shown.charAt(0).toUpperCase() + shown.slice(1);
-  const asked = $localize`Leave? ${lost}:secret: is shown only here, and leaving loses it.`;
   return inject(DOCUMENT).defaultView?.confirm(asked) ?? true;
 };
 

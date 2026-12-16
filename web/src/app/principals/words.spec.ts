@@ -3,6 +3,7 @@ import {
   approveSaid,
   declineSaid,
   invitationLinkSaid,
+  invitationLinkLeavingQuestion,
   policyChangeSaid,
   policySaid,
   principalKindSaid,
@@ -122,5 +123,22 @@ describe('the principals vocabulary', () => {
       'Réinitialiser les seconds facteurs de jordan',
       'le lien d’invitation de alex',
     ]);
+  });
+
+  it('asks before leaving an invitation link shown once, in English, the source language', () => {
+    expect(invitationLinkLeavingQuestion('alex')).toBe(
+      'Leave? The invitation link for alex is shown only here, and leaving loses it.',
+    );
+  });
+
+  it('asks before leaving an invitation link shown once, as one sentence translated under its stable id', () => {
+    loadTranslations({
+      'leave.invitation-link':
+        'Quitter ? Le lien d’invitation de {$name} n’est montré qu’ici, et partir le perd.',
+    });
+
+    expect(invitationLinkLeavingQuestion('alex')).toBe(
+      'Quitter ? Le lien d’invitation de alex n’est montré qu’ici, et partir le perd.',
+    );
   });
 });

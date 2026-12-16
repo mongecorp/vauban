@@ -52,3 +52,8 @@ export function resetFactorsSaid(name: string): string {
 export function invitationLinkSaid(name: string): string {
   return $localize`:@@invitation.link:the invitation link for ${name}:name:`;
 }
+
+/** What leaving asks while the invitation link for `name` is shown once. */
+export function invitationLinkLeavingQuestion(name: string): string {
+  return $localize`:@@leave.invitation-link:Leave? The invitation link for ${name}:name: is shown only here, and leaving loses it.`;
+}
