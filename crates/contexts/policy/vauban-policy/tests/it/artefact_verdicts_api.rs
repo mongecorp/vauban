@@ -63,8 +63,9 @@ impl ArtefactPlacements for Readable {
     }
 }
 
-/// Each repository's verdict as the test says, judged on the findings it says.
-struct Foresee(HashMap<String, Verdict>, Vec<JudgedFinding>);
+/// Each repository's verdict as the test says, judged on the findings it says, and kept or not as
+/// it says.
+struct Foresee(HashMap<String, Verdict>, Vec<JudgedFinding>, bool);
 
 impl ForeseeJudgement for Foresee {
     async fn foresee_judgement(
@@ -83,6 +84,7 @@ impl ForeseeJudgement for Foresee {
         Ok(Judgement {
             verdict,
             findings: self.1.clone(),
+            is_kept: self.2,
         })
     }
 }
@@ -110,6 +112,16 @@ async fn get_finding(
     verdicts: Vec<(&str, Verdict)>,
     digest: &str,
 ) -> (StatusCode, Value) {
+    asked(findings, false, readable, verdicts, digest).await
+}
+
+async fn asked(
+    findings: Vec<JudgedFinding>,
+    is_kept: bool,
+    readable: Vec<Placement>,
+    verdicts: Vec<(&str, Verdict)>,
+    digest: &str,
+) -> (StatusCode, Value) {
     let router = artefact_verdicts_router(ArtefactVerdictsApi::new(
         Readable(readable),
         Foresee(
@@ -118,6 +130,7 @@ async fn get_finding(
                 .map(|(repository, verdict)| (repository.to_owned(), verdict))
                 .collect(),
             findings,
+            is_kept,
         ),
         Session,
     ));
@@ -247,6 +260,44 @@ async fn names_the_rule_and_finding_a_refusal_would_give() {
         })
     );
     assert_eq!(verdicts["verdicts"][0]["verdict"], "non-compliant");
+}
+
+/// The refusal of a non-compliant verdict, kept or not as `is_kept` says, and its denial.
+async fn refusal_of(is_kept: bool) -> (Value, Denial) {
+    let denial = Denial::mint(
+        "no-critical".to_owned(),
+        "bob".to_owned(),
+        datetime!(2026-12-01 09:00 UTC),
+    );
+    let (_, verdicts) = asked(
+        Vec::new(),
+        is_kept,
+        vec![placement("released/app")],
+        vec![(
+            "released/app",
+            Verdict::NonCompliant {
+                key: key("released/app"),
+                denial: Box::new(denial.clone()),
+            },
+        )],
+        DIGEST,
+    )
+    .await;
+    (verdicts["verdicts"][0]["refusal"].clone(), denial)
+}
+
+#[tokio::test]
+async fn names_the_denial_a_kept_refusal_resolves_at() {
+    let (refusal, denial) = refusal_of(true).await;
+
+    assert_eq!(refusal["reference"], json!(denial.reference.as_str()));
+}
+
+#[tokio::test]
+async fn names_no_denial_for_a_refusal_foreseen_but_not_yet_met() {
+    let (refusal, _) = refusal_of(false).await;
+
+    assert_eq!(refusal.get("reference"), None);
 }
 
 #[tokio::test]

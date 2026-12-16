@@ -102,6 +102,7 @@ impl ForeseeJudgement for Foresee {
                 },
                 waived_by: None,
             }],
+            is_kept: false,
         })
     }
 }

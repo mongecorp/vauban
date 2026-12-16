@@ -15,13 +15,13 @@ use vauban_intel::contract::{
 };
 use vauban_policy::application::ArtefactJudging;
 use vauban_policy::application::port::{
-    DecideUnderDraft, Evidence, ForeseeJudgement, ForeseeVerdict, Policies, PoliciesError,
-    ProvenanceEvidence, ProvenanceEvidenceError, VerdictCache, VerdictCacheError, VerdictKeys,
-    VerdictKeysError, Waivers, WaiversError,
+    DecideUnderDraft, Evidence, ForeseeJudgement, ForeseeVerdict, Judgement, Policies,
+    PoliciesError, ProvenanceEvidence, ProvenanceEvidenceError, VerdictCache, VerdictCacheError,
+    VerdictKeys, VerdictKeysError, Waivers, WaiversError,
 };
 use vauban_policy::domain::{
-    AuthoredRule, Decision, Finding, JudgedFinding, Policy, Rule, Severity, UnevaluableReason,
-    Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
+    AuthoredRule, Decision, Denial, Finding, JudgedFinding, Policy, Rule, Severity,
+    UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
 use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
 use vauban_storage::contract::Digest;
@@ -674,9 +674,18 @@ async fn foreseeing_a_judgement_names_the_waiver_that_covers_a_finding() {
 }
 
 #[tokio::test]
-async fn foreseeing_a_judgement_judges_anew_so_the_findings_it_names_are_the_verdict_s() {
+async fn foreseeing_a_judgement_answers_the_verdict_kept_under_the_current_key_with_the_findings_judged_now()
+ {
+    let kept = Verdict::NonCompliant {
+        key: key(),
+        denial: Box::new(Denial::mint(
+            "the-rule".to_owned(),
+            "alex".to_owned(),
+            NOW - Duration::days(2),
+        )),
+    };
     let cache = Cache {
-        held: Some(Verdict::Compliant { key: key() }),
+        held: Some(kept.clone()),
         ..Cache::default()
     };
 
@@ -685,7 +694,36 @@ async fn foreseeing_a_judgement_judges_anew_so_the_findings_it_names_are_the_ver
         .await
         .expect("every input is readable");
 
-    assert_eq!(refusing_rule(&judgement.verdict), Some("the-rule"));
+    assert_eq!(
+        judgement,
+        Judgement {
+            verdict: kept,
+            findings: vec![JudgedFinding {
+                finding: judged_critical_finding(),
+                waived_by: None,
+            }],
+            is_kept: true,
+        }
+    );
+}
+
+#[tokio::test]
+async fn foreseeing_a_judgement_with_nothing_kept_answers_the_verdict_judged_now_kept_nowhere() {
+    let cache = Cache::default();
+
+    let judgement = judging(&cache, above_high(), vec![critical_finding()])
+        .foresee_judgement(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(
+        (
+            refusing_rule(&judgement.verdict),
+            judgement.is_kept,
+            cache.kept.lock().expect("the cache is not poisoned").len()
+        ),
+        (Some("the-rule"), false, 0)
+    );
 }
 
 /// A cache that counts every read and write it is asked for.
