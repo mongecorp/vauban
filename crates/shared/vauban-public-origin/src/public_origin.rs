@@ -30,6 +30,9 @@ impl PublicOrigin {
             headers
                 .get("x-forwarded-proto")
                 .and_then(|value| value.to_str().ok())
+                .and_then(|schemes| schemes.split(',').next())
+                .map(str::trim)
+                .filter(|scheme| matches!(*scheme, "http" | "https"))
         };
         let scheme = match peer.is_some_and(|peer| self.proxies.trusts(peer)) {
             true => forwarded().unwrap_or("http"),
@@ -103,6 +106,28 @@ mod tests {
 
         assert_eq!(
             origin.reached_by(None, &forwarded_over_https()),
+            "http://registry.example"
+        );
+    }
+
+    #[test]
+    fn takes_the_first_scheme_a_chain_of_trusted_proxies_forwarded() {
+        let mut headers = forwarded_over_https();
+        headers.insert("x-forwarded-proto", HeaderValue::from_static("https, http"));
+
+        assert_eq!(
+            PublicOrigin::new(None, proxies()).reached_by(peer(PROXY), &headers),
+            "https://registry.example"
+        );
+    }
+
+    #[test]
+    fn takes_http_for_a_forwarded_scheme_that_is_neither_http_nor_https() {
+        let mut headers = forwarded_over_https();
+        headers.insert("x-forwarded-proto", HeaderValue::from_static("gopher"));
+
+        assert_eq!(
+            PublicOrigin::new(None, proxies()).reached_by(peer(PROXY), &headers),
             "http://registry.example"
         );
     }
