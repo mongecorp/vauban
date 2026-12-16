@@ -361,6 +361,9 @@ impl<R: Repositories, M, S, T, G, E> Oci<R, M, S, T, G, E> {
     }
 }
 
+/// The prefix the OCI distribution protocol answers under, and no other ecosystem may.
+pub const PREFIX: &str = "/v2";
+
 pub fn router<R, M, S, T, G, E>(oci: Oci<R, M, S, T, G, E>) -> Router
 where
     R: Repositories + 'static,

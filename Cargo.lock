@@ -5174,6 +5174,9 @@ dependencies = [
 [[package]]
 name = "vauban-ecosystem"
 version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "vauban-federation"

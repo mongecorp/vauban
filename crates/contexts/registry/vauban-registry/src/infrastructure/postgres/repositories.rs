@@ -405,16 +405,11 @@ fn kind_from(text: &str) -> Result<RepositoryKind, RepositoriesError> {
 }
 
 pub(super) fn ecosystem_text(ecosystem: Ecosystem) -> &'static str {
-    match ecosystem {
-        Ecosystem::Oci => "oci",
-    }
+    ecosystem.as_str()
 }
 
 pub(super) fn ecosystem_from(text: &str) -> Result<Ecosystem, RepositoriesError> {
-    match text {
-        "oci" => Ok(Ecosystem::Oci),
-        unknown => Err(unrecognised("ecosystem", unknown)),
-    }
+    text.parse().map_err(|_| unrecognised("ecosystem", text))
 }
 
 fn unrecognised(what: &str, text: &str) -> RepositoriesError {
