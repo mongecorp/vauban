@@ -14,7 +14,7 @@ const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const SAME_ORIGIN = { 'sec-fetch-site': 'same-origin' };
 
 test.use({
-  refusals: ['502 GET /api/tokens', '403 POST /api/tokens', /^4\d\d DELETE \/api\/tokens\/[^/]+$/],
+  refusals: ['502 GET /api/tokens', '403 POST /api/tokens', '404 DELETE /api/tokens/*'],
 });
 
 async function signedIn(page: Page): Promise<void> {

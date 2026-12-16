@@ -16,12 +16,12 @@ does yet.
 
 | State             | What the screen shows                                         | Reached by                                                                                          |
 | ----------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Nothing to set up | "There is nothing for you to set up."                         | not seeded yet                                                                                      |
+| Nothing to set up | "There is nothing for you to set up."                         | not reachable yet: a person who administers nothing is offered it and refused (#743)                |
 | Loading           | skeletons, hidden from assistive technology                   | every visit (not asserted)                                                                          |
 | Refused           | the server's words, or "Get started is unavailable for now…"  | `journeys/get-started.spec.ts` › "Get started shows a refused read…" (API answer faked)             |
 | Fresh install     | "0 of 5", every step not done                                 | `scenarios/push-and-pull.spec.ts`                                                                   |
 | Delivery behind   | "Composition is behind: the outbox is … behind…"              | `journeys/get-started.spec.ts` › "Get started names how far behind delivery is…" (API answer faked) |
-| No token yet      | "No token yet? Get set up" absent when tokens are not offered | not seeded yet                                                                                      |
+| No token yet      | "No token yet? Get set up" absent when tokens are not offered | not reachable: every signed-in session is offered tokens                                            |
 
 ## Checks
 
