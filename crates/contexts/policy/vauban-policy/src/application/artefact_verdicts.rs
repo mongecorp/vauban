@@ -7,7 +7,8 @@ use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
 use vauban_storage::contract::Digest;
 
 use super::JudgingError;
-use super::port::{ForeseeJudgement, Judgement};
+use super::WaivableFinding;
+use super::port::{ForeseeJudgement, Judgement, WaiverAccess, WaiverAccessError};
 use super::pull_enforcement::pull_decision;
 use crate::domain::{JudgedFinding, Verdict};
 
@@ -17,6 +18,8 @@ pub enum ArtefactVerdictsError {
     Placements(#[from] PlacementsError),
     #[error(transparent)]
     Judging(#[from] JudgingError),
+    #[error(transparent)]
+    WaiverAccess(#[from] WaiverAccessError),
 }
 
 /// The verdict a pull from `repository` would meet, and what that pull would decide of it.
@@ -30,6 +33,8 @@ pub struct RepositoryVerdict {
     pub findings: Vec<JudgedFinding>,
     /// Kept, so a refusal's denial resolves at its reference.
     pub is_kept: bool,
+    /// The refusal's finding, where the caller may waive it there.
+    pub waivable: Option<WaivableFinding>,
 }
 
 /// One verdict per repository the caller may read that holds the artefact; none alike when it
@@ -37,6 +42,7 @@ pub struct RepositoryVerdict {
 pub async fn artefact_verdicts(
     placements: &impl ArtefactPlacements,
     judging: &impl ForeseeJudgement,
+    access: &impl WaiverAccess,
     caller: &Caller,
     digest: &Digest,
     now: OffsetDateTime,
@@ -47,7 +53,7 @@ pub async fn artefact_verdicts(
     }
     let mut verdicts = Vec::new();
     for placement in readable {
-        verdicts.push(verdict_in(judging, placement, digest, now).await?);
+        verdicts.push(verdict_in(judging, access, caller, placement, digest, now).await?);
     }
     Ok(Some(verdicts))
 }
@@ -55,10 +61,12 @@ pub async fn artefact_verdicts(
 /// The verdict a pull of `digest` from where `placement` holds it would meet.
 pub(super) async fn verdict_in(
     judging: &impl ForeseeJudgement,
+    access: &impl WaiverAccess,
+    caller: &Caller,
     placement: Placement,
     digest: &Digest,
     now: OffsetDateTime,
-) -> Result<RepositoryVerdict, JudgingError> {
+) -> Result<RepositoryVerdict, ArtefactVerdictsError> {
     let Judgement {
         verdict,
         findings,
@@ -72,6 +80,7 @@ pub(super) async fn verdict_in(
             now,
         )
         .await?;
+    let waivable = waivable(access, caller, &placement, &verdict, digest).await?;
     let decision = pull_decision(Some(verdict.clone().decision()));
     Ok(RepositoryVerdict {
         repository: placement.repository,
@@ -79,5 +88,31 @@ pub(super) async fn verdict_in(
         decision,
         findings,
         is_kept,
+        waivable,
     })
+}
+
+/// The finding a refusal names, where the caller may waive it in the repository judged.
+async fn waivable(
+    access: &impl WaiverAccess,
+    caller: &Caller,
+    placement: &Placement,
+    verdict: &Verdict,
+    digest: &Digest,
+) -> Result<Option<WaivableFinding>, WaiverAccessError> {
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        return Ok(None);
+    };
+    let (Some(advisory), Some(component)) = (&denial.advisory, &denial.component) else {
+        return Ok(None);
+    };
+    if !access.may_waive(caller, placement.authority).await? {
+        return Ok(None);
+    }
+    Ok(Some(WaivableFinding {
+        advisory: advisory.clone(),
+        artefact: digest.to_string(),
+        component: component.clone(),
+        repository: placement.repository.clone(),
+    }))
 }

@@ -2546,6 +2546,7 @@ export interface components {
          *     served, never refused, for it.
          */
         RepositoryVerdictView: {
+            affordances: components["schemas"]["VerdictAffordances"];
             asOf: components["schemas"]["VerdictAsOfView"];
             /** @description The findings it was judged on, waived ones included. */
             findings: components["schemas"]["VerdictFindingView"][];
@@ -2907,6 +2908,11 @@ export interface components {
             kind: string;
             /** @example 2026-12-01T09:00:00Z */
             since?: string | null;
+        };
+        /** @description What the caller may do next about this verdict, each present only when permitted and possible. */
+        VerdictAffordances: {
+            consequence?: components["schemas"]["Affordance"] | null;
+            waive?: components["schemas"]["WaiveAffordance"] | null;
         };
         /** @description The versions of every input the verdict was judged on. */
         VerdictAsOfView: {

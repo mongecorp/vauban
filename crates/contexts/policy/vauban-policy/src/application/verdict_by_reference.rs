@@ -6,7 +6,7 @@ use vauban_registry::contract::{ArtefactPlacements, ArtefactTags, PlacementsErro
 use vauban_storage::contract::Digest;
 
 use super::artefact_verdicts::verdict_in;
-use super::port::ForeseeJudgement;
+use super::port::{ForeseeJudgement, WaiverAccess};
 use super::{ArtefactVerdictsError, RepositoryVerdict};
 
 /// The verdict a pull of `reference` from `repository` would meet; none alike for a reference
@@ -14,6 +14,7 @@ use super::{ArtefactVerdictsError, RepositoryVerdict};
 pub async fn verdict_by_reference(
     placements: &(impl ArtefactPlacements + ArtefactTags),
     judging: &impl ForeseeJudgement,
+    access: &impl WaiverAccess,
     caller: &Caller,
     repository: &str,
     reference: &str,
@@ -30,7 +31,9 @@ pub async fn verdict_by_reference(
     let Some(placement) = held_there else {
         return Ok(None);
     };
-    Ok(Some(verdict_in(judging, placement, &digest, now).await?))
+    Ok(Some(
+        verdict_in(judging, access, caller, placement, &digest, now).await?,
+    ))
 }
 
 /// The digest `reference` names: itself when it is one, else what the tag points at.

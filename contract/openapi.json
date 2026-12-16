@@ -9806,9 +9806,13 @@
           "repository",
           "verdict",
           "asOf",
-          "findings"
+          "findings",
+          "affordances"
         ],
         "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/VerdictAffordances"
+          },
           "asOf": {
             "$ref": "#/components/schemas/VerdictAsOfView"
           },
@@ -10957,6 +10961,34 @@
               "null"
             ],
             "example": "2026-12-01T09:00:00Z"
+          }
+        }
+      },
+      "VerdictAffordances": {
+        "type": "object",
+        "description": "What the caller may do next about this verdict, each present only when permitted and possible.",
+        "properties": {
+          "consequence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What that waiver would suppress, asked before granting it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waive": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WaiveAffordance",
+                "description": "Granting a waiver of the refusal's finding, offered to whoever may waive in the repository."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

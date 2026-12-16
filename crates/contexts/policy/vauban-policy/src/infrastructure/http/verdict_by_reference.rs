@@ -16,7 +16,7 @@ use vauban_registry::contract::{ArtefactPlacements, ArtefactTags};
 
 use super::artefact_verdicts::{RepositoryVerdictView, unknown};
 use super::denials::{Problem, caller, problem};
-use crate::application::port::ForeseeJudgement;
+use crate::application::port::{ForeseeJudgement, WaiverAccess};
 use crate::application::verdict_by_reference;
 
 pub const VERDICT: &str = "/api/verdict";
@@ -25,25 +25,27 @@ pub const VERDICT: &str = "/api/verdict";
 pub const VERDICT_BY_REFERENCE: &str = "/api/verdict{?repository,reference}";
 
 /// What the verdict route answers from.
-pub struct VerdictByReferenceApi<P, J, S, I> {
+pub struct VerdictByReferenceApi<P, J, W, S, I> {
     placements: P,
     judging: J,
+    waivers: W,
     sessions: S,
     bearers: I,
 }
 
-impl<P, J, S, I> VerdictByReferenceApi<P, J, S, I> {
-    pub fn new(placements: P, judging: J, sessions: S, bearers: I) -> Self {
+impl<P, J, W, S, I> VerdictByReferenceApi<P, J, W, S, I> {
+    pub fn new(placements: P, judging: J, waivers: W, sessions: S, bearers: I) -> Self {
         Self {
             placements,
             judging,
+            waivers,
             sessions,
             bearers,
         }
     }
 }
 
-type Shared<P, J, S, I> = State<Arc<VerdictByReferenceApi<P, J, S, I>>>;
+type Shared<P, J, W, S, I> = State<Arc<VerdictByReferenceApi<P, J, W, S, I>>>;
 
 #[derive(Debug, Deserialize, IntoParams)]
 pub(super) struct ReferenceQuery {
@@ -90,14 +92,15 @@ fn unavailable() -> Response {
         (status = 503, description = "The verdict cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, J, S, I>(
-    State(api): Shared<P, J, S, I>,
+pub async fn read<P, J, W, S, I>(
+    State(api): Shared<P, J, W, S, I>,
     Query(query): Query<ReferenceQuery>,
     headers: HeaderMap,
 ) -> Response
 where
     P: ArtefactPlacements + ArtefactTags,
     J: ForeseeJudgement,
+    W: WaiverAccess,
     S: Sessions,
     I: Identity,
 {
@@ -118,6 +121,7 @@ where
     let judged = verdict_by_reference(
         &api.placements,
         &api.judging,
+        &api.waivers,
         &caller,
         &query.repository,
         &query.reference,
@@ -134,15 +138,18 @@ where
     }
 }
 
-pub fn verdict_by_reference_router<P, J, S, I>(api: VerdictByReferenceApi<P, J, S, I>) -> Router
+pub fn verdict_by_reference_router<P, J, W, S, I>(
+    api: VerdictByReferenceApi<P, J, W, S, I>,
+) -> Router
 where
     P: ArtefactPlacements + ArtefactTags + 'static,
     J: ForeseeJudgement + 'static,
+    W: WaiverAccess + 'static,
     S: Sessions + 'static,
     I: Identity + 'static,
 {
     Router::new()
-        .route(VERDICT, get(read::<P, J, S, I>))
+        .route(VERDICT, get(read::<P, J, W, S, I>))
         .with_state(Arc::new(api))
 }
 

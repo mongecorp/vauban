@@ -1647,6 +1647,7 @@ async fn web_session(
                     RegistryReading::new(authorisation()),
                 ),
                 artefact_judging(pool.clone()),
+                AuthorisedWaiverAccess::new(authorisation()),
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             ),
         ))
@@ -1658,6 +1659,7 @@ async fn web_session(
                     RegistryReading::new(authorisation()),
                 ),
                 artefact_judging(pool.clone()),
+                AuthorisedWaiverAccess::new(authorisation()),
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
                 bearers,
             ),

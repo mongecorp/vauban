@@ -16,31 +16,34 @@ use vauban_policy_contract::PullDecision;
 use vauban_registry::contract::ArtefactPlacements;
 use vauban_storage::contract::Digest;
 
-use super::denials::{Problem, caller, problem};
-use crate::application::port::ForeseeJudgement;
+use super::denials::{Affordance, Problem, WaiveAffordance, caller, problem};
+use super::waivers::CONSEQUENCES;
+use crate::application::port::{ForeseeJudgement, WaiverAccess};
 use crate::application::{RepositoryVerdict, artefact_verdicts};
 use crate::domain::{JudgedFinding, UnevaluableReason, Verdict};
 
 const ARTEFACT_VERDICTS: &str = "/api/artefacts/{digest}/verdicts";
 
 /// What the verdict route answers from.
-pub struct ArtefactVerdictsApi<P, J, S> {
+pub struct ArtefactVerdictsApi<P, J, W, S> {
     placements: P,
     judging: J,
+    waivers: W,
     sessions: S,
 }
 
-impl<P, J, S> ArtefactVerdictsApi<P, J, S> {
-    pub fn new(placements: P, judging: J, sessions: S) -> Self {
+impl<P, J, W, S> ArtefactVerdictsApi<P, J, W, S> {
+    pub fn new(placements: P, judging: J, waivers: W, sessions: S) -> Self {
         Self {
             placements,
             judging,
+            waivers,
             sessions,
         }
     }
 }
 
-type Shared<P, J, S> = State<Arc<ArtefactVerdictsApi<P, J, S>>>;
+type Shared<P, J, W, S> = State<Arc<ArtefactVerdictsApi<P, J, W, S>>>;
 
 /// The versions of every input the verdict was judged on.
 #[derive(Debug, Serialize, ToSchema)]
@@ -115,6 +118,18 @@ pub(super) struct RepositoryVerdictView {
     unevaluable: Option<&'static str>,
     /// The findings it was judged on, waived ones included.
     findings: Vec<VerdictFindingView>,
+    affordances: VerdictAffordances,
+}
+
+/// What the caller may do next about this verdict, each present only when permitted and possible.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct VerdictAffordances {
+    /// Granting a waiver of the refusal's finding, offered to whoever may waive in the repository.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    waive: Option<WaiveAffordance>,
+    /// What that waiver would suppress, asked before granting it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    consequence: Option<Affordance>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -168,6 +183,13 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                 .into_iter()
                 .map(VerdictFindingView::from)
                 .collect(),
+            affordances: VerdictAffordances {
+                consequence: judged.waivable.is_some().then(|| Affordance {
+                    method: "POST",
+                    href: CONSEQUENCES.to_owned(),
+                }),
+                waive: judged.waivable.map(WaiveAffordance::from),
+            },
         }
     }
 }
@@ -209,14 +231,15 @@ fn unavailable() -> Response {
         (status = 503, description = "The verdicts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, J, S>(
-    State(api): Shared<P, J, S>,
+pub async fn read<P, J, W, S>(
+    State(api): Shared<P, J, W, S>,
     Path(digest): Path<String>,
     headers: HeaderMap,
 ) -> Response
 where
     P: ArtefactPlacements,
     J: ForeseeJudgement,
+    W: WaiverAccess,
     S: Sessions,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
@@ -228,6 +251,7 @@ where
     let judged = artefact_verdicts(
         &api.placements,
         &api.judging,
+        &api.waivers,
         &caller,
         &digest,
         OffsetDateTime::now_utc(),
@@ -249,14 +273,15 @@ where
     }
 }
 
-pub fn artefact_verdicts_router<P, J, S>(api: ArtefactVerdictsApi<P, J, S>) -> Router
+pub fn artefact_verdicts_router<P, J, W, S>(api: ArtefactVerdictsApi<P, J, W, S>) -> Router
 where
     P: ArtefactPlacements + 'static,
     J: ForeseeJudgement + 'static,
+    W: WaiverAccess + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(ARTEFACT_VERDICTS, get(read::<P, J, S>))
+        .route(ARTEFACT_VERDICTS, get(read::<P, J, W, S>))
         .with_state(Arc::new(api))
 }
 

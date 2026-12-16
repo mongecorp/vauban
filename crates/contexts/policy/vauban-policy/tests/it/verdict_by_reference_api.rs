@@ -1,6 +1,8 @@
 //! `/api/verdict`: the verdict a pull of a reference, a tag or a digest, from one repository
 //! would meet.
 
+use std::collections::HashSet;
+
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
@@ -10,7 +12,9 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, Sessions};
 use vauban_policy::application::JudgingError;
-use vauban_policy::application::port::{ForeseeJudgement, Judgement};
+use vauban_policy::application::port::{
+    ForeseeJudgement, Judgement, WaiverAccess, WaiverAccessError,
+};
 use vauban_policy::domain::{Finding, JudgedFinding, Severity, Verdict, VerdictKey};
 use vauban_policy::infrastructure::http::{VerdictByReferenceApi, verdict_by_reference_router};
 use vauban_registry::contract::{ArtefactPlacements, ArtefactTags, Placement, PlacementsError};
@@ -111,6 +115,39 @@ impl ForeseeJudgement for Foresee {
     }
 }
 
+/// Nobody may waive, wherever it is asked.
+struct NoWaiving;
+
+impl WaiverAccess for NoWaiving {
+    async fn may_read(&self, _: &Caller, _: Uuid) -> Result<bool, WaiverAccessError> {
+        Ok(true)
+    }
+
+    async fn may_waive(&self, _: &Caller, _: Uuid) -> Result<bool, WaiverAccessError> {
+        Ok(false)
+    }
+
+    async fn waivable(&self, _: &Caller) -> Result<Vec<Uuid>, WaiverAccessError> {
+        Ok(Vec::new())
+    }
+
+    async fn readable_among(
+        &self,
+        _: &Caller,
+        authorities: &[Uuid],
+    ) -> Result<HashSet<Uuid>, WaiverAccessError> {
+        Ok(authorities.iter().copied().collect())
+    }
+
+    async fn waivable_among(
+        &self,
+        _: &Caller,
+        _: &[Uuid],
+    ) -> Result<HashSet<Uuid>, WaiverAccessError> {
+        Ok(HashSet::new())
+    }
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -159,6 +196,7 @@ async fn asked(
     let router = verdict_by_reference_router(VerdictByReferenceApi::new(
         Held(held),
         Foresee,
+        NoWaiving,
         Session,
         Bearers,
     ));
@@ -193,6 +231,7 @@ async fn answers_the_verdict_a_pull_of_a_tag_from_the_repository_would_meet() {
                     "component": "pkg:deb/debian/openssl@3.0.9-1",
                     "severity": "medium",
                 }],
+                "affordances": {},
             })
         )
     );
