@@ -462,6 +462,37 @@ async fn refuses_a_draft_that_is_not_a_policy() {
 }
 
 #[tokio::test]
+async fn names_the_rule_a_draft_holds_twice_when_it_refuses_it() {
+    let install = Install::new(true);
+    let twice = format!("{}\n{}", draft(), draft());
+
+    let (status, _, problem) = install.save(Some("\"3\""), twice).await;
+
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("The draft is not a policy Vauban can read: two rules are named `signed`.")
+        )
+    );
+}
+
+#[tokio::test]
+async fn says_on_which_line_a_draft_cannot_be_read() {
+    let install = Install::new(true);
+
+    let (_, _, problem) = install.save(Some("\"3\""), "rules = 3".to_owned()).await;
+
+    assert_eq!(
+        problem["detail"].as_str(),
+        Some(
+            "The draft is not a policy Vauban can read: line 1, column 9: invalid type: integer \
+             `3`, expected a sequence."
+        )
+    );
+}
+
+#[tokio::test]
 async fn asks_a_signed_out_visitor_to_sign_in() {
     let install = Install::new(true);
     let request = Request::get(POLICY).body(Body::empty()).expect("a request");

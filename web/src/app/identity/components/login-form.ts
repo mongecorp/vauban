@@ -83,7 +83,11 @@ import { SecondStepForm } from './second-step-form';
           </hlm-field>
           <hlm-field>
             <button hlmBtn type="submit" [disabled]="form().submitting()">
-              {{ form().submitting() ? 'Signing in…' : 'Sign in' }}
+              @if (form().submitting()) {
+                <ng-container i18n>Signing in…</ng-container>
+              } @else {
+                <ng-container i18n>Sign in</ng-container>
+              }
             </button>
           </hlm-field>
           @if (signIn.withProvider(); as withProvider) {

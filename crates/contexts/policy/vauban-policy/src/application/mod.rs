@@ -13,6 +13,7 @@ mod page_verdicts;
 mod policy_change;
 mod policy_text;
 pub mod port;
+mod preview_pages;
 mod pull_enforcement;
 mod released_reevaluation;
 mod unevaluated_pulls;
@@ -34,7 +35,9 @@ pub use denial_reading::{
     CurrentOutcome, CurrentVerdict, ReadDenial, ReadDenialError, Standing, WaivableFinding,
     read_denial,
 };
-pub use draft_preview::{DraftImpact, DraftPreview, DraftPreviewError, RepositoryCount};
+pub use draft_preview::{
+    DraftImpact, DraftPreview, DraftPreviewError, PreviewCount, PreviewProgress,
+};
 pub use enforcement_preview::EnforcementPreview;
 pub use held_rejudging::{HOLDINGS_AT_A_TIME, HeldRejudging, Rejudged, RejudgingError};
 pub use newly_enforced_judging::NewlyEnforcedJudging;
@@ -43,8 +46,11 @@ pub use policy_change::{
     PolicyChangeError, PolicyInForce, change_policy, policy_in_force, rules_inherited_by,
 };
 pub use policy_text::{ImportError, export_policy, import_policy};
+pub use preview_pages::{FIRST_PREVIEW_PAGE, PREVIEW_PAGE, PreviewPages};
 pub use pull_enforcement::PullEnforcement;
-pub use released_reevaluation::{Reevaluated, ReleasedArtefact, reevaluate_released};
+pub use released_reevaluation::{
+    Reevaluated, ReleasedArtefact, ReleasedReevaluation, reevaluate_released,
+};
 pub use unevaluated_pulls::{
     UnevaluatedPulls, flush_unevaluated_pulls, keep_flushing_unevaluated_pulls,
 };
@@ -53,5 +59,7 @@ pub use waiver_register::{
     RegisterError, VisibleWaiver, authority_named, readable_waiver, readable_waivers,
     suppressed_findings, waivable_repositories,
 };
-pub use waivers::{WaiverError, expiring_waivers, grant_waiver, lapse_waivers, revoke_waiver};
+pub use waivers::{
+    WaiverError, WaiverLapsing, expiring_waivers, grant_waiver, lapse_waivers, revoke_waiver,
+};
 pub use where_enforced_judging::WhereEnforcedJudging;

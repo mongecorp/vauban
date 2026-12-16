@@ -24,6 +24,10 @@ export class PoliciesService {
     });
   }
 
+  readPreview(own: Affordance): Observable<PolicyPreviewView> {
+    return this.http.request<PolicyPreviewView>(own.method, own.href);
+  }
+
   /** `version` is the ETag of the policy the draft was read over. */
   save(offered: Affordance, draft: string, version: string): Observable<void> {
     return this.http.request<void>(offered.method, offered.href, {

@@ -46,7 +46,8 @@ const DEFAULT_POLICY_WRITTEN_AT: OffsetDateTime = time::macros::datetime!(2026-1
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum InvalidPolicy {
-    #[error("the policy text is unreadable: {0}")]
+    /// Where the text cannot be read, and why.
+    #[error("{0}")]
     Unreadable(String),
     #[error("two rules are named `{0}`")]
     DuplicateRule(String),
@@ -85,6 +86,13 @@ impl Policy {
             })
             .collect();
         Self { rules }
+    }
+
+    /// Whether any rule judges the licences of an artefact's components.
+    pub fn judges_licences(&self) -> bool {
+        self.rules
+            .iter()
+            .any(|authored| authored.rule.judges_licences())
     }
 
     /// The rules `repository` inherits.
@@ -147,7 +155,17 @@ impl Policy {
 }
 
 fn rules_of(text: &str) -> Result<Vec<AuthoredRule>, InvalidPolicy> {
-    let text: PolicyText =
-        toml::from_str(text).map_err(|error| InvalidPolicy::Unreadable(error.to_string()))?;
-    Ok(text.rules)
+    let read: PolicyText = toml::from_str(text).map_err(|error| unreadable(text, &error))?;
+    Ok(read.rules)
+}
+
+fn unreadable(text: &str, error: &toml::de::Error) -> InvalidPolicy {
+    let Some(span) = error.span() else {
+        return InvalidPolicy::Unreadable(error.message().to_owned());
+    };
+    let before = &text[..span.start];
+    let line = before.matches('\n').count() + 1;
+    let line_start = before.rfind('\n').map_or(0, |newline| newline + 1);
+    let column = before[line_start..].chars().count() + 1;
+    InvalidPolicy::Unreadable(format!("line {line}, column {column}: {}", error.message()))
 }

@@ -121,6 +121,19 @@ export function syncAdvisory(record: { id: string }): void {
   ]);
 }
 
+/** Leaves sign-up open or closed, whatever an earlier scenario left, as an administrator does. */
+export async function signUpLeft(page: Page, state: 'open' | 'closed'): Promise<void> {
+  await page.goto('/supply/settings/principals');
+  await expect(page.getByText(/^Sign-up is (open|closed)\.$/)).toBeVisible();
+  const toggle = page.getByRole('button', {
+    name: state === 'open' ? 'Open sign-up' : 'Close sign-up',
+  });
+  if (await toggle.isVisible()) {
+    await toggle.click();
+  }
+  await expect(page.getByText(`Sign-up is ${state}.`)).toBeVisible();
+}
+
 /** Where the scenarios' docker client keeps its logins, apart from the machine's own. */
 const DOCKER_CONFIG = mkdtempSync(join(tmpdir(), 'scenarios-docker-'));
 
@@ -151,7 +164,7 @@ export function letFiveMinutesPass(principal: string): void {
   ]);
 }
 
-/** Waits until work has delivered everything published so far, whatever its topic. */
+/** Waits until work has delivered everything due so far, whatever its topic. */
 export async function untilWorkHasCaughtUp(): Promise<void> {
   await expect
     .poll(
@@ -159,7 +172,7 @@ export async function untilWorkHasCaughtUp(): Promise<void> {
         execFileSync('psql', [
           process.env['DATABASE_URL'] ?? '',
           '-tAc',
-          'SELECT count(*) FROM outbox',
+          'SELECT count(*) FROM outbox WHERE available_at <= now()',
         ])
           .toString()
           .trim(),
