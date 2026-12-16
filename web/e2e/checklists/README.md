@@ -30,3 +30,6 @@ reaches yet says so, and is reached by hand until one does.
 | `/supply/settings/storage`        | `storage.md`                                    |
 | `/supply/settings/tokens`         | `tokens.md`                                     |
 | `/supply/no-such-page`            | `no-such-page.md`                               |
+
+The screen-reader pass walks five of these screens with two screen readers, as
+`screen-reader.md` says, and records what it heard in a copy of `screen-reader-TEMPLATE.md`.
