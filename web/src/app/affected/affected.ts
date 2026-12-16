@@ -31,10 +31,10 @@ import { AdvisoryQuestion } from './components/advisory-question';
         </p>
       </header>
       <vb-advisory-question [asked]="id()" />
-      @if (!page.isOffered()) {
-        <p class="text-muted-foreground" i18n>Find affected is not offered to you.</p>
-      } @else if (page.refusal(); as refusal) {
+      @if (page.refusal(); as refusal) {
         <vb-refusal [problem]="refusal" />
+      } @else if (!page.isOffered()) {
+        <p class="text-muted-foreground" i18n>Find affected is not offered to you.</p>
       } @else if (!page.answer()) {
         <div class="flex flex-col gap-3" aria-hidden="true">
           <hlm-skeleton class="h-5 w-1/2" />

@@ -1626,6 +1626,17 @@ async fn web_session(
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             ),
         ))
+        .merge(policy_http::verdict_by_reference_router(
+            policy_http::VerdictByReferenceApi::new(
+                ReadablePlacements::new(
+                    PostgresPlacements::new(pool.clone()),
+                    PostgresRepositories::new(pool.clone()),
+                    RegistryReading::new(authorisation()),
+                ),
+                artefact_judging(pool.clone()),
+                SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            ),
+        ))
         .merge(policy_http::artefact_waivers_router(
             policy_http::ArtefactWaiversApi::new(
                 ReadablePlacements::new(
