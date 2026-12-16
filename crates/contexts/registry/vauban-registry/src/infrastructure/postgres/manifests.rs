@@ -5,7 +5,7 @@ use sqlx::{PgConnection, PgPool};
 use crate::application::port::{Manifests, ManifestsError, RepositoryUsage, UsageError};
 use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, HOLDINGS_CHANGED, HoldingsChanged};
 use vauban_identity_contract::PrincipalId;
-use vauban_storage::contract::Digest;
+use vauban_storage::contract::{Digest, UploadId};
 
 use std::time::Duration;
 
@@ -154,6 +154,56 @@ impl Manifests for PostgresManifests {
         .fetch_one(&self.pool)
         .await
         .map_err(unavailable)
+    }
+
+    async fn begin_upload(
+        &self,
+        upload: UploadId,
+        repository: &RepositoryName,
+        principal: PrincipalId,
+    ) -> Result<(), ManifestsError> {
+        sqlx::query!(
+            "INSERT INTO upload_session (upload_id, repository_id, principal_id)
+             SELECT $1, id, $3 FROM repository WHERE name = $2",
+            upload.as_uuid(),
+            repository.to_string(),
+            principal.as_uuid(),
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn is_upload_of(
+        &self,
+        upload: UploadId,
+        repository: &RepositoryName,
+        principal: PrincipalId,
+    ) -> Result<bool, ManifestsError> {
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                 SELECT 1 FROM upload_session s JOIN repository r ON r.id = s.repository_id
+                  WHERE s.upload_id = $1 AND r.name = $2 AND s.principal_id = $3
+               ) AS "is_owned!""#,
+            upload.as_uuid(),
+            repository.to_string(),
+            principal.as_uuid(),
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+
+    async fn end_upload(&self, upload: UploadId) -> Result<(), ManifestsError> {
+        sqlx::query!(
+            "DELETE FROM upload_session WHERE upload_id = $1",
+            upload.as_uuid()
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
     }
 
     async fn hold(
