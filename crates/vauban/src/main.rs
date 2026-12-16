@@ -1104,12 +1104,15 @@ async fn oci_registry(
         Some(public_url) => oci.addressing_denials_at(&public_url),
         None => oci,
     };
-    let router = oci::router(oci.enforcing(enforcement))
-        .merge(token_endpoint)
-        .merge(promotions)
-        .merge(vauban_api::metrics(move || {
-            [observed.statistics().samples(), counted.samples()].concat()
-        }));
+    let router = vauban_api::protocols(vec![vauban_api::ProtocolRoutes {
+        prefix: oci::PREFIX,
+        router: oci::router(oci.enforcing(enforcement)),
+    }])?
+    .merge(token_endpoint)
+    .merge(promotions)
+    .merge(vauban_api::metrics(move || {
+        [observed.statistics().samples(), counted.samples()].concat()
+    }));
     Ok((router, signals))
 }
 

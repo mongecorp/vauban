@@ -17,6 +17,7 @@ mod getting_started;
 mod home;
 mod malformed;
 mod overview;
+mod protocols;
 
 pub use frame::{
     Attention, FRAME, FrameMode, FrameState, FrameStateUnavailable, FrameView, GettingStarted,
@@ -28,6 +29,7 @@ pub use overview::{
     CHANGES_WINDOW, OVERVIEW, OverviewState, OverviewStateUnavailable, OverviewView,
     PlatformChanges, PlatformHealth, overview_router,
 };
+pub use protocols::{ProtocolRoutes, SharedPrefix, protocols};
 
 pub use administration::{
     AdministrationUndecidable, AuthorisedAdministration, InstallAdministration,
