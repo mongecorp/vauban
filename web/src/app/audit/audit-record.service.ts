@@ -90,7 +90,9 @@ export class AuditRecords {
     }
     this.filters.set(filters);
     const filteredBefore = this.timesFiltered;
-    await this.home.load();
+    if (!this.home.isRead()) {
+      await this.home.load();
+    }
     if (this.timesFiltered !== filteredBefore) {
       return;
     }

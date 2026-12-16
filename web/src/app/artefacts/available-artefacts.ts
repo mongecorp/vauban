@@ -106,7 +106,9 @@ export class AvailableArtefacts {
   async load(chosen: ArtefactFilters = NO_FILTERS): Promise<void> {
     this.filters.set(chosen);
     const asked = this.timesFiltered;
-    await this.home.load();
+    if (!this.home.isRead()) {
+      await this.home.load();
+    }
     if (this.timesFiltered !== asked) {
       return;
     }

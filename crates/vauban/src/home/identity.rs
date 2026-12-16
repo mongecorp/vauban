@@ -1,7 +1,7 @@
 use vauban_api::{Affordance, HomeAffordances};
 use vauban_identity::infrastructure::http as session;
 
-pub(super) fn offer(home: &mut HomeAffordances) {
+pub(super) fn offer_to_visitors(home: &mut HomeAffordances) {
     home.invitation_acceptances = Some(Affordance::post(session::INVITATION_ACCEPTANCES));
 }
 

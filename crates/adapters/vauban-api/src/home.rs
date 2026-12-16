@@ -1,5 +1,5 @@
-//! `/api` as each caller is offered it: whoever administers the install is led to administering
-//! it, and everyone else only to what they may follow.
+//! `/api` as each caller is offered it: a signed-out visitor only to what a visitor may follow,
+//! a principal to what a principal may, and whoever administers the install to administering it.
 
 use std::sync::Arc;
 
@@ -13,10 +13,11 @@ use vauban_identity_contract::Sessions;
 use crate::administration::{InstallAdministration, caller};
 use crate::{ApiHome, HOME_PATH, HomeAffordances};
 
-/// What the home offers whoever administers the install, and what it offers everyone else.
+/// What the home offers a signed-out visitor, a principal, and whoever administers the install.
 #[derive(Debug, Clone, Default)]
 pub struct HomeOffers {
-    pub to_everyone: HomeAffordances,
+    pub to_visitors: HomeAffordances,
+    pub to_principals: HomeAffordances,
     pub to_administrators: HomeAffordances,
 }
 
@@ -30,10 +31,10 @@ async fn offered<S: Sessions, A: InstallAdministration>(
     State(api): State<Arc<HomeApi<S, A>>>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    let affordances = if is_administering(&api, &headers).await {
-        &api.offers.to_administrators
-    } else {
-        &api.offers.to_everyone
+    let affordances = match offered_to(&api, &headers).await {
+        Audience::Visitor => &api.offers.to_visitors,
+        Audience::Principal => &api.offers.to_principals,
+        Audience::Administrator => &api.offers.to_administrators,
     };
     (
         [(header::CACHE_CONTROL, "private, no-store")],
@@ -43,25 +44,33 @@ async fn offered<S: Sessions, A: InstallAdministration>(
     )
 }
 
-async fn is_administering<S: Sessions, A: InstallAdministration>(
+/// Whom the home answers: as little as may be offered whenever who is asking cannot be told.
+enum Audience {
+    Visitor,
+    Principal,
+    Administrator,
+}
+
+async fn offered_to<S: Sessions, A: InstallAdministration>(
     api: &HomeApi<S, A>,
     headers: &HeaderMap,
-) -> bool {
+) -> Audience {
     let caller = match caller(&api.sessions, headers).await {
         Ok(Some(caller)) => caller,
-        Ok(None) => return false,
+        Ok(None) => return Audience::Visitor,
         Err(()) => {
-            tracing::warn!("the home offers what everyone may: the session cannot be read");
-            return false;
+            tracing::warn!("the home offers what a visitor may: the session cannot be read");
+            return Audience::Visitor;
         }
     };
-    api.administration
-        .is_administering(&caller)
-        .await
-        .unwrap_or_else(|error| {
-            tracing::warn!(%error, "the home offers what everyone may");
-            false
-        })
+    match api.administration.is_administering(&caller).await {
+        Ok(true) => Audience::Administrator,
+        Ok(false) => Audience::Principal,
+        Err(error) => {
+            tracing::warn!(%error, "the home offers what a principal may");
+            Audience::Principal
+        }
+    }
 }
 
 /// The home route, offering each caller what the composition root says it may follow.
@@ -93,11 +102,15 @@ mod tests {
     use crate::{Affordance, HomeAffordances};
 
     const SESSION: &str = "vauban_session=a-live-session";
+    const UNREADABLE: &str = "vauban_session=while-identity-is-down";
 
     struct Session;
 
     impl Sessions for Session {
         async fn caller(&self, cookie_header: &str) -> Result<Option<Caller>, IdentityError> {
+            if cookie_header == UNREADABLE {
+                return Err(IdentityError::Unavailable("identity is down".into()));
+            }
             Ok((cookie_header == SESSION)
                 .then(|| Caller::unscoped(PrincipalId::from_uuid(uuid::Uuid::from_u128(7)))))
         }
@@ -113,18 +126,27 @@ mod tests {
     }
 
     fn offers() -> HomeOffers {
+        let joining = Affordance::post("/api/invitation-acceptances");
         HomeOffers {
-            to_everyone: HomeAffordances {
+            to_visitors: HomeAffordances {
+                invitation_acceptances: Some(joining.clone()),
+                ..HomeAffordances::default()
+            },
+            to_principals: HomeAffordances {
+                invitation_acceptances: Some(joining.clone()),
                 artefacts: Some(Affordance::get("/api/artefacts")),
                 ..HomeAffordances::default()
             },
             to_administrators: HomeAffordances {
+                invitation_acceptances: Some(joining),
                 artefacts: Some(Affordance::get("/api/artefacts")),
                 principals: Some(Affordance::get("/api/principals")),
                 ..HomeAffordances::default()
             },
         }
     }
+
+    const JOINING: &str = "/api/invitation-acceptances";
 
     async fn answer(is_administering: Option<bool>, cookie: Option<&str>) -> Response {
         let app = offering_home_router(offers(), Session, Administering(is_administering));
@@ -151,38 +173,55 @@ mod tests {
             home["affordances"],
             json!({
                 "artefacts": { "method": "GET", "href": "/api/artefacts" },
+                "invitationAcceptances": { "method": "POST", "href": JOINING },
                 "principals": { "method": "GET", "href": "/api/principals" },
             })
         );
     }
 
     #[tokio::test]
-    async fn offers_a_principal_who_administers_nothing_only_what_everyone_may_follow() {
+    async fn offers_a_principal_who_administers_nothing_only_what_a_principal_may_follow() {
         let home = home(Some(false), Some(SESSION)).await;
 
         assert_eq!(
             home["affordances"],
-            json!({ "artefacts": { "method": "GET", "href": "/api/artefacts" } })
+            json!({
+                "artefacts": { "method": "GET", "href": "/api/artefacts" },
+                "invitationAcceptances": { "method": "POST", "href": JOINING },
+            })
         );
     }
 
     #[tokio::test]
-    async fn offers_a_signed_out_visitor_only_what_everyone_may_follow() {
+    async fn offers_a_signed_out_visitor_only_what_a_visitor_may_follow() {
         let home = home(Some(true), None).await;
 
         assert_eq!(
             home["affordances"],
-            json!({ "artefacts": { "method": "GET", "href": "/api/artefacts" } })
+            json!({ "invitationAcceptances": { "method": "POST", "href": JOINING } })
         );
     }
 
     #[tokio::test]
-    async fn offers_only_what_everyone_may_follow_while_who_administers_cannot_be_decided() {
+    async fn offers_only_what_a_visitor_may_follow_while_the_session_cannot_be_read() {
+        let home = home(Some(true), Some(UNREADABLE)).await;
+
+        assert_eq!(
+            home["affordances"],
+            json!({ "invitationAcceptances": { "method": "POST", "href": JOINING } })
+        );
+    }
+
+    #[tokio::test]
+    async fn offers_only_what_a_principal_may_follow_while_who_administers_cannot_be_decided() {
         let home = home(None, Some(SESSION)).await;
 
         assert_eq!(
             home["affordances"],
-            json!({ "artefacts": { "method": "GET", "href": "/api/artefacts" } })
+            json!({
+                "artefacts": { "method": "GET", "href": "/api/artefacts" },
+                "invitationAcceptances": { "method": "POST", "href": JOINING },
+            })
         );
     }
 
