@@ -3,11 +3,12 @@
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 use vauban_policy_contract::PullDecision;
-use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
+use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError, PromotionTargets};
 use vauban_storage::contract::Digest;
 
 use super::JudgingError;
-use super::port::{ForeseeJudgement, Judgement};
+use super::WaivableFinding;
+use super::port::{ForeseeJudgement, Judgement, WaiverAccess, WaiverAccessError};
 use super::pull_enforcement::pull_decision;
 use crate::domain::{JudgedFinding, Verdict};
 
@@ -17,6 +18,13 @@ pub enum ArtefactVerdictsError {
     Placements(#[from] PlacementsError),
     #[error(transparent)]
     Judging(#[from] JudgingError),
+}
+
+/// What reading a verdict asks: judging, who may waive, and where the artefact may be promoted.
+pub struct VerdictReading<'a, J, A, T> {
+    pub judging: &'a J,
+    pub access: &'a A,
+    pub targets: &'a T,
 }
 
 /// The verdict a pull from `repository` would meet, and what that pull would decide of it.
@@ -30,40 +38,56 @@ pub struct RepositoryVerdict {
     pub findings: Vec<JudgedFinding>,
     /// Kept, so a refusal's denial resolves at its reference.
     pub is_kept: bool,
+    /// The refusal's finding, where the caller may waive it there.
+    pub waivable: Option<WaivableFinding>,
+    /// The caller may promote it from there into some target, judged there by its own policy.
+    pub is_promotable: bool,
 }
 
 /// One verdict per repository the caller may read that holds the artefact; none alike when it
 /// may read none of them and when none holds it.
-pub async fn artefact_verdicts(
+pub async fn artefact_verdicts<J, A, T>(
     placements: &impl ArtefactPlacements,
-    judging: &impl ForeseeJudgement,
+    reading: &VerdictReading<'_, J, A, T>,
     caller: &Caller,
     digest: &Digest,
     now: OffsetDateTime,
-) -> Result<Option<Vec<RepositoryVerdict>>, ArtefactVerdictsError> {
+) -> Result<Option<Vec<RepositoryVerdict>>, ArtefactVerdictsError>
+where
+    J: ForeseeJudgement,
+    A: WaiverAccess,
+    T: PromotionTargets,
+{
     let readable = placements.readable(caller, digest).await?;
     if readable.is_empty() {
         return Ok(None);
     }
     let mut verdicts = Vec::new();
     for placement in readable {
-        verdicts.push(verdict_in(judging, placement, digest, now).await?);
+        verdicts.push(verdict_in(reading, caller, placement, digest, now).await?);
     }
     Ok(Some(verdicts))
 }
 
 /// The verdict a pull of `digest` from where `placement` holds it would meet.
-pub(super) async fn verdict_in(
-    judging: &impl ForeseeJudgement,
+pub(super) async fn verdict_in<J, A, T>(
+    reading: &VerdictReading<'_, J, A, T>,
+    caller: &Caller,
     placement: Placement,
     digest: &Digest,
     now: OffsetDateTime,
-) -> Result<RepositoryVerdict, JudgingError> {
+) -> Result<RepositoryVerdict, ArtefactVerdictsError>
+where
+    J: ForeseeJudgement,
+    A: WaiverAccess,
+    T: PromotionTargets,
+{
     let Judgement {
         verdict,
         findings,
         is_kept,
-    } = judging
+    } = reading
+        .judging
         .foresee_judgement(
             &placement.repository,
             placement.authority,
@@ -72,6 +96,20 @@ pub(super) async fn verdict_in(
             now,
         )
         .await?;
+    let waivable = waivable(reading.access, caller, &placement, &verdict, digest)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "a verdict offers no waiver: who may waive cannot be told");
+            None
+        });
+    let is_promotable = reading
+        .targets
+        .has_target(caller, digest, &placement.repository)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "a verdict offers no promotion: where it may go cannot be told");
+            false
+        });
     let decision = pull_decision(Some(verdict.clone().decision()));
     Ok(RepositoryVerdict {
         repository: placement.repository,
@@ -79,5 +117,32 @@ pub(super) async fn verdict_in(
         decision,
         findings,
         is_kept,
+        waivable,
+        is_promotable,
     })
+}
+
+/// The finding a refusal names, where the caller may waive it in the repository judged.
+async fn waivable(
+    access: &impl WaiverAccess,
+    caller: &Caller,
+    placement: &Placement,
+    verdict: &Verdict,
+    digest: &Digest,
+) -> Result<Option<WaivableFinding>, WaiverAccessError> {
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        return Ok(None);
+    };
+    let (Some(advisory), Some(component)) = (&denial.advisory, &denial.component) else {
+        return Ok(None);
+    };
+    if !access.may_waive(caller, placement.authority).await? {
+        return Ok(None);
+    }
+    Ok(Some(WaivableFinding {
+        advisory: advisory.clone(),
+        artefact: digest.to_string(),
+        component: component.clone(),
+        repository: placement.repository.clone(),
+    }))
 }
