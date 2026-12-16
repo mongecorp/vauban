@@ -112,6 +112,8 @@ expect "work reads the outbox as the application role" \
   "$(env "$work" DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-app
 expect "work reads image layers from the durable store" \
   "$(env "$work" VAUBAN_S3_BUCKET) | .value" vauban
+expect "work audits the waivers it lapses as the audit writer" \
+  "$(env "$work" VAUBAN_AUDIT_DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-audit
 expect "work is not deployed while the registry is off" \
   'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .kind' "" --set registry.enabled=false
 expect "work is not autoscaled while the registry is off" \

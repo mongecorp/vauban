@@ -335,3 +335,14 @@ async fn a_lapsed_waiver_is_not_counted() {
 
     assert_eq!(waivers.waivers_expiring(now).await.unwrap(), before);
 }
+
+#[tokio::test]
+async fn reads_the_waivers_in_force_with_the_version_of_the_set_they_make() {
+    let _turn = THE_WAIVER_SET.lock().await;
+    let (waivers, waiver) = (waivers().await, granted_until(NOW + Duration::days(7)));
+    let granted_as = waivers.keep(&waiver, alice()).await.unwrap();
+
+    let (version, live) = waivers.current(NOW).await.unwrap();
+
+    assert!(version >= granted_as && live.contains(&waiver));
+}
