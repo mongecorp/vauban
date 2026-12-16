@@ -2,11 +2,9 @@
 //! queries are checked at run time, since the compile-time checker connects as the app role.
 
 use sqlx::PgPool;
-use sqlx::postgres::PgPoolCopyExt;
 
-use crate::application::port::{FindingsRebuilds, MatchingError};
+use crate::application::port::{AffectedVersion, FindingsRebuilds, MatchingError};
 use crate::contract::{FINDINGS_REBUILT, FindingsRebuilt};
-use crate::domain::Finding;
 
 pub struct PostgresFindingsRebuilds {
     pool: PgPool,
@@ -37,24 +35,49 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
         Ok(())
     }
 
-    async fn keep(&self, findings: &[Finding]) -> Result<(), MatchingError> {
-        if findings.is_empty() {
-            return Ok(());
+    async fn keep(&self, affected: &[AffectedVersion]) -> Result<usize, MatchingError> {
+        if affected.is_empty() {
+            return Ok(0);
         }
-        let mut copy = self
-            .pool
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::raw_sql(
+            "CREATE TEMPORARY TABLE affected_version (
+                 component     bigint NOT NULL,
+                 feed          text   NOT NULL,
+                 advisory_id   text   NOT NULL,
+                 severity      text,
+                 fixed_version text
+             ) ON COMMIT DROP",
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        let mut copy = transaction
             .copy_in_raw(
-                "COPY finding_next (artefact_digest, component_purl, path, feed, advisory_id,
-                                    severity, fixed_version)
+                "COPY affected_version (component, feed, advisory_id, severity, fixed_version)
                  FROM STDIN (FORMAT csv)",
             )
             .await
             .map_err(unavailable)?;
-        copy.send(csv(findings).into_bytes())
+        copy.send(csv(affected).into_bytes())
             .await
             .map_err(unavailable)?;
         copy.finish().await.map_err(unavailable)?;
-        Ok(())
+        let fanned_out = sqlx::query(
+            "INSERT INTO finding_next (artefact_digest, component_purl, path, feed, advisory_id,
+                                       severity, fixed_version)
+             SELECT occurrence.artefact_digest, occurrence.purl, occurrence.path, affected.feed,
+                    affected.advisory_id, affected.severity, affected.fixed_version
+               FROM affected_version AS affected
+               JOIN artefact_occurrence AS occurrence
+                 ON occurrence.component_id = affected.component",
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?
+        .rows_affected();
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(usize::try_from(fanned_out).unwrap_or(usize::MAX))
     }
 
     async fn swap(&self, request: i64) -> Result<(), MatchingError> {
@@ -115,24 +138,22 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
     }
 }
 
-/// `findings` as `COPY` reads CSV: every value quoted, an absent one left empty, which reads NULL.
-fn csv(findings: &[Finding]) -> String {
+/// `affected` as `COPY` reads CSV: every text quoted, an absent one left empty, which reads NULL.
+fn csv(affected: &[AffectedVersion]) -> String {
     let field = |value: Option<&str>| {
         value.map_or_else(String::new, |value| {
             format!("\"{}\"", value.replace('"', "\"\""))
         })
     };
-    findings
+    affected
         .iter()
-        .map(|finding| {
+        .map(|version| {
             [
-                field(Some(&finding.artefact_digest)),
-                field(Some(&finding.component_purl)),
-                field(Some(&finding.path)),
-                field(Some(&finding.feed)),
-                field(Some(&finding.advisory_id)),
-                field(finding.severity.as_deref()),
-                field(finding.fixed_version.as_deref()),
+                version.component.to_string(),
+                field(Some(&version.feed)),
+                field(Some(&version.advisory_id)),
+                field(version.severity.as_deref()),
+                field(version.fixed_version.as_deref()),
             ]
             .join(",")
                 + "\n"

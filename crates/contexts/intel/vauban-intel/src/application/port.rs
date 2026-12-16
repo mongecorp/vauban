@@ -166,10 +166,25 @@ pub trait FindingsRebuilds: Send + Sync {
     /// Starts an empty projection beside the one in use.
     fn begin(&self) -> impl Future<Output = Result<(), MatchingError>> + Send;
 
-    fn keep(&self, findings: &[Finding]) -> impl Future<Output = Result<(), MatchingError>> + Send;
+    /// Keeps a finding in every artefact where each of `affected` occurs; answers how many.
+    fn keep(
+        &self,
+        affected: &[AffectedVersion],
+    ) -> impl Future<Output = Result<usize, MatchingError>> + Send;
 
     /// Puts the new projection in use, answering every request up to `request`.
     fn swap(&self, request: i64) -> impl Future<Output = Result<(), MatchingError>> + Send;
+}
+
+/// A component version an advisory's range affects, by the handle composition gave it for this
+/// read: a finding wherever it occurs.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct AffectedVersion {
+    pub component: i64,
+    pub feed: String,
+    pub advisory_id: String,
+    pub severity: Option<String>,
+    pub fixed_version: Option<String>,
 }
 
 /// Turns at the finding projection: matching at ingest takes one beside any other, a delta takes
