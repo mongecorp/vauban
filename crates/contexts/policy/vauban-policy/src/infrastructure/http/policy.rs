@@ -68,10 +68,8 @@ pub struct PolicyRuleView {
     #[schema(example = "severity_threshold")]
     kind: String,
     parameters: Vec<RuleParameterView>,
-    /// Who last changed the rule, as kept: a principal's id, or a name such as `vauban`.
-    #[schema(example = "01a263f8-4343-7407-b44e-3b6f6a39c127")]
-    author: String,
-    /// The name that author signs in with now; absent when their principal was removed.
+    /// The name who last changed the rule signs in with now, or a name such as `vauban`; absent
+    /// when their principal was removed.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "operator")]
     author_name: Option<String>,
@@ -100,7 +98,6 @@ impl PolicyRuleView {
                     worded(&value).map(|value| RuleParameterView { name, value })
                 })
                 .collect(),
-            author: authored.author.clone(),
             author_name: names.of(&authored.author),
             modified_at: rfc3339(authored.modified_at),
             disabled_for: authored.disabled_for.clone(),

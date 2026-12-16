@@ -223,7 +223,6 @@ fn representation() -> serde_json::Value {
             "id": "worst-findings",
             "kind": "signature_required",
             "parameters": [],
-            "author": alice().as_uuid().to_string(),
             "authorName": "alice",
             "modifiedAt": "2026-12-02T09:00:00Z",
             "disabledFor": [],
