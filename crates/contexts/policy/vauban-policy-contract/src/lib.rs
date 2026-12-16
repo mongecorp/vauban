@@ -7,6 +7,7 @@ mod impact;
 mod policy_preview_page;
 mod verdict_inputs;
 mod verdict_states;
+mod waiver_expiry_reached;
 
 pub use addresses::{INHERITED_RULES, POLICY, inherited_rules_of, verdicts_of, waivers_of};
 pub use enforced_repository_judging::{ENFORCED_REPOSITORY_JUDGING, EnforcedRepositoryJudging};
@@ -16,5 +17,8 @@ pub use enforcement::{
 };
 pub use impact::{Impact, ImpactPreview, PreviewUnavailable, RuleCount};
 pub use policy_preview_page::{POLICY_PREVIEW_PAGE, PolicyPreviewPage};
-pub use verdict_inputs::{ChangedInput, JudgedUpTo, VERDICT_INPUTS_CHANGED, VerdictInputsChanged};
+pub use verdict_inputs::{
+    ChangedInput, JUDGING_UPGRADED, JudgedUpTo, VERDICT_INPUTS_CHANGED, VerdictInputsChanged,
+};
 pub use verdict_states::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
+pub use waiver_expiry_reached::{WAIVER_EXPIRY_REACHED, WaiverExpiryReached};

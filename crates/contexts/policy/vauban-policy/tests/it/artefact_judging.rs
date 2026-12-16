@@ -62,17 +62,27 @@ impl VerdictKeys for Keys {
 struct Cache {
     held: Option<Verdict>,
     kept: Mutex<Vec<Verdict>>,
+    /// When each verdict kept stops being found, in the order kept.
+    kept_until: Mutex<Vec<Option<OffsetDateTime>>>,
 }
 
 impl VerdictCache for Cache {
     async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         Ok(self.held.clone())
     }
-    async fn keep(&self, verdict: &Verdict) -> Result<(), VerdictCacheError> {
+    async fn keep(
+        &self,
+        verdict: &Verdict,
+        valid_until: Option<OffsetDateTime>,
+    ) -> Result<(), VerdictCacheError> {
         self.kept
             .lock()
             .expect("the cache is not poisoned")
             .push(verdict.clone());
+        self.kept_until
+            .lock()
+            .expect("the cache is not poisoned")
+            .push(valid_until);
         Ok(())
     }
 }
@@ -173,11 +183,29 @@ impl Policies for Install {
     }
 }
 
+/// The policy in force, saved as version 2 after the verdict key read version 1.
+struct SavedMeanwhile(Policy);
+
+impl Policies for SavedMeanwhile {
+    async fn current(&self) -> Result<(i64, Policy), PoliciesError> {
+        Ok((key().policy_version + 1, self.0.clone()))
+    }
+    async fn current_version(&self) -> Result<i64, PoliciesError> {
+        unreachable!("the verdict key reads the policy version")
+    }
+    async fn supersede(&self, _: i64, _: &Policy) -> Result<i64, PoliciesError> {
+        unreachable!("{NEVER}")
+    }
+}
+
 struct Register(Vec<Waiver>);
 
 impl Waivers for Register {
     async fn current_version(&self) -> Result<i64, WaiversError> {
         unreachable!("the verdict key reads the waiver-set version")
+    }
+    async fn current(&self, _: OffsetDateTime) -> Result<(i64, Vec<Waiver>), WaiversError> {
+        Ok((key().waiver_set_version, self.0.clone()))
     }
     async fn keep(&self, _: &Waiver, _: PrincipalId) -> Result<i64, WaiversError> {
         unreachable!("{NEVER}")
@@ -384,6 +412,34 @@ fn the_component() -> WaiverScope {
 }
 
 #[tokio::test]
+async fn a_verdict_a_waiver_made_pass_is_kept_until_the_waiver_expires() {
+    let cache = Cache::default();
+    let judging = Judging {
+        waivers: Register(vec![granted_on(AUTHORITY, this_repository())]),
+        ..judging(&cache, above_high(), vec![critical_finding()])
+    };
+
+    judged(&judging).await;
+
+    assert_eq!(
+        *cache.kept_until.lock().expect("the cache is not poisoned"),
+        [Some(NOW + Duration::days(7))]
+    );
+}
+
+#[tokio::test]
+async fn a_verdict_no_waiver_made_pass_is_kept_until_its_inputs_change() {
+    let cache = Cache::default();
+
+    judged(&judging(&cache, above_high(), vec![])).await;
+
+    assert_eq!(
+        *cache.kept_until.lock().expect("the cache is not poisoned"),
+        [None]
+    );
+}
+
+#[tokio::test]
 async fn a_live_waiver_covers_the_finding_it_names() {
     let verdict = judged_under(granted_on(AUTHORITY, this_repository())).await;
     assert_eq!(verdict, Verdict::Compliant { key: key() });
@@ -574,7 +630,7 @@ impl VerdictCache for &Watched {
         *self.reads.lock().expect("unpoisoned") += 1;
         Ok(None)
     }
-    async fn keep(&self, _: &Verdict) -> Result<(), VerdictCacheError> {
+    async fn keep(&self, _: &Verdict, _: Option<OffsetDateTime>) -> Result<(), VerdictCacheError> {
         *self.kept.lock().expect("unpoisoned") += 1;
         Ok(())
     }
@@ -677,5 +733,88 @@ async fn a_pull_judged_under_a_licence_rule_reads_its_occurrences() {
     assert_eq!(
         judging.compositions.occurrences_read.load(Ordering::SeqCst),
         1
+    );
+}
+
+#[tokio::test]
+async fn a_verdict_is_kept_under_the_version_of_the_policy_it_was_judged_by() {
+    let cache = Cache::default();
+    let judging = ArtefactJudging {
+        keys: Keys,
+        cache: &cache,
+        compositions: Compositions::of(Some(CompositionQuality::Complete)),
+        findings: Findings(Ok(vec![])),
+        advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
+        policies: SavedMeanwhile(above_high()),
+        waivers: Register(vec![]),
+        provenance: Unsigned,
+    };
+
+    let verdict = judging
+        .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(verdict.key().policy_version, key().policy_version + 1);
+}
+
+/// The waivers in force, granted as the next waiver-set version after the verdict key read its own.
+struct GrantedMeanwhile(Vec<Waiver>);
+
+impl Waivers for GrantedMeanwhile {
+    async fn current_version(&self) -> Result<i64, WaiversError> {
+        unreachable!("the verdict key reads the waiver-set version")
+    }
+    async fn current(&self, _: OffsetDateTime) -> Result<(i64, Vec<Waiver>), WaiversError> {
+        Ok((key().waiver_set_version + 1, self.0.clone()))
+    }
+    async fn keep(&self, _: &Waiver, _: PrincipalId) -> Result<i64, WaiversError> {
+        unreachable!("{NEVER}")
+    }
+    async fn revoke(
+        &self,
+        _: Uuid,
+        _: PrincipalId,
+        _: OffsetDateTime,
+    ) -> Result<i64, WaiversError> {
+        unreachable!("{NEVER}")
+    }
+    async fn live(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
+        unreachable!("judging reads the waivers with their version")
+    }
+    async fn lapse(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
+        unreachable!("{NEVER}")
+    }
+    async fn expiring_within(
+        &self,
+        _: OffsetDateTime,
+        _: Duration,
+    ) -> Result<Vec<Waiver>, WaiversError> {
+        unreachable!("{NEVER}")
+    }
+}
+
+#[tokio::test]
+async fn a_verdict_is_kept_under_the_version_of_the_waiver_set_it_was_judged_by() {
+    let cache = Cache::default();
+    let judging = ArtefactJudging {
+        keys: Keys,
+        cache: &cache,
+        compositions: Compositions::of(Some(CompositionQuality::Complete)),
+        findings: Findings(Ok(vec![])),
+        advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
+        policies: Install(above_high()),
+        waivers: GrantedMeanwhile(vec![]),
+        provenance: Unsigned,
+    };
+
+    let verdict = judging
+        .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(
+        verdict.key().waiver_set_version,
+        key().waiver_set_version + 1
     );
 }

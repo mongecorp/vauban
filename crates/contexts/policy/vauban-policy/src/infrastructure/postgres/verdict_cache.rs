@@ -55,7 +55,8 @@ impl CachedVerdictStates for PostgresVerdictCache {
                  JOIN verdict v
                    ON v.repository = k.repository AND v.artefact_digest = k.digest
                   AND v.artefact_facts_version = k.facts AND v.matched_facts_version = k.matched
-                  AND v.policy_version = k.policy AND v.waiver_set_version = k.waivers"#,
+                  AND v.policy_version = k.policy AND v.waiver_set_version = k.waivers
+                  AND (v.valid_until IS NULL OR v.valid_until > now())"#,
             &column(|key| key.repository.clone()),
             &column(|key| key.artefact_digest.clone()),
             &versions(|key| key.artefact_facts_version),
@@ -90,7 +91,8 @@ impl VerdictCache for PostgresVerdictCache {
             VerdictRow,
             "SELECT state, reason, denial_ref FROM verdict
              WHERE repository = $1 AND artefact_digest = $2 AND artefact_facts_version = $3
-               AND matched_facts_version = $4 AND policy_version = $5 AND waiver_set_version = $6",
+               AND matched_facts_version = $4 AND policy_version = $5 AND waiver_set_version = $6
+               AND (valid_until IS NULL OR valid_until > now())",
             key.repository,
             key.artefact_digest,
             key.artefact_facts_version,
@@ -115,7 +117,11 @@ impl VerdictCache for PostgresVerdictCache {
         verdict_of(key.clone(), row, denial).map(Some)
     }
 
-    async fn keep(&self, verdict: &Verdict) -> Result<(), VerdictCacheError> {
+    async fn keep(
+        &self,
+        verdict: &Verdict,
+        valid_until: Option<OffsetDateTime>,
+    ) -> Result<(), VerdictCacheError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         if let Verdict::NonCompliant { denial, .. } = verdict {
             sqlx::query!(
@@ -153,8 +159,9 @@ impl VerdictCache for PostgresVerdictCache {
             "INSERT INTO verdict
                (repository, artefact_digest, artefact_facts_version, matched_facts_version,
                 policy_version, advisory_set_version, waiver_set_version, state, denial_ref,
-                reason)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING",
+                reason, valid_until)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+             ON CONFLICT DO NOTHING",
             key.repository,
             key.artefact_digest,
             key.artefact_facts_version,
@@ -165,6 +172,7 @@ impl VerdictCache for PostgresVerdictCache {
             state_text(verdict),
             denial_ref(verdict),
             reason(verdict).map(reason_text),
+            valid_until,
         )
         .execute(&mut *transaction)
         .await

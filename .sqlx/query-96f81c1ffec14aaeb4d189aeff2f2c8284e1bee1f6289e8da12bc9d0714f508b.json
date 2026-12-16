@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE outbox o SET parked_at = now(), failure = 'no subscriber takes its topic'\n             WHERE o.parked_at IS NULL\n               AND greatest(o.enqueued_at, o.available_at) < now() - make_interval(secs => $2)\n               AND NOT (o.topic = ANY($1))\n               AND NOT EXISTS (SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "96f81c1ffec14aaeb4d189aeff2f2c8284e1bee1f6289e8da12bc9d0714f508b"
+}

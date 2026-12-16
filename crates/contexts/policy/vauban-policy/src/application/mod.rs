@@ -46,7 +46,9 @@ pub use policy_change::{
 pub use policy_text::{ImportError, export_policy, import_policy};
 pub use preview_pages::{FIRST_PREVIEW_PAGE, PREVIEW_PAGE, PreviewPages};
 pub use pull_enforcement::PullEnforcement;
-pub use released_reevaluation::{Reevaluated, ReleasedArtefact, reevaluate_released};
+pub use released_reevaluation::{
+    Reevaluated, ReleasedArtefact, ReleasedReevaluation, reevaluate_released,
+};
 pub use unevaluated_pulls::{
     UnevaluatedPulls, flush_unevaluated_pulls, keep_flushing_unevaluated_pulls,
 };
@@ -55,5 +57,7 @@ pub use waiver_register::{
     RegisterError, VisibleWaiver, authority_named, readable_waiver, readable_waivers,
     suppressed_findings, waivable_repositories,
 };
-pub use waivers::{WaiverError, expiring_waivers, grant_waiver, lapse_waivers, revoke_waiver};
+pub use waivers::{
+    WaiverError, WaiverLapsing, expiring_waivers, grant_waiver, lapse_waivers, revoke_waiver,
+};
 pub use where_enforced_judging::WhereEnforcedJudging;

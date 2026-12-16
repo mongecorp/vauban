@@ -247,13 +247,14 @@ async fn maintain_judges_at_once_a_released_artefact_whose_findings_the_sync_cha
         ),
     );
 
-    Command::new(env!("CARGO_BIN_EXE_vauban"))
+    let maintained = Command::new(env!("CARGO_BIN_EXE_vauban"))
         .arg("maintain")
         .env("DATABASE_URL", database_url())
         .env("VAUBAN_ADVISORY_FEEDS", &feed)
         .env("VAUBAN_ADVISORY_MIRROR", bundle.path())
-        .status()
+        .output()
         .expect("vauban maintain runs");
+    assert!(maintained.status.success(), "{maintained:?}");
 
     let pool = PgPool::connect(&database_url())
         .await

@@ -107,6 +107,9 @@ impl Waivers for Versions {
     ) -> Result<i64, WaiversError> {
         unreachable!("{NEVER}")
     }
+    async fn current(&self, _: OffsetDateTime) -> Result<(i64, Vec<Waiver>), WaiversError> {
+        unreachable!("only judging reads the waivers with their version")
+    }
     async fn live(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
         unreachable!("{NEVER}")
     }

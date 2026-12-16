@@ -188,7 +188,7 @@ impl VerdictCache for Untouched {
     async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         unreachable!("a draft's decision is never cached")
     }
-    async fn keep(&self, _: &Verdict) -> Result<(), VerdictCacheError> {
+    async fn keep(&self, _: &Verdict, _: Option<OffsetDateTime>) -> Result<(), VerdictCacheError> {
         unreachable!("{NEVER}")
     }
 }
@@ -222,6 +222,9 @@ impl Waivers for InForce<'_> {
         _: OffsetDateTime,
     ) -> Result<i64, WaiversError> {
         unreachable!("{NEVER}")
+    }
+    async fn current(&self, _: OffsetDateTime) -> Result<(i64, Vec<Waiver>), WaiversError> {
+        unreachable!("only judging reads the waivers with their version")
     }
     async fn live(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
         self.0.count("waivers");
