@@ -16,6 +16,7 @@ does yet.
 
 | State                          | What the screen shows                                                      | Reached by                                                                               |
 | ------------------------------ | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Not offered                    | "Find affected is not offered to you."                                     | `scenarios/administer-nothing.spec.ts` › "…told Find affected is not offered to them"    |
 | An id no feed knows            | "No feed knows {id}."                                                      | `a11y/routes.spec.ts` › /supply/affected/CVE-2026-0000 (opened, state not asserted)      |
 | Refused                        | the server's words, or "What the advisory affects cannot be read for now…" | `scenarios/affected-states.spec.ts` › "what an advisory affects that cannot be read…"    |
 | A record withdrawn by its feed | "withdrawn by its feed"                                                    | `scenarios/affected-states.spec.ts` › "a record its feed withdrew…"                      |

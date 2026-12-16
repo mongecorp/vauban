@@ -94,3 +94,14 @@ test('a person who administers nothing is told there is no audit record to read'
   await expect(page.getByText('This install serves no audit record.')).toBeVisible();
   await expectAccessible(page, 'Audit, not offered');
 });
+
+test('a person who administers nothing is told Find affected is not offered to them', async ({
+  page,
+  browser,
+}) => {
+  await joined(browser, page);
+  await page.goto('/supply/affected/CVE-2099-20001');
+
+  await expect(page.getByText('Find affected is not offered to you.')).toBeVisible();
+  await expectAccessible(page, 'Find affected, not offered');
+});
