@@ -1,0 +1,29 @@
+# Manual accessibility pass — Storage and cache
+
+> How the read cache in front of object storage is doing. Copy to `storage-YYYY-MM-DD.md`, fill it
+> in, commit it, as `TEMPLATE.md` says; the checks below add what this screen asks beyond it.
+
+- **Screen:** `/supply/settings/storage`
+- **Date:** `YYYY-MM-DD`
+- **Build:** `<git describe>`
+- **Result:** pass / pass with notes / fail
+
+## States
+
+Walk every check in each of these, reached as the spec named reaches it, or by hand where none
+does yet.
+
+| State                             | What the screen shows                                      | Reached by     |
+| --------------------------------- | ---------------------------------------------------------- | -------------- |
+| Not offered                       | "This install offers no storage or cache signals to read." | not seeded yet |
+| Refused                           | the server's words, or "This is unavailable for now…"      | not seeded yet |
+| Reads served around a cache error | "{n} reads served around a cache error"                    | not seeded yet |
+
+## Checks
+
+| Check                                                 | Result | Note |
+| ----------------------------------------------------- | ------ | ---- |
+| Every check in `TEMPLATE.md`, in each state above     |        |      |
+| Each signal is read with its value and unit, in words |        |      |
+
+**Notes**

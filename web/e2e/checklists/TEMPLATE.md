@@ -8,6 +8,17 @@
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail
 
+## States
+
+Walk every check in each of these, reached as the spec named reaches it, or by hand where none
+does yet.
+
+| State                                | What the screen shows                  | Reached by                                         |
+| ------------------------------------ | -------------------------------------- | -------------------------------------------------- |
+| `<a state other than the happy one>` | `<what the screen says, in its words>` | `<spec › test that reaches it>`, or not seeded yet |
+
+## Checks
+
 | Check                                                                 | Result | Note |
 | --------------------------------------------------------------------- | ------ | ---- |
 | Tab order follows reading order, no traps                             |        |      |

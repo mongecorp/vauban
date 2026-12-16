@@ -1,0 +1,38 @@
+# Manual accessibility pass — Policies
+
+> The policy in force, a draft of the next one, and what the draft would refuse. Copy to
+> `policies-YYYY-MM-DD.md`, fill it in, commit it, as `TEMPLATE.md` says; the checks below add
+> what this screen asks beyond it.
+
+- **Screen:** `/supply/policies`
+- **Date:** `YYYY-MM-DD`
+- **Build:** `<git describe>`
+- **Result:** pass / pass with notes / fail
+
+## States
+
+Walk every check in each of these, reached as the spec named reaches it, or by hand where none
+does yet.
+
+| State                                                 | What the screen shows                                                                               | Reached by                                                              |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Refused                                               | the server's words, or "The policy is unavailable for now…"                                         | not seeded yet                                                          |
+| Read-only                                             | "Read-only: changing the policy needs the set-policy permission."                                   | not seeded yet                                                          |
+| No rule                                               | "No rule: every artefact is served."                                                                | not seeded yet                                                          |
+| A draft refused                                       | an alert, and "The rules shown are the version in force. Your text is kept as typed."               | `journeys/policies.spec.ts` › "a draft that cannot be read is refused…" |
+| Preview complete                                      | "This draft would refuse N of the M artefacts held…"                                                | `scenarios/policies.spec.ts`                                            |
+| Preview still judging, stalled, superseded or stopped | "So far…", "Still judging…", "These counts have not moved…", "These counts stopped where they are…" | not seeded yet                                                          |
+| Pulled count unknown                                  | "How many were pulled in the last 7 days is unknown"                                                | not seeded yet                                                          |
+| Save refused                                          | the server's words in the save dialog                                                               | not seeded yet                                                          |
+| Came from an enforcement preview                      | "Back to the enforcement preview of {repository}"                                                   | `journeys/alex.spec.ts`                                                 |
+
+## Checks
+
+| Check                                                                                                    | Result | Note |
+| -------------------------------------------------------------------------------------------------------- | ------ | ---- |
+| Every check in `TEMPLATE.md`, in each state above                                                        |        |      |
+| The draft text area is labelled, and keyboard users can leave it (Tab is not trapped)                    |        |      |
+| The preview's counts are read as one sentence, and a refinement is announced politely, not on every read |        |      |
+| The save dialog takes focus, says what would change, and gives focus back on close                       |        |      |
+
+**Notes**
