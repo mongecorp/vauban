@@ -182,6 +182,33 @@ async fn a_rebuild_leaves_the_summary_as_the_rebuilt_findings_count_it() {
     );
 }
 
+/// How many times the outbox asks for what every advisory reaches to be refreshed from the start.
+async fn exposure_rebuilds_asked(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM outbox
+          WHERE topic = 'exposure.rebuild_requested' AND payload = '{\"after\": null}'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("the outbox is readable")
+}
+
+#[tokio::test]
+async fn a_rebuild_asks_for_what_every_advisory_reaches_to_be_counted_again() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let (artefact, corpus) = holding(&package);
+    kept_affecting(&app, &unique("GHSA"), &package).await;
+    stale_finding_of(&app, &artefact).await;
+    requested(&migration).await;
+    let before = exposure_rebuilds_asked(&app).await;
+
+    rebuilt(&app, &migration, &corpus).await;
+
+    assert_eq!(exposure_rebuilds_asked(&app).await, before + 1);
+}
+
 /// The artefacts the summary counts for each advisory, whatever its feed; none without a row.
 async fn summarised(pool: &PgPool, advisories: &[&str]) -> Vec<Option<i64>> {
     let mut counts = Vec::new();
@@ -395,4 +422,93 @@ async fn a_rebuilt_finding_keeps_a_path_holding_a_comma_and_a_quote() {
             .await
             .expect("findings are readable");
     assert_eq!(paths, vec![r#"/app/a "quoted", odd/package.json"#]);
+}
+
+/// The findings revision `artefact` is judged on; none before it was ever matched.
+async fn revision_of(pool: &PgPool, artefact: &str) -> Option<i64> {
+    sqlx::query_scalar("SELECT facts_version FROM findings_matched WHERE artefact_digest = $1")
+        .bind(artefact)
+        .fetch_optional(pool)
+        .await
+        .expect("the revisions are readable")
+}
+
+/// How many times the findings were said to be rebuilt since `since`.
+async fn rebuilds_said_since(pool: &PgPool, since: time::OffsetDateTime) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM outbox WHERE topic = 'findings.rebuilt' AND enqueued_at >= $1",
+    )
+    .bind(since)
+    .fetch_one(pool)
+    .await
+    .expect("the outbox is readable")
+}
+
+async fn database_now(pool: &PgPool) -> time::OffsetDateTime {
+    sqlx::query_scalar("SELECT now()")
+        .fetch_one(pool)
+        .await
+        .expect("the clock is readable")
+}
+
+#[tokio::test]
+async fn an_artefact_a_rebuild_finds_affected_is_judged_on_a_fresh_findings_revision() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let (artefact, corpus) = holding(&package);
+    kept_affecting(&app, &unique("GHSA"), &package).await;
+    stale_finding_of(&app, &artefact).await;
+    let judged_on = revision_of(&app, &artefact).await;
+    requested(&migration).await;
+
+    rebuilt(&app, &migration, &corpus).await;
+
+    assert_ne!(revision_of(&app, &artefact).await, judged_on);
+}
+
+#[tokio::test]
+async fn an_artefact_a_rebuild_finds_no_longer_affected_is_judged_on_a_fresh_findings_revision() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let (artefact, corpus) = holding(&unique("pkg"));
+    stale_finding_of(&app, &artefact).await;
+    let judged_on = revision_of(&app, &artefact).await;
+    requested(&migration).await;
+
+    rebuilt(&app, &migration, &corpus).await;
+
+    assert_ne!(revision_of(&app, &artefact).await, judged_on);
+}
+
+#[tokio::test]
+async fn a_rebuild_says_the_findings_were_rebuilt() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let (_, corpus) = holding(&package);
+    kept_affecting(&app, &unique("GHSA"), &package).await;
+    requested(&migration).await;
+    let before = database_now(&app).await;
+
+    rebuilt(&app, &migration, &corpus).await;
+
+    assert_eq!(rebuilds_said_since(&app, before).await, 1);
+}
+
+#[tokio::test]
+async fn a_rebuild_says_how_long_matching_writing_and_swapping_took() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let (_, corpus) = holding(&package);
+    kept_affecting(&app, &unique("GHSA"), &package).await;
+    requested(&migration).await;
+
+    let rebuilt = rebuilt(&app, &migration, &corpus)
+        .await
+        .expect("the request is answered");
+
+    let phases: Vec<&str> = rebuilt.phases.iter().map(|phase| phase.name).collect();
+    assert_eq!(phases, ["matched", "written", "swapped"]);
 }

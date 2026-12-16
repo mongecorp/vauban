@@ -4,7 +4,7 @@ use crate::oci::{Accounted, RecordingTrail};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_registry::application::port::Repositories;
 use vauban_registry::application::{DeclarationError, declare_repositories};
-use vauban_registry::contract::ENFORCEMENT_ENABLED;
+use vauban_registry::contract::{ENFORCEMENT_ENABLED, REPOSITORY_HOLDINGS_CHANGED};
 use vauban_registry::domain::{
     DeclaredKind, RepositoryDeclaration, RepositoryKind, RepositoryName, RepositoryRules,
 };
@@ -456,4 +456,48 @@ async fn accounts_for_nothing_when_the_members_declared_are_the_ones_kept() {
         .unwrap();
 
     assert_eq!(trail.accounted(), []);
+}
+
+/// How many times the outbox says what `repository` holds changed as a whole.
+async fn published_repository_holdings_changes(repository: &RepositoryName) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'repository' = $2",
+    )
+    .bind(REPOSITORY_HOLDINGS_CHANGED)
+    .bind(repository.to_string())
+    .fetch_one(&pool().await)
+    .await
+    .expect("the outbox is readable")
+}
+
+#[tokio::test]
+async fn declaring_a_repository_immutable_publishes_that_its_holdings_changed() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    declare_repositories(&repositories, &RecordingTrail::default(), &[local(&name)])
+        .await
+        .unwrap();
+    let declared: RepositoryDeclaration = format!("{name};immutable").parse().unwrap();
+    declare_repositories(&repositories, &RecordingTrail::default(), &[declared])
+        .await
+        .unwrap();
+    assert_eq!(published_repository_holdings_changes(&name).await, 1);
+}
+
+#[tokio::test]
+async fn declaring_again_with_the_same_release_rule_publishes_no_holdings_change() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    let declared: RepositoryDeclaration = format!("{name};immutable").parse().unwrap();
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        std::slice::from_ref(&declared),
+    )
+    .await
+    .unwrap();
+    declare_repositories(&repositories, &RecordingTrail::default(), &[declared])
+        .await
+        .unwrap();
+    assert_eq!(published_repository_holdings_changes(&name).await, 0);
 }

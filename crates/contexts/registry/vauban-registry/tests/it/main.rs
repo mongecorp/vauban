@@ -6,6 +6,7 @@ mod declaration_turns;
 mod declare_repositories;
 mod enforcement_api;
 mod held_artefacts;
+mod holdings_changes;
 mod ingest_activity;
 mod newer_schema;
 mod oci;
