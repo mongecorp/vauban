@@ -1,0 +1,130 @@
+import { Browser, Page } from '@playwright/test';
+import { signInAsOperator } from '../principal';
+import {
+  expect,
+  expectAccessible,
+  letFiveMinutesPass,
+  test,
+  whileServeIsStopped,
+} from './scenario';
+
+const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
+
+/** A person an administrator invited, who joined by the link and is signed in on `page`. */
+async function joined(browser: Browser, page: Page): Promise<string> {
+  const name = `morgan-${Date.now()}`;
+  const administrator = await (await browser.newContext()).newPage();
+  await administrator.goto('/login');
+  await signInAsOperator(administrator);
+  await expect(
+    administrator.getByRole('button', { name: `Signed in as ${OPERATOR}` }),
+  ).toBeVisible();
+  await administrator.goto('/supply/settings/principals');
+  await administrator.getByLabel('Name of the person to invite').fill(name);
+  await administrator.getByRole('button', { name: 'Invite', exact: true }).click();
+  const link = await administrator.getByText(/\/join#/).textContent();
+  await administrator.context().close();
+  await page.goto(link!.trim());
+  await page.getByLabel('Choose a password (required)').fill('violet tractor mumbles quietly');
+  await page.getByRole('button', { name: 'Join' }).click();
+  await expect(page.getByRole('button', { name: `Signed in as ${name}` })).toBeVisible();
+  return name;
+}
+
+/** A platform authenticator that holds the passkeys this page creates and answers at once. */
+async function withPasskeyAuthenticator(page: Page): Promise<void> {
+  const authenticator = await page.context().newCDPSession(page);
+  await authenticator.send('WebAuthn.enable');
+  await authenticator.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+}
+
+/** An authenticator that is there, but whose person declines every ceremony. */
+async function withADecliningAuthenticator(page: Page): Promise<void> {
+  const authenticator = await page.context().newCDPSession(page);
+  await authenticator.send('WebAuthn.enable');
+  await authenticator.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: false,
+      isUserConsenting: false,
+      automaticPresenceSimulation: true,
+    },
+  });
+}
+
+test.use({
+  refusals: ['502 GET /api/second-factors', '403 POST /api/second-factors/recovery-codes'],
+});
+
+test('second factors that cannot be read are said to be unavailable for now', async ({
+  page,
+  browser,
+}) => {
+  const name = await joined(browser, page);
+  await whileServeIsStopped(async () => {
+    await page.getByRole('button', { name: `Signed in as ${name}` }).click();
+    await page.getByRole('menuitem', { name: 'Your second factors' }).click();
+    await expect(
+      page.getByText('Your second factors are unavailable for now. Try again in a moment.'),
+    ).toBeVisible();
+    await expectAccessible(page, 'Your second factors, unavailable');
+  });
+});
+
+test('issuing new recovery codes more than five minutes after signing in asks to prove the second factor', async ({
+  page,
+  browser,
+}) => {
+  await withPasskeyAuthenticator(page);
+  const name = await joined(browser, page);
+  await page.goto('/supply/settings/second-factors');
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+  await page.getByLabel('Name of the passkey (required)').fill('Work laptop');
+  await page.getByRole('button', { name: 'Create the passkey' }).click();
+  await expect(page.getByRole('region', { name: 'Passkeys' })).toContainText('Work laptop');
+  letFiveMinutesPass(name);
+  await page.getByRole('button', { name: 'Issue new recovery codes' }).click();
+
+  await expect(page.getByRole('dialog', { name: 'Prove it is you' })).toBeVisible();
+  await expectAccessible(page, 'Your second factors, proof asked');
+});
+
+test('a passkey the person declines to create is refused, and says to try again', async ({
+  page,
+  browser,
+}) => {
+  await withADecliningAuthenticator(page);
+  await joined(browser, page);
+  await page.goto('/supply/settings/second-factors');
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+  await page.getByLabel('Name of the passkey (required)').fill('Work laptop');
+  await page.getByRole('button', { name: 'Create the passkey' }).click();
+
+  await expect(page.getByRole('alert')).toHaveText('The passkey did not answer. Try again.');
+  await expectAccessible(page, 'Your second factors, a passkey refused');
+});
+
+test('new recovery codes are shown once, and leaving is said to lose them', async ({
+  page,
+  browser,
+}) => {
+  await joined(browser, page);
+  await page.goto('/supply/settings/second-factors');
+  await page.getByRole('button', { name: 'Issue new recovery codes' }).click();
+
+  await expect(page.getByText('New recovery codes issued — shown once, here, now')).toBeVisible();
+  await expect(page.getByText('Leaving this page loses these.')).toBeVisible();
+  await expectAccessible(page, 'Your second factors, new codes shown once');
+});

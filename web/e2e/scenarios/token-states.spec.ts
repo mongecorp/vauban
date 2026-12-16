@@ -1,0 +1,92 @@
+import { Page } from '@playwright/test';
+import { signInAsOperator } from '../principal';
+import {
+  expect,
+  expectAccessible,
+  letFiveMinutesPass,
+  test,
+  whileServeIsStopped,
+  whileServeNamesNoPublicAddress,
+} from './scenario';
+
+const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
+/** What a browser sends with a request from the SPA's own origin, which the API asks of a write. */
+const SAME_ORIGIN = { 'sec-fetch-site': 'same-origin' };
+
+test.use({
+  refusals: ['502 GET /api/tokens', '403 POST /api/tokens', /^4\d\d DELETE \/api\/tokens\/[^/]+$/],
+});
+
+async function signedIn(page: Page): Promise<void> {
+  await page.goto('/login');
+  await signInAsOperator(page);
+  await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
+}
+
+/** Opens Get set up from the menu, as a person signed in does. */
+async function openGetSetUp(page: Page): Promise<void> {
+  await page.getByRole('button', { name: `Signed in as ${OPERATOR}` }).click();
+  await page.getByRole('menuitem', { name: 'Get set up' }).click();
+}
+
+test('tokens that cannot be read are said to be unavailable for now', async ({ page }) => {
+  await signedIn(page);
+  await whileServeIsStopped(async () => {
+    await openGetSetUp(page);
+    await expect(
+      page.getByText('Your tokens are unavailable for now. Try again in a moment.'),
+    ).toBeVisible();
+    await expectAccessible(page, 'Get set up, tokens unavailable');
+  });
+});
+
+test('minting a token more than five minutes after signing in asks to prove it is them', async ({
+  page,
+}) => {
+  await signedIn(page);
+  await page.goto('/supply/settings/tokens');
+  letFiveMinutesPass(OPERATOR);
+  await page.getByLabel('Name (required)').fill(`build-agent-${Date.now()}`);
+  await page.getByRole('button', { name: 'Create token' }).click();
+
+  await expect(page.getByRole('dialog', { name: 'Prove it is you' })).toBeVisible();
+  await expectAccessible(page, 'Get set up, proof asked');
+});
+
+test('an install that names no public address says where registry clients log in is unnamed', async ({
+  page,
+}) => {
+  await signedIn(page);
+  await whileServeNamesNoPublicAddress(async () => {
+    await page.goto('/supply/settings/tokens');
+    await expect(
+      page.getByText('The operator has not named where registry clients log in.'),
+    ).toBeVisible();
+    await expectAccessible(page, 'Get set up, no registry named');
+  });
+});
+
+test('revoking a token already revoked elsewhere is refused in its row', async ({ page }) => {
+  const name = `old-laptop-${Date.now()}`;
+  await signedIn(page);
+  const minted = await page.request.post('/api/tokens', {
+    headers: SAME_ORIGIN,
+    data: { name, expiresInDays: 30 },
+  });
+  expect(minted.status(), await minted.text()).toBe(201);
+  await page.goto('/supply/settings/tokens');
+  const elsewhere = await page.context().newPage();
+  await elsewhere.goto('/supply/settings/tokens');
+  await elsewhere.getByRole('button', { name: `Revoke ${name}` }).click();
+  await expect(elsewhere.getByRole('listitem').filter({ hasText: name })).toContainText(
+    'kept for audit',
+  );
+  await elsewhere.close();
+
+  await page.getByRole('button', { name: `Revoke ${name}` }).click();
+
+  await expect(
+    page.getByRole('listitem').filter({ hasText: name }).getByRole('alert'),
+  ).toBeVisible();
+  await expectAccessible(page, 'Get set up, a revocation refused');
+});

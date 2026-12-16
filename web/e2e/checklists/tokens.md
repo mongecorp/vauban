@@ -13,17 +13,17 @@
 Walk every check in each of these, reached as the spec named reaches it, or by hand where none
 does yet.
 
-| State                              | What the screen shows                                               | Reached by                                                      |
-| ---------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Refused                            | the server's words, or "Your tokens are unavailable for now…"       | not seeded yet                                                  |
-| A name refused                     | the rule, beside the name field                                     | `scenarios/token-name.spec.ts`                                  |
-| Secret shown once                  | "{name} — shown once, here, now"                                    | `journeys/get-set-up.spec.ts` › "a person gets set up…"         |
-| Leaving with a secret shown        | "Leave? The token {name} is shown only here, and leaving loses it." | `scenarios/token-screen.spec.ts`; `journeys/get-set-up.spec.ts` |
-| Proof asked                        | "Prove it is you"                                                   | not seeded yet                                                  |
-| Registry not named                 | "The operator has not named where registry clients log in."         | not seeded yet                                                  |
-| Expired, or expiring within 7 days | "expired {day}" / "expires {day}, within 7 days"                    | `scenarios/token-screen.spec.ts`                                |
-| Revoked                            | "revoked {day} · kept for audit"                                    | `journeys/get-set-up.spec.ts`                                   |
-| Revocation refused                 | the server's words in the row                                       | not seeded yet                                                  |
+| State                              | What the screen shows                                               | Reached by                                                                                    |
+| ---------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Refused                            | the server's words, or "Your tokens are unavailable for now…"       | `scenarios/token-states.spec.ts` › "tokens that cannot be read…"                              |
+| A name refused                     | the rule, beside the name field                                     | `scenarios/token-name.spec.ts`                                                                |
+| Secret shown once                  | "{name} — shown once, here, now"                                    | `journeys/get-set-up.spec.ts` › "a person gets set up…"                                       |
+| Leaving with a secret shown        | "Leave? The token {name} is shown only here, and leaving loses it." | `scenarios/token-screen.spec.ts`; `journeys/get-set-up.spec.ts`                               |
+| Proof asked                        | "Prove it is you"                                                   | `scenarios/token-states.spec.ts` › "minting a token more than five minutes after signing in…" |
+| Registry not named                 | "The operator has not named where registry clients log in."         | `scenarios/token-states.spec.ts` › "an install that names no public address…"                 |
+| Expired, or expiring within 7 days | "expired {day}" / "expires {day}, within 7 days"                    | `scenarios/token-screen.spec.ts`                                                              |
+| Revoked                            | "revoked {day} · kept for audit"                                    | `journeys/get-set-up.spec.ts`                                                                 |
+| Revocation refused                 | the server's words in the row                                       | `scenarios/token-states.spec.ts` › "revoking a token already revoked elsewhere…"              |
 
 ## Checks
 
