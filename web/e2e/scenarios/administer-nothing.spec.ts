@@ -101,3 +101,14 @@ test('a person who administers nothing sees the overview’s heading, and no ref
   await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
   await expectAccessible(page, 'Overview, for a person who administers nothing');
 });
+
+test('a person who administers nothing is told there is no audit record to read', async ({
+  page,
+  browser,
+}) => {
+  await joined(browser, page);
+  await page.goto('/supply/audit');
+
+  await expect(page.getByText('This install serves no audit record.')).toBeVisible();
+  await expectAccessible(page, 'Audit, not offered');
+});
