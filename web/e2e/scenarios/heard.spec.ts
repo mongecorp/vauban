@@ -14,6 +14,9 @@ import {
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 /** A repository that enforces policy, where the operator may waive. */
 const WAIVABLE = 'scenarios/heard';
+/** Where an artefact is promoted from, and the released repository it is promoted into. */
+const STAGED = 'scenarios/heard-staged';
+const RELEASED = 'scenarios/heard-released';
 /** What a browser sends with a request from the SPA's own origin, which the API asks of a write. */
 const SAME_ORIGIN = { 'sec-fetch-site': 'same-origin' };
 
@@ -177,4 +180,46 @@ test('the save dialog takes focus, and gives it back to Save… once cancelled',
 
   await expect(dialog).toBeHidden();
   await expect(save).toBeFocused();
+});
+
+/** An artefact held in a repository it may be promoted from, into a released one, opened. */
+async function openedAPromotableArtefact(page: Page): Promise<string> {
+  applyDeclaration(
+    `${STAGED};read=${OPERATOR};write=${OPERATOR},${RELEASED};immutable;read=${OPERATOR};promote=${OPERATOR}`,
+  );
+  const digest = await pushedImage(page.request, OPERATOR, STAGED, `heard-${Date.now()}`, [
+    { name: 'scenarios-heard-promoted-lib', version: '1.0' },
+  ]);
+  await page.goto(`/supply/artefacts/${digest}`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  return digest;
+}
+
+test('an artefact’s verdict is said in words', async ({ page }) => {
+  await signedIn(page);
+
+  await openedAPromotableArtefact(page);
+
+  await expect(page.getByRole('main')).toContainText(
+    /Compliant|Non-compliant|Not evaluated|Pending/,
+  );
+});
+
+test('the promotion dialog takes focus, and gives it back to Promote… once cancelled', async ({
+  page,
+}) => {
+  await signedIn(page);
+  await openedAPromotableArtefact(page);
+  const promote = page.getByRole('button', { name: `Promote into ${RELEASED}` });
+  await promote.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect
+    .poll(() => dialog.evaluate((open) => open.contains(document.activeElement)))
+    .toBe(true);
+
+  await page.keyboard.press('Escape');
+
+  await expect(dialog).toBeHidden();
+  await expect(promote).toBeFocused();
 });
