@@ -223,3 +223,16 @@ test('the promotion dialog takes focus, and gives it back to Promote… once can
   await expect(dialog).toBeHidden();
   await expect(promote).toBeFocused();
 });
+
+test('what a promotion preview foresees is announced', async ({ page }) => {
+  await signedIn(page);
+  await openedAPromotableArtefact(page);
+  await listenForAnnouncements(page);
+
+  await page.getByRole('button', { name: `Preview promotion into ${RELEASED}` }).click();
+
+  await expect(page.getByRole('status').filter({ hasText: RELEASED })).toBeVisible();
+  await expect
+    .poll(() => announced(page))
+    .toContain(await page.getByRole('status').filter({ hasText: RELEASED }).innerText());
+});
