@@ -1,0 +1,22 @@
+[package]
+name = "vauban-provenance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.22"
+serde.workspace = true
+serde_json.workspace = true
+sigstore = { version = "0.15.1", default-features = false, features = ["verify", "sigstore-trust-root", "rustls-tls"] }
+thiserror.workspace = true
+vauban-storage.workspace = true
+x509-cert = { version = "0.3", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+tokio = { workspace = true }
+
