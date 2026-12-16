@@ -22,6 +22,8 @@ const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban
 const REPOSITORY: &str = "library/debian";
 const ONE_PACKAGE: &[u8] =
     b"Package: zlib1g\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1.3\n";
+const ANOTHER_PACKAGE: &[u8] =
+    b"Package: libc6\nStatus: install ok installed\nArchitecture: amd64\nVersion: 2.41\n";
 
 async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
@@ -30,11 +32,13 @@ async fn pool() -> PgPool {
         .expect("the migrated database `just up` starts")
 }
 
-/// Keeps what it is asked to attach, or refuses every attach when `refusing`.
+/// Keeps what it is asked to attach, or refuses every attach when `refusing`, and any of
+/// `no_longer_held` as its repository would once the artefact is gone.
 #[derive(Default, Clone)]
 struct RecordingAttachment {
     attached: Arc<Mutex<Vec<ReferrerDocument>>>,
     refusing: bool,
+    no_longer_held: Option<String>,
 }
 
 impl RecordingAttachment {
@@ -50,6 +54,9 @@ impl AttachReferrer for RecordingAttachment {
     async fn attach(&self, document: &ReferrerDocument) -> Result<Digest, AttachError> {
         if self.refusing {
             return Err(AttachError::QuotaExceeded);
+        }
+        if self.no_longer_held.as_deref() == Some(&document.subject.to_string()) {
+            return Err(AttachError::SubjectNotHeld(document.subject.clone()));
         }
         self.attached
             .lock()
@@ -179,4 +186,67 @@ async fn a_refused_attach_fails_the_delivery_so_it_is_retried() {
     let recorded = published(&pool, COMPOSITION_RECORDED, &digest).await;
     let handled = handler(&pool, refusing).handle(&recorded).await;
     assert!(handled.is_err());
+}
+
+async fn enqueued(pool: &PgPool, topic: &str, payload: &Value) {
+    let mut connection = pool.acquire().await.expect("a connection");
+    vauban_outbox::enqueue(&mut connection, topic, payload)
+        .await
+        .expect("the event is enqueued");
+}
+
+#[tokio::test]
+async fn an_artefact_its_repository_no_longer_holds_is_parked_and_later_events_are_delivered() {
+    let pool = pool().await;
+    let gone = composed(&pool, &[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]).await;
+    let kept = composed(
+        &pool,
+        &[layer(&[Entry::File(DPKG_STATUS, ANOTHER_PACKAGE)])],
+    )
+    .await;
+    let attachment = RecordingAttachment {
+        no_longer_held: Some(gone.clone()),
+        ..RecordingAttachment::default()
+    };
+    let topic = format!("test.{}", uuid::Uuid::now_v7().simple());
+    let worker = vauban_outbox::Worker::new(pool.clone(), std::time::Duration::from_secs(30))
+        .subscribe(
+            &topic,
+            "composition",
+            CompositionRecordedHandler::new(SbomAttachment::new(
+                PostgresCompositionRecords::new(pool.clone()),
+                attachment,
+            )),
+        );
+    enqueued(
+        &pool,
+        &topic,
+        &published(&pool, COMPOSITION_RECORDED, &gone).await,
+    )
+    .await;
+    enqueued(
+        &pool,
+        &topic,
+        &published(&pool, COMPOSITION_RECORDED, &kept).await,
+    )
+    .await;
+
+    let delivered = [
+        worker
+            .deliver_next()
+            .await
+            .expect("the outbox is reachable"),
+        worker
+            .deliver_next()
+            .await
+            .expect("the outbox is reachable"),
+    ];
+
+    assert_eq!(
+        delivered,
+        [
+            Some(vauban_outbox::Delivered::Parked),
+            Some(vauban_outbox::Delivered::Handled)
+        ]
+    );
 }
