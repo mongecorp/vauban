@@ -20,8 +20,8 @@ use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
 };
 use vauban_registry::application::{
-    PackagePublication, PublishRefused, PulledManifests, ReferrerAttachment, apply_retention,
-    declare_repositories, flush_pulls, keep_flushing,
+    PackagePublication, PackageReading, PublishRefused, PulledManifests, ReferrerAttachment,
+    apply_retention, declare_repositories, flush_pulls, keep_flushing,
 };
 use vauban_registry::domain::{
     KeptVersion, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId, RepositoryName,
@@ -1194,6 +1194,22 @@ impl Registry {
         }
         .publish(&caller, repository, published)
         .await
+    }
+
+    /// Every version of `package` this registry's repository holds, as the holder of `bearer`
+    /// or anonymously without one may read them.
+    pub async fn read_versions(&self, bearer: Option<&str>, package: &str) -> Vec<KeptVersion> {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
+            panic!("the bearer names a holder");
+        };
+        PackageReading {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            versions: PostgresPackageVersions::new(self.pool.clone()),
+        }
+        .versions(&caller, &self.repository(), package)
+        .await
+        .expect("the package versions answer")
     }
 
     /// What this registry's repository keeps of `package` at `version`.
