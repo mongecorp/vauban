@@ -6,15 +6,27 @@ use vauban_storage_contract::Digest;
 
 /// Policy as the registry asks it, at the points where an artefact may be refused.
 pub trait Enforcement: Send + Sync {
-    /// What to do with a pull of `digest`, pushed at `pushed_at`, from a repository that enforces
-    /// policy, governed by `authority`.
+    /// What to do with a pull of `digest`, pushed when `pushed` says, from a repository that
+    /// enforces policy, governed by `authority`.
     fn on_pull(
         &self,
         repository: &str,
         authority: Uuid,
         digest: &Digest,
-        pushed_at: OffsetDateTime,
+        pushed: &impl PushTime,
     ) -> impl Future<Output = PullDecision> + Send;
+}
+
+/// When the manifest pulled was pushed into the repository holding it, read only when asked; none
+/// when it cannot be read.
+pub trait PushTime: Send + Sync {
+    fn pushed_at(&self) -> impl Future<Output = Option<OffsetDateTime>> + Send;
+}
+
+impl PushTime for OffsetDateTime {
+    async fn pushed_at(&self) -> Option<OffsetDateTime> {
+        Some(*self)
+    }
 }
 
 /// Policy as the registry asks it before an artefact enters a repository, failing closed.
@@ -115,10 +127,10 @@ impl<E: Enforcement> Enforcement for std::sync::Arc<E> {
         repository: &str,
         authority: Uuid,
         digest: &Digest,
-        pushed_at: OffsetDateTime,
+        pushed: &impl PushTime,
     ) -> PullDecision {
         (**self)
-            .on_pull(repository, authority, digest, pushed_at)
+            .on_pull(repository, authority, digest, pushed)
             .await
     }
 }

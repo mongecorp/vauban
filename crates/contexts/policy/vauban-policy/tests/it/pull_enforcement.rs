@@ -10,7 +10,7 @@ use vauban_policy::application::port::{
 };
 use vauban_policy::application::{JudgingError, PullEnforcement};
 use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
-use vauban_policy_contract::{Enforcement, PullDecision, RefusalKind};
+use vauban_policy_contract::{Enforcement, PullDecision, PushTime, RefusalKind};
 use vauban_storage::contract::Digest;
 
 const REPOSITORY: &str = "team/app";
@@ -176,13 +176,26 @@ impl JudgeArtefact for Judge {
     }
 }
 
+/// When the manifest was pushed, counting how often it was asked.
+#[derive(Default)]
+struct PushedAt {
+    asked: AtomicUsize,
+}
+
+impl PushTime for PushedAt {
+    async fn pushed_at(&self) -> Option<OffsetDateTime> {
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        Some(PUSHED_AT)
+    }
+}
+
 async fn pull(keys: Keys, cache: &Cache) -> PullDecision {
     pull_judged_by(keys, cache, &Judge::unused()).await
 }
 
 async fn pull_judged_by(keys: Keys, cache: &Cache, judge: &Arc<Judge>) -> PullDecision {
     PullEnforcement::new(keys, cache, Arc::clone(judge), TIMEOUT)
-        .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await
 }
 
@@ -321,10 +334,10 @@ async fn every_unevaluated_pull_is_counted() {
     let judge = Judge::unused();
     let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
     enforcement
-        .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;
     enforcement
-        .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;
     assert_eq!(
         counted(&enforcement, "vauban_pulls_unevaluated_total"),
@@ -338,7 +351,7 @@ async fn every_pull_judged_there_and_then_is_counted() {
     let judge = Judge::new(Judgement::Gives(Verdict::Compliant { key: key() }));
     let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
     enforcement
-        .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;
     assert_eq!(
         counted(&enforcement, "vauban_pulls_judged_inline_total"),
@@ -352,7 +365,7 @@ async fn every_pull_refused_as_being_evaluated_is_counted() {
     let judge = Judge::new(Judgement::TakesLongerThanTheTimeout);
     let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
     enforcement
-        .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;
     assert_eq!(
         counted(&enforcement, "vauban_pulls_refused_unjudged_total"),
@@ -366,7 +379,7 @@ async fn every_pull_refused_as_unavailable_is_counted() {
     let judge = Judge::unused();
     let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
     enforcement
-        .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;
     assert_eq!(
         counted(&enforcement, "vauban_pulls_refused_unavailable_total"),
@@ -383,10 +396,10 @@ async fn every_unevaluated_pull_is_counted_in_the_hour_it_was_served() {
     let judge = Judge::unused();
     let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
     enforcement
-        .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;
     enforcement
-        .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;
 
     let held: u64 = enforcement
@@ -437,8 +450,8 @@ async fn refuses_a_pull_as_being_evaluated_at_once_when_as_many_are_judged_there
     let pulled = digest();
 
     let (_, second) = tokio::join!(
-        enforcement.on_pull(REPOSITORY, AUTHORITY, &pulled, PUSHED_AT),
-        enforcement.on_pull(REPOSITORY, AUTHORITY, &pulled, PUSHED_AT),
+        enforcement.on_pull(REPOSITORY, AUTHORITY, &pulled, &PUSHED_AT),
+        enforcement.on_pull(REPOSITORY, AUTHORITY, &pulled, &PUSHED_AT),
     );
 
     assert_eq!(
@@ -455,11 +468,11 @@ async fn a_pull_retried_after_a_judging_that_outlasted_the_timeout_is_decided_by
         PullEnforcement::new(Keys::Resolved, cache.as_ref(), Arc::clone(&judge), TIMEOUT);
 
     let first = enforcement
-        .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;
     tokio::time::sleep(TIMEOUT * 20).await;
     let retried = enforcement
-        .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;
 
     assert_eq!(
@@ -476,14 +489,42 @@ async fn a_judging_that_outlasted_the_timeout_still_counts_among_those_judged_at
         .judging_at_most(1);
 
     enforcement
-        .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;
     let second = enforcement
-        .on_pull(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;
 
     assert_eq!(
         (second, judge.asked.load(Ordering::Relaxed)),
         (PullDecision::RefuseUnjudged, 1)
     );
+}
+
+#[tokio::test]
+async fn a_pull_with_a_cached_verdict_never_asks_when_its_manifest_was_pushed() {
+    let cache = Cache::holding(Verdict::Compliant { key: key() });
+    let pushed = PushedAt::default();
+    PullEnforcement::new(Keys::Resolved, &cache, Judge::unused(), TIMEOUT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &pushed)
+        .await;
+    assert_eq!(pushed.asked.load(Ordering::Relaxed), 0);
+}
+
+#[tokio::test]
+async fn refuses_a_pull_without_a_verdict_as_unavailable_when_its_push_time_cannot_be_read() {
+    let judge = Judge::new(Judgement::Gives(Verdict::Compliant { key: key() }));
+    let decision = PullEnforcement::new(Keys::Resolved, &Cache::default(), judge, TIMEOUT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &Unreadable)
+        .await;
+    assert_eq!(decision, PullDecision::RefuseUnavailable);
+}
+
+/// A push time that cannot be read.
+struct Unreadable;
+
+impl PushTime for Unreadable {
+    async fn pushed_at(&self) -> Option<OffsetDateTime> {
+        None
+    }
 }

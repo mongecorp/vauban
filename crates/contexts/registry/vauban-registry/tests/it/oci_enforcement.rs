@@ -10,7 +10,9 @@ use oci::Registry;
 use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
-use vauban_policy_contract::{DenialReference, Enforcement, PullDecision, Refusal, RefusalKind};
+use vauban_policy_contract::{
+    DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind,
+};
 use vauban_registry::contract::ArtefactHoldings;
 use vauban_storage::contract::Digest;
 
@@ -38,9 +40,13 @@ impl Enforcement for Deciding {
         _: &str,
         authority: Uuid,
         _: &Digest,
-        pushed_at: OffsetDateTime,
+        pushed: &impl PushTime,
     ) -> PullDecision {
         self.asked.fetch_add(1, Ordering::SeqCst);
+        let pushed_at = pushed
+            .pushed_at()
+            .await
+            .expect("the manifest's push time is read");
         *self.given.lock().expect("no test thread panics") = Some((authority, pushed_at));
         self.decision.clone()
     }

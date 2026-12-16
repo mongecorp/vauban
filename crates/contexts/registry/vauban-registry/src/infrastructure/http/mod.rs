@@ -209,7 +209,7 @@ impl Enforcement for Unenforced {
         _: &str,
         _: uuid::Uuid,
         _: &Digest,
-        _: time::OffsetDateTime,
+        _: &impl vauban_policy_contract::PushTime,
     ) -> PullDecision {
         PullDecision::Serve
     }

@@ -7,7 +7,8 @@ use sha2::{Digest as _, Sha256};
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, BlobUploads, Digest};
 
-use vauban_policy_contract::{Enforcement, PullDecision};
+use time::OffsetDateTime;
+use vauban_policy_contract::{Enforcement, PullDecision, PushTime};
 
 use super::error::OciError;
 use super::{Oci, Use, Who, in_service, remote};
@@ -189,6 +190,25 @@ where
     Ok((described(&digest, media_type, blob.size), Body::empty()).into_response())
 }
 
+/// When `holder` was pushed the manifest `digest`, read only if policy asks.
+struct KeptPushTime<'a, M> {
+    manifests: &'a M,
+    holder: &'a RepositoryName,
+    digest: &'a Digest,
+}
+
+impl<M: Manifests> PushTime for KeptPushTime<'_, M> {
+    async fn pushed_at(&self) -> Option<OffsetDateTime> {
+        match self.manifests.kept(self.holder, self.digest).await {
+            Ok(kept) => kept.map(|kept| kept.pushed_at),
+            Err(error) => {
+                tracing::error!(%error, "the manifests failed a request");
+                None
+            }
+        }
+    }
+}
+
 /// A manifest found: its digest, media type and bytes, and the repository that holds it.
 type Located = (Digest, String, Blob, Repository);
 
@@ -238,22 +258,18 @@ async fn judged<R, M: Manifests, S, T, G, E: Enforcement>(
     holder: &RepositoryName,
     digest: &Digest,
 ) -> Result<(), OciError> {
-    let kept = oci
-        .manifests
-        .kept(holder, digest)
-        .await
-        .map_err(|error| {
-            tracing::error!(%error, "the manifests failed a request");
-            OciError::Unavailable
-        })?
-        .ok_or(OciError::ManifestUnknown)?;
+    let pushed = KeptPushTime {
+        manifests: &oci.manifests,
+        holder,
+        digest,
+    };
     let decision = oci
         .enforcement
         .on_pull(
             &repository.name().to_string(),
             repository.authority().as_uuid(),
             digest,
-            kept.pushed_at,
+            &pushed,
         )
         .await;
     match decision {

@@ -96,7 +96,7 @@ fn enforcement(pool: &PgPool) -> impl Enforcement + use<> {
 
 async fn pulled(pool: &PgPool, repository: &str, digest: &Digest) -> PullDecision {
     enforcement(pool)
-        .on_pull(repository, Uuid::nil(), digest, OffsetDateTime::now_utc())
+        .on_pull(repository, Uuid::nil(), digest, &OffsetDateTime::now_utc())
         .await
 }
 
@@ -128,7 +128,7 @@ async fn a_pull_is_decided_within_the_pull_path_budget() {
     for _ in 0..200 {
         let started = Instant::now();
         enforcement
-            .on_pull("team/app", Uuid::nil(), &digest, OffsetDateTime::now_utc())
+            .on_pull("team/app", Uuid::nil(), &digest, &OffsetDateTime::now_utc())
             .await;
         took.push(started.elapsed());
     }

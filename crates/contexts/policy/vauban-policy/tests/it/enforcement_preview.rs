@@ -432,7 +432,7 @@ impl JudgeArtefact for NeverJudged {
 async fn pulled(verdict: Verdict) -> (u64, u64) {
     let timeout = std::time::Duration::from_millis(300);
     match PullEnforcement::new(AnyKey, Cached(verdict), NeverJudged, timeout)
-        .on_pull(DECLARED, AUTHORITY, &digest("a"), PUSHED_AT)
+        .on_pull(DECLARED, AUTHORITY, &digest("a"), &PUSHED_AT)
         .await
     {
         PullDecision::Refuse(_)

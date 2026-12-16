@@ -11,7 +11,9 @@ use vauban_telemetry::{Kind, Sample};
 use super::UnevaluatedPulls;
 use super::port::{JudgeArtefact, VerdictCache, VerdictKeys};
 use crate::domain::{Decision, Denial, Verdict};
-use vauban_policy_contract::{DenialReference, Enforcement, PullDecision, Refusal, RefusalKind};
+use vauban_policy_contract::{
+    DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind,
+};
 
 /// How many pulls without a verdict are judged there and then at once, unless told otherwise.
 pub const PULLS_JUDGED_AT_ONCE: usize = 8;
@@ -117,7 +119,7 @@ impl<K: VerdictKeys, C: VerdictCache, J: JudgeArtefact + Clone + 'static> PullEn
         repository: &str,
         authority: Uuid,
         digest: &Digest,
-        pushed_at: OffsetDateTime,
+        pushed: &impl PushTime,
     ) -> Result<Verdict, Undecided> {
         let key = self
             .keys
@@ -132,6 +134,7 @@ impl<K: VerdictKeys, C: VerdictCache, J: JudgeArtefact + Clone + 'static> PullEn
         {
             return Ok(cached);
         }
+        let pushed_at = pushed.pushed_at().await.ok_or(Undecided::Unavailable)?;
         let Ok(room) = Arc::clone(&self.judging_room).try_acquire_owned() else {
             return Err(Undecided::Unjudged);
         };
@@ -162,9 +165,9 @@ impl<K: VerdictKeys, C: VerdictCache, J: JudgeArtefact + Clone + 'static> Enforc
         repository: &str,
         authority: Uuid,
         digest: &Digest,
-        pushed_at: OffsetDateTime,
+        pushed: &impl PushTime,
     ) -> PullDecision {
-        let decision = match self.verdict(repository, authority, digest, pushed_at).await {
+        let decision = match self.verdict(repository, authority, digest, pushed).await {
             Ok(verdict) => pull_decision(verdict.decision()),
             Err(Undecided::Unjudged) => PullDecision::RefuseUnjudged,
             Err(Undecided::Unavailable) => PullDecision::RefuseUnavailable,
