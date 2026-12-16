@@ -6,9 +6,8 @@ use serde_json::Value;
 use time::OffsetDateTime;
 use vauban_intel::contract::FindingsRebuilt;
 use vauban_outbox::{Failure, Handler, Handling};
-use vauban_policy_contract::{ChangedInput, ReleasedJudging, VerdictInputsChanged};
+use vauban_policy_contract::{ChangedInput, VerdictInputsChanged};
 
-use super::released_judging::judge_released_page;
 use crate::application::port::{JudgeReleased, Policies, RejudgeHeld};
 
 pub struct FindingsRebuiltHandler<R, P, L> {
@@ -52,7 +51,17 @@ impl<R: RejudgeHeld, P: Policies, L: JudgeReleased> Handler for FindingsRebuiltH
                 unjudged = rejudged.unjudged,
                 "held artefacts judged again after the findings were rebuilt"
             );
-            judge_released_page(&self.released, &ReleasedJudging { after: None }).await
+            let judged = self
+                .released
+                .start_judging_released(OffsetDateTime::now_utc())
+                .await
+                .map_err(|failure| Failure::new(failure.to_string()))?;
+            tracing::info!(
+                judged = judged.judged,
+                unjudged = judged.unjudged,
+                "released artefacts judged again after the findings were rebuilt"
+            );
+            Ok(())
         })
     }
 }
