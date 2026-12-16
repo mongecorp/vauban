@@ -208,24 +208,34 @@ export async function whileWorkIsStopped(act: () => Promise<void>): Promise<void
   }
 }
 
-/** Grants, through the API, a waiver of `advisory` across `repository`, expiring in `days`. */
-export async function waiverGranted(
+/**
+ * Runs `act` while a waiver of `advisory` across `repository`, expiring in `days`, is in force,
+ * granted and then revoked through the API.
+ */
+export async function whileAWaiverIsInForce(
   page: Page,
-  repository: string,
-  advisory: string,
-  days: number,
+  waiver: { repository: string; advisory: string; days: number },
+  act: () => Promise<void>,
 ): Promise<void> {
   const granted = await page.request.post('/api/waivers', {
     headers: { 'sec-fetch-site': 'same-origin' },
     data: {
-      advisory,
-      scope: { kind: 'repository', repository },
-      repository,
+      advisory: waiver.advisory,
+      scope: { kind: 'repository', repository: waiver.repository },
+      repository: waiver.repository,
       justification: 'Accepted until the upstream fix ships.',
-      expiresAt: new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
+      expiresAt: new Date(Date.now() + waiver.days * 24 * 60 * 60 * 1000).toISOString(),
     },
   });
   expect(granted.status(), await granted.text()).toBeLessThan(300);
+  const { id } = (await granted.json()) as { id: string };
+  try {
+    await act();
+  } finally {
+    await page.request.delete(`/api/waivers/${id}`, {
+      headers: { 'sec-fetch-site': 'same-origin' },
+    });
+  }
 }
 
 /** Forgets every sign-in and sign-up attempt counted so far, as a day passing does. */

@@ -7,7 +7,7 @@ import {
   expect,
   expectAccessible,
   test,
-  waiverGranted,
+  whileAWaiverIsInForce,
   whileServeIsStopped,
   whileWorkIsStopped,
 } from './scenario';
@@ -18,7 +18,9 @@ const REPOSITORY = 'scenarios/overview';
 /** The advisory tests/scenarios/advisories gives the scenarios. */
 const ADVISORY = 'SCENARIOS-POLICIES-1';
 
-test.use({ refusals: ['502 GET /api/overview', '502 GET /api/getting-started'] });
+test.use({
+  refusals: ['502 GET /api/overview', '502 GET /api/getting-started', '502 GET /api/frame'],
+});
 
 async function signedIn(page: Page): Promise<void> {
   await page.goto('/login');
@@ -106,12 +108,16 @@ test('delivery behind past its threshold says to check work, and event delivery 
 test('a waiver about to expire is counted among what changed since yesterday', async ({ page }) => {
   await signedIn(page);
   applyDeclaration(`${REPOSITORY};read=${OPERATOR};write=${OPERATOR};waive=${OPERATOR}`);
-  await waiverGranted(page, REPOSITORY, ADVISORY, 3);
   await page.goto('/supply/start');
-  await openOverview(page);
-
-  await expect(page.getByRole('region', { name: 'Since yesterday' })).toContainText(
-    /[1-9]\d* waivers expiring soon/,
+  await whileAWaiverIsInForce(
+    page,
+    { repository: REPOSITORY, advisory: ADVISORY, days: 3 },
+    async () => {
+      await openOverview(page);
+      await expect(page.getByRole('region', { name: 'Since yesterday' })).toContainText(
+        /[1-9]\d* waivers expiring soon/,
+      );
+      await expectAccessible(page, 'Overview, a waiver expiring');
+    },
   );
-  await expectAccessible(page, 'Overview, a waiver expiring');
 });
