@@ -14,6 +14,7 @@ use vauban_telemetry::Sample;
 mod administration;
 mod frame;
 mod getting_started;
+mod home;
 mod overview;
 
 pub use frame::{
@@ -21,6 +22,7 @@ pub use frame::{
     GettingStartedSteps, frame_router,
 };
 pub use getting_started::{GETTING_STARTED, GettingStartedView, getting_started_router};
+pub use home::{HomeOffers, offering_home_router};
 pub use overview::{
     CHANGES_WINDOW, OVERVIEW, OverviewState, OverviewStateUnavailable, OverviewView,
     PlatformChanges, PlatformHealth, overview_router,
@@ -98,8 +100,8 @@ impl AffordanceTemplate {
     }
 }
 
-/// What this install serves under `/api`, the same for every caller: the entry to Vauban's own
-/// APIs, so a client never builds a URL.
+/// What this install offers the caller under `/api`: the entry to Vauban's own APIs, so a client
+/// never builds a URL.
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
 pub struct ApiHome {
     pub affordances: HomeAffordances,
@@ -211,7 +213,7 @@ async fn health() -> Json<Health> {
     get,
     path = HOME_PATH,
     tag = "operations",
-    responses((status = 200, description = "What this install serves", body = ApiHome))
+    responses((status = 200, description = "What this install offers the caller", body = ApiHome))
 )]
 async fn home(State(home): State<ApiHome>) -> Json<ApiHome> {
     Json(home)

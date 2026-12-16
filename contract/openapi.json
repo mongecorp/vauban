@@ -22,7 +22,7 @@
         "operationId": "home",
         "responses": {
           "200": {
-            "description": "What this install serves",
+            "description": "What this install offers the caller",
             "content": {
               "application/json": {
                 "schema": {
@@ -5915,7 +5915,7 @@
       },
       "ApiHome": {
         "type": "object",
-        "description": "What this install serves under `/api`, the same for every caller: the entry to Vauban's own\nAPIs, so a client never builds a URL.",
+        "description": "What this install offers the caller under `/api`: the entry to Vauban's own APIs, so a client\nnever builds a URL.",
         "required": [
           "affordances"
         ],

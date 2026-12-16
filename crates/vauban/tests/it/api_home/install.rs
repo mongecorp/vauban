@@ -3,15 +3,14 @@ use serde_json::json;
 use super::{AUDIT, json_at, serving};
 
 #[test]
-fn the_home_leads_to_where_vauban_connects_when_identity_is_served() {
+fn the_home_offers_a_signed_out_visitor_neither_where_vauban_connects_nor_what_the_read_cache_did()
+{
     let serving = serving(Some(AUDIT));
 
     let home = json_at(&serving, "/api");
 
-    assert_eq!(
-        home["affordances"]["outboundDestinations"],
-        json!({ "method": "GET", "href": "/api/outbound-destinations" })
-    );
+    assert_eq!(home["affordances"].get("outboundDestinations"), None);
+    assert_eq!(home["affordances"].get("cacheSignals"), None);
 }
 
 #[test]
@@ -84,18 +83,6 @@ fn the_home_names_no_overview_when_identity_is_not_served() {
     let home = json_at(&serving, "/api");
 
     assert_eq!(home["affordances"].get("overview"), None);
-}
-
-#[test]
-fn the_home_leads_to_what_the_read_cache_did_when_identity_is_served() {
-    let serving = serving(Some(AUDIT));
-
-    let home = json_at(&serving, "/api");
-
-    assert_eq!(
-        home["affordances"]["cacheSignals"],
-        json!({ "method": "GET", "href": "/api/cache-signals" })
-    );
 }
 
 #[test]
