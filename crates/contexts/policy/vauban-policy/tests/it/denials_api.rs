@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use axum::body::{Body, to_bytes};
@@ -6,7 +7,7 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
-use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_identity_contract::{Caller, IdentityError, PrincipalId, PrincipalNames, Sessions};
 use vauban_policy::application::port::{
     DenialAccess, DenialAccessError, Denials, DenialsError, VerdictCache, VerdictCacheError,
     VerdictKeys, VerdictKeysError,
@@ -28,6 +29,39 @@ fn kept() -> Denial {
             "alice".to_owned(),
             datetime!(2026-12-01 09:00 UTC),
         )
+    }
+}
+
+fn dana() -> PrincipalId {
+    PrincipalId::from_uuid(Uuid::from_u128(9))
+}
+
+/// A principal the install no longer holds.
+fn removed() -> PrincipalId {
+    PrincipalId::from_uuid(Uuid::from_u128(11))
+}
+
+/// The principals the install holds: dana alone.
+struct Directory;
+
+impl PrincipalNames for Directory {
+    async fn names(
+        &self,
+        principals: &[PrincipalId],
+    ) -> Result<HashMap<PrincipalId, String>, IdentityError> {
+        Ok(principals
+            .iter()
+            .filter(|principal| **principal == dana())
+            .map(|principal| (*principal, "dana".to_owned()))
+            .collect())
+    }
+}
+
+/// The denial, its rule last changed by `author` and kept by their id.
+fn set_by(author: PrincipalId) -> Denial {
+    Denial {
+        rule_author: author.as_uuid().to_string(),
+        ..kept()
     }
 }
 
@@ -181,6 +215,7 @@ async fn judged_now(
         current.clone(),
         current,
         Session,
+        Directory,
     ));
     let mut request = Request::get(format!("/api/denials/{reference}"));
     if let Some(cookie) = cookie {
@@ -228,6 +263,7 @@ async fn a_reader_gets_the_rule_the_finding_and_who_set_the_rule() {
                 "reference": reference,
                 "rule": "no-critical",
                 "ruleAuthor": "alice",
+                "ruleAuthorName": "alice",
                 "ruleModifiedAt": "2026-12-01T09:00:00Z",
                 "advisory": "CVE-2026-1234",
                 "component": "pkg:deb/debian/openssl@3.0.1",
@@ -236,6 +272,22 @@ async fn a_reader_gets_the_rule_the_finding_and_who_set_the_rule() {
             })
         )
     );
+}
+
+#[tokio::test]
+async fn names_who_set_the_rule_by_the_name_they_sign_in_with() {
+    let denial = set_by(dana());
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body["ruleAuthorName"].as_str(), Some("dana"));
+}
+
+#[tokio::test]
+async fn names_no_one_for_a_rule_whose_author_was_removed() {
+    let denial = set_by(removed());
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body.get("ruleAuthorName"), None);
 }
 
 #[tokio::test]
@@ -465,6 +517,7 @@ async fn denials_that_cannot_be_read_answer_service_unavailable() {
         unjudged(),
         unjudged(),
         Session,
+        Directory,
     ));
     let response = router
         .oneshot(

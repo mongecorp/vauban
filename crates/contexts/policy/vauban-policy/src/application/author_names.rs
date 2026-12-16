@@ -38,14 +38,19 @@ impl AuthorNames {
     }
 }
 
-/// What the authors of `rules` that are principals are called now.
-pub async fn author_names(
+/// Who last changed each of `rules`, as kept.
+pub fn authors_of(rules: &[AuthoredRule]) -> impl Iterator<Item = &str> {
+    rules.iter().map(|rule| rule.author.as_str())
+}
+
+/// What those of `authors` that are principals are called now.
+pub async fn author_names<'a>(
     names: &impl PrincipalNames,
-    rules: &[AuthoredRule],
+    authors: impl IntoIterator<Item = &'a str>,
 ) -> Result<AuthorNames, IdentityError> {
-    let principals: Vec<PrincipalId> = rules
-        .iter()
-        .filter_map(|rule| rule.author.parse().ok().map(PrincipalId::from_uuid))
+    let principals: Vec<PrincipalId> = authors
+        .into_iter()
+        .filter_map(|author| author.parse().ok().map(PrincipalId::from_uuid))
         .collect();
     let named = names.names(&principals).await?;
     Ok(AuthorNames(

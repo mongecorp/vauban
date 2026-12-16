@@ -1510,6 +1510,7 @@ async fn web_session(
             ),
             PostgresVerdictCache::new(pool.clone()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            PostgresAuditNames::new(pool.clone()),
         )))
         .merge(vauban_api::frame_router(
             frame::InstallFrame::new(pool.clone()),

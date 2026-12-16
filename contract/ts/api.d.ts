@@ -1716,7 +1716,13 @@ export interface components {
             repository?: string | null;
             /** @example no-critical */
             rule: string;
+            /** @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`. */
             ruleAuthor: string;
+            /**
+             * @description The name that author signs in with now; absent when their principal was removed.
+             * @example operator
+             */
+            ruleAuthorName?: string | null;
             /** @description RFC 3339. */
             ruleModifiedAt: string;
             /** @example critical */
