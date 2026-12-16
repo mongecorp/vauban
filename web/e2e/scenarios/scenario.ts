@@ -20,6 +20,9 @@ interface Breaches {
  */
 type Refusal = string;
 
+/** Whether a scenario stopped serve, so the edge answers 502 to whatever the page reads. */
+let isServeStopped = false;
+
 /** Signed out, the shell asks for the session and is refused it. */
 const SIGNED_OUT: Refusal = '401 GET /api/session';
 
@@ -46,6 +49,9 @@ export const test = base.extend<{ page: Page; refusals: Refusal[] }>({
     page.on('response', (response) => {
       const answer = `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`;
       if ([...expected].some((refusal) => isAnswered(refusal, answer))) {
+        return;
+      }
+      if (response.status() === 502 && isServeStopped) {
         return;
       }
       if (response.status() >= 500) {
@@ -150,30 +156,32 @@ export async function signUpLeft(page: Page, state: 'open' | 'closed'): Promise<
 /** Runs `act` while serve is stopped, as an outage leaves the edge with nothing to answer. */
 export async function whileServeIsStopped(act: () => Promise<void>): Promise<void> {
   execFileSync('docker', ['stop', 'scenarios-serve']);
+  isServeStopped = true;
   try {
     await act();
   } finally {
     execFileSync('docker', ['start', 'scenarios-serve']);
     await untilServeAnswers();
+    isServeStopped = false;
   }
 }
 
 /**
- * Runs `act` against a serve started with no public address, as an operator who never named one
- * runs it, then gives the scenarios their serve back.
+ * Runs `act` against a serve started without the settings `left` matches, as an operator who
+ * never set them runs it, then gives the scenarios their serve back.
  */
-export async function whileServeNamesNoPublicAddress(act: () => Promise<void>): Promise<void> {
+export async function whileServeRunsWithout(left: RegExp, act: () => Promise<void>): Promise<void> {
   const inspected = (format: string) =>
     execFileSync('docker', ['inspect', '-f', format, 'scenarios-serve']).toString().trim();
   const settings = (JSON.parse(inspected('{{json .Config.Env}}')) as string[]).filter(
-    (setting) => !/^VAUBAN_(PUBLIC_URL|OIDC_[A-Z_]+)=/.test(setting),
+    (setting) => !left.test(setting),
   );
   await whileServeIsStopped(async () => {
     execFileSync('docker', [
       'run',
       '-d',
       '--name',
-      'scenarios-serve-unnamed',
+      'scenarios-serve-unset',
       '--network',
       'host',
       ...settings.flatMap((setting) => ['--env', setting]),
@@ -184,9 +192,14 @@ export async function whileServeNamesNoPublicAddress(act: () => Promise<void>): 
       await untilServeAnswers();
       await act();
     } finally {
-      execFileSync('docker', ['rm', '-f', 'scenarios-serve-unnamed']);
+      execFileSync('docker', ['rm', '-f', 'scenarios-serve-unset']);
     }
   });
+}
+
+/** Runs `act` against a serve that names no public address, nor the provider that needs one. */
+export async function whileServeNamesNoPublicAddress(act: () => Promise<void>): Promise<void> {
+  await whileServeRunsWithout(/^VAUBAN_(PUBLIC_URL|OIDC_[A-Z_]+)=/, act);
 }
 
 /** Waits until serve answers through the edge, signed out. */
