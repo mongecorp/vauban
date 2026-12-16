@@ -2240,12 +2240,8 @@ export interface components {
         /** @description One rule: what it asks of an artefact, and who last changed it. */
         PolicyRuleView: {
             /**
-             * @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`.
-             * @example 01a263f8-4343-7407-b44e-3b6f6a39c127
-             */
-            author: string;
-            /**
-             * @description The name that author signs in with now; absent when their principal was removed.
+             * @description The name who last changed the rule signs in with now, or a name such as `vauban`; absent
+             *     when their principal was removed.
              * @example operator
              */
             authorName?: string | null;
