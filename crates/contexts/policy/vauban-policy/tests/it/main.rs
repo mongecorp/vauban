@@ -29,6 +29,7 @@ mod released_reevaluation;
 mod repository_policy;
 mod unevaluated_pull_log;
 mod unevaluated_pulls;
+mod verdict_by_reference_api;
 mod verdict_cache;
 mod verdict_inputs_published;
 mod verdict_keys;
