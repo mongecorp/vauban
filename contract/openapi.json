@@ -203,6 +203,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No advisory set was committed under this version",
             "content": {
@@ -361,6 +371,16 @@
           "303": {
             "description": "The artefact the tag points at, at its digest's address"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -418,6 +438,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ArtefactView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -483,6 +513,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No artefact the caller may read is known under this digest",
             "content": {
@@ -530,6 +570,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ArtefactFindingsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -599,6 +649,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PromotionPreviewView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -673,6 +733,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -734,6 +804,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No artefact the caller may read is known under this digest",
             "content": {
@@ -781,6 +861,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ArtefactWaiversView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -1163,6 +1253,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No denial the caller may read is known under this reference",
             "content": {
@@ -1393,6 +1493,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Sent from another origin",
             "content": {
@@ -1533,6 +1643,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -1597,6 +1717,16 @@
         "responses": {
           "204": {
             "description": "Withdrawn"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -1869,6 +1999,16 @@
           "204": {
             "description": "The draft is in force, or already was; the ETag is the version in force"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -1972,6 +2112,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "The caller may not set policy",
             "content": {
@@ -2037,6 +2187,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "The caller may not set policy",
             "content": {
@@ -2098,6 +2258,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -2146,6 +2316,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PrincipalsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -2204,6 +2384,16 @@
         "responses": {
           "204": {
             "description": "Reset; the principal's sessions have ended"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -2444,6 +2634,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -2501,6 +2701,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EnforcementImpactView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -2577,6 +2787,16 @@
           "204": {
             "description": "The repository enforces policy on every pull"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -2648,6 +2868,16 @@
         "responses": {
           "204": {
             "description": "The repository no longer enforces policy"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -2762,6 +2992,16 @@
           "204": {
             "description": "Changed, or already so"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -2846,6 +3086,16 @@
         "responses": {
           "204": {
             "description": "Proven for the next five minutes"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -2986,6 +3236,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -3063,6 +3323,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EnrolledPasskeyView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -3169,6 +3439,16 @@
         "responses": {
           "204": {
             "description": "Removed"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -3354,6 +3634,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -3428,6 +3718,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TotpEnrolmentView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -3525,6 +3825,16 @@
           "204": {
             "description": "Removed"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -3620,6 +3930,16 @@
         "responses": {
           "204": {
             "description": "Enrolled"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -3810,6 +4130,16 @@
           "201": {
             "description": "Created"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -3882,6 +4212,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Not an install administrator",
             "content": {
@@ -3938,6 +4278,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MintedTokenView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -4016,6 +4366,16 @@
         "responses": {
           "204": {
             "description": "Revoked"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "403": {
             "description": "Not an install administrator",
@@ -4119,6 +4479,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PendingSessionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -4291,6 +4661,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EnrolledSessionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -4477,6 +4857,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session is pending",
             "content": {
@@ -4572,6 +4962,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -4701,6 +5101,16 @@
           "204": {
             "description": "Proven for the next five minutes"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -4789,6 +5199,16 @@
                 "description": "The state, for five minutes: HttpOnly, Secure, SameSite=Lax"
               }
             }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -4841,6 +5261,16 @@
                 "description": "The session cookie when signed in: HttpOnly, Secure, SameSite=Lax"
               }
             }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -4877,6 +5307,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -4960,6 +5400,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "The code is not right, or no session is pending",
             "content": {
@@ -5023,6 +5473,16 @@
         "responses": {
           "204": {
             "description": "Switched"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -5107,6 +5567,16 @@
           "202": {
             "description": "Filed, for an administrator to review"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Sign-up is closed, or the request was sent from another origin",
             "content": {
@@ -5182,6 +5652,16 @@
           "204": {
             "description": "Declined and deleted"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -5236,6 +5716,16 @@
         "responses": {
           "204": {
             "description": "Approved: the principal may sign in"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -5327,6 +5817,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -5398,6 +5898,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -5433,6 +5943,16 @@
         "responses": {
           "204": {
             "description": "Revoked"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -5494,6 +6014,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "The repository holds nothing the caller may read under this reference",
             "content": {
@@ -5541,6 +6071,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConsequenceView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -5615,6 +6155,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "The caller may not waive in that repository",
             "content": {
@@ -5660,6 +6210,16 @@
         "responses": {
           "204": {
             "description": "Revoked"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "403": {
             "description": "The caller may not waive in its repository",
