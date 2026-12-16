@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  inject,
+  input,
+  LOCALE_ID,
+  output,
+  signal,
+} from '@angular/core';
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
@@ -8,6 +16,8 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 
 type ConsiderWaiver = components['schemas']['ConsiderWaiver'];
+type ConsequenceView = components['schemas']['ConsequenceView'];
+type CoveredRecordView = components['schemas']['CoveredRecordView'];
 type GrantWaiver = components['schemas']['GrantWaiver'];
 type Problem = components['schemas']['Problem'];
 
@@ -17,7 +27,8 @@ type Breadth = 'finding' | 'artefact';
 /** What granting would do, computed by the server before anything is granted. */
 export interface Consequence {
   readonly waiver: ConsiderWaiver;
-  readonly suppressedFindings: number;
+  readonly covers: CoveredRecordView[];
+  readonly suppressedFindings: ConsequenceView['suppressedFindings'];
 }
 
 const DAYS_BEFORE_EXPIRY = 30;
@@ -129,8 +140,13 @@ const DAYS_BEFORE_EXPIRY = 30;
       </hlm-field>
       @if (consequence(); as shown) {
         <div class="flex flex-col gap-2 rounded-md border p-4" aria-live="polite">
-          <!-- prettier-ignore -->
-          <p class="font-medium" i18n="@@waiver.suppresses">{shown.suppressedFindings, plural, =0 {It would suppress no finding.} =1 {It would suppress 1 finding.} other {It would suppress {{ shown.suppressedFindings }} findings.}}</p>
+          @if (typeof shown.suppressedFindings === 'number') {
+            <!-- prettier-ignore -->
+            <p class="font-medium" i18n="@@waiver.suppresses">{shown.suppressedFindings, plural, =0 {It would suppress no finding.} =1 {It would suppress 1 finding.} other {It would suppress {{ shown.suppressedFindings }} findings.}}</p>
+          }
+          @for (covered of shown.covers; track covered.record) {
+            <p class="text-sm break-all">{{ covering(covered) }}</p>
+          }
           <p i18n>It expires on {{ grantForm.expiresOn().value() }} at 00:00 UTC.</p>
           <p class="text-muted-foreground text-sm" i18n>
             Revoking it ends it at once; either way it stays registered for audit.
@@ -166,6 +182,8 @@ const DAYS_BEFORE_EXPIRY = 30;
   `,
 })
 export class GrantForm {
+  private readonly locale = inject(LOCALE_ID);
+
   /** The repositories the caller may waive in, asked when no prefill fixes one. */
   public readonly grantable = input<string[]>([]);
   /** The waiver a denial offers: what it fixes is not asked again. */
@@ -221,6 +239,16 @@ export class GrantForm {
   protected widen(breadth: Breadth) {
     this.breadth.set(breadth);
     this.change.emit();
+  }
+
+  protected covering(covered: CoveredRecordView): string {
+    if (covered.alsoKnownAs.length === 0) {
+      return $localize`Covers ${covered.record}:record:.`;
+    }
+    const aliases = new Intl.ListFormat(this.locale, { type: 'conjunction' }).format(
+      covered.alsoKnownAs,
+    );
+    return $localize`Covers ${covered.record}:record:, also known as ${aliases}:aliases:.`;
   }
 
   protected granted(consequence: Consequence) {

@@ -13,8 +13,11 @@ interface Breaches {
   readonly server: string[];
 }
 
-/** A refusal a scenario expects, as `STATUS METHOD PATH`: `403 POST /api/tokens`. */
-type Refusal = string;
+/**
+ * A refusal a scenario expects, as `STATUS METHOD PATH`: `403 POST /api/tokens`, or
+ * `502 POST /api/session` while serve is stopped; a pattern when the path holds an id.
+ */
+type Refusal = string | RegExp;
 
 /** Signed out, the shell asks for the session and is refused it. */
 const SIGNED_OUT: Refusal = '401 GET /api/session';
@@ -41,9 +44,16 @@ export const test = base.extend<{ page: Page; refusals: Refusal[] }>({
     page.on('pageerror', (error) => breaches.console.push(error.message));
     page.on('response', (response) => {
       const answer = `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`;
+      if (
+        [...expected].some(
+          (refusal) => answer === refusal || (refusal instanceof RegExp && refusal.test(answer)),
+        )
+      ) {
+        return;
+      }
       if (response.status() >= 500) {
         breaches.server.push(answer);
-      } else if (response.status() >= 400 && !expected.has(answer)) {
+      } else if (response.status() >= 400) {
         breaches.refusals.push(answer);
       }
     });
@@ -132,6 +142,66 @@ export async function signUpLeft(page: Page, state: 'open' | 'closed'): Promise<
     await toggle.click();
   }
   await expect(page.getByText(`Sign-up is ${state}.`)).toBeVisible();
+}
+
+/** Runs `act` while serve is stopped, as an outage leaves the edge with nothing to answer. */
+export async function whileServeIsStopped(act: () => Promise<void>): Promise<void> {
+  execFileSync('docker', ['stop', 'scenarios-serve']);
+  try {
+    await act();
+  } finally {
+    execFileSync('docker', ['start', 'scenarios-serve']);
+    await untilServeAnswers();
+  }
+}
+
+/**
+ * Runs `act` against a serve started with no public address, as an operator who never named one
+ * runs it, then gives the scenarios their serve back.
+ */
+export async function whileServeNamesNoPublicAddress(act: () => Promise<void>): Promise<void> {
+  const inspected = (format: string) =>
+    execFileSync('docker', ['inspect', '-f', format, 'scenarios-serve']).toString().trim();
+  const settings = (JSON.parse(inspected('{{json .Config.Env}}')) as string[]).filter(
+    (setting) => !/^VAUBAN_(PUBLIC_URL|OIDC_[A-Z_]+)=/.test(setting),
+  );
+  await whileServeIsStopped(async () => {
+    execFileSync('docker', [
+      'run',
+      '-d',
+      '--name',
+      'scenarios-serve-unnamed',
+      '--network',
+      'host',
+      ...settings.flatMap((setting) => ['--env', setting]),
+      inspected('{{.Config.Image}}'),
+      'serve',
+    ]);
+    try {
+      await untilServeAnswers();
+      await act();
+    } finally {
+      execFileSync('docker', ['rm', '-f', 'scenarios-serve-unnamed']);
+    }
+  });
+}
+
+/** Waits until serve answers through the edge, signed out. */
+async function untilServeAnswers(): Promise<void> {
+  await expect
+    .poll(async () => (await fetch(`${process.env['VAUBAN_URL']}/api/session`)).status, {
+      timeout: 30_000,
+    })
+    .toBe(401);
+}
+
+/** Forgets every sign-in and sign-up attempt counted so far, as a day passing does. */
+export function letTheThrottleForget(): void {
+  execFileSync('psql', [
+    process.env['VAUBAN_MIGRATION_DATABASE_URL'] ?? '',
+    '-qc',
+    'DELETE FROM sign_in_throttle',
+  ]);
 }
 
 /** Where the scenarios' docker client keeps its logins, apart from the machine's own. */

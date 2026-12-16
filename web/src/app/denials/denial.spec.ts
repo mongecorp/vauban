@@ -22,6 +22,8 @@ const WAIVE = {
 
 const CONSEQUENCE = { method: 'POST', href: '/api/waiver-consequences' };
 
+const COVERS = [{ record: 'GHSA-2026-aaaa-bbbb', alsoKnownAs: ['CVE-2026-9999'] }];
+
 function denial(overrides: object = {}) {
   return {
     reference: REFERENCE,
@@ -342,7 +344,7 @@ describe('Denial', () => {
     button(fixture, 'Review')!.click();
     await settled(fixture);
     const asked = server.expectOne({ method: 'POST', url: CONSEQUENCE.href });
-    asked.flush({ suppressedFindings: 1 }, OK);
+    asked.flush({ covers: COVERS, suppressedFindings: 1 }, OK);
     await settled(fixture);
     return asked.request.body;
   }
@@ -381,6 +383,15 @@ describe('Denial', () => {
 
     expect(asked).toEqual(WAIVE.prefill);
     expect(page(fixture)).toContain('It would suppress 1 finding.');
+  });
+
+  it('names the record the waiver the denial offers would cover, and every id it stands for', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+
+    await reviewed(fixture);
+
+    expect(page(fixture)).toContain('Covers GHSA-2026-aaaa-bbbb, also known as CVE-2026-9999.');
   });
 
   it('grants the waiver the server offers, prefilled with the finding, once its consequence is shown', async () => {
