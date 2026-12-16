@@ -1,6 +1,7 @@
 mod artefact_activity;
 mod artefact_holdings;
 mod artefact_placements;
+mod artefact_tags;
 mod attach_referrer;
 mod held_artefacts;
 mod ingest_activity;
@@ -15,6 +16,7 @@ pub use artefact_holdings::{
     HoldingsError, RepositoryHoldings,
 };
 pub use artefact_placements::{ArtefactPlacements, Placement, PlacementsError};
+pub use artefact_tags::ArtefactTags;
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
 pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable};
 pub use ingest_activity::{IngestActivity, IngestActivityUnavailable};
