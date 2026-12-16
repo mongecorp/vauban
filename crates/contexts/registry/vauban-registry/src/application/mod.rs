@@ -5,6 +5,7 @@ mod enforce_policy;
 pub mod port;
 mod preview_promotion;
 mod promote_artefact;
+mod publish_package_version;
 mod pull_activity;
 mod read_repositories;
 mod readable_placements;
@@ -18,6 +19,7 @@ pub use enforce_policy::{
 };
 pub use preview_promotion::{PromotionPreviewError, PromotionPreviews};
 pub use promote_artefact::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
+pub use publish_package_version::{PackagePublication, PublishRefused};
 pub use pull_activity::{PulledManifests, flush_pulls, keep_flushing};
 pub use read_repositories::{
     ReadRepositoriesError, RepositorySettings, readable_repositories, readable_repository,
