@@ -1620,6 +1620,7 @@ async fn web_session(
                     RegistryReading::new(authorisation()),
                 ),
                 artefact_judging(pool.clone()),
+                PostgresFindings::new(pool.clone()),
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             ),
         ))

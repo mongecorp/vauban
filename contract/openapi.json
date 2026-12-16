@@ -9160,11 +9160,19 @@
         "required": [
           "repository",
           "verdict",
-          "asOf"
+          "asOf",
+          "findings"
         ],
         "properties": {
           "asOf": {
             "$ref": "#/components/schemas/VerdictAsOfView"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VerdictFindingView"
+            },
+            "description": "The findings it was judged on."
           },
           "refusal": {
             "oneOf": [
@@ -10327,6 +10335,31 @@
           "waiverSet": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "VerdictFindingView": {
+        "type": "object",
+        "description": "A finding the verdict was judged on: which advisory affects which component, and how badly\nthe feed says.",
+        "required": [
+          "advisory",
+          "component"
+        ],
+        "properties": {
+          "advisory": {
+            "type": "string",
+            "example": "CVE-2026-1234"
+          },
+          "component": {
+            "type": "string",
+            "example": "pkg:deb/debian/openssl@3.0.9-1"
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "HIGH"
           }
         }
       },

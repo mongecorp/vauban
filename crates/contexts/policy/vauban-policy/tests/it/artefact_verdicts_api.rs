@@ -11,6 +11,7 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_intel::contract::{ArtefactFindings, FindingsUnavailable, PublishedFinding};
 use vauban_policy::application::JudgingError;
 use vauban_policy::application::port::ForeseeVerdict;
 use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
@@ -80,6 +81,26 @@ impl ForeseeVerdict for Foresee {
     }
 }
 
+/// The findings matching keeps for the artefact, as the test says.
+struct Found(Vec<PublishedFinding>);
+
+impl ArtefactFindings for Found {
+    async fn of(&self, digest: &str) -> Result<Vec<PublishedFinding>, FindingsUnavailable> {
+        Ok(if digest == DIGEST {
+            self.0.clone()
+        } else {
+            Vec::new()
+        })
+    }
+
+    async fn of_among(
+        &self,
+        _: &[String],
+    ) -> Result<HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
+        Ok(HashMap::new())
+    }
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -94,6 +115,15 @@ async fn get(
     verdicts: Vec<(&str, Verdict)>,
     digest: &str,
 ) -> (StatusCode, Value) {
+    get_finding(Vec::new(), readable, verdicts, digest).await
+}
+
+async fn get_finding(
+    findings: Vec<PublishedFinding>,
+    readable: Vec<Placement>,
+    verdicts: Vec<(&str, Verdict)>,
+    digest: &str,
+) -> (StatusCode, Value) {
     let router = artefact_verdicts_router(ArtefactVerdictsApi::new(
         Readable(readable),
         Foresee(
@@ -102,6 +132,7 @@ async fn get(
                 .map(|(repository, verdict)| (repository.to_owned(), verdict))
                 .collect(),
         ),
+        Found(findings),
         Session,
     ));
     let request = Request::get(format!("/api/artefacts/{digest}/verdicts"))
@@ -139,9 +170,42 @@ async fn answers_the_verdict_in_each_repository_the_caller_may_read_with_what_it
                     "repository": "released/app",
                     "verdict": "compliant",
                     "asOf": { "policyVersion": 7, "advisorySet": 42, "waiverSet": 3 },
+                    "findings": [],
                 }]
             })
         )
+    );
+}
+
+#[tokio::test]
+async fn carries_the_findings_it_was_judged_on() {
+    let (_, verdicts) = get_finding(
+        vec![PublishedFinding {
+            advisory: "CVE-2026-1234".to_owned(),
+            feed: "debian".to_owned(),
+            component: "pkg:deb/debian/openssl@3.0.9-1".to_owned(),
+            path: "/var/lib/dpkg/status".to_owned(),
+            severity: Some("HIGH".to_owned()),
+            fixed_version: Some("3.0.9-2".to_owned()),
+        }],
+        vec![placement("released/app")],
+        vec![(
+            "released/app",
+            Verdict::Compliant {
+                key: key("released/app"),
+            },
+        )],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        verdicts["verdicts"][0]["findings"],
+        json!([{
+            "advisory": "CVE-2026-1234",
+            "component": "pkg:deb/debian/openssl@3.0.9-1",
+            "severity": "HIGH",
+        }])
     );
 }
 

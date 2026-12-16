@@ -2,6 +2,7 @@
 
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
+use vauban_intel::contract::{ArtefactFindings, FindingsUnavailable, PublishedFinding};
 use vauban_policy_contract::PullDecision;
 use vauban_registry::contract::{ArtefactPlacements, PlacementsError};
 use vauban_storage::contract::Digest;
@@ -17,6 +18,8 @@ pub enum ArtefactVerdictsError {
     Placements(#[from] PlacementsError),
     #[error(transparent)]
     Judging(#[from] JudgingError),
+    #[error(transparent)]
+    Findings(#[from] FindingsUnavailable),
 }
 
 /// The verdict a pull from `repository` would meet, and what that pull would decide of it.
@@ -26,6 +29,8 @@ pub struct RepositoryVerdict {
     pub verdict: Verdict,
     /// Decided as a pull decides it, so the two never disagree on what fails open.
     pub decision: PullDecision,
+    /// The findings it was judged on.
+    pub findings: Vec<PublishedFinding>,
 }
 
 /// One verdict per repository the caller may read that holds the artefact; none alike when it
@@ -33,6 +38,7 @@ pub struct RepositoryVerdict {
 pub async fn artefact_verdicts(
     placements: &impl ArtefactPlacements,
     judging: &impl ForeseeVerdict,
+    findings: &impl ArtefactFindings,
     caller: &Caller,
     digest: &Digest,
     now: OffsetDateTime,
@@ -41,6 +47,7 @@ pub async fn artefact_verdicts(
     if readable.is_empty() {
         return Ok(None);
     }
+    let found = findings.of(&digest.to_string()).await?;
     let mut verdicts = Vec::new();
     for placement in readable {
         let verdict = judging
@@ -57,6 +64,7 @@ pub async fn artefact_verdicts(
             repository: placement.repository,
             verdict,
             decision,
+            findings: found.clone(),
         });
     }
     Ok(Some(verdicts))

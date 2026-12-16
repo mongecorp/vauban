@@ -12,6 +12,7 @@ use serde::Serialize;
 use time::OffsetDateTime;
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
+use vauban_intel::contract::{ArtefactFindings, PublishedFinding};
 use vauban_policy_contract::PullDecision;
 use vauban_registry::contract::ArtefactPlacements;
 use vauban_storage::contract::Digest;
@@ -24,23 +25,25 @@ use crate::domain::{UnevaluableReason, Verdict};
 const ARTEFACT_VERDICTS: &str = "/api/artefacts/{digest}/verdicts";
 
 /// What the verdict route answers from.
-pub struct ArtefactVerdictsApi<P, J, S> {
+pub struct ArtefactVerdictsApi<P, J, F, S> {
     placements: P,
     judging: J,
+    findings: F,
     sessions: S,
 }
 
-impl<P, J, S> ArtefactVerdictsApi<P, J, S> {
-    pub fn new(placements: P, judging: J, sessions: S) -> Self {
+impl<P, J, F, S> ArtefactVerdictsApi<P, J, F, S> {
+    pub fn new(placements: P, judging: J, findings: F, sessions: S) -> Self {
         Self {
             placements,
             judging,
+            findings,
             sessions,
         }
     }
 }
 
-type Shared<P, J, S> = State<Arc<ArtefactVerdictsApi<P, J, S>>>;
+type Shared<P, J, F, S> = State<Arc<ArtefactVerdictsApi<P, J, F, S>>>;
 
 /// The versions of every input the verdict was judged on.
 #[derive(Debug, Serialize, ToSchema)]
@@ -49,6 +52,29 @@ pub struct VerdictAsOfView {
     policy_version: i64,
     advisory_set: i64,
     waiver_set: i64,
+}
+
+/// A finding the verdict was judged on: which advisory affects which component, and how badly
+/// the feed says.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct VerdictFindingView {
+    #[schema(example = "CVE-2026-1234")]
+    advisory: String,
+    #[schema(example = "pkg:deb/debian/openssl@3.0.9-1")]
+    component: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "HIGH")]
+    severity: Option<String>,
+}
+
+impl From<PublishedFinding> for VerdictFindingView {
+    fn from(finding: PublishedFinding) -> Self {
+        Self {
+            advisory: finding.advisory,
+            component: finding.component,
+            severity: finding.severity,
+        }
+    }
 }
 
 /// Why a pull would be refused: the rule, and the finding behind it.
@@ -80,6 +106,8 @@ pub struct RepositoryVerdictView {
     /// `composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`.
     #[serde(skip_serializing_if = "Option::is_none")]
     unevaluable: Option<&'static str>,
+    /// The findings it was judged on.
+    findings: Vec<VerdictFindingView>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -125,6 +153,11 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
             as_of,
             refusal,
             unevaluable,
+            findings: judged
+                .findings
+                .into_iter()
+                .map(VerdictFindingView::from)
+                .collect(),
         }
     }
 }
@@ -166,14 +199,15 @@ fn unavailable() -> Response {
         (status = 503, description = "The verdicts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, J, S>(
-    State(api): Shared<P, J, S>,
+pub async fn read<P, J, F, S>(
+    State(api): Shared<P, J, F, S>,
     Path(digest): Path<String>,
     headers: HeaderMap,
 ) -> Response
 where
     P: ArtefactPlacements,
     J: ForeseeVerdict,
+    F: ArtefactFindings,
     S: Sessions,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
@@ -185,6 +219,7 @@ where
     let judged = artefact_verdicts(
         &api.placements,
         &api.judging,
+        &api.findings,
         &caller,
         &digest,
         OffsetDateTime::now_utc(),
@@ -206,14 +241,15 @@ where
     }
 }
 
-pub fn artefact_verdicts_router<P, J, S>(api: ArtefactVerdictsApi<P, J, S>) -> Router
+pub fn artefact_verdicts_router<P, J, F, S>(api: ArtefactVerdictsApi<P, J, F, S>) -> Router
 where
     P: ArtefactPlacements + 'static,
     J: ForeseeVerdict + 'static,
+    F: ArtefactFindings + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(ARTEFACT_VERDICTS, get(read::<P, J, S>))
+        .route(ARTEFACT_VERDICTS, get(read::<P, J, F, S>))
         .with_state(Arc::new(api))
 }
 
