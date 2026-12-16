@@ -7,6 +7,7 @@ import { MintForm } from './components/mint-form';
 import { Snippet } from '@shared/snippet';
 import { TokenRow } from './components/token-row';
 import { OwnTokens } from './own-tokens.service';
+import { tokenLeavingQuestion } from './words';
 
 /** Get set up: mint a token, copy the login that uses it, see what it reaches. */
 @Component({
@@ -32,7 +33,10 @@ import { OwnTokens } from './own-tokens.service';
           </h2>
           <vb-mint-form [offered]="tokens.affordances.mint" [reachable]="tokens.reachable" />
           @if (own.minted(); as minted) {
-            <div class="flex flex-col gap-2 rounded-md border p-4" [vbKeepsSecret]="shownSecret()">
+            <div
+              class="flex flex-col gap-2 rounded-md border p-4"
+              [vbKeepsSecret]="leavingQuestion()"
+            >
               <p class="font-medium" i18n>{{ minted.token.name }} — shown once, here, now</p>
               <vb-snippet [text]="minted.secret" [names]="shownSecret()!" />
               <p class="text-muted-foreground text-sm" i18n>
@@ -99,10 +103,16 @@ import { OwnTokens } from './own-tokens.service';
 export class GetSetUp implements OnInit, ShowsASecret {
   protected readonly own = inject(OwnTokens);
 
-  /** The token whose secret is on screen, said as leaving would lose it. */
-  readonly shownSecret = computed(() => {
+  /** The token whose secret is on screen, as its copy button names it. */
+  protected readonly shownSecret = computed(() => {
     const minted = this.own.minted();
     return minted ? $localize`the token ${minted.token.name}:name:` : undefined;
+  });
+
+  /** What leaving asks while a token's secret is on screen. */
+  readonly leavingQuestion = computed(() => {
+    const minted = this.own.minted();
+    return minted ? tokenLeavingQuestion(minted.token.name) : undefined;
   });
 
   protected readonly login = computed(
