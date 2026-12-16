@@ -6,6 +6,7 @@ import {
   provideBrowserGlobalErrorListeners,
 } from '@angular/core';
 import { provideRouter, TitleStrategy, withComponentInputBinding } from '@angular/router';
+import { provideNgIconsConfig, withContentSecurityPolicy } from '@ng-icons/core';
 import { routes } from './app.routes';
 import { ApiHome } from '@core/api-home/api-home';
 import { AppTitleStrategy } from '@core/configuration/title-strategy';
@@ -16,6 +17,7 @@ import { Theme } from '@core/theme/theme';
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
+    provideNgIconsConfig({}, withContentSecurityPolicy()),
     provideHttpClient(withFetch(), withInterceptors([endsSessionOnUnauthorized])),
     provideRouter(routes, withComponentInputBinding()),
     { provide: TitleStrategy, useClass: AppTitleStrategy },

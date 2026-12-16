@@ -8,12 +8,14 @@ import {
   input,
   LOCALE_ID,
 } from '@angular/core';
+import { Router } from '@angular/router';
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { Refusal } from '@shared/refusal';
 import { EnforcementDialog } from './enforcement-dialog';
 import { RepositorySettings } from './repository-settings';
 import { StopEnforcementDialog } from './stop-enforcement-dialog';
+import { ecosystemSaid, kindSaid } from './words';
 
 type QuotaView = components['schemas']['RepositoryQuotaView'];
 type RetentionView = components['schemas']['RepositoryRetentionView'];
@@ -21,6 +23,8 @@ type UpstreamStandingView = components['schemas']['UpstreamStandingView'];
 type PolicyRuleView = components['schemas']['PolicyRuleView'];
 
 const GIBIBYTE = 1024 ** 3;
+/** The share of its quota a repository holds from which it is warned that pushes will be refused. */
+const QUOTA_WARNING_SHARE = 0.9;
 const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
 
 /** Repository: one repository's settings, read-only. */
@@ -51,9 +55,9 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
         }
         <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
           <dt class="text-muted-foreground" i18n>Kind</dt>
-          <dd>{{ repository.kind }}</dd>
+          <dd>{{ kindSaid(repository.kind) }}</dd>
           <dt class="text-muted-foreground" i18n>Ecosystem</dt>
-          <dd>{{ repository.ecosystem }}</dd>
+          <dd>{{ ecosystemSaid(repository.ecosystem) }}</dd>
           <dt class="text-muted-foreground" i18n>Enforcement</dt>
           <dd class="flex flex-wrap items-center gap-3">
             {{ enforcement() }}
@@ -81,6 +85,21 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
                 Stop enforcing…
               </button>
             }
+            @if (repository.enforcementSwitchNeeds === 'set-policy') {
+              <p class="text-muted-foreground w-full text-sm">
+                @if (repository.isEnforcementEnabled) {
+                  <ng-container i18n>
+                    Turning enforcement off needs the <strong>set-policy</strong> permission on this
+                    repository.
+                  </ng-container>
+                } @else {
+                  <ng-container i18n>
+                    Turning enforcement on needs the <strong>set-policy</strong> permission on this
+                    repository.
+                  </ng-container>
+                }
+              </p>
+            }
           </dd>
           <dt class="text-muted-foreground" i18n>Tags</dt>
           <dd>
@@ -93,7 +112,12 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
           <dt class="text-muted-foreground" i18n>Retention</dt>
           <dd>{{ retention() }}</dd>
           <dt class="text-muted-foreground" i18n>Quota</dt>
-          <dd>{{ quota() }}</dd>
+          <dd>
+            @if (isNearQuota()) {
+              <span aria-hidden="true">⚠</span>
+            }
+            {{ quota() }}
+          </dd>
           @if (repository.upstream) {
             <dt class="text-muted-foreground" i18n>Upstream</dt>
             <dd class="break-all">{{ repository.upstream }}</dd>
@@ -144,6 +168,8 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
           [repository]="repository.name"
           [impact]="settings.impact()"
           [refusal]="settings.enforcementRefusal()"
+          [isAdjustable]="!!repository.links.adjustPolicy"
+          (adjusting)="adjustPolicy(repository.name)"
           (confirmed)="settings.enforce()"
           (cancelled)="settings.dismissEnforcement()"
         />
@@ -161,8 +187,12 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
 export class Repository {
   protected readonly settings = inject(RepositorySettings);
 
+  private readonly router = inject(Router);
+
   /** The repository's name, slashes and all, from the route. */
   readonly name = input.required<string>();
+  /** `enforcement` when the person comes back from adjusting the policy to preview it again. */
+  readonly preview = input<string>();
 
   protected readonly enforcement = computed(() => {
     const repository = this.settings.repository();
@@ -175,6 +205,9 @@ export class Repository {
   });
   protected readonly retention = computed(() => retentionOf(this.settings.repository()?.retention));
   protected readonly quota = computed(() => quotaOf(this.settings.repository()?.quota));
+  protected readonly isNearQuota = computed(() => isNearLimit(this.settings.repository()?.quota));
+  protected readonly kindSaid = kindSaid;
+  protected readonly ecosystemSaid = ecosystemSaid;
   protected readonly upstreamStatus = computed(() =>
     upstreamStatusOf(this.settings.repository()?.upstreamStanding, this.locale),
   );
@@ -182,7 +215,18 @@ export class Repository {
   protected readonly described = describedRule;
 
   constructor() {
-    effect(() => void this.settings.load(this.name()));
+    effect(() => void this.open(this.name(), this.preview() === 'enforcement'));
+  }
+
+  private async open(name: string, isPreviewing: boolean): Promise<void> {
+    await this.settings.load(name);
+    if (isPreviewing) {
+      await this.settings.previewEnforcement();
+    }
+  }
+
+  protected adjustPolicy(repository: string): void {
+    void this.router.navigate(['/supply/policies'], { queryParams: { for: repository } });
   }
 }
 
@@ -207,7 +251,13 @@ function quotaOf(quota: QuotaView | null | undefined): string {
   }
   const used = gibibytes(quota.usedBytes);
   const limit = gibibytes(quota.limitBytes);
-  return $localize`${used}:used: of ${limit}:limit: held`;
+  return isNearLimit(quota)
+    ? $localize`${used}:used: of ${limit}:limit: held — pushes are refused at the limit`
+    : $localize`${used}:used: of ${limit}:limit: held`;
+}
+
+function isNearLimit(quota: QuotaView | null | undefined): boolean {
+  return !!quota && quota.usedBytes >= quota.limitBytes * QUOTA_WARNING_SHARE;
 }
 
 function gibibytes(bytes: number): string {

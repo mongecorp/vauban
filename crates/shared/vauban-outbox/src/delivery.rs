@@ -24,6 +24,8 @@ const LONGEST_RETRY_WAIT: Duration = Duration::from_secs(60 * 60);
 const IDLE_POLL: Duration = Duration::from_secs(1);
 const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 const LONGEST_BACKOFF: Duration = Duration::from_secs(30);
+/// How long an event waits for a subscriber before it is parked: longer than any rollout.
+pub const PARKED_UNSUBSCRIBED_AFTER: Duration = Duration::from_secs(60 * 60);
 
 pub type Handling<'a> = Pin<Box<dyn Future<Output = Result<(), Failure>> + Send + 'a>>;
 
@@ -189,6 +191,7 @@ impl Worker {
 
     async fn claim_next(&self) -> Result<Option<Claimed>, OutboxError> {
         self.open_deliveries().await?;
+        self.park_unsubscribed().await?;
         self.claim().await
     }
 
@@ -297,6 +300,24 @@ impl Worker {
             Err(sqlx::Error::Database(error)) if error.is_foreign_key_violation() => Ok(()),
             opened => opened.map(|_| ()).map_err(OutboxError::from),
         }
+    }
+
+    /// Parks the events that waited past the grace since they fell due, on a topic none of this
+    /// worker's subscribers takes: kept, never pending, and found parked by a subscriber added later.
+    async fn park_unsubscribed(&self) -> Result<(), OutboxError> {
+        let (topics, _) = self.subscriptions();
+        sqlx::query!(
+            "UPDATE outbox o SET parked_at = now(), failure = 'no subscriber takes its topic'
+             WHERE o.parked_at IS NULL
+               AND greatest(o.enqueued_at, o.available_at) < now() - make_interval(secs => $2)
+               AND NOT (o.topic = ANY($1))
+               AND NOT EXISTS (SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.id)",
+            &topics,
+            PARKED_UNSUBSCRIBED_AFTER.as_secs_f64(),
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     async fn claim(&self) -> Result<Option<Claimed>, OutboxError> {

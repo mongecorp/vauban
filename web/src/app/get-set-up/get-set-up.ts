@@ -1,15 +1,19 @@
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit } from '@angular/core';
+import { FreshProof } from '@core/fresh-proof/fresh-proof';
+import { FreshProofDialog } from '@shared/fresh-proof-dialog';
+import { KeepsSecret, ShowsASecret } from '@shared/leave-guard';
 import { Refusal } from '@shared/refusal';
 import { MintForm } from './components/mint-form';
 import { Snippet } from '@shared/snippet';
 import { TokenRow } from './components/token-row';
 import { OwnTokens } from './own-tokens.service';
+import { tokenLeavingQuestion } from './words';
 
 /** Get set up: mint a token, copy the login that uses it, see what it reaches. */
 @Component({
   selector: 'vb-get-set-up',
-  imports: [MintForm, Refusal, Snippet, TokenRow],
-  providers: [OwnTokens],
+  imports: [FreshProofDialog, KeepsSecret, MintForm, Refusal, Snippet, TokenRow],
+  providers: [FreshProof, OwnTokens],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="flex max-w-3xl flex-col gap-8 p-6">
@@ -29,10 +33,15 @@ import { OwnTokens } from './own-tokens.service';
           </h2>
           <vb-mint-form [offered]="tokens.affordances.mint" [reachable]="tokens.reachable" />
           @if (own.minted(); as minted) {
-            <div class="flex flex-col gap-2 rounded-md border p-4">
+            <div
+              class="flex flex-col gap-2 rounded-md border p-4"
+              [vbKeepsSecret]="leavingQuestion()"
+            >
               <p class="font-medium" i18n>{{ minted.token.name }} — shown once, here, now</p>
-              <vb-snippet [text]="minted.secret" [names]="'the token ' + minted.token.name" />
-              <p class="text-muted-foreground text-sm" i18n>Leaving this page loses it.</p>
+              <vb-snippet [text]="minted.secret" [names]="shownSecret()!" />
+              <p class="text-muted-foreground text-sm" i18n>
+                Leaving this page loses it, and the page asks before you leave.
+              </p>
             </div>
           }
         </section>
@@ -52,18 +61,20 @@ import { OwnTokens } from './own-tokens.service';
         </section>
         <section aria-labelledby="reach" class="flex flex-col gap-3">
           <h2 id="reach" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
-            3 · What you can reach
+            3 · What this token will reach
           </h2>
-          <ul class="divide-y rounded-md border">
-            @for (reachable of tokens.reachable; track reachable.repository) {
-              <li class="flex justify-between gap-3 p-3 text-sm">
-                <span>{{ reachable.repository }}</span>
-                <span class="text-muted-foreground">{{ reachable.actions.join(' ') }}</span>
-              </li>
-            } @empty {
-              <li class="text-muted-foreground p-3 text-sm" i18n>No repository yet.</li>
-            }
-          </ul>
+          <div aria-live="polite">
+            <ul class="divide-y rounded-md border">
+              @for (reachable of own.reach() ?? tokens.reachable; track reachable.repository) {
+                <li class="flex justify-between gap-3 p-3 text-sm">
+                  <span>{{ reachable.repository }}</span>
+                  <span class="text-muted-foreground">{{ reachable.actions.join(' ') }}</span>
+                </li>
+              } @empty {
+                <li class="text-muted-foreground p-3 text-sm" i18n>No repository yet.</li>
+              }
+            </ul>
+          </div>
         </section>
         <section aria-labelledby="your-tokens" class="flex flex-col gap-3">
           <h2 id="your-tokens" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
@@ -78,11 +89,31 @@ import { OwnTokens } from './own-tokens.service';
           </ul>
         </section>
       }
+      <vb-fresh-proof-dialog
+        [asked]="own.proof.asked()"
+        [refusal]="own.proof.refusal()"
+        (code)="own.proof.proveWithCode($event)"
+        (password)="own.proof.proveWithPassword($event)"
+        (passkey)="own.proof.proveWithPasskey()"
+        (cancelled)="own.proof.cancel()"
+      />
     </section>
   `,
 })
-export class GetSetUp implements OnInit {
+export class GetSetUp implements OnInit, ShowsASecret {
   protected readonly own = inject(OwnTokens);
+
+  /** The token whose secret is on screen, as its copy button names it. */
+  protected readonly shownSecret = computed(() => {
+    const minted = this.own.minted();
+    return minted ? $localize`the token ${minted.token.name}:name:` : undefined;
+  });
+
+  /** What leaving asks while a token's secret is on screen. */
+  readonly leavingQuestion = computed(() => {
+    const minted = this.own.minted();
+    return minted ? tokenLeavingQuestion(minted.token.name) : undefined;
+  });
 
   protected readonly login = computed(
     () => `docker login ${this.own.tokens()?.registry ?? '<registry>'} -u ${this.own.principal()}`,

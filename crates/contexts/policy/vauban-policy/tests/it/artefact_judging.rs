@@ -1,4 +1,6 @@
+use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
@@ -60,33 +62,73 @@ impl VerdictKeys for Keys {
 struct Cache {
     held: Option<Verdict>,
     kept: Mutex<Vec<Verdict>>,
+    /// When each verdict kept stops being found, in the order kept.
+    kept_until: Mutex<Vec<Option<OffsetDateTime>>>,
 }
 
 impl VerdictCache for Cache {
     async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         Ok(self.held.clone())
     }
-    async fn keep(&self, verdict: &Verdict) -> Result<(), VerdictCacheError> {
+    async fn keep(
+        &self,
+        verdict: &Verdict,
+        valid_until: Option<OffsetDateTime>,
+    ) -> Result<(), VerdictCacheError> {
         self.kept
             .lock()
             .expect("the cache is not poisoned")
             .push(verdict.clone());
+        self.kept_until
+            .lock()
+            .expect("the cache is not poisoned")
+            .push(valid_until);
         Ok(())
     }
 }
 
-/// Composition's record of the artefact: `None` until composition records it.
-struct Compositions(Option<CompositionQuality>);
+/// Composition's record of the artefact: `None` until composition records it. Counts the reads
+/// of its occurrences.
+struct Compositions {
+    quality: Option<CompositionQuality>,
+    occurrences_read: AtomicUsize,
+}
+
+impl Compositions {
+    fn of(quality: Option<CompositionQuality>) -> Self {
+        Self {
+            quality,
+            occurrences_read: AtomicUsize::new(0),
+        }
+    }
+}
 
 impl ArtefactCompositions for Compositions {
     async fn quality(&self, _: &str) -> Result<Option<CompositionQuality>, ReadModelError> {
-        Ok(self.0.clone())
+        Ok(self.quality.clone())
     }
     async fn occurrences(&self, _: &str) -> Result<Vec<Occurrence>, ReadModelError> {
+        self.occurrences_read.fetch_add(1, Ordering::SeqCst);
         Ok(vec![])
     }
     async fn facts_version(&self, _: &str) -> Result<i64, ReadModelError> {
         unreachable!("the verdict key reads the facts version")
+    }
+    async fn quality_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, CompositionQuality>, ReadModelError> {
+        Ok(self
+            .quality
+            .iter()
+            .flat_map(|quality| digests.iter().map(|d| (d.clone(), quality.clone())))
+            .collect())
+    }
+    async fn occurrences_among(
+        &self,
+        _: &[String],
+    ) -> Result<HashMap<String, Vec<Occurrence>>, ReadModelError> {
+        Ok(HashMap::new())
     }
 }
 
@@ -99,6 +141,20 @@ impl ArtefactFindings for Findings {
             .clone()
             .map_err(|()| FindingsUnavailable("down".into()))
     }
+    async fn of_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
+        let found = self
+            .0
+            .clone()
+            .map_err(|()| FindingsUnavailable("down".into()))?;
+        Ok(digests
+            .iter()
+            .filter(|_| !found.is_empty())
+            .map(|d| (d.clone(), found.clone()))
+            .collect())
+    }
 }
 
 /// Advisories last refreshed at the instant it holds, or never.
@@ -106,7 +162,7 @@ struct AdvisorySet(Option<OffsetDateTime>);
 
 impl CurrentAdvisorySet for AdvisorySet {
     async fn version(&self) -> Result<i64, AdvisorySetUnavailable> {
-        unreachable!("the verdict key reads the advisory set's version")
+        Ok(key().advisory_set_version)
     }
     async fn refreshed_at(&self) -> Result<Option<OffsetDateTime>, AdvisorySetUnavailable> {
         Ok(self.0)
@@ -127,11 +183,29 @@ impl Policies for Install {
     }
 }
 
+/// The policy in force, saved as version 2 after the verdict key read version 1.
+struct SavedMeanwhile(Policy);
+
+impl Policies for SavedMeanwhile {
+    async fn current(&self) -> Result<(i64, Policy), PoliciesError> {
+        Ok((key().policy_version + 1, self.0.clone()))
+    }
+    async fn current_version(&self) -> Result<i64, PoliciesError> {
+        unreachable!("the verdict key reads the policy version")
+    }
+    async fn supersede(&self, _: i64, _: &Policy) -> Result<i64, PoliciesError> {
+        unreachable!("{NEVER}")
+    }
+}
+
 struct Register(Vec<Waiver>);
 
 impl Waivers for Register {
     async fn current_version(&self) -> Result<i64, WaiversError> {
         unreachable!("the verdict key reads the waiver-set version")
+    }
+    async fn current(&self, _: OffsetDateTime) -> Result<(i64, Vec<Waiver>), WaiversError> {
+        Ok((key().waiver_set_version, self.0.clone()))
     }
     async fn keep(&self, _: &Waiver, _: PrincipalId) -> Result<i64, WaiversError> {
         unreachable!("{NEVER}")
@@ -208,7 +282,7 @@ fn judging<'a>(cache: &'a Cache, policy: Policy, findings: Vec<PublishedFinding>
     ArtefactJudging {
         keys: Keys,
         cache,
-        compositions: Compositions(Some(CompositionQuality::Complete)),
+        compositions: Compositions::of(Some(CompositionQuality::Complete)),
         findings: Findings(Ok(findings)),
         advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
         policies: Install(policy),
@@ -268,7 +342,7 @@ async fn a_verdict_cached_under_the_current_key_is_the_answer_without_judging_ag
 async fn an_artefact_composition_has_not_recorded_is_unevaluable() {
     let cache = Cache::default();
     let judging = Judging {
-        compositions: Compositions(None),
+        compositions: Compositions::of(None),
         ..judging(&cache, Policy::default(), vec![])
     };
     assert_eq!(
@@ -335,6 +409,34 @@ fn the_component() -> WaiverScope {
     WaiverScope::Component {
         component: critical_finding().component,
     }
+}
+
+#[tokio::test]
+async fn a_verdict_a_waiver_made_pass_is_kept_until_the_waiver_expires() {
+    let cache = Cache::default();
+    let judging = Judging {
+        waivers: Register(vec![granted_on(AUTHORITY, this_repository())]),
+        ..judging(&cache, above_high(), vec![critical_finding()])
+    };
+
+    judged(&judging).await;
+
+    assert_eq!(
+        *cache.kept_until.lock().expect("the cache is not poisoned"),
+        [Some(NOW + Duration::days(7))]
+    );
+}
+
+#[tokio::test]
+async fn a_verdict_no_waiver_made_pass_is_kept_until_its_inputs_change() {
+    let cache = Cache::default();
+
+    judged(&judging(&cache, above_high(), vec![])).await;
+
+    assert_eq!(
+        *cache.kept_until.lock().expect("the cache is not poisoned"),
+        [None]
+    );
 }
 
 #[tokio::test]
@@ -461,7 +563,7 @@ async fn refuses_to_promote_a_non_compliant_artefact_naming_the_rule_and_finding
 async fn refuses_to_promote_an_artefact_composition_has_not_recorded() {
     let cache = Cache::default();
     let judging = Judging {
-        compositions: Compositions(None),
+        compositions: Compositions::of(None),
         ..judging(&cache, Policy::default(), vec![])
     };
     assert_eq!(
@@ -528,7 +630,7 @@ impl VerdictCache for &Watched {
         *self.reads.lock().expect("unpoisoned") += 1;
         Ok(None)
     }
-    async fn keep(&self, _: &Verdict) -> Result<(), VerdictCacheError> {
+    async fn keep(&self, _: &Verdict, _: Option<OffsetDateTime>) -> Result<(), VerdictCacheError> {
         *self.kept.lock().expect("unpoisoned") += 1;
         Ok(())
     }
@@ -540,7 +642,7 @@ async fn deciding_under_a_draft_neither_reads_nor_keeps_a_verdict() {
     let judging = ArtefactJudging {
         keys: Keys,
         cache: &cache,
-        compositions: Compositions(Some(CompositionQuality::Complete)),
+        compositions: Compositions::of(Some(CompositionQuality::Complete)),
         findings: Findings(Ok(vec![critical_finding()])),
         advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
         policies: Install(only(Rule::SignatureRequired)),
@@ -605,5 +707,114 @@ async fn foreseeing_a_promotion_keeps_no_verdict() {
             .lock()
             .expect("the cache is not poisoned")
             .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_pull_judged_under_no_licence_rule_reads_no_occurrences() {
+    let cache = Cache::default();
+    let judging = judging(&cache, above_high(), vec![]);
+
+    judged(&judging).await;
+
+    assert_eq!(
+        judging.compositions.occurrences_read.load(Ordering::SeqCst),
+        0
+    );
+}
+
+#[tokio::test]
+async fn a_pull_judged_under_a_licence_rule_reads_its_occurrences() {
+    let cache = Cache::default();
+    let judging = judging(&cache, only(Rule::UndeterminedLicence), vec![]);
+
+    judged(&judging).await;
+
+    assert_eq!(
+        judging.compositions.occurrences_read.load(Ordering::SeqCst),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_verdict_is_kept_under_the_version_of_the_policy_it_was_judged_by() {
+    let cache = Cache::default();
+    let judging = ArtefactJudging {
+        keys: Keys,
+        cache: &cache,
+        compositions: Compositions::of(Some(CompositionQuality::Complete)),
+        findings: Findings(Ok(vec![])),
+        advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
+        policies: SavedMeanwhile(above_high()),
+        waivers: Register(vec![]),
+        provenance: Unsigned,
+    };
+
+    let verdict = judging
+        .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(verdict.key().policy_version, key().policy_version + 1);
+}
+
+/// The waivers in force, granted as the next waiver-set version after the verdict key read its own.
+struct GrantedMeanwhile(Vec<Waiver>);
+
+impl Waivers for GrantedMeanwhile {
+    async fn current_version(&self) -> Result<i64, WaiversError> {
+        unreachable!("the verdict key reads the waiver-set version")
+    }
+    async fn current(&self, _: OffsetDateTime) -> Result<(i64, Vec<Waiver>), WaiversError> {
+        Ok((key().waiver_set_version + 1, self.0.clone()))
+    }
+    async fn keep(&self, _: &Waiver, _: PrincipalId) -> Result<i64, WaiversError> {
+        unreachable!("{NEVER}")
+    }
+    async fn revoke(
+        &self,
+        _: Uuid,
+        _: PrincipalId,
+        _: OffsetDateTime,
+    ) -> Result<i64, WaiversError> {
+        unreachable!("{NEVER}")
+    }
+    async fn live(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
+        unreachable!("judging reads the waivers with their version")
+    }
+    async fn lapse(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
+        unreachable!("{NEVER}")
+    }
+    async fn expiring_within(
+        &self,
+        _: OffsetDateTime,
+        _: Duration,
+    ) -> Result<Vec<Waiver>, WaiversError> {
+        unreachable!("{NEVER}")
+    }
+}
+
+#[tokio::test]
+async fn a_verdict_is_kept_under_the_version_of_the_waiver_set_it_was_judged_by() {
+    let cache = Cache::default();
+    let judging = ArtefactJudging {
+        keys: Keys,
+        cache: &cache,
+        compositions: Compositions::of(Some(CompositionQuality::Complete)),
+        findings: Findings(Ok(vec![])),
+        advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
+        policies: Install(above_high()),
+        waivers: GrantedMeanwhile(vec![]),
+        provenance: Unsigned,
+    };
+
+    let verdict = judging
+        .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(
+        verdict.key().waiver_set_version,
+        key().waiver_set_version + 1
     );
 }

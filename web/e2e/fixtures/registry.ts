@@ -52,6 +52,11 @@ function debianLayer(tag: string, packages: readonly DebianPackage[]): Buffer {
   ]);
 }
 
+/** A layer no package database is found in, marked with `tag` so each is new. */
+function layerWithoutPackageDatabase(tag: string): Buffer {
+  return Buffer.concat([tarEntry('etc/vauban-journeys', Buffer.from(tag)), Buffer.alloc(1024)]);
+}
+
 /** A bearer token for `repository`, exchanged for a Vauban token the signed-in principal mints. */
 async function bearerFor(
   app: APIRequestContext,
@@ -107,9 +112,31 @@ export async function pushedImage(
   tag: string,
   packages: readonly DebianPackage[],
 ): Promise<string> {
+  return pushedLayer(app, principal, repository, tag, debianLayer(tag, packages));
+}
+
+/**
+ * Pushes, as `pushedImage` does, an image whose composition cannot be determined: its one layer
+ * holds no package database, so policy can never judge it.
+ */
+export async function pushedImageOfUnknownComposition(
+  app: APIRequestContext,
+  principal: string,
+  repository: string,
+  tag: string,
+): Promise<string> {
+  return pushedLayer(app, principal, repository, tag, layerWithoutPackageDatabase(tag));
+}
+
+async function pushedLayer(
+  app: APIRequestContext,
+  principal: string,
+  repository: string,
+  tag: string,
+  layer: Buffer,
+): Promise<string> {
   const request = await requests.newContext({ baseURL: REGISTRY });
   const bearer = await bearerFor(app, request, principal, repository);
-  const layer = debianLayer(tag, packages);
   const config = Buffer.from(
     JSON.stringify({ architecture: 'amd64', os: 'linux', rootfs: { type: 'layers' } }),
   );

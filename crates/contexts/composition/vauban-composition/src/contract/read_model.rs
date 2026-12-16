@@ -1,5 +1,7 @@
+use std::collections::HashMap;
 use std::future::Future;
 use time::OffsetDateTime;
+pub use vauban_composition_contract::{ReadModelError, UndeterminedCompositions};
 
 use super::{CompositionQuality, Occurrence};
 
@@ -21,6 +23,20 @@ pub trait ArtefactCompositions: Send + Sync {
         &self,
         digest: &str,
     ) -> impl Future<Output = Result<i64, ReadModelError>> + Send;
+
+    /// The quality recorded of each of a page of digests; a digest absent from the answer is
+    /// not composed yet.
+    fn quality_among(
+        &self,
+        digests: &[String],
+    ) -> impl Future<Output = Result<HashMap<String, CompositionQuality>, ReadModelError>> + Send;
+
+    /// The occurrences of each of a page of digests, each in `occurrences`' order; a digest absent
+    /// from the answer has none recorded, composed or not.
+    fn occurrences_among(
+        &self,
+        digests: &[String],
+    ) -> impl Future<Output = Result<HashMap<String, Vec<Occurrence>>, ReadModelError>> + Send;
 }
 
 /// The `artefact_facts_version` of many artefacts at once, as verdicts are keyed on it.
@@ -61,10 +77,6 @@ pub struct ArtefactOccurrence {
     pub artefact_digest: String,
     pub occurrence: Occurrence,
 }
-
-#[derive(Debug, thiserror::Error)]
-#[error("the composition read model is unavailable: {0}")]
-pub struct ReadModelError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 /// How many artefacts had their composition recorded undetermined, partial or unknown, since a
 /// moment.

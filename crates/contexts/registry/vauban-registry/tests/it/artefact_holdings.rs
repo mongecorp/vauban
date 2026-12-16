@@ -7,8 +7,8 @@ use axum::http::{Method, StatusCode};
 use oci::{OCI_MANIFEST, Registry};
 use vauban_registry::application::port::Placements;
 use vauban_registry::contract::{
-    ArtefactHoldings, EnforcedHoldings, Holding, HoldingCursor, RegistryProgress,
-    RepositoryHoldings,
+    ArtefactHoldings, EnforcedHoldings, Holding, HoldingCursor, HoldingsByRepository,
+    RegistryProgress, RepositoryHoldings,
 };
 use vauban_storage::contract::Digest;
 
@@ -143,6 +143,52 @@ async fn held_under(registry: &Registry, authority: &str) -> Vec<(String, String
         .collect();
     held.sort();
     held
+}
+
+/// The page of holdings under declared repositories after `after`, as (repository, digest).
+async fn held_after(
+    registry: &Registry,
+    after: &HoldingCursor,
+    limit: usize,
+) -> Vec<(String, String)> {
+    registry
+        .holdings()
+        .held_after(Some(after), limit)
+        .await
+        .expect("the holdings are readable")
+        .into_iter()
+        .map(|holding: Holding| (holding.repository, holding.digest.to_string()))
+        .collect()
+}
+
+#[tokio::test]
+async fn what_the_declared_repositories_hold_is_read_a_page_at_a_time_each_once() {
+    let registry = Registry::start().await;
+    let mut pushed = Vec::new();
+    for tag in ["1.0", "2.0", "3.0"] {
+        pushed.push(registry.pushed_manifest(tag).await.1);
+    }
+    pushed.sort();
+    let just_before = HoldingCursor {
+        repository: registry.name[..registry.name.len() - 1].to_owned(),
+        digest: String::new(),
+    };
+
+    let first = held_after(&registry, &just_before, 2).await;
+    let (repository, digest) = first.last().expect("a full page").clone();
+    let next = held_after(&registry, &HoldingCursor { repository, digest }, 1).await;
+
+    let mut read = [first, next].concat();
+    read.sort();
+    let name = registry.name.clone();
+    assert_eq!(
+        read,
+        [
+            (name.clone(), pushed[0].clone()),
+            (name.clone(), pushed[1].clone()),
+            (name, pushed[2].clone())
+        ]
+    );
 }
 
 #[tokio::test]
@@ -389,4 +435,112 @@ async fn an_artefact_held_where_no_repository_enforces_policy_is_not_read() {
     let (_, digest) = registry.pushed_manifest("1.0").await;
 
     assert!(enforced_holdings_of(&registry, &digest).await.is_empty());
+}
+
+async fn enforced_in(
+    registry: &Registry,
+    repository: &str,
+    after: Option<&HoldingCursor>,
+    limit: usize,
+) -> Vec<(String, String)> {
+    registry
+        .holdings()
+        .enforced_in(repository, after, limit)
+        .await
+        .expect("the enforced holdings are readable")
+        .into_iter()
+        .map(|holding: Holding| (holding.repository, holding.digest.to_string()))
+        .collect()
+}
+
+#[tokio::test]
+async fn what_one_enforcing_repository_holds_is_read_a_page_at_a_time_in_order() {
+    let registry = Registry::start().await;
+    let mut pushed = Vec::new();
+    for tag in ["1.0", "2.0", "3.0"] {
+        pushed.push(registry.pushed_manifest(tag).await.1);
+    }
+    pushed.sort();
+    enforcing(&registry).await;
+
+    let first = enforced_in(&registry, &registry.name, None, 2).await;
+    let (repository, digest) = first.last().expect("a full page").clone();
+    let after = HoldingCursor { repository, digest };
+    let next = enforced_in(&registry, &registry.name, Some(&after), 2).await;
+
+    let name = registry.name.clone();
+    assert_eq!(
+        [first, next].concat(),
+        [
+            (name.clone(), pushed[0].clone()),
+            (name.clone(), pushed[1].clone()),
+            (name, pushed[2].clone())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn what_another_enforcing_repository_holds_is_not_read_with_it() {
+    let registry = Registry::start().await;
+    let other = Registry::start().await;
+    other.pushed_manifest("1.0").await;
+    enforcing(&registry).await;
+    enforcing(&other).await;
+
+    assert_eq!(enforced_in(&registry, &registry.name, None, 10).await, []);
+}
+
+#[tokio::test]
+async fn what_a_repository_holds_is_not_read_while_it_does_not_enforce_policy() {
+    let registry = Registry::start().await;
+    registry.pushed_manifest("1.0").await;
+
+    assert_eq!(enforced_in(&registry, &registry.name, None, 10).await, []);
+}
+
+/// The page of what `repository` holds after the artefact `after`, by digest.
+async fn held_in(
+    registry: &Registry,
+    repository: &str,
+    after: Option<&str>,
+    limit: usize,
+) -> Vec<String> {
+    registry
+        .holdings()
+        .held_in(repository, after, limit)
+        .await
+        .expect("the holdings are readable")
+        .into_iter()
+        .map(|holding: Holding| holding.digest.to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn what_one_repository_holds_is_read_a_page_at_a_time_each_once() {
+    let registry = Registry::start().await;
+    let mut pushed = Vec::new();
+    for tag in ["1.0", "2.0", "3.0"] {
+        pushed.push(registry.pushed_manifest(tag).await.1);
+    }
+    pushed.sort();
+
+    let first = held_in(&registry, &registry.name, None, 2).await;
+    let last = first.last().expect("a full page").clone();
+    let next = held_in(&registry, &registry.name, Some(&last), 2).await;
+
+    let mut read = [first, next].concat();
+    read.sort();
+    assert_eq!(read, pushed);
+}
+
+#[tokio::test]
+async fn another_repository_s_holdings_are_not_read_in_this_one() {
+    let registry = Registry::start().await;
+    registry.pushed_manifest("1.0").await;
+    let elsewhere = format!("{}-elsewhere", registry.name);
+
+    assert_eq!(
+        held_in(&registry, &elsewhere, None, 10).await,
+        Vec::<String>::new()
+    );
 }

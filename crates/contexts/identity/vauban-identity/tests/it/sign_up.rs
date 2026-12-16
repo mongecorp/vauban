@@ -331,6 +331,37 @@ async fn with_sign_up_closed_a_request_is_refused_and_not_offered() {
 }
 
 #[tokio::test]
+async fn a_name_outside_the_rule_is_refused_in_a_sentence_for_a_person() {
+    let _switch = SWITCH.lock().await;
+    let install = install().await;
+    install.opened().await;
+
+    let requested = install.request("Jordan Lee", CHOSEN).await;
+
+    assert_eq!(requested.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        requested.body["detail"],
+        "A name uses only lowercase letters, digits, dots, underscores and hyphens, \
+         starting with a letter or a digit."
+    );
+}
+
+#[tokio::test]
+async fn a_short_password_is_refused_with_the_rule_as_the_field_states_it() {
+    let _switch = SWITCH.lock().await;
+    let install = install().await;
+    install.opened().await;
+
+    let requested = install.request(&a_name(), &"violet ".repeat(2)).await;
+
+    assert_eq!(requested.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        requested.body["detail"],
+        "Too short: at least 15 characters. A few words you will remember work well."
+    );
+}
+
+#[tokio::test]
 async fn with_sign_up_open_the_signed_out_session_offers_it() {
     let _switch = SWITCH.lock().await;
     let install = install().await;
@@ -601,4 +632,32 @@ async fn a_request_with_a_password_known_from_a_breach_files_nothing() {
         "urn:vauban:problem:password-breached"
     );
     assert!(!install.is_named(&name).await);
+}
+
+#[tokio::test]
+async fn a_password_known_from_a_breach_is_refused_in_a_sentence_for_a_person() {
+    let _switch = SWITCH.lock().await;
+    let install = install_checking(EveryPasswordBreached).await;
+    install.opened().await;
+
+    let requested = install.request(&a_name(), CHOSEN).await;
+
+    assert_eq!(
+        requested.body["detail"],
+        "This password appears in a known data breach. Choose another."
+    );
+}
+
+#[tokio::test]
+async fn a_password_too_long_is_refused_by_what_went_wrong() {
+    let _switch = SWITCH.lock().await;
+    let install = install().await;
+    install.opened().await;
+
+    let requested = install.request(&a_name(), &"violet ".repeat(147)).await;
+
+    assert_eq!(
+        requested.body["detail"],
+        "Too long: at most 1024 bytes. A shorter password will do."
+    );
 }

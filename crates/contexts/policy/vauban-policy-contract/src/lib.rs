@@ -1,16 +1,26 @@
 //! What the registry asks policy where an artefact may be refused.
 
 mod addresses;
+mod enforced_repository_judging;
 mod enforcement;
 mod impact;
+mod policy_preview_page;
 mod verdict_inputs;
 mod verdict_states;
+mod waiver_expiry_reached;
+mod waivers_in_force;
 
-pub use addresses::{INHERITED_RULES, inherited_rules_of, verdicts_of, waivers_of};
+pub use addresses::{INHERITED_RULES, POLICY, inherited_rules_of, verdicts_of, waivers_of};
+pub use enforced_repository_judging::{ENFORCED_REPOSITORY_JUDGING, EnforcedRepositoryJudging};
 pub use enforcement::{
     DenialReference, Enforcement, PromotionDecision, PromotionGate, PromotionPreview, PullDecision,
     Refusal, RefusalKind, Unevaluable,
 };
 pub use impact::{Impact, ImpactPreview, PreviewUnavailable, RuleCount};
-pub use verdict_inputs::{ChangedInput, JudgedUpTo, VERDICT_INPUTS_CHANGED, VerdictInputsChanged};
+pub use policy_preview_page::{POLICY_PREVIEW_PAGE, PolicyPreviewPage};
+pub use verdict_inputs::{
+    ChangedInput, JUDGING_UPGRADED, JudgedUpTo, VERDICT_INPUTS_CHANGED, VerdictInputsChanged,
+};
 pub use verdict_states::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
+pub use waiver_expiry_reached::{WAIVER_EXPIRY_REACHED, WaiverExpiryReached};
+pub use waivers_in_force::{HeldFinding, WaiversInForce, WaiversInForceUnavailable};

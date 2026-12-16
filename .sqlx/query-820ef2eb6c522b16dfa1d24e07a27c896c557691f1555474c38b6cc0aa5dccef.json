@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT artefact_digest FROM artefact_composition\n              WHERE artefact_digest = ANY($1) AND quality <> 'complete'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "artefact_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact_composition",
+            "name": "artefact_digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "820ef2eb6c522b16dfa1d24e07a27c896c557691f1555474c38b6cc0aa5dccef"
+}

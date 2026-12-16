@@ -45,14 +45,20 @@ test('Jordan: a blocked pull, from refusal to resolution', async ({ page }) => {
   await page.goto(address.pathname);
   await expect(page.getByRole('heading', { level: 1, name: 'Refused by policy' })).toBeVisible();
   await expect(page.getByText('This refusal still stands.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'What you can do' })).toContainText(
+    /Upgrade .*journeys-robin-lib.* to 1\.3\.1/,
+  );
   expect(await accessibilityViolations(page), 'AXE violations on the denial').toEqual([]);
 
+  await page.getByText('If you cannot upgrade').click();
   await page
-    .getByLabel('Why (required)')
+    .getByLabel('Justification (required)')
     .fill('The journeys image runs no code that reaches the vulnerable library.');
   await page.getByLabel('Expires on (required)').fill(inDays(7));
+  await page.getByRole('button', { name: 'Review' }).click();
+  await expect(page.getByText(/^It would suppress \d+ findings?\.$/)).toBeVisible();
   await page.getByRole('button', { name: 'Grant waiver' }).click();
-  await expect(page.getByRole('status')).toContainText('Waiver granted.');
+  await expect(page.getByRole('status').filter({ hasText: 'Waiver granted.' })).toBeVisible();
   expect(await accessibilityViolations(page), 'AXE violations on the waived denial').toEqual([]);
 
   await expect

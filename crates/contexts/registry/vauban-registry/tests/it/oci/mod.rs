@@ -605,8 +605,18 @@ impl Registry {
 
     /// The same registry, its repository enforcing policy as `enforcement` decides.
     pub async fn enforced_by<E: Enforcement + 'static>(self, enforcement: E) -> Self {
+        let repository = self.name.clone();
+        self.enforced_in(&repository, enforcement).await
+    }
+
+    /// The same registry, `repository` enforcing policy as `enforcement` decides.
+    pub async fn enforced_in<E: Enforcement + 'static>(
+        self,
+        repository: &str,
+        enforcement: E,
+    ) -> Self {
         sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
-            .bind(&self.name)
+            .bind(repository)
             .execute(&self.pool)
             .await
             .expect("the repository enforces policy");
@@ -913,6 +923,18 @@ impl Registry {
         let response = self.send(Method::POST, &uri, &[], content.clone()).await;
         assert_eq!(response.status, StatusCode::CREATED);
         (digest, content)
+    }
+
+    /// How many times the outbox says the holdings of `digest` changed.
+    pub async fn published_holdings_changes(&self, digest: &str) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'digest' = $2",
+        )
+        .bind(vauban_registry::contract::HOLDINGS_CHANGED)
+        .bind(digest)
+        .fetch_one(&self.pool)
+        .await
+        .expect("the outbox is readable")
     }
 
     pub async fn holds_blob(&self, digest: &str) -> bool {

@@ -184,6 +184,28 @@ describe('Waivers', () => {
     expect(text(fixture)).toContain('Recorded in the audit trail and shown to whoever is refused.');
   });
 
+  it('announces why the justification is mandatory with the field itself', async () => {
+    await opened();
+
+    const hint = document.getElementById(
+      field('Justification (required)').getAttribute('aria-describedby') ?? '',
+    );
+    expect(hint?.textContent?.trim()).toBe(
+      'Recorded in the audit trail and shown to whoever is refused.',
+    );
+  });
+
+  it('announces with the expiry that a waiver always ends, and what its end brings back', async () => {
+    await opened();
+
+    const hint = document.getElementById(
+      field('Expires on (required)').getAttribute('aria-describedby') ?? '',
+    );
+    expect(hint?.textContent?.trim()).toBe(
+      'A waiver always ends: it lapses at 00:00 UTC that day, and the refusal returns if the finding is still there.',
+    );
+  });
+
   it('asks nothing until the waiver is justified', async () => {
     const fixture = await opened();
     described(fixture, '');
@@ -219,6 +241,15 @@ describe('Waivers', () => {
 
     expect(asked.scope).toEqual({ kind: 'artefact', artefact: ARTEFACT });
     expect(text(fixture)).toContain('It would suppress 3 findings.');
+  });
+
+  it('says a waiver that would suppress no finding in words, not as a count', async () => {
+    const fixture = await opened();
+    described(fixture);
+
+    await reviewed(fixture, 0);
+
+    expect(text(fixture)).toContain('It would suppress no finding.');
   });
 
   it('grants the waiver as offered once its consequence is shown', async () => {

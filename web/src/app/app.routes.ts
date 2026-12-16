@@ -1,5 +1,9 @@
 import { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
-import { admitsTheAuthenticated } from '@core/session/authenticated.guard';
+import { asksBeforeLosingASecret } from '@shared/leave-guard';
+import {
+  admitsTheAuthenticated,
+  showsTheUnknownInTheFrame,
+} from '@core/session/authenticated.guard';
 
 /** A repository's name, path-like, as the rest of the path: `released/team-a`. */
 function repositoryName(segments: UrlSegment[]): UrlMatchResult | null {
@@ -9,6 +13,8 @@ function repositoryName(segments: UrlSegment[]): UrlMatchResult | null {
   const name = segments.map((segment) => segment.path).join('/');
   return { consumed: segments, posParams: { name: new UrlSegment(name, {}) } };
 }
+
+const noSuchPage = () => import('./no-such-page/no-such-page').then((m) => m.NoSuchPage);
 
 const unbuilt = () =>
   import('./shell/components/unbuilt-screen/unbuilt-screen').then((m) => m.UnbuiltScreen);
@@ -35,6 +41,7 @@ export const routes: Routes = [
         path: '',
         title: $localize`Overview`,
         loadComponent: () => import('./overview/overview').then((m) => m.Overview),
+        data: { trail: $localize`Overview` },
       },
       {
         path: 'artefacts',
@@ -64,7 +71,7 @@ export const routes: Routes = [
         path: 'findings',
         title: $localize`Findings`,
         loadComponent: unbuilt,
-        data: { trail: $localize`Findings`, heading: 'Findings' },
+        data: { trail: $localize`Findings`, heading: $localize`Findings` },
       },
       {
         path: 'policies',
@@ -132,6 +139,7 @@ export const routes: Routes = [
             path: 'principals',
             title: $localize`Principals`,
             loadComponent: () => import('./principals/principals').then((m) => m.Principals),
+            canDeactivate: [asksBeforeLosingASecret],
             data: { trail: $localize`Principals` },
           },
           {
@@ -142,13 +150,34 @@ export const routes: Routes = [
             data: { trail: $localize`Second factors` },
           },
           {
+            path: 'storage',
+            title: $localize`Storage and cache`,
+            loadComponent: () =>
+              import('./storage-and-cache/storage-and-cache').then((m) => m.StorageAndCache),
+            data: { trail: $localize`Storage and cache` },
+          },
+          {
             path: 'tokens',
             title: $localize`Get set up`,
             loadComponent: () => import('./get-set-up/get-set-up').then((m) => m.GetSetUp),
+            canDeactivate: [asksBeforeLosingASecret],
             data: { trail: $localize`Get set up` },
           },
         ],
       },
+      {
+        path: '**',
+        title: $localize`No such page`,
+        loadComponent: noSuchPage,
+        data: { trail: $localize`No such page` },
+      },
     ],
+  },
+  {
+    path: '**',
+    canActivate: [showsTheUnknownInTheFrame],
+    loadComponent: () =>
+      import('./identity/pages/authentication').then((m) => m.AuthenticationPage),
+    children: [{ path: '**', title: $localize`No such page`, loadComponent: noSuchPage }],
   },
 ];

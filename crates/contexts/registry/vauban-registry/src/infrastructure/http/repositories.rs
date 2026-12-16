@@ -13,7 +13,7 @@ use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Caller, Sessions};
-use vauban_policy_contract::inherited_rules_of;
+use vauban_policy_contract::{POLICY, inherited_rules_of};
 
 use super::enforcement::REPOSITORY_ENFORCEMENT_ROOT;
 use crate::application::port::{PolicySetting, Repositories, RepositoryReading, RepositoryUsage};
@@ -72,6 +72,9 @@ pub struct RepositoryLinks {
     /// does.
     #[serde(skip_serializing_if = "Option::is_none")]
     disable_enforcement: Option<Affordance>,
+    /// The policy to adjust before enabling enforcement: offered with `enableEnforcement`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    adjust_policy: Option<Affordance>,
     /// The rules of the policy in force the repository inherits: offered on its settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     inherited_rules: Option<Affordance>,
@@ -128,6 +131,10 @@ pub struct RepositoryView {
     /// Whether the repository's configuration says if it enforces policy, which the screen then
     /// cannot switch.
     is_enforcement_declared: bool,
+    /// The permission the caller lacks to switch its enforcement from the screen; absent when
+    /// they may, or when its configuration names its enforcement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    enforcement_switch_needs: Option<MissingPermission>,
     /// No longer declared: kept as it was, read-only, until declared again.
     is_retired: bool,
     is_immutable: bool,
@@ -145,6 +152,13 @@ pub struct RepositoryView {
     #[serde(skip_serializing_if = "Option::is_none")]
     upstream_standing: Option<UpstreamStandingView>,
     links: RepositoryLinks,
+}
+
+/// A permission the caller lacks on the repository.
+#[derive(Debug, Serialize, ToSchema)]
+pub enum MissingPermission {
+    #[serde(rename = "set-policy")]
+    SetPolicy,
 }
 
 /// Whether a remote's upstream answered when last asked: `unasked` before any pull through it,
@@ -250,6 +264,7 @@ fn links(repository: &Repository) -> RepositoryLinks {
         },
         enforcement_impact: None,
         enable_enforcement: None,
+        adjust_policy: None,
         disable_enforcement: None,
         inherited_rules: None,
     }
@@ -290,6 +305,10 @@ fn enforcement_links(repository: &Repository) -> RepositoryLinks {
             method: "PUT",
             href,
         }),
+        adjust_policy: Some(Affordance {
+            method: "GET",
+            href: POLICY.to_owned(),
+        }),
         ..links(repository)
     }
 }
@@ -319,6 +338,9 @@ impl From<RepositorySettings> for RepositoryView {
             ecosystem: ecosystem_text(repository.ecosystem()),
             is_enforcement_enabled: repository.is_enforcement_enabled(),
             is_enforcement_declared: rules.enforcement.is_some(),
+            enforcement_switch_needs: settings
+                .is_set_policy_missing_to_switch
+                .then_some(MissingPermission::SetPolicy),
             is_retired: repository.is_retired(),
             is_immutable: rules.is_immutable,
             retention: RepositoryRetentionView {

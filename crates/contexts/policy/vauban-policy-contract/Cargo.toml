@@ -13,4 +13,4 @@ serde.workspace = true
 thiserror.workspace = true
 time = "0.3"
 uuid.workspace = true
-vauban-storage.workspace = true
+vauban-storage-contract.workspace = true

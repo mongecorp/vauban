@@ -1,7 +1,9 @@
 //! Policy kept in PostgreSQL.
 
 mod denials;
+mod enforced_repository_pages;
 mod policies;
+mod policy_previews;
 mod reevaluations;
 mod rejudging_pages;
 mod unevaluated_pulls;
@@ -9,7 +11,9 @@ mod verdict_cache;
 mod waivers;
 
 pub use denials::PostgresDenials;
+pub use enforced_repository_pages::PostgresEnforcedRepositoryPages;
 pub use policies::PostgresPolicies;
+pub use policy_previews::PostgresPolicyPreviews;
 pub use reevaluations::PostgresReevaluations;
 pub use rejudging_pages::PostgresRejudgingPages;
 pub use unevaluated_pulls::PostgresUnevaluatedPulls;

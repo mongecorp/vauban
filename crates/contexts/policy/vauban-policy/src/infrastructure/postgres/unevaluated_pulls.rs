@@ -67,4 +67,17 @@ impl UnevaluatedPullActivity for PostgresUnevaluatedPulls {
         .map_err(|error| PolicyStateUnavailable(Box::new(error)))?;
         Ok(u64::try_from(pulls).expect("a count is never negative"))
     }
+
+    async fn first_unevaluated_since(
+        &self,
+        since: OffsetDateTime,
+    ) -> Result<Option<OffsetDateTime>, PolicyStateUnavailable> {
+        sqlx::query_scalar!(
+            "SELECT min(hour) FROM unevaluated_pull WHERE hour >= date_trunc('hour', $1::timestamptz)",
+            since,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| PolicyStateUnavailable(Box::new(error)))
+    }
 }

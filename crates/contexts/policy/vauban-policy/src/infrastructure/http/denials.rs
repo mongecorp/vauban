@@ -12,7 +12,7 @@ use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::{Caller, Sessions};
 
-use super::waivers::{ScopeView, WAIVERS};
+use super::waivers::{CONSEQUENCES, ScopeView, WAIVERS};
 use crate::application::port::{DenialAccess, Denials, VerdictCache, VerdictKeys};
 use crate::application::{
     CurrentOutcome, CurrentVerdict, ReadDenial, Standing, WaivableFinding, read_denial,
@@ -60,6 +60,9 @@ pub struct DenialLinks {
     /// Granting a waiver of the finding, offered only to whoever may waive in its repository.
     #[serde(skip_serializing_if = "Option::is_none")]
     waive: Option<WaiveAffordance>,
+    /// What that waiver would suppress, asked before granting it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    consequence: Option<Affordance>,
 }
 
 /// `POST` a waiver, prefilled with the finding the refusal names; the caller adds why and until when.
@@ -232,6 +235,10 @@ impl From<ReadDenial> for DenialView {
             standing: standing.map(DenialStandingView::from),
             links: DenialLinks {
                 own: link_to(&denial.reference),
+                consequence: waivable.is_some().then(|| Affordance {
+                    method: "POST",
+                    href: CONSEQUENCES.to_owned(),
+                }),
                 waive: waivable.map(WaiveAffordance::from),
             },
         }
@@ -244,14 +251,18 @@ pub struct Problem {
     #[serde(rename = "type")]
     #[schema(example = "urn:vauban:problem:session-required")]
     pub kind: String,
-    pub detail: &'static str,
+    pub detail: String,
     pub status: u16,
 }
 
-pub(super) fn problem(status: StatusCode, kind: &'static str, detail: &'static str) -> Response {
+pub(super) fn problem(
+    status: StatusCode,
+    kind: &'static str,
+    detail: impl Into<String>,
+) -> Response {
     let body = Problem {
         kind: kind.to_owned(),
-        detail,
+        detail: detail.into(),
         status: status.as_u16(),
     };
     (

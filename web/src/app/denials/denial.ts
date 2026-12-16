@@ -1,14 +1,17 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input } from '@angular/core';
+import { Clipboard } from '@angular/cdk/clipboard';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { GrantForm } from '@shared/grant-form';
 import { Refusal } from '@shared/refusal';
-import { RefusalFacts } from '@shared/refusal-facts';
-import { WaiveForm } from './components/waive-form';
+import { severitySaid } from '@shared/severity';
+import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { DenialPage } from './denial-page';
 
 /** Denial: one refusal, permanent at its reference, and what can be done about it. */
 @Component({
   selector: 'vb-denial',
-  imports: [Refusal, RefusalFacts, RouterLink, WaiveForm],
+  imports: [DatePipe, GrantForm, HlmButtonImports, NgTemplateOutlet, Refusal, RouterLink],
   providers: [DenialPage],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -19,6 +22,10 @@ import { DenialPage } from './denial-page';
       </header>
       @if (page.refusal(); as refusal) {
         <vb-refusal [problem]="refusal" />
+        <p class="text-sm" i18n>
+          Look the artefact up in
+          <a class="underline" routerLink="/supply/artefacts">Artefacts</a> to see its verdict now.
+        </p>
       }
       @if (page.denial(); as denial) {
         @switch (denial.standing?.state) {
@@ -41,51 +48,205 @@ import { DenialPage } from './denial-page';
             <p class="font-medium" i18n>This refusal still stands.</p>
           }
         }
-        <vb-refusal-facts [refusal]="denial" />
-        <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
-          @if (denial.advisory) {
-            <dt class="text-muted-foreground" i18n>Fix</dt>
-            <dd>
-              @if (denial.fixedVersion) {
-                <ng-container i18n>Upgrade to {{ denial.fixedVersion }}</ng-container>
-              } @else {
-                <ng-container i18n>No fixed version is known yet</ng-container>
+        @let isSuperseded = denial.standing?.state === 'superseded';
+        @let hasRemedy = !denial.advisory || !!denial.fixedVersion;
+        <section aria-labelledby="can-do" class="flex flex-col gap-2">
+          <h2 id="can-do" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
+            What you can do
+          </h2>
+          <div class="flex flex-col gap-2 rounded-md border p-4 text-sm">
+            @if (!denial.advisory) {
+              <p class="font-semibold" i18n>Its composition could not be read in full.</p>
+              <p i18n>
+                This rule refuses what Vauban cannot see into. That is not a known vulnerability.
+                Rebuilding on a base image whose package database Vauban can read clears it.
+              </p>
+              @if (denial.artefact) {
+                <p>
+                  <a class="underline" [routerLink]="['/supply/artefacts', denial.artefact]" i18n
+                    >What could not be read</a
+                  >
+                </p>
               }
-            </dd>
-          }
-          @if (denial.repository) {
-            <dt class="text-muted-foreground" i18n>Repository</dt>
-            <dd class="break-all">{{ denial.repository }}</dd>
-          }
-          @if (denial.artefact) {
-            <dt class="text-muted-foreground" i18n>Artefact</dt>
-            <dd class="font-mono break-all">{{ denial.artefact }}</dd>
-          }
-        </dl>
-        @if (denial.links.waive) {
-          <section aria-labelledby="waive" class="flex flex-col gap-3">
-            <h2 id="waive" class="text-lg font-semibold" i18n>Waive this finding</h2>
-            @if (page.isWaived()) {
-              <p role="status" i18n>Waiver granted.</p>
+            } @else if (denial.fixedVersion) {
+              <p class="text-base font-semibold">
+                <span aria-hidden="true">→</span>
+                <ng-container i18n>
+                  Upgrade {{ denial.component }} to {{ denial.fixedVersion }}</ng-container
+                >
+              </p>
+              <p i18n>
+                That version fixes {{ denial.advisory }}, and upgrading clears this refusal.
+              </p>
             } @else {
-              <vb-waive-form
-                [refusal]="page.waiverRefusal()"
-                (granted)="page.waive($event.justification, $event.expiresOn)"
-              />
+              <p class="font-semibold" i18n>
+                No fixed version of {{ denial.component }} is known yet.
+              </p>
+              <p i18n>Upgrading cannot clear this refusal for now. A waiver can.</p>
             }
-          </section>
+            @if (denial.path; as path) {
+              <p class="flex flex-wrap items-center gap-2">
+                <span i18n
+                  ><span class="text-muted-foreground">Found at</span>&ngsp;
+                  <code class="font-mono text-xs break-all">{{ path }}</code></span
+                >
+                <button
+                  hlmBtn
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  (click)="copyPath(path)"
+                  i18n
+                >
+                  Copy the path
+                </button>
+                <span role="status" class="text-muted-foreground">
+                  @if (hasCopiedPath()) {
+                    <ng-container i18n>Copied the path.</ng-container>
+                  }
+                </span>
+              </p>
+            }
+          </div>
+        </section>
+        @if (!hasRemedy && !isSuperseded) {
+          <ng-container *ngTemplateOutlet="waiverRoute" />
         }
+        <section aria-labelledby="why" class="flex flex-col gap-2">
+          <h2 id="why" class="text-muted-foreground text-xs font-semibold uppercase" i18n>Why</h2>
+          <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
+            <dt class="text-muted-foreground" i18n>Rule</dt>
+            <dd>
+              <code class="font-mono">{{ denial.rule }}</code>
+            </dd>
+            @if (denial.advisory) {
+              <dt class="text-muted-foreground" i18n>Finding</dt>
+              <dd>
+                {{ denial.advisory
+                }}{{ denial.severity ? ' (' + severitySaid(denial.severity) + ')' : '' }}
+              </dd>
+            }
+            @if (denial.component) {
+              <dt class="text-muted-foreground" i18n>In</dt>
+              <dd class="break-all">{{ denial.component }}</dd>
+            }
+            @if (denial.artefact) {
+              <dt class="text-muted-foreground" i18n>Artefact</dt>
+              <dd>
+                <a
+                  class="font-mono underline"
+                  [title]="denial.artefact"
+                  [routerLink]="['/supply/artefacts', denial.artefact]"
+                  >{{ short(denial.artefact) }}</a
+                >
+              </dd>
+            }
+            @if (denial.repository) {
+              <dt class="text-muted-foreground" i18n>Repository</dt>
+              <dd class="break-all">{{ denial.repository }}</dd>
+            }
+            @if (denial.advisorySet !== null && denial.advisorySet !== undefined) {
+              <dt class="text-muted-foreground" i18n>Judged against</dt>
+              <dd>
+                <a class="underline" [routerLink]="['/supply/advisories', denial.advisorySet]" i18n
+                  >advisory set {{ denial.advisorySet }}</a
+                >
+              </dd>
+            }
+          </dl>
+        </section>
+        <section aria-labelledby="who" class="flex flex-col gap-2">
+          <h2 id="who" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
+            Who set this rule
+          </h2>
+          <p class="text-sm" i18n>
+            {{ denial.ruleAuthor }}, last changed
+            {{ denial.ruleModifiedAt | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC
+          </p>
+        </section>
+        @if (hasRemedy && !isSuperseded) {
+          <ng-container *ngTemplateOutlet="waiverRoute" />
+        }
+        <ng-template #waiverRoute>
+          <details class="flex flex-col gap-3 text-sm" [open]="!hasRemedy">
+            <summary class="cursor-pointer font-medium">
+              @if (!denial.advisory) {
+                <ng-container i18n>If you cannot rebuild</ng-container>
+              } @else if (denial.fixedVersion) {
+                <ng-container i18n>If you cannot upgrade</ng-container>
+              } @else {
+                <ng-container i18n>Ask for a waiver</ng-container>
+              }
+            </summary>
+            <div class="mt-3 flex flex-col gap-2">
+              @if (denial.links.waive) {
+                @if (page.isWaived()) {
+                  <p role="status" i18n>Waiver granted.</p>
+                } @else {
+                  <vb-grant-form
+                    [prefill]="denial.links.waive.prefill"
+                    [consequence]="page.consequence()"
+                    [refusal]="page.waiverRefusal()"
+                    [isReviewing]="page.isReviewing()"
+                    [isGranting]="page.isGranting()"
+                    (consider)="page.consider($event)"
+                    (grant)="page.waive($event)"
+                    (change)="page.change()"
+                  />
+                }
+              } @else {
+                <p i18n>
+                  A waiver can be granted by anyone who may waive in {{ denial.repository }}.
+                </p>
+                <div>
+                  <button
+                    hlmBtn
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    (click)="copySummary()"
+                    i18n
+                  >
+                    Copy a summary to send
+                  </button>
+                </div>
+                <p role="status" class="text-muted-foreground text-sm">
+                  @if (hasCopiedSummary()) {
+                    <ng-container i18n>Copied a summary to send.</ng-container>
+                  }
+                </p>
+              }
+            </div>
+          </details>
+        </ng-template>
       }
     </section>
   `,
 })
 export class Denial {
+  private readonly clipboard = inject(Clipboard);
+
   protected readonly page = inject(DenialPage);
+  protected readonly hasCopiedSummary = signal(false);
+  protected readonly hasCopiedPath = signal(false);
+  protected readonly severitySaid = severitySaid;
 
   /** The denial's reference, from the route. */
   readonly reference = input.required<string>();
 
   constructor() {
     effect(() => void this.page.load(this.reference()));
+  }
+
+  protected copyPath(path: string) {
+    this.hasCopiedPath.set(this.clipboard.copy(path));
+  }
+
+  protected copySummary() {
+    this.hasCopiedSummary.set(this.clipboard.copy(this.page.summary()));
+  }
+
+  protected short(digest: string): string {
+    return digest.slice(0, 'sha256:'.length + 12);
   }
 }

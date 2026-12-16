@@ -21,5 +21,7 @@ export const ROUTES = [
   '/supply/settings/feeds',
   '/supply/settings/principals',
   '/supply/settings/second-factors',
+  '/supply/settings/storage',
   '/supply/settings/tokens',
+  '/supply/no-such-page',
 ] as const;

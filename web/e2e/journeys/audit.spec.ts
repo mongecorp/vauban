@@ -73,7 +73,18 @@ test('a filter that matches nothing says so, and clearing it shows every record'
   await page.getByRole('button', { name: 'Filter' }).click();
 
   await expect(page.getByText('No record matches these filters.')).toBeVisible();
-  await page.getByRole('button', { name: 'Clear' }).click();
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(page.getByText('Showing every record, newest first.')).toBeVisible();
+  await expect(page.getByLabel('Actor')).toHaveValue('');
+});
+
+test('a person whose filters match no record clears one of them on its own', async ({ page }) => {
+  await page.goto('/supply/audit?actor=nobody-is-named-like-this');
+
+  await expect(page.getByText('No record matches these filters.')).toBeVisible();
+  expect(await accessibilityViolations(page), 'AXE violations on no record').toEqual([]);
+  await page.getByRole('button', { name: 'Clear nobody-is-named-like-this' }).click();
+
   await expect(page.getByText('Showing every record, newest first.')).toBeVisible();
   await expect(page.getByLabel('Actor')).toHaveValue('');
 });

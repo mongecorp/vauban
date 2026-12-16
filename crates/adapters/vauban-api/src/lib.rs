@@ -11,9 +11,9 @@ use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 use vauban_telemetry::Sample;
 
+mod administration;
 mod frame;
 mod getting_started;
-mod outbound_destinations;
 mod overview;
 
 pub use frame::{
@@ -26,15 +26,18 @@ pub use overview::{
     PlatformChanges, PlatformHealth, overview_router,
 };
 
-pub use outbound_destinations::{
+pub use administration::{
     AdministrationUndecidable, AuthorisedAdministration, InstallAdministration,
-    OUTBOUND_DESTINATIONS, OutboundDestinationsView, OutboundSetting, OutboundSettings,
-    OutboundUnavailable, outbound_destinations_router,
 };
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(home, frame::read, getting_started::read, outbound_destinations::read, overview::read),
+    paths(
+        home,
+        frame::read,
+        getting_started::read,
+        overview::read
+    ),
     info(
         title = "Vauban",
         description = "Supply chain and registry. OCI, npm and Maven, with policy enforced \
@@ -115,6 +118,12 @@ pub struct HomeAffordances {
     /// The audit record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audit: Option<Affordance>,
+    /// The findings register: each advisory found, most widespread first, a page at a time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub findings: Option<Affordance>,
+    /// What the read cache did over the last day.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_signals: Option<Affordance>,
     /// What the frame shows around every screen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<Affordance>,

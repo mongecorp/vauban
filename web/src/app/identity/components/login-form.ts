@@ -4,6 +4,8 @@ import { RouterLink } from '@angular/router';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
+import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
+import { PasswordReveal } from '@shared/password-reveal';
 import { Enrolment } from '../enrolment.service';
 import { SecondStep } from '../second-step.service';
 import { SignIn } from '../sign-in.service';
@@ -20,6 +22,8 @@ import { SecondStepForm } from './second-step-form';
     EnrolmentForm,
     HlmFieldImports,
     HlmInputImports,
+    HlmInputGroupImports,
+    PasswordReveal,
     HlmButtonImports,
   ],
   providers: [SignIn, SecondStep, Enrolment],
@@ -58,24 +62,19 @@ import { SecondStepForm } from './second-step-form';
             }
           </hlm-field>
           <hlm-field>
-            <div class="flex items-center">
-              <label hlmFieldLabel for="password" i18n>Password (required)</label>
-              <a
-                hlmFieldDescription
-                class="ml-auto text-sm underline-offset-4 hover:underline"
-                routerLink="."
-                i18n
-              >
-                Forgot password?
-              </a>
-            </div>
-            <input
-              hlmInput
-              type="password"
-              id="password"
-              autocomplete="current-password"
-              [formField]="form.password"
-            />
+            <label hlmFieldLabel for="password" i18n>Password (required)</label>
+            <hlm-input-group>
+              <input
+                hlmInputGroupInput
+                [type]="reveal.type()"
+                id="password"
+                autocomplete="current-password"
+                [formField]="form.password"
+              />
+              <hlm-input-group-addon [align]="'inline-end'">
+                <vb-password-reveal #reveal [controls]="'password'" />
+              </hlm-input-group-addon>
+            </hlm-input-group>
             @if (form.password().touched()) {
               @for (error of form.password().errors(); track error) {
                 <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
@@ -84,7 +83,11 @@ import { SecondStepForm } from './second-step-form';
           </hlm-field>
           <hlm-field>
             <button hlmBtn type="submit" [disabled]="form().submitting()">
-              {{ form().submitting() ? 'Signing in…' : 'Sign in' }}
+              @if (form().submitting()) {
+                <ng-container i18n>Signing in…</ng-container>
+              } @else {
+                <ng-container i18n>Sign in</ng-container>
+              }
             </button>
           </hlm-field>
           @if (signIn.withProvider(); as withProvider) {

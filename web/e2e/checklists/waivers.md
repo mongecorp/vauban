@@ -1,0 +1,37 @@
+# Manual accessibility pass — Waivers
+
+> The waiver register: expiring, in force, and ended. Copy to `waivers-YYYY-MM-DD.md`, fill it in,
+> commit it, as `TEMPLATE.md` says; the checks below add what this screen asks beyond it.
+
+- **Screen:** `/supply/waivers`
+- **Date:** `YYYY-MM-DD`
+- **Build:** `<git describe>`
+- **Result:** pass / pass with notes / fail
+
+## States
+
+Walk every check in each of these, reached as the spec named reaches it, or by hand where none
+does yet.
+
+| State                         | What the screen shows                                                | Reached by                                                                             |
+| ----------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| No register                   | "This install keeps no waiver register."                             | not seeded yet                                                                         |
+| Refused                       | the server's words, or "The waiver register is unavailable for now…" | not seeded yet                                                                         |
+| None expiring                 | "None expires within 7 days."                                        | `journeys/waivers.spec.ts` › "the waiver register opens from the rail…" (not asserted) |
+| Expiring                      | "expires YYYY-MM-DD" under "Expiring within 7 days"                  | not seeded yet                                                                         |
+| Revoked                       | "revoked YYYY-MM-DD · kept for audit"                                | `scenarios/waivers.spec.ts`; `journeys/waivers.spec.ts`                                |
+| Expired, or lapsed            | "expired … · kept for audit" / "lapsed … · kept for audit"           | not seeded yet                                                                         |
+| Repository no longer declared | "a repository no longer declared"                                    | not seeded yet                                                                         |
+| May grant nowhere             | "You may grant a waiver in no repository."                           | not seeded yet                                                                         |
+| Grant or revoke refused       | the server's words in the form or the row                            | not seeded yet                                                                         |
+
+## Checks
+
+| Check                                                                                                            | Result | Note |
+| ---------------------------------------------------------------------------------------------------------------- | ------ | ---- |
+| Every check in `TEMPLATE.md`, in each state above                                                                |        |      |
+| Each waiver's standing is read as words with its date                                                            |        |      |
+| The grant form's fields are labelled and say they are required; what a waiver suppresses is read before granting |        |      |
+| Revoking asks first, and the row that remains is reached next                                                    |        |      |
+
+**Notes**

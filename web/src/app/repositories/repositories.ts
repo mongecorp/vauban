@@ -3,12 +3,22 @@ import { RouterLink } from '@angular/router';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmLabelImports } from '@spartan-ng/helm/label';
 import { Refusal } from '@shared/refusal';
+import { TableImports } from '@shared/table';
+import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { DeclaredRepositories } from './declared-repositories';
+import { ecosystemSaid, kindSaid } from './words';
 
 /** Repositories: one flat list, filtered rather than nested. */
 @Component({
   selector: 'vb-repositories',
-  imports: [HlmInputImports, HlmLabelImports, Refusal, RouterLink],
+  imports: [
+    HlmInputImports,
+    HlmLabelImports,
+    HlmSkeletonImports,
+    Refusal,
+    RouterLink,
+    TableImports,
+  ],
   providers: [DeclaredRepositories],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -64,23 +74,31 @@ import { DeclaredRepositories } from './declared-repositories';
             />
           </div>
         </form>
+        <p class="text-sm" aria-live="polite">{{ declared.statement() }}</p>
         @if (declared.refusal(); as refusal) {
           <vb-refusal [problem]="refusal" />
         }
+        @if (declared.isReading()) {
+          <div class="flex flex-col gap-2" aria-hidden="true">
+            @for (row of placeholders; track row) {
+              <hlm-skeleton class="h-10 w-full" />
+            }
+          </div>
+        }
         @if (declared.repositories(); as repositories) {
-          <table class="w-full text-left text-sm">
-            <thead class="text-muted-foreground text-xs uppercase">
+          <table vbTable>
+            <thead vbTableHead>
               <tr>
-                <th scope="col" class="p-2" i18n>Name</th>
-                <th scope="col" class="p-2" i18n>Kind</th>
-                <th scope="col" class="p-2" i18n>Ecosystem</th>
-                <th scope="col" class="p-2" i18n>Enforcement</th>
+                <th vbHeaderCell scope="col" i18n>Name</th>
+                <th vbHeaderCell scope="col" class="w-30" i18n>Kind</th>
+                <th vbHeaderCell scope="col" class="w-30" i18n>Ecosystem</th>
+                <th vbHeaderCell scope="col" class="w-40" i18n>Enforcement</th>
               </tr>
             </thead>
-            <tbody class="divide-y">
+            <tbody vbTableBody>
               @for (repository of repositories; track repository.name) {
                 <tr>
-                  <td class="p-2">
+                  <td vbCell>
                     <a
                       class="underline-offset-4 hover:underline"
                       [routerLink]="'/supply/repositories/' + repository.name"
@@ -93,9 +111,9 @@ import { DeclaredRepositories } from './declared-repositories';
                       </span>
                     }
                   </td>
-                  <td class="p-2">{{ repository.kind }}</td>
-                  <td class="p-2">{{ repository.ecosystem }}</td>
-                  <td class="p-2">
+                  <td vbCell>{{ kindSaid(repository.kind) }}</td>
+                  <td vbCell>{{ ecosystemSaid(repository.ecosystem) }}</td>
+                  <td vbCell>
                     @if (repository.isEnforcementEnabled) {
                       <ng-container i18n>Enforced</ng-container>
                     } @else {
@@ -105,7 +123,9 @@ import { DeclaredRepositories } from './declared-repositories';
                 </tr>
               } @empty {
                 <tr>
-                  <td colspan="4" class="text-muted-foreground p-2" i18n>No repository matches.</td>
+                  <td vbCell colspan="4" class="text-muted-foreground" i18n>
+                    No repository matches.
+                  </td>
                 </tr>
               }
             </tbody>
@@ -117,6 +137,9 @@ import { DeclaredRepositories } from './declared-repositories';
 })
 export class Repositories implements OnInit {
   protected readonly declared = inject(DeclaredRepositories);
+  protected readonly placeholders = [1, 2, 3, 4];
+  protected readonly kindSaid = kindSaid;
+  protected readonly ecosystemSaid = ecosystemSaid;
 
   ngOnInit(): Promise<void> {
     return this.declared.load();

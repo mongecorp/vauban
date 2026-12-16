@@ -36,12 +36,12 @@ import { AdvisorySetPage } from './advisory-set-page';
               @for (became of changes.becameNonCompliant; track became.denialReference) {
                 <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
                   <span class="font-medium">{{ became.repository }}</span>
-                  <span
-                    class="text-muted-foreground font-mono text-xs"
+                  <a
+                    class="font-mono text-xs underline"
                     [title]="became.artefactDigest"
+                    [routerLink]="['/supply/artefacts', became.artefactDigest]"
+                    >{{ became.artefactDigest.slice(0, 'sha256:'.length + 12) }}</a
                   >
-                    {{ became.artefactDigest.slice(0, 'sha256:'.length + 12) }}
-                  </span>
                   <span i18n>refused by rule {{ became.rule }}</span>
                   <a
                     class="ml-auto underline underline-offset-4"
@@ -62,7 +62,11 @@ import { AdvisorySetPage } from './advisory-set-page';
             <ul class="flex flex-col divide-y rounded-md border">
               @for (advisory of changes.changedAdvisories; track advisory.feed + advisory.id) {
                 <li class="flex flex-wrap gap-2 p-3 text-sm">
-                  <span class="font-medium">{{ advisory.id }}</span>
+                  <a
+                    class="font-medium underline"
+                    [routerLink]="['/supply/affected', advisory.id]"
+                    >{{ advisory.id }}</a
+                  >
                   <span class="text-muted-foreground">{{ advisory.feed }}</span>
                 </li>
               }

@@ -7,6 +7,8 @@ import { GetSetUp } from './get-set-up';
 
 const TOKENS = { method: 'GET', href: '/api/tokens/offered' };
 const MINT = { method: 'POST', href: '/api/tokens/offered/mint' };
+const PROVE_WITH_PASSWORD = { method: 'POST', href: '/api/session/proof' };
+const PREVIEW_REACH = { method: 'POST', href: '/api/tokens/offered/reach' };
 
 const SIGNED_IN = {
   principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'jordan' },
@@ -134,10 +136,85 @@ describe('GetSetUp', () => {
     return sent.request.body;
   }
 
+  it('says leaving loses the minted secret, and that the page asks before', async () => {
+    const fixture = await opened();
+
+    await minted(fixture);
+
+    expect(text(fixture)).toContain(
+      'Leaving this page loses it, and the page asks before you leave.',
+    );
+  });
+
+  it('asks before the tab closes while the minted secret is on screen', async () => {
+    const fixture = await opened();
+    await minted(fixture);
+
+    const closing = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(closing);
+
+    expect(closing.defaultPrevented).toBe(true);
+  });
+
+  it('lets the tab close when no secret is on screen', async () => {
+    await opened();
+
+    const closing = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(closing);
+
+    expect(closing.defaultPrevented).toBe(false);
+  });
+
+  it('marks a token that expires within seven days, in words', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-02-26T09:30:00Z'));
+    const fixture = await opened(tokens({ tokens: [LAPTOP] }));
+    vi.useRealTimers();
+
+    expect(text(fixture).replace(/\s+/g, ' ')).toContain(
+      '⚠ expires 2027-03-01, within 7 days · everything you may do',
+    );
+  });
+
+  it('says a token that has expired, unrevoked, expired, rather than that it soon will', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-03-02T09:30:00Z'));
+    const fixture = await opened(tokens({ tokens: [LAPTOP] }));
+    vi.useRealTimers();
+
+    const said = text(fixture).replace(/\s+/g, ' ');
+    expect(said).toContain('expired 2027-03-01 · everything you may do');
+    expect(said).not.toContain('within 7 days');
+  });
+
+  it('says why a token must expire, as the expiry field’s description', async () => {
+    await opened();
+
+    const hint = document.getElementById(
+      field('Expires (required)').getAttribute('aria-describedby') ?? '',
+    );
+    expect(hint?.textContent?.trim()).toBe('Tokens without expiry cannot be safely inherited.');
+  });
+
   it('says the token is shown once before it is created', async () => {
     const fixture = await opened();
 
     expect(text(fixture)).toContain('This token is shown once and never again.');
+  });
+
+  it('states the rule a token’s name follows, as the name field’s description', async () => {
+    const fixture = await opened();
+    const name = fixture.nativeElement.querySelector('#token-name') as HTMLInputElement;
+    const described = fixture.nativeElement.querySelector(
+      `#${name.getAttribute('aria-describedby')}`,
+    ) as HTMLElement | null;
+
+    expect(described?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Lowercase letters, digits and . _ -, starting with a letter or a digit.',
+    );
+    expect(
+      Array.from(described?.querySelectorAll('code') ?? [], (code) => code.textContent),
+    ).toEqual(['.', '_', '-']);
   });
 
   it('mints a token as offered, with its name and the expiry it must have', async () => {
@@ -195,6 +272,88 @@ describe('GetSetUp', () => {
     expect(reach).toContain('write');
   });
 
+  it('shows what the token would reach as the person ticks, as the server answers', async () => {
+    const fixture = await opened(
+      tokens({ affordances: { mint: MINT, previewReach: PREVIEW_REACH } }),
+    );
+    field('read on team-a/api').click();
+    await settled(fixture);
+
+    const previewed = server.expectOne({ method: 'POST', url: PREVIEW_REACH.href });
+    previewed.flush({ reachable: [{ repository: 'team-a/api', actions: ['read'] }] }, OK);
+    await settled(fixture);
+
+    expect(previewed.request.body).toEqual({
+      scope: [{ repository: 'team-a/api', action: 'read' }],
+    });
+    const reach = document.querySelector('[aria-labelledby="reach"]')?.textContent ?? '';
+    expect(reach).toContain('read');
+    expect(reach).not.toContain('write');
+  });
+
+  it('asks again with no scope once the last tick is cleared', async () => {
+    const fixture = await opened(
+      tokens({ affordances: { mint: MINT, previewReach: PREVIEW_REACH } }),
+    );
+    field('read on team-a/api').click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'POST', url: PREVIEW_REACH.href })
+      .flush({ reachable: [{ repository: 'team-a/api', actions: ['read'] }] }, OK);
+    await settled(fixture);
+    field('read on team-a/api').click();
+    await settled(fixture);
+
+    const previewed = server.expectOne({ method: 'POST', url: PREVIEW_REACH.href });
+    previewed.flush({ reachable: [{ repository: 'team-a/api', actions: ['read', 'write'] }] }, OK);
+    await settled(fixture);
+
+    expect(previewed.request.body).toEqual({});
+    const reach = document.querySelector('[aria-labelledby="reach"]')?.textContent ?? '';
+    expect(reach).toContain('write');
+  });
+
+  it('names the reach as the token’s, announced politely as it changes', async () => {
+    await opened();
+
+    const reach = document.querySelector('[aria-labelledby="reach"]');
+    expect(reach?.querySelector('h2')?.textContent?.trim()).toBe('3 · What this token will reach');
+    expect(reach?.querySelector('[aria-live="polite"]')?.querySelector('ul')).toBeTruthy();
+  });
+
+  it('keeps the reach of the latest ticks when an earlier answer arrives last', async () => {
+    const fixture = await opened(
+      tokens({
+        reachable: [
+          { repository: 'team-a/api', actions: ['read', 'write'] },
+          { repository: 'team-b/web', actions: ['read'] },
+        ],
+        affordances: { mint: MINT, previewReach: PREVIEW_REACH },
+      }),
+    );
+    field('read on team-a/api').click();
+    await settled(fixture);
+    field('read on team-b/web').click();
+    await settled(fixture);
+    const [earlier, latest] = server.match({ method: 'POST', url: PREVIEW_REACH.href });
+
+    latest.flush(
+      {
+        reachable: [
+          { repository: 'team-a/api', actions: ['read'] },
+          { repository: 'team-b/web', actions: ['read'] },
+        ],
+      },
+      OK,
+    );
+    await settled(fixture);
+    earlier.flush({ reachable: [{ repository: 'team-a/api', actions: ['read'] }] }, OK);
+    await settled(fixture);
+
+    const reach = document.querySelector('[aria-labelledby="reach"]')?.textContent ?? '';
+    expect(reach).toContain('team-b/web');
+  });
+
   it('lists the tokens, a revoked one kept for audit', async () => {
     const fixture = await opened();
 
@@ -225,7 +384,7 @@ describe('GetSetUp', () => {
     expect(text(fixture)).toContain('revoked 2026-12-06 · kept for audit');
   });
 
-  it('shows a refused mint in place, with the server’s detail', async () => {
+  it('asks for a fresh proof when the server holds a mint for one, then mints', async () => {
     const fixture = await opened();
     type('Name (required)', 'build-box');
 
@@ -234,16 +393,47 @@ describe('GetSetUp', () => {
     server.expectOne({ method: 'POST', url: MINT.href }).flush(
       {
         type: 'urn:vauban:problem:second-factor-proof-required',
-        detail: 'Confirm your password to change your credentials.',
+        detail: 'Prove it is you again to do this.',
         status: 403,
-        affordances: {},
+        affordances: { proveWithPassword: PROVE_WITH_PASSWORD },
       },
       FORBIDDEN,
     );
     await settled(fixture);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('To create a token.');
+    type('Your password (required)', 'correct horse battery staple');
+    control('Confirm')!.click();
+    await settled(fixture);
+    const proof = server.expectOne({ method: 'POST', url: PROVE_WITH_PASSWORD.href });
+    expect(proof.request.body).toEqual({ password: 'correct horse battery staple' });
+    proof.flush(null, NO_CONTENT);
+    await settled(fixture);
+    server.expectOne({ method: 'POST', url: MINT.href }).flush(MINTED, CREATED);
+    await settled(fixture);
+    server.expectOne(TOKENS.href).flush(tokens(), OK);
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('build-box — shown once, here, now');
+  });
+
+  it('shows a refused mint in place, with the server’s detail', async () => {
+    const fixture = await opened();
+    type('Name (required)', 'build-box');
+
+    control('Create token')!.click();
+    await settled(fixture);
+    server.expectOne({ method: 'POST', url: MINT.href }).flush(
+      {
+        type: 'urn:vauban:problem:token-expiry-too-long',
+        detail: 'A token expires within a year.',
+        status: 422,
+      },
+      { status: 422, statusText: 'Unprocessable Entity' },
+    );
+    await settled(fixture);
 
     expect(document.querySelector('[role="alert"]')?.textContent).toContain(
-      'Confirm your password to change your credentials.',
+      'A token expires within a year.',
     );
     expect(text(fixture)).not.toContain('vbt_');
   });

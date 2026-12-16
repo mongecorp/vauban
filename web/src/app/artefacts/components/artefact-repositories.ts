@@ -1,0 +1,108 @@
+import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { components } from '@contract';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock } from '@ng-icons/lucide';
+import { unevaluableBecause, verdictSaid } from '../verdicts';
+
+type ArtefactPlacementView = components['schemas']['ArtefactPlacementView'];
+type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
+type VerdictRefusalView = components['schemas']['VerdictRefusalView'];
+
+/** A repository holding the artefact, and the verdict a pull from it would meet once read. */
+export interface Holding {
+  readonly placement: ArtefactPlacementView;
+  readonly verdict: RepositoryVerdictView | undefined;
+}
+
+/** Each repository holding it, its tags, when pushed, and its verdict with why, on one row each. */
+@Component({
+  selector: 'vb-artefact-repositories',
+  imports: [NgIcon, RouterLink],
+  providers: [provideIcons({ lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock })],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @let count = holdings().length;
+    <section aria-labelledby="held-in" class="flex flex-col gap-2">
+      <h2 id="held-in" class="text-lg font-semibold" i18n>
+        {count, plural, =1 {In 1 repository} other {In {{ count }} repositories}}
+      </h2>
+      <ul class="flex flex-col divide-y rounded-md border">
+        @for (holding of holdings(); track holding.placement.repository) {
+          @let placement = holding.placement;
+          <li class="flex flex-col gap-1 p-3 text-sm">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-medium">{{ placement.repository }}</span>
+              @for (tag of placement.tags; track tag) {
+                <span class="rounded border px-1.5 font-mono text-xs">{{ tag }}</span>
+              }
+              @if (placement.isReleased) {
+                <span class="rounded border px-1.5 text-xs" i18n>Released</span>
+              }
+              @if (holding.verdict; as verdict) {
+                <span class="ml-3 flex items-center gap-1">
+                  <ng-icon [name]="said(verdict).icon" aria-hidden="true" />
+                  {{ said(verdict).said }}
+                </span>
+              }
+              <span class="text-muted-foreground ml-auto font-mono text-xs" i18n>
+                pushed {{ moment(placement.pushedAt) }}
+              </span>
+            </div>
+            @if (holding.verdict; as verdict) {
+              <div class="flex flex-col gap-1 pl-5">
+                @if (verdict.refusal; as refusal) {
+                  <p>{{ refusedBy(refusal) }}</p>
+                }
+                @if (verdict.unevaluable; as reason) {
+                  <p>{{ notEvaluated(reason) }}</p>
+                }
+                <p class="text-muted-foreground text-xs" i18n>
+                  As of
+                  <a
+                    class="underline"
+                    [routerLink]="['/supply/advisories', verdict.asOf.advisorySet]"
+                    >advisory set {{ verdict.asOf.advisorySet }}</a
+                  >, policy version {{ verdict.asOf.policyVersion }}, waiver set
+                  {{ verdict.asOf.waiverSet }}.
+                </p>
+              </div>
+            }
+          </li>
+        }
+      </ul>
+    </section>
+  `,
+})
+export class ArtefactRepositories {
+  public readonly holdings = input.required<readonly Holding[]>();
+
+  protected said(verdict: RepositoryVerdictView) {
+    return verdictSaid(verdict.verdict);
+  }
+
+  protected notEvaluated(reason: string): string {
+    return $localize`Not evaluated because ${unevaluableBecause(reason)}:reason:. This is not a policy refusal.`;
+  }
+
+  /** The rule that refused, and the finding behind it, as one sentence. */
+  protected refusedBy(refusal: VerdictRefusalView): string {
+    const rule = refusal.rule;
+    const advisory = refusal.advisory;
+    const component = refusal.component;
+    if (advisory && component) {
+      return $localize`Refused by rule ${rule}:rule:, for ${advisory}:advisory: in ${component}:component:.`;
+    }
+    if (advisory) {
+      return $localize`Refused by rule ${rule}:rule:, for ${advisory}:advisory:.`;
+    }
+    if (component) {
+      return $localize`Refused by rule ${rule}:rule: in ${component}:component:.`;
+    }
+    return $localize`Refused by rule ${rule}:rule:.`;
+  }
+
+  protected moment(pushedAt: string): string {
+    return $localize`${pushedAt.slice(0, 16).replace('T', ' ')}:moment: UTC`;
+  }
+}

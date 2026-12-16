@@ -162,6 +162,60 @@ describe('Principals', () => {
     expect(clipboard.copy).toHaveBeenCalledWith(ISSUED.link);
   });
 
+  /** Invites alex and answers until the link is on screen. */
+  async function invited(fixture: ComponentFixture<Principals>) {
+    type('Name of the person to invite', 'alex');
+    control('Invite')!.click();
+    await settled(fixture);
+    answer({ method: 'POST', url: INVITE.href }, ISSUED, CREATED);
+    await settled(fixture);
+    answer(INVITATIONS, { invitations: [SAM, { ...SAM, name: 'alex' }], invite: INVITE });
+    await settled(fixture);
+  }
+
+  it('says leaving loses the invitation link, and that the page asks before', async () => {
+    await served();
+    const fixture = await opened();
+
+    await invited(fixture);
+
+    expect(text(fixture)).toContain(
+      'Leaving this page loses it, and the page asks before you leave.',
+    );
+  });
+
+  it('asks before leaving while the invitation link is on screen, naming it', async () => {
+    await served();
+    const fixture = await opened();
+
+    await invited(fixture);
+
+    expect(fixture.componentInstance.leavingQuestion()).toBe(
+      'Leave? The invitation link for alex is shown only here, and leaving loses it.',
+    );
+  });
+
+  it('asks before the tab closes while the invitation link is on screen', async () => {
+    await served();
+    const fixture = await opened();
+    await invited(fixture);
+
+    const closing = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(closing);
+
+    expect(closing.defaultPrevented).toBe(true);
+  });
+
+  it('lets the tab close when no invitation link is on screen', async () => {
+    await served();
+    await opened();
+
+    const closing = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(closing);
+
+    expect(closing.defaultPrevented).toBe(false);
+  });
+
   it('withdraws a pending invitation as offered', async () => {
     await served();
     const fixture = await opened();

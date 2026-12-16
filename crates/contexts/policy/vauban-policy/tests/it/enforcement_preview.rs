@@ -15,7 +15,7 @@ use vauban_policy::application::{EnforcementPreview, JudgingError, PullEnforceme
 use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
 use vauban_policy_contract::{Enforcement, Impact, ImpactPreview, PullDecision, RuleCount};
 use vauban_registry::contract::{
-    ActivityError, ArtefactActivity, Holding, HoldingsError, RepositoryHoldings,
+    ActivityError, ArtefactActivity, Holding, HoldingCursor, HoldingsError, RepositoryHoldings,
 };
 use vauban_storage::contract::Digest;
 
@@ -81,6 +81,14 @@ impl RepositoryHoldings for Holdings {
         self.0
             .clone()
             .ok_or_else(|| HoldingsError("the holdings are down".into()))
+    }
+
+    async fn held_after(
+        &self,
+        _: Option<&HoldingCursor>,
+        _: usize,
+    ) -> Result<Vec<Holding>, HoldingsError> {
+        unreachable!("enforcing is previewed over the whole repository")
     }
 }
 
@@ -388,7 +396,7 @@ impl VerdictCache for Cached {
         Ok(Some(self.0.clone()))
     }
 
-    async fn keep(&self, _: &Verdict) -> Result<(), VerdictCacheError> {
+    async fn keep(&self, _: &Verdict, _: Option<OffsetDateTime>) -> Result<(), VerdictCacheError> {
         Ok(())
     }
 }

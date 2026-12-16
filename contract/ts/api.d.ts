@@ -254,6 +254,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cache-signals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the read cache did over the last day; only an install administrator may read it. */
+        get: operations["read_cache_signals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/denials/{reference}": {
         parameters: {
             query?: never;
@@ -262,6 +279,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["read_denial"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_findings_register"];
         put?: never;
         post?: never;
         delete?: never;
@@ -458,8 +491,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Previews a draft policy, sent as the text an export gives; nothing is kept. */
+        /** Starts previewing a draft policy, sent as the text an export gives; no policy is put in force. */
         post: operations["preview_policy_draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/policy-previews/{preview}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a preview counted so far, and whether it is complete. */
+        get: operations["read_policy_preview"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1178,6 +1228,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tokens/reach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What a personal token would reach under a scope, before it is minted. */
+        post: operations["preview_reach"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tokens/{id}": {
         parameters: {
             query?: never;
@@ -1499,6 +1566,29 @@ export interface components {
             /** @example no-critical */
             rule: string;
         };
+        /** @description What every replica's read cache did over the last `hours`; how full it is is not a signal. */
+        CacheSignalsView: {
+            /**
+             * Format: int64
+             * @description Reads served around a cache error.
+             */
+            bypasses: number;
+            /**
+             * Format: int64
+             * @description Entries evicted to admit others.
+             */
+            evictions: number;
+            /**
+             * Format: int64
+             * @description Reads served from the cache.
+             */
+            hits: number;
+            /**
+             * Format: int32
+             * @example 24
+             */
+            hours: number;
+        };
         CauseCountView: {
             /** @example not-analysed */
             cause: string;
@@ -1564,6 +1654,11 @@ export interface components {
             /** @example ci-releases */
             name: string;
         };
+        /**
+         * @description The layer of the platform a breaching signal measures.
+         * @enum {string}
+         */
+        DegradedLayer: "advisoryFeeds" | "eventDelivery" | "pullEnforcement";
         /** @enum {string} */
         DenialCurrentOutcomeView: "compliant" | "non-compliant" | "unevaluable";
         /** @description The artefact's verdict in the same repository as it stands now. */
@@ -1574,6 +1669,7 @@ export interface components {
             verdict: components["schemas"]["DenialCurrentOutcomeView"];
         };
         DenialLinks: {
+            consequence?: components["schemas"]["Affordance"] | null;
             self: components["schemas"]["Affordance"];
             waive?: components["schemas"]["WaiveAffordance"] | null;
         };
@@ -1697,6 +1793,22 @@ export interface components {
              */
             severity?: string | null;
         };
+        /** @description A page of the register, and how to read the next. */
+        FindingsRegisterView: {
+            advisories: components["schemas"]["RegisteredAdvisoryView"][];
+            /**
+             * Format: int64
+             * @description The advisory set the findings were matched against.
+             * @example 12
+             */
+            advisorySet: number;
+            next?: components["schemas"]["Affordance"] | null;
+            /**
+             * @description When the least recently refreshed feed was last refreshed; absent before the first sync.
+             * @example 2026-12-10T11:46:00Z
+             */
+            refreshedAt?: string | null;
+        };
         ForeseenRefusalView: {
             advisory?: string | null;
             component?: string | null;
@@ -1758,6 +1870,8 @@ export interface components {
         };
         /** @description Each Get started step, and where a registry client pushes to. */
         GettingStartedView: {
+            /** @description How far behind event delivery is, which composes what is pushed: the overview's signal. */
+            outbox: components["schemas"]["OverviewSignal"];
             /**
              * @description Where a registry client logs in and pushes, from the install's public URL; null when it
              *     names none.
@@ -1802,7 +1916,9 @@ export interface components {
             artefact?: components["schemas"]["AffordanceTemplate"] | null;
             artefacts?: components["schemas"]["Affordance"] | null;
             audit?: components["schemas"]["Affordance"] | null;
+            cacheSignals?: components["schemas"]["Affordance"] | null;
             denial?: components["schemas"]["AffordanceTemplate"] | null;
+            findings?: components["schemas"]["Affordance"] | null;
             frame?: components["schemas"]["Affordance"] | null;
             gettingStarted?: components["schemas"]["Affordance"] | null;
             invitationAcceptances?: components["schemas"]["Affordance"] | null;
@@ -1916,6 +2032,11 @@ export interface components {
             secret: string;
             token: components["schemas"]["TokenView"];
         };
+        /**
+         * @description A permission the caller lacks on the repository.
+         * @enum {string}
+         */
+        MissingPermission: "set-policy";
         /** @description What a request without a live session is told: to sign in, or to finish signing in. */
         NoSessionView: components["schemas"]["SignedOutView"] | components["schemas"]["SecondFactorDueView"] | components["schemas"]["SecondFactorEnrolmentDueView"];
         /** @description Every setting naming a destination Vauban connects to, and where each leads now. */
@@ -1967,7 +2088,19 @@ export interface components {
             /** Format: int64 */
             threshold: number;
         };
+        /** @description A layer degraded because its signal breaches, and for how long. */
+        OverviewDegradation: {
+            /**
+             * Format: int64
+             * @description Null where it cannot be told, such as a feed that never synced.
+             * @example 3600
+             */
+            forSeconds?: number | null;
+            layer: components["schemas"]["DegradedLayer"];
+        };
         OverviewHealth: {
+            /** @description Each layer whose signal breaches, in the strip's order. */
+            degraded: components["schemas"]["OverviewDegradation"][];
             feed: components["schemas"]["OverviewSignal"];
             outbox: components["schemas"]["OverviewSignal"];
             /** @description Pulls served without a verdict since yesterday, which bypassed enforcement. */
@@ -2062,15 +2195,26 @@ export interface components {
             preview?: components["schemas"]["Affordance"] | null;
             save?: components["schemas"]["Affordance"] | null;
         };
+        PolicyPreviewLinks: {
+            /** @description Where the preview answers what it counted so far. */
+            self: components["schemas"]["Affordance"];
+        };
         /**
-         * @description What a pull would do with every artefact the declared repositories hold, were the draft in
-         *     force. `pulledRecently`, `released` and `neither` split `refused`, in that order.
+         * @description What a pull would do with the artefacts the declared repositories hold judged so far, were the
+         *     draft in force. `pulledRecently`, `released` and `neither` split `refused`, in that order.
          */
         PolicyPreviewView: {
             /** Format: int64 */
             advisorySet: number;
+            /** @description Every holding is judged: the counts are final. */
+            isComplete: boolean;
+            /** @description Still being judged, yet no page has been kept for a minute; counting may still resume. */
+            isStalled: boolean;
+            /** @description A newer draft is previewed instead: the counts stay as they are. */
+            isSuperseded: boolean;
             /** Format: int64 */
             judged: number;
+            links: components["schemas"]["PolicyPreviewLinks"];
             /** Format: int64 */
             neither: number;
             /**
@@ -2114,6 +2258,11 @@ export interface components {
             text: string;
             /** Format: int64 */
             version: number;
+        };
+        /** @description A scope to preview a token's reach under. */
+        PreviewReach: {
+            /** @description Absent, the token would reach everything its owner may do. */
+            scope?: components["schemas"]["ScopeEntry"][] | null;
         };
         PrincipalAffordances: {
             resetFactors?: components["schemas"]["Affordance"] | null;
@@ -2258,12 +2407,50 @@ export interface components {
             /** @example team-a/api */
             repository: string;
         };
+        RegisteredAdvisoryLinks: {
+            /** @description What the advisory affects across the install, artefact by artefact. */
+            affected: components["schemas"]["Affordance"];
+        };
+        /** @description An advisory found in at least one artefact. */
+        RegisteredAdvisoryView: {
+            /** @example GHSA-7fh5-64p2-3v2j */
+            advisory: string;
+            /**
+             * Format: int64
+             * @description The holdings of an artefact it is found in.
+             * @example 12
+             */
+            affectedHoldings: number;
+            /** @example GHSA */
+            feed: string;
+            /** @description A version that fixes it is published. */
+            isFixAvailable: boolean;
+            links: components["schemas"]["RegisteredAdvisoryLinks"];
+            /**
+             * Format: int64
+             * @description Of those, the holdings in a repository declared immutable.
+             * @example 3
+             */
+            released: number;
+            /**
+             * @description As the feed states it; absent when it states none.
+             * @example HIGH
+             */
+            severity?: string | null;
+            /**
+             * Format: int64
+             * @description The released holdings in which a waiver in force suppresses every finding of it.
+             * @example 1
+             */
+            waived: number;
+        };
         /** @enum {string} */
         ReleaseState: "released" | "quarantined";
         RepositoriesView: {
             repositories: components["schemas"]["RepositorySummaryView"][];
         };
         RepositoryLinks: {
+            adjustPolicy?: components["schemas"]["Affordance"] | null;
             disableEnforcement?: components["schemas"]["Affordance"] | null;
             enableEnforcement?: components["schemas"]["Affordance"] | null;
             enforcementImpact?: components["schemas"]["Affordance"] | null;
@@ -2325,6 +2512,7 @@ export interface components {
         RepositoryView: {
             /** @example oci */
             ecosystem: string;
+            enforcementSwitchNeeds?: components["schemas"]["MissingPermission"] | null;
             /**
              * @description Whether the repository's configuration says if it enforces policy, which the screen then
              *     cannot switch.
@@ -2559,6 +2747,10 @@ export interface components {
         TokenAffordances: {
             revoke?: components["schemas"]["Affordance"] | null;
         };
+        /** @description The declared repositories a token would read or write. */
+        TokenReachView: {
+            reachable: components["schemas"]["ReachableView"][];
+        };
         TokenView: {
             affordances: components["schemas"]["TokenAffordances"];
             /** @example 2027-03-01T09:30:00Z */
@@ -2574,6 +2766,7 @@ export interface components {
         };
         TokensAffordances: {
             mint: components["schemas"]["Affordance"];
+            previewReach?: components["schemas"]["Affordance"] | null;
         };
         TokensView: {
             affordances: components["schemas"]["TokensAffordances"];
@@ -2926,6 +3119,11 @@ export interface operations {
                  *     request: a page may hold fewer rows than a full one, or none, and still name a `next`.
                  */
                 verdict?: string;
+                /**
+                 * @description `undetermined`, for the artefacts whose composition is recorded partial or unknown;
+                 *     bounded per request as `verdict` is.
+                 */
+                composition?: string;
                 /** @description The page to read, as a previous answer's `next` names it. */
                 after?: string;
             };
@@ -3474,6 +3672,53 @@ export interface operations {
             };
         };
     };
+    read_cache_signals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The read cache's hits, evictions and bypasses over the last day */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheSignalsView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Who administers the install, or the signals, cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     read_denial: {
         parameters: {
             query?: never;
@@ -3505,6 +3750,56 @@ export interface operations {
                 };
             };
             /** @description Denials cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_findings_register: {
+        parameters: {
+            query?: {
+                /** @description The page to read, as a previous answer's `next` names it. */
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the advisories reaching a holding the caller may read, most released first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingsRegisterView"];
+                };
+            };
+            /** @description A page that was not offered */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The register cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4113,9 +4408,11 @@ export interface operations {
             };
         };
         responses: {
-            /** @description What the draft would refuse, were it in force */
-            200: {
+            /** @description The preview started, nothing counted yet; it answers at its Location */
+            202: {
                 headers: {
+                    /** @description The preview's own address */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -4147,7 +4444,57 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Another draft is being previewed, the preview outlasted its time bound, or an input cannot be read */
+            /** @description The preview cannot be started for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_policy_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The preview, as its address names it */
+                preview: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the draft would refuse among what is judged so far */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyPreviewView"];
+                };
+            };
+            /** @description The caller may not set policy */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No preview is known at this address */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The preview cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5698,7 +6045,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No expiry within a year, or a scope naming no declared repository */
+            /** @description A name outside the naming rule, no expiry within a year, or a scope naming no declared repository */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6495,13 +6842,13 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Not an install administrator, or sent from another origin */
+            /** @description Not an install administrator, sent from another origin, or the session must be proven afresh */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
                 };
             };
         };
@@ -6778,8 +7125,41 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No expiry within a year, or a scope naming no declared repository */
+            /** @description A name outside the naming rule, no expiry within a year, or a scope naming no declared repository */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    preview_reach: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewReach"];
+            };
+        };
+        responses: {
+            /** @description The declared repositories the token would read or write */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenReachView"];
+                };
+            };
+            /** @description No session */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

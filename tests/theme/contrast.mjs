@@ -1,5 +1,5 @@
-// Every pair of colour tokens that must stay legible, checked in both modes against its WCAG
-// minimum, or against the ratio its accepted deviation records:
+// Every pair of colour tokens that must stay legible, checked in both modes, each mode on the
+// tokens it declares itself, against its WCAG minimum or the ratio its accepted deviation records:
 // node contrast.mjs <styles.css> <pairs> <deviations>
 import { readFileSync } from 'node:fs';
 
@@ -50,8 +50,7 @@ function contrast(first, second) {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-const light = tokensOf(':root');
-const modes = { light, dark: { ...light, ...tokensOf(':root.dark') } };
+const modes = { light: tokensOf(':root'), dark: tokensOf(':root.dark') };
 const pairs = rowsOf(pairsFile).map(([foreground, background, minimum]) => ({
   foreground,
   background,
@@ -68,7 +67,7 @@ let failures = 0;
 for (const [mode, tokens] of Object.entries(modes)) {
   for (const { foreground, background, minimum } of pairs) {
     if (!tokens[foreground] || !tokens[background]) {
-      console.log(`FAIL ${mode}: ${foreground} or ${background} is not an oklch token`);
+      console.log(`FAIL ${mode}: ${foreground} or ${background} is not an oklch token of that mode`);
       failures += 1;
       continue;
     }

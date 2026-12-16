@@ -23,16 +23,23 @@ export class SettingsAreas {
       offered.principals
     ) {
       areas.push({
-        name: 'Principals',
+        name: $localize`Principals`,
         path: '/supply/settings/principals',
         purpose: $localize`Who joins the install, and how everyone signs in.`,
       });
     }
     if (offered.advisoryFeeds || offered.outboundDestinations) {
       areas.push({
-        name: 'Feeds',
+        name: $localize`Feeds`,
         path: '/supply/settings/feeds',
         purpose: $localize`Where advisories come from, and every destination Vauban connects to.`,
+      });
+    }
+    if (offered.cacheSignals) {
+      areas.push({
+        name: $localize`Storage and cache`,
+        path: '/supply/settings/storage',
+        purpose: $localize`What the read cache did for the pulls it served.`,
       });
     }
     return areas;

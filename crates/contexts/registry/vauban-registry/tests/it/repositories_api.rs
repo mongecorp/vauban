@@ -451,6 +451,34 @@ async fn a_repository_offers_its_enforcement_preview_and_enabling_to_who_may_set
 }
 
 #[tokio::test]
+async fn a_repository_offers_adjusting_the_policy_beside_enabling_its_enforcement() {
+    let kept = vec![local(1, "released/app")];
+
+    let (_, repository) = get_settable(
+        kept,
+        &[1],
+        &[1],
+        "/api/repositories/released/app",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(
+        repository["links"]["adjustPolicy"],
+        json!({ "method": "GET", "href": "/api/policy" })
+    );
+}
+
+#[tokio::test]
+async fn a_repository_offers_no_adjusting_of_the_policy_to_who_may_not_set_its_policy() {
+    let kept = vec![local(1, "released/app")];
+
+    let (_, repository) = get(kept, &[1], "/api/repositories/released/app", Some(SESSION)).await;
+
+    assert_eq!(repository["links"].get("adjustPolicy"), None);
+}
+
+#[tokio::test]
 async fn a_repository_offers_no_enabling_to_who_may_not_set_its_policy() {
     let kept = vec![local(1, "released/app")];
 
@@ -572,6 +600,44 @@ async fn a_repository_whose_configuration_names_its_enforcement_offers_no_switch
         ),
         (&json!(true), None, None)
     );
+}
+
+#[tokio::test]
+async fn a_repository_says_switching_its_enforcement_needs_set_policy_to_who_may_not_set_its_policy()
+ {
+    let kept = vec![local(1, "released/app")];
+
+    let (_, repository) = get(kept, &[1], "/api/repositories/released/app", Some(SESSION)).await;
+
+    assert_eq!(repository["enforcementSwitchNeeds"], json!("set-policy"));
+}
+
+#[tokio::test]
+async fn a_repository_says_nothing_is_needed_to_who_may_set_its_policy() {
+    let kept = vec![local(1, "released/app")];
+
+    let (_, repository) = get_settable(
+        kept,
+        &[1],
+        &[1],
+        "/api/repositories/released/app",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(repository.get("enforcementSwitchNeeds"), None);
+}
+
+#[tokio::test]
+async fn a_repository_whose_configuration_names_its_enforcement_needs_no_permission_to_switch_it() {
+    let kept = vec![enforced(1, "released/app").with_rules(RepositoryRules {
+        enforcement: Some(true),
+        ..RepositoryRules::default()
+    })];
+
+    let (_, repository) = get(kept, &[1], "/api/repositories/released/app", Some(SESSION)).await;
+
+    assert_eq!(repository.get("enforcementSwitchNeeds"), None);
 }
 
 #[tokio::test]

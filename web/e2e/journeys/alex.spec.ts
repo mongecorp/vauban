@@ -15,7 +15,7 @@ test('Alex, day 0: install to informed decision', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Get started' })).toBeVisible();
   await expect(
     page.getByRole('listitem').filter({ hasText: '1 · Create a repository' }),
-  ).toContainText('✓ Done');
+  ).toHaveText(/^\s*✓ 1 · Create a repository\s*Done\s*$/);
   expect(await accessibilityViolations(page), 'AXE violations on Get started').toEqual([]);
 
   const digest = await pushedImage(
@@ -38,7 +38,8 @@ test('Alex, day 0: install to informed decision', async ({ page }) => {
 
   await page.goto(`/supply/artefacts/${digest}`);
   await expect(page.getByText(`${VULNERABLE.name}`).first()).toBeVisible();
-  await expect(page.getByText(RECORD).first()).toBeVisible();
+  await page.getByRole('tab', { name: /^Findings/ }).click();
+  await expect(page.getByRole('tabpanel').getByText(RECORD).first()).toBeVisible();
   await expect(page.getByRole('link', { name: /^advisory set \d+$/ }).first()).toBeVisible();
   expect(await accessibilityViolations(page), 'AXE violations on the artefact').toEqual([]);
 
@@ -52,6 +53,15 @@ test('Alex, day 0: install to informed decision', async ({ page }) => {
     /no-critical: [1-9]\d*/,
   );
   expect(await accessibilityViolations(page), 'AXE violations on the preview').toEqual([]);
+
+  await preview.getByRole('button', { name: 'Adjust policy' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Policies' })).toBeVisible();
+  await page
+    .getByRole('link', { name: `Back to the enforcement preview of ${REPOSITORY}` })
+    .click();
+  await expect(preview).toContainText(
+    new RegExp(`would refuse [1-9]\\d* of the \\d+ artefacts ${REPOSITORY} holds`),
+  );
 
   await preview.getByRole('button', { name: 'Cancel' }).click();
   await expect(preview).toBeHidden();

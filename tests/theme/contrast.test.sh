@@ -36,4 +36,12 @@ else
   echo "ok   refuses a pair fainter than its recorded deviation"
 fi
 
+if output=$(check light-only-in-dark /dev/null); then
+  echo "FAIL a pair dark mode leaves to its light value passes"; failures=$((failures + 1))
+elif ! grep -q "dark.*foreground" <<<"$output"; then
+  echo "FAIL the token dark mode lacks is not named:"; echo "$output"; failures=$((failures + 1))
+else
+  echo "ok   refuses a pair whose token dark mode leaves to its light value, naming it"
+fi
+
 exit $((failures > 0))
