@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM advisory_exposure_total AS total\n          USING unnest($1::text[], $2::text[]) AS changed (feed, advisory_id)\n          WHERE total.feed = changed.feed AND total.advisory_id = changed.advisory_id\n            AND total.affected = 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ebfe8b247519db54edf5dbebb76c90fe53f9fe4dda5b9391a45f9c750d14ebae"
+}

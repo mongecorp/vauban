@@ -3,6 +3,7 @@
 mod advisory_feeds;
 mod affected;
 mod artefact_findings;
+mod findings_register;
 
 use utoipa::OpenApi;
 
@@ -15,10 +16,19 @@ pub use artefact_findings::{
     ARTEFACT_FINDINGS, ArtefactFindingsApi, ArtefactFindingsView, FindingView,
     artefact_findings_router,
 };
+pub use findings_register::{
+    FINDINGS_REGISTER, FindingsRegisterApi, FindingsRegisterView, RegisteredAdvisoryView,
+    findings_register_router,
+};
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(advisory_feeds::read, affected::read, artefact_findings::read),
+    paths(
+        advisory_feeds::read,
+        affected::read,
+        artefact_findings::read,
+        findings_register::read
+    ),
     tags(
         (name = "advisory-feeds", description = "The advisory feeds the install syncs."),
         (name = "advisories", description = "What an advisory affects across the install.")

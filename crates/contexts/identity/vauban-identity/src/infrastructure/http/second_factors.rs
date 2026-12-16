@@ -16,10 +16,10 @@ use super::passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
 use super::session::{Affordance, Problem, throttled};
 use super::{SecondFactorsApi, cookie, provider_sign_in};
 use crate::application::{
-    self, FreshProof, FreshProofCheck, HeldSession, OwnCredentials, PasskeyCeremonies,
-    PasskeyCeremony, PasskeyEnrolmentError, Passkeys, ProofError, Proofs, RecoveryCodes,
-    RecoveryCodesError, SecondFactorPolicy, SecondStepError, Sessions, SignInThrottle,
-    TotpEnrolmentError, TotpFactors,
+    self, FreshProof, FreshProofCheck, FreshProofRequired, HeldSession, OwnCredentials,
+    PasskeyCeremonies, PasskeyCeremony, PasskeyEnrolmentError, Passkeys, ProofError, Proofs,
+    RecoveryCodes, RecoveryCodesError, SecondFactorPolicy, SecondStepError, Sessions,
+    SignInThrottle, TotpEnrolmentError, TotpFactors,
 };
 use crate::domain::{
     CreationChallengeResponse, FactorName, RecoveryCode, RegisterPublicKeyCredential, SessionHash,
@@ -309,6 +309,7 @@ fn unproven(error: ProofError, retried: Affordance) -> Response {
             })),
         )
             .into_response(),
+        ProofError::Stale(FreshProofRequired(proofs)) => fresh_proof_required(proofs),
         ProofError::Throttled(wait) => throttled(wait),
         ProofError::Store(_) => unavailable().into_response(),
     }
