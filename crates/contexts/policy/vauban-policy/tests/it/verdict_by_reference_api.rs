@@ -10,8 +10,8 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy::application::JudgingError;
-use vauban_policy::application::port::ForeseeVerdict;
-use vauban_policy::domain::{Verdict, VerdictKey};
+use vauban_policy::application::port::{ForeseeJudgement, Judgement};
+use vauban_policy::domain::{Finding, JudgedFinding, Severity, Verdict, VerdictKey};
 use vauban_policy::infrastructure::http::{VerdictByReferenceApi, verdict_by_reference_router};
 use vauban_registry::contract::{ArtefactPlacements, ArtefactTags, Placement, PlacementsError};
 use vauban_storage::contract::Digest;
@@ -77,19 +77,32 @@ impl ArtefactTags for Held {
     }
 }
 
-/// Every repository's verdict is compliant.
+/// Every repository's verdict is compliant, judged on one medium finding.
 struct Foresee;
 
-impl ForeseeVerdict for Foresee {
-    async fn foresee(
+impl ForeseeJudgement for Foresee {
+    async fn foresee_judgement(
         &self,
         repository: &str,
         _: Uuid,
         _: &Digest,
         _: OffsetDateTime,
         _: OffsetDateTime,
-    ) -> Result<Verdict, JudgingError> {
-        Ok(compliant(repository))
+    ) -> Result<Judgement, JudgingError> {
+        Ok(Judgement {
+            verdict: compliant(repository),
+            findings: vec![JudgedFinding {
+                finding: Finding {
+                    advisory: "CVE-2026-1234".to_owned(),
+                    component: "pkg:deb/debian/openssl@3.0.9-1".to_owned(),
+                    path: "/var/lib/dpkg/status".to_owned(),
+                    severity: Severity::Medium,
+                    score: None,
+                    fixed_version: None,
+                },
+                waived_by: None,
+            }],
+        })
     }
 }
 
@@ -131,6 +144,11 @@ async fn answers_the_verdict_a_pull_of_a_tag_from_the_repository_would_meet() {
                 "repository": REPOSITORY,
                 "verdict": "compliant",
                 "asOf": { "policyVersion": 7, "advisorySet": 42, "waiverSet": 3 },
+                "findings": [{
+                    "advisory": "CVE-2026-1234",
+                    "component": "pkg:deb/debian/openssl@3.0.9-1",
+                    "severity": "medium",
+                }],
             })
         )
     );

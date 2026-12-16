@@ -2547,6 +2547,8 @@ export interface components {
          */
         RepositoryVerdictView: {
             asOf: components["schemas"]["VerdictAsOfView"];
+            /** @description The findings it was judged on, waived ones included. */
+            findings: components["schemas"]["VerdictFindingView"][];
             refusal?: components["schemas"]["VerdictRefusalView"] | null;
             /** @example released/app */
             repository: string;
@@ -2914,6 +2916,26 @@ export interface components {
             policyVersion: number;
             /** Format: int64 */
             waiverSet: number;
+        };
+        /**
+         * @description A finding the verdict was judged on: which advisory affects which component, how severe
+         *     policy judged it, and the waiver that kept it from refusing, if one did.
+         */
+        VerdictFindingView: {
+            /** @example CVE-2026-1234 */
+            advisory: string;
+            /** @example pkg:deb/debian/openssl@3.0.9-1 */
+            component: string;
+            /**
+             * @description `low`, `medium`, `high` or `critical`; a severity the feed does not state is critical.
+             * @example high
+             */
+            severity: string;
+            /**
+             * Format: uuid
+             * @description The waiver covering it, when one does.
+             */
+            waivedBy?: string | null;
         };
         /** @description Why a pull would be refused: the rule, and the finding behind it. */
         VerdictRefusalView: {

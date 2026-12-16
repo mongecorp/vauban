@@ -9235,11 +9235,19 @@
         "required": [
           "repository",
           "verdict",
-          "asOf"
+          "asOf",
+          "findings"
         ],
         "properties": {
           "asOf": {
             "$ref": "#/components/schemas/VerdictAsOfView"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VerdictFindingView"
+            },
+            "description": "The findings it was judged on, waived ones included."
           },
           "refusal": {
             "oneOf": [
@@ -10402,6 +10410,38 @@
           "waiverSet": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "VerdictFindingView": {
+        "type": "object",
+        "description": "A finding the verdict was judged on: which advisory affects which component, how severe\npolicy judged it, and the waiver that kept it from refusing, if one did.",
+        "required": [
+          "advisory",
+          "component",
+          "severity"
+        ],
+        "properties": {
+          "advisory": {
+            "type": "string",
+            "example": "CVE-2026-1234"
+          },
+          "component": {
+            "type": "string",
+            "example": "pkg:deb/debian/openssl@3.0.9-1"
+          },
+          "severity": {
+            "type": "string",
+            "description": "`low`, `medium`, `high` or `critical`; a severity the feed does not state is critical.",
+            "example": "high"
+          },
+          "waivedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The waiver covering it, when one does."
           }
         }
       },

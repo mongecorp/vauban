@@ -17,9 +17,9 @@ use vauban_registry::contract::ArtefactPlacements;
 use vauban_storage::contract::Digest;
 
 use super::denials::{Problem, caller, problem};
-use crate::application::port::ForeseeVerdict;
+use crate::application::port::ForeseeJudgement;
 use crate::application::{RepositoryVerdict, artefact_verdicts};
-use crate::domain::{UnevaluableReason, Verdict};
+use crate::domain::{JudgedFinding, UnevaluableReason, Verdict};
 
 const ARTEFACT_VERDICTS: &str = "/api/artefacts/{digest}/verdicts";
 
@@ -51,6 +51,34 @@ pub struct VerdictAsOfView {
     waiver_set: i64,
 }
 
+/// A finding the verdict was judged on: which advisory affects which component, how severe
+/// policy judged it, and the waiver that kept it from refusing, if one did.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VerdictFindingView {
+    #[schema(example = "CVE-2026-1234")]
+    advisory: String,
+    #[schema(example = "pkg:deb/debian/openssl@3.0.9-1")]
+    component: String,
+    /// `low`, `medium`, `high` or `critical`; a severity the feed does not state is critical.
+    #[schema(example = "high")]
+    severity: &'static str,
+    /// The waiver covering it, when one does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    waived_by: Option<uuid::Uuid>,
+}
+
+impl From<JudgedFinding> for VerdictFindingView {
+    fn from(judged: JudgedFinding) -> Self {
+        Self {
+            advisory: judged.finding.advisory,
+            component: judged.finding.component,
+            severity: judged.finding.severity.as_str(),
+            waived_by: judged.waived_by,
+        }
+    }
+}
+
 /// Why a pull would be refused: the rule, and the finding behind it.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct VerdictRefusalView {
@@ -80,6 +108,8 @@ pub(super) struct RepositoryVerdictView {
     /// `composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`.
     #[serde(skip_serializing_if = "Option::is_none")]
     unevaluable: Option<&'static str>,
+    /// The findings it was judged on, waived ones included.
+    findings: Vec<VerdictFindingView>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -125,6 +155,11 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
             as_of,
             refusal,
             unevaluable,
+            findings: judged
+                .findings
+                .into_iter()
+                .map(VerdictFindingView::from)
+                .collect(),
         }
     }
 }
@@ -173,7 +208,7 @@ pub async fn read<P, J, S>(
 ) -> Response
 where
     P: ArtefactPlacements,
-    J: ForeseeVerdict,
+    J: ForeseeJudgement,
     S: Sessions,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
@@ -209,7 +244,7 @@ where
 pub fn artefact_verdicts_router<P, J, S>(api: ArtefactVerdictsApi<P, J, S>) -> Router
 where
     P: ArtefactPlacements + 'static,
-    J: ForeseeVerdict + 'static,
+    J: ForeseeJudgement + 'static,
     S: Sessions + 'static,
 {
     Router::new()
