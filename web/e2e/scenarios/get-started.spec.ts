@@ -1,9 +1,49 @@
 import { signInAsOperator } from '../principal';
-import { expect, expectAccessible, letFiveMinutesPass, test } from './scenario';
+import {
+  announced,
+  expect,
+  expectAccessible,
+  letFiveMinutesPass,
+  listenForAnnouncements,
+  test,
+} from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 
 test.use({ refusals: ['403 POST /api/tokens'] });
+
+test('copying a command to get started is announced', async ({ page }) => {
+  await page.goto('/login');
+  await signInAsOperator(page);
+  await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
+  await page.goto('/supply/start');
+  const copy = page
+    .getByRole('main')
+    .getByRole('button', { name: /^Copy / })
+    .first();
+  const copied = `Copied ${((await copy.innerText()) ?? '').replace(/^Copy /, '').trim()}.`;
+
+  await listenForAnnouncements(page);
+
+  await copy.click();
+
+  await expect.poll(() => announced(page)).toContain(copied);
+});
+
+test('the progress to get started is said as a count of five, on the page and in the rail', async ({
+  page,
+}) => {
+  await page.goto('/login');
+  await signInAsOperator(page);
+  await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
+
+  await page.goto('/supply/start');
+
+  await expect(page.getByRole('main')).toContainText(/\d of 5/);
+  await expect(
+    page.getByRole('navigation', { name: 'Supply' }).getByRole('link', { name: /Get started/ }),
+  ).toHaveAccessibleName(/Get started.*\d of 5/);
+});
 
 test('an operator signed in more than five minutes ago creates a token from Get started, once they prove it is them', async ({
   page,
