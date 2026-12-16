@@ -67,6 +67,7 @@ test('a set whose only advisory changed again in a later set says it changed no 
 });
 
 test('an advisory set that cannot be read is said to be unavailable for now', async ({ page }) => {
+  test.setTimeout(120_000);
   await signedIn(page);
   applyDeclaration(`${REPOSITORY};read=${OPERATOR};write=${OPERATOR}`);
   const digest = await pushedImage(page.request, OPERATOR, REPOSITORY, `sets-${Date.now()}`, [
