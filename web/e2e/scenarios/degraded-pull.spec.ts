@@ -43,6 +43,7 @@ test('a pull served without a verdict degrades pull enforcement, said politely',
       { timeout: 150_000, intervals: [5_000] },
     )
     .toContain('pullEnforcement');
+  await page.goto('/supply/waivers');
   await page
     .getByRole('navigation', { name: 'Supply' })
     .getByRole('link', { name: 'Overview' })

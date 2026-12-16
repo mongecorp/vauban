@@ -7,7 +7,7 @@ use vauban_identity_contract::{
     Decision, IdentityError, Outcome, PrincipalNames, Resource,
 };
 
-use super::author_names::{AuthorNames, author_names};
+use super::author_names::{AuthorNames, author_names, authors_of};
 use super::port::{Policies, PoliciesError};
 use crate::domain::{AuthoredRule, InvalidPolicy, Policy};
 
@@ -56,7 +56,7 @@ pub async fn policy_in_force(
     caller: &Caller,
 ) -> Result<PolicyInForce, PolicyChangeError> {
     let (version, policy) = policies.current().await?;
-    let author_names = author_names(names, policy.rules()).await?;
+    let author_names = author_names(names, authors_of(policy.rules())).await?;
     let can_change = permitted(authorisation, caller).await?.is_some();
     Ok(PolicyInForce {
         version,
