@@ -14,18 +14,18 @@
 Walk every check in each of these, reached as the spec named reaches it, or by hand where none
 does yet.
 
-| State                            | What the screen shows                                                            | Reached by                                               |
-| -------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Not declared                     | "No repository you may read is declared as {name}."                              | not seeded yet                                           |
-| No longer declared               | "No longer declared: kept as it was, read-only…"                                 | not seeded yet                                           |
-| May not switch enforcement       | "Turning enforcement on/off needs the set-policy permission on this repository." | not seeded yet                                           |
-| Enforcement set by configuration | "Enforced, set by configuration" / "Not enforced, set by configuration"          | not seeded yet                                           |
-| Near its quota                   | "X of Y held — pushes are refused at the limit"                                  | not seeded yet                                           |
-| Upstream unreachable             | "Unreachable — serving from cache since…"                                        | not seeded yet                                           |
-| The preview open                 | "Enforce policy on {repository}?" and what it would refuse                       | `scenarios/enforcement.spec.ts`; `journeys/alex.spec.ts` |
-| Pulled count unknown             | "How many were pulled in the last 7 days is unknown"                             | not seeded yet                                           |
-| Enforcing, or stopping           | "Stop enforcing…" and its dialog                                                 | `scenarios/enforcement.spec.ts` (button only)            |
-| Enforce or stop refused          | the server's words in the dialog                                                 | not seeded yet                                           |
+| State                            | What the screen shows                                                            | Reached by                                                                                                                        |
+| -------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Not declared                     | "No repository you may read is declared as {name}."                              | `scenarios/repository-states.spec.ts` › "a repository no one declared is said not to be declared"                                 |
+| No longer declared               | "No longer declared: kept as it was, read-only…"                                 | `scenarios/repository-states.spec.ts` › "a repository its configuration no longer declares is kept read-only"                     |
+| May not switch enforcement       | "Turning enforcement on/off needs the set-policy permission on this repository." | `scenarios/repository-states.spec.ts` › "a person who may not set policy is told what switching enforcement needs"                |
+| Enforcement set by configuration | "Enforced, set by configuration" / "Not enforced, set by configuration"          | `scenarios/repository-states.spec.ts` › "a repository whose configuration enforces policy says so"                                |
+| Near its quota                   | "X of Y held — pushes are refused at the limit"                                  | `scenarios/repository-states.spec.ts` › "a repository near its quota warns that pushes are refused at the limit"                  |
+| Upstream unreachable             | "Unreachable — serving from cache since…"                                        | `scenarios/repository-states.spec.ts` › "a remote whose upstream failed says it serves from cache"                                |
+| The preview open                 | "Enforce policy on {repository}?" and what it would refuse                       | `scenarios/enforcement.spec.ts`; `journeys/alex.spec.ts`                                                                          |
+| Pulled count unknown             | "How many were pulled in the last 7 days is unknown"                             | not seeded: shown only when the pulls of the refused artefacts cannot be read; walked by hand                                     |
+| Enforcing, or stopping           | "Stop enforcing…" and its dialog                                                 | `scenarios/enforcement.spec.ts` (button only)                                                                                     |
+| Enforce or stop refused          | the server's words in the dialog                                                 | `scenarios/repository-states.spec.ts` › "enforcing a repository whose configuration took over meanwhile shows the server’s words" |
 
 ## Checks
 
