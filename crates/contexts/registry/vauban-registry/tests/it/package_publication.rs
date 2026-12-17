@@ -27,6 +27,7 @@ fn left_pad(version: &str, tarball: &[u8]) -> PublishedVersion {
         tarball: tarball.to_vec(),
         integrity: format!("{INTEGRITY}-{}", String::from_utf8_lossy(tarball)),
         metadata: json!({ "name": "left-pad", "version": version }),
+        tags: Vec::new(),
     }
 }
 

@@ -4,15 +4,18 @@ use sha2::{Digest as _, Sha256};
 use vauban_identity_contract::{Action, Caller};
 use vauban_storage::contract::{BlobStore, Digest};
 
-use super::port::{Access, PackageVersions, PackageVersionsError, Repositories, RepositoryAccess};
+use super::port::{
+    Access, AuditTrail, PackageVersions, PackageVersionsError, Repositories, RepositoryAccess,
+};
 use crate::domain::{HeldVersion, PublishedVersion, RepositoryName};
 
 /// Publishes package versions into the repositories that hold them.
-pub struct PackagePublication<R, G, S, V> {
+pub struct PackagePublication<R, G, S, V, T> {
     pub repositories: R,
     pub access: G,
     pub store: Arc<S>,
     pub versions: V,
+    pub trail: T,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -31,12 +34,13 @@ pub enum PublishRefused {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
-impl<R, G, S, V> PackagePublication<R, G, S, V>
+impl<R, G, S, V, T> PackagePublication<R, G, S, V, T>
 where
     R: Repositories,
     G: RepositoryAccess,
     S: BlobStore,
     V: PackageVersions,
+    T: AuditTrail,
 {
     /// Puts the tarball under its digest, then holds the version in `repository`, on `caller`'s
     /// account. A version already published is refused, whatever its tarball.
@@ -75,6 +79,7 @@ where
             integrity: published.integrity,
             metadata: published.metadata,
             published_by: caller.principal(),
+            tags: published.tags,
         };
         self.versions
             .hold(&held)
@@ -86,7 +91,13 @@ where
                 },
                 PackageVersionsError::QuotaExceeded => PublishRefused::QuotaExceeded,
                 other => unavailable(other),
-            })
+            })?;
+        for _ in &held.tags {
+            self.trail
+                .package_tag_set(caller, &kept, &held.tarball)
+                .await;
+        }
+        Ok(())
     }
 }
 

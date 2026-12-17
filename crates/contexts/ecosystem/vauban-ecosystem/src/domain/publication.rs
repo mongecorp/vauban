@@ -3,7 +3,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::{Integrity, InvalidIntegrity};
+use super::{Integrity, InvalidIntegrity, InvalidTagName, TagName};
 
 /// One version of a package, as `npm publish` sends it: its metadata, and the tarball its
 /// integrity was computed from.
@@ -14,6 +14,8 @@ pub struct Publication {
     pub metadata: Value,
     pub integrity: Integrity,
     pub tarball: Vec<u8>,
+    /// The dist-tags the publication points at its version.
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -30,6 +32,8 @@ pub enum InvalidPublication {
     LengthMismatch,
     #[error(transparent)]
     Integrity(#[from] InvalidIntegrity),
+    #[error(transparent)]
+    Tag(#[from] InvalidTagName),
     #[error("the tarball does not match its integrity {0}")]
     IntegrityMismatch(String),
 }
@@ -40,6 +44,8 @@ struct Document {
     versions: Map<String, Value>,
     #[serde(rename = "_attachments")]
     attachments: Map<String, Value>,
+    #[serde(rename = "dist-tags", default)]
+    tags: Map<String, Value>,
 }
 
 #[derive(Deserialize)]
@@ -70,14 +76,24 @@ impl Publication {
                 integrity.as_str().to_owned(),
             ));
         }
+        let tags = tags_of(&document.tags, &version)?;
         Ok(Self {
             package: document.name,
             version,
             metadata,
             integrity,
             tarball,
+            tags,
         })
     }
+}
+
+/// The tags `dist-tags` points at `version`, each a name npm allows.
+fn tags_of(tags: &Map<String, Value>, version: &str) -> Result<Vec<String>, InvalidPublication> {
+    tags.iter()
+        .filter(|(_, tagged)| tagged.as_str() == Some(version))
+        .map(|(tag, _)| Ok(tag.parse::<TagName>()?.to_string()))
+        .collect()
 }
 
 fn one(entries: Map<String, Value>) -> Option<[(String, Value); 1]> {
@@ -156,6 +172,24 @@ mod tests {
                 &published()["versions"]["1.0.0"],
             )
         );
+    }
+
+    #[test]
+    fn reads_the_tags_the_publication_points_at_its_version() {
+        let mut document = published();
+        document["dist-tags"] = json!({ "next": "1.0.0", "latest": "0.9.0" });
+
+        let publication = read(document).unwrap();
+
+        assert_eq!(publication.tags, ["next"]);
+    }
+
+    #[test]
+    fn refuses_a_tag_npm_would_refuse() {
+        let mut document = published();
+        document["dist-tags"] = json!({ "1.0.0": "1.0.0" });
+
+        assert!(matches!(read(document), Err(InvalidPublication::Tag(_))));
     }
 
     #[test]

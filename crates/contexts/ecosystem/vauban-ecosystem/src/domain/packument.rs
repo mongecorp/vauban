@@ -1,5 +1,7 @@
 //! The packument: everything npm reads of a package, assembled from the versions kept.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -37,9 +39,15 @@ const ABBREVIATED_FIELDS: [&str; 17] = [
     "hasInstallScript",
 ];
 
-/// The full packument of `package`, its tarballs under `tarballs`; none without a version.
+/// The full packument of `package`, its dist-tags as kept and its tarballs under `tarballs`;
+/// none without a version.
 /// `versions` come in the order they were published.
-pub fn packument(package: &PackageName, versions: &[NpmVersion], tarballs: &str) -> Option<Value> {
+pub fn packument(
+    package: &PackageName,
+    versions: &[NpmVersion],
+    tags: &BTreeMap<String, String>,
+    tarballs: &str,
+) -> Option<Value> {
     let (first, latest) = (versions.first()?, versions.last()?);
     let mut time = Map::new();
     time.insert("created".to_owned(), json!(written(first.published_at)));
@@ -53,7 +61,7 @@ pub fn packument(package: &PackageName, versions: &[NpmVersion], tarballs: &str)
         .collect::<Map<_, _>>();
     Some(json!({
         "name": package.to_string(),
-        "dist-tags": { "latest": latest.version },
+        "dist-tags": dist_tags(tags, latest),
         "versions": served,
         "time": time,
     }))
@@ -63,6 +71,7 @@ pub fn packument(package: &PackageName, versions: &[NpmVersion], tarballs: &str)
 pub fn abbreviated_packument(
     package: &PackageName,
     versions: &[NpmVersion],
+    tags: &BTreeMap<String, String>,
     tarballs: &str,
 ) -> Option<Value> {
     let latest = versions.last()?;
@@ -80,9 +89,18 @@ pub fn abbreviated_packument(
     Some(json!({
         "name": package.to_string(),
         "modified": written(latest.published_at),
-        "dist-tags": { "latest": latest.version },
+        "dist-tags": dist_tags(tags, latest),
         "versions": abbreviated,
     }))
+}
+
+/// The tags kept for the package; `latest` names the most recently published version where none
+/// is kept, as for versions published before tags were.
+fn dist_tags(tags: &BTreeMap<String, String>, latest: &NpmVersion) -> Value {
+    match tags.is_empty() {
+        true => json!({ "latest": latest.version }),
+        false => json!(tags),
+    }
 }
 
 /// The version's metadata as published, its tarball at Vauban and its integrity as kept.
@@ -111,6 +129,32 @@ mod tests {
     use super::*;
 
     const TARBALLS: &str = "https://vauban.example/npm/team/js";
+
+    fn no_tags() -> BTreeMap<String, String> {
+        BTreeMap::new()
+    }
+
+    #[test]
+    fn names_the_dist_tags_kept_for_the_package() {
+        let tags = BTreeMap::from([
+            ("latest".to_owned(), "1.0.0".to_owned()),
+            ("next".to_owned(), "1.1.0".to_owned()),
+        ]);
+
+        let packument = packument(&left_pad_named(), &kept(), &tags, TARBALLS).unwrap();
+
+        assert_eq!(
+            packument["dist-tags"],
+            json!({ "latest": "1.0.0", "next": "1.1.0" })
+        );
+    }
+
+    #[test]
+    fn names_the_latest_published_version_latest_when_no_tag_is_kept() {
+        let packument = packument(&left_pad_named(), &kept(), &no_tags(), TARBALLS).unwrap();
+
+        assert_eq!(packument["dist-tags"], json!({ "latest": "1.1.0" }));
+    }
 
     fn left_pad_named() -> PackageName {
         "left-pad".parse().unwrap()
@@ -145,7 +189,7 @@ mod tests {
 
     #[test]
     fn points_each_version_s_tarball_at_vauban() {
-        let packument = packument(&left_pad_named(), &kept(), TARBALLS).unwrap();
+        let packument = packument(&left_pad_named(), &kept(), &no_tags(), TARBALLS).unwrap();
 
         assert_eq!(
             packument["versions"]["1.0.0"]["dist"]["tarball"],
@@ -155,7 +199,13 @@ mod tests {
 
     #[test]
     fn points_a_scoped_version_s_tarball_under_its_scope_named_without_it() {
-        let packument = packument(&"@team/left-pad".parse().unwrap(), &kept(), TARBALLS).unwrap();
+        let packument = packument(
+            &"@team/left-pad".parse().unwrap(),
+            &kept(),
+            &no_tags(),
+            TARBALLS,
+        )
+        .unwrap();
 
         assert_eq!(
             packument["versions"]["1.0.0"]["dist"]["tarball"],
@@ -165,7 +215,7 @@ mod tests {
 
     #[test]
     fn keeps_each_version_s_integrity_exactly_as_published() {
-        let packument = packument(&left_pad_named(), &kept(), TARBALLS).unwrap();
+        let packument = packument(&left_pad_named(), &kept(), &no_tags(), TARBALLS).unwrap();
 
         assert_eq!(
             packument["versions"]["1.1.0"]["dist"]["integrity"],
@@ -175,7 +225,7 @@ mod tests {
 
     #[test]
     fn serves_each_version_s_metadata_as_published_but_for_its_tarball() {
-        let packument = packument(&left_pad_named(), &kept(), TARBALLS).unwrap();
+        let packument = packument(&left_pad_named(), &kept(), &no_tags(), TARBALLS).unwrap();
 
         let mut served = packument["versions"]["1.0.0"].clone();
         let mut published = kept()[0].metadata.clone();
@@ -186,7 +236,7 @@ mod tests {
 
     #[test]
     fn names_the_package_its_latest_version_and_when_each_was_published() {
-        let packument = packument(&left_pad_named(), &kept(), TARBALLS).unwrap();
+        let packument = packument(&left_pad_named(), &kept(), &no_tags(), TARBALLS).unwrap();
 
         assert_eq!(
             (
@@ -209,12 +259,16 @@ mod tests {
 
     #[test]
     fn serves_no_packument_for_a_package_without_a_version() {
-        assert_eq!(packument(&left_pad_named(), &[], TARBALLS), None);
+        assert_eq!(
+            packument(&left_pad_named(), &[], &no_tags(), TARBALLS),
+            None
+        );
     }
 
     #[test]
     fn abbreviates_each_version_to_what_installing_it_needs() {
-        let abbreviated = abbreviated_packument(&left_pad_named(), &kept(), TARBALLS).unwrap();
+        let abbreviated =
+            abbreviated_packument(&left_pad_named(), &kept(), &no_tags(), TARBALLS).unwrap();
 
         assert_eq!(
             abbreviated,
@@ -251,7 +305,7 @@ mod tests {
     #[test]
     fn serves_no_abbreviated_packument_for_a_package_without_a_version() {
         assert_eq!(
-            abbreviated_packument(&left_pad_named(), &[], TARBALLS),
+            abbreviated_packument(&left_pad_named(), &[], &no_tags(), TARBALLS),
             None
         );
     }

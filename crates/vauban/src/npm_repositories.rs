@@ -1,18 +1,21 @@
 //! The registry's declared repositories, as the npm protocol reads and publishes into them.
 
+use std::collections::BTreeMap;
+
 use vauban_ecosystem::application::port::{
     NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepositoriesUnavailable,
-    NpmRepository, NpmTarball, PublishRefused,
+    NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
 use vauban_ecosystem::contract::Ecosystem;
-use vauban_ecosystem::domain::{NpmVersion, Publication};
+use vauban_ecosystem::domain::{NpmVersion, Publication, TagName};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
 use vauban_policy_contract::Enforcement;
 use vauban_registry::application::port::{
-    PackageVersions, Repositories, RepositoryAccess, RepositoryReading,
+    AuditTrail, PackageVersions, Repositories, RepositoryAccess, RepositoryReading,
 };
 use vauban_registry::application::{
-    Downloaded, PackageDownload, PackagePublication, PackageReading, PublishRefused as Refused,
+    Downloaded, PackageDownload, PackagePublication, PackageReading, PackageTagging,
+    PublishRefused as Refused, TaggingRefused,
 };
 use vauban_registry::domain::PublishedVersion;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
@@ -58,20 +61,22 @@ impl<Z: Authorisation + Reach> NpmRepositories for RegistryNpmRepositories<Z> {
     }
 }
 
-/// npm packages, published and read as the registry publishes and reads any package version.
-pub struct RegistryNpmPackages<R, G, S, V, E> {
-    pub publication: PackagePublication<R, G, S, V>,
+/// npm packages, published, read and tagged as the registry does it for any package version.
+pub struct RegistryNpmPackages<R, G, S, V, E, T> {
+    pub publication: PackagePublication<R, G, S, V, T>,
     pub reading: PackageReading<R, G, V>,
     pub download: PackageDownload<R, G, V, S, E>,
+    pub tagging: PackageTagging<R, G, V, T>,
 }
 
-impl<R, G, S, V, E> NpmPackages for RegistryNpmPackages<R, G, S, V, E>
+impl<R, G, S, V, E, T> NpmPackages for RegistryNpmPackages<R, G, S, V, E, T>
 where
     R: Repositories,
     G: RepositoryAccess,
     S: BlobStore,
     V: PackageVersions,
     E: Enforcement,
+    T: AuditTrail,
 {
     async fn publish(
         &self,
@@ -89,6 +94,7 @@ where
             tarball: publication.tarball,
             integrity: publication.integrity.as_str().to_owned(),
             metadata: publication.metadata,
+            tags: publication.tags,
         };
         self.publication
             .publish(caller, &repository, published)
@@ -155,6 +161,67 @@ where
             },
             Downloaded::NotKept => NpmTarball::NotKept,
         })
+    }
+
+    async fn tags(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+    ) -> Result<BTreeMap<String, String>, NpmPackagesUnavailable> {
+        let repository = repository
+            .name
+            .parse()
+            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+        self.tagging
+            .tags(caller, &repository, package)
+            .await
+            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))
+    }
+
+    async fn set_tag(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+        tag: &TagName,
+        version: &str,
+    ) -> Result<(), TagRefused> {
+        let repository = repository
+            .name
+            .parse()
+            .map_err(|error| TagRefused::Unavailable(Box::new(error)))?;
+        self.tagging
+            .set(caller, &repository, package, tag.as_str(), version)
+            .await
+            .map_err(tag_refused)
+    }
+
+    async fn remove_tag(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+        tag: &TagName,
+    ) -> Result<(), TagRefused> {
+        let repository = repository
+            .name
+            .parse()
+            .map_err(|error| TagRefused::Unavailable(Box::new(error)))?;
+        self.tagging
+            .remove(caller, &repository, package, tag.as_str())
+            .await
+            .map_err(tag_refused)
+    }
+}
+
+fn tag_refused(refused: TaggingRefused) -> TagRefused {
+    match refused {
+        TaggingRefused::NotPermitted(_) => TagRefused::NotPermitted,
+        TaggingRefused::Retired(_) => TagRefused::Retired,
+        TaggingRefused::VersionNotKept => TagRefused::VersionNotKept,
+        TaggingRefused::TagNotKept => TagRefused::TagNotKept,
+        other => TagRefused::Unavailable(Box::new(other)),
     }
 }
 

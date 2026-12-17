@@ -1,5 +1,6 @@
 //! The fakes and the client the npm protocol's specifications run against.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, to_bytes};
@@ -8,9 +9,9 @@ use serde_json::Value;
 use tower::ServiceExt;
 use vauban_ecosystem::application::port::{
     NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepositoriesUnavailable,
-    NpmRepository, NpmTarball, PublishRefused,
+    NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
-use vauban_ecosystem::domain::{NpmVersion, Publication};
+use vauban_ecosystem::domain::{NpmVersion, Publication, TagName};
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
 
@@ -77,11 +78,12 @@ pub enum Answering {
     RefusedByPolicy,
 }
 
-/// The publications kept, by repository.
+/// The publications kept, by repository, and the dist-tags set by hand.
 #[derive(Clone)]
 pub struct Packages {
     answering: Answering,
     pub kept: Arc<Mutex<Vec<(String, Publication)>>>,
+    pub tags: Arc<Mutex<BTreeMap<String, String>>>,
 }
 
 impl Packages {
@@ -89,6 +91,7 @@ impl Packages {
         Self {
             answering,
             kept: Arc::default(),
+            tags: Arc::default(),
         }
     }
 
@@ -179,6 +182,59 @@ impl NpmPackages for Packages {
             size: tarball.len() as u64,
             content: Box::pin(std::io::Cursor::new(tarball)),
         })
+    }
+
+    async fn tags(
+        &self,
+        _: &Caller,
+        _: &NpmRepository,
+        _: &str,
+    ) -> Result<BTreeMap<String, String>, NpmPackagesUnavailable> {
+        if let Answering::Unavailable = self.answering {
+            return Err(NpmPackagesUnavailable("the database is down".into()));
+        }
+        Ok(self.tags.lock().expect("the tags").clone())
+    }
+
+    async fn set_tag(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+        tag: &TagName,
+        version: &str,
+    ) -> Result<(), TagRefused> {
+        if caller.principal() == PrincipalId::ANONYMOUS {
+            return Err(TagRefused::NotPermitted);
+        }
+        let kept = self
+            .versions(caller, repository, package)
+            .await
+            .map_err(|error| TagRefused::Unavailable(Box::new(error)))?;
+        if !kept.iter().any(|kept| kept.version == version) {
+            return Err(TagRefused::VersionNotKept);
+        }
+        self.tags
+            .lock()
+            .expect("the tags")
+            .insert(tag.to_string(), version.to_owned());
+        Ok(())
+    }
+
+    async fn remove_tag(
+        &self,
+        caller: &Caller,
+        _: &NpmRepository,
+        _: &str,
+        tag: &TagName,
+    ) -> Result<(), TagRefused> {
+        if caller.principal() == PrincipalId::ANONYMOUS {
+            return Err(TagRefused::NotPermitted);
+        }
+        match self.tags.lock().expect("the tags").remove(tag.as_str()) {
+            Some(_) => Ok(()),
+            None => Err(TagRefused::TagNotKept),
+        }
     }
 }
 

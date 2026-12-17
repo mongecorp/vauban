@@ -22,9 +22,9 @@ use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
 };
 use vauban_registry::application::{
-    Downloaded, PackageDownload, PackagePublication, PackageReading, PublishRefused,
-    PulledManifests, ReferrerAttachment, apply_retention, declare_repositories, flush_pulls,
-    keep_flushing,
+    Downloaded, PackageDownload, PackagePublication, PackageReading, PackageTagging,
+    PublishRefused, PulledManifests, ReferrerAttachment, apply_retention, declare_repositories,
+    flush_pulls, keep_flushing,
 };
 use vauban_registry::domain::{
     KeptVersion, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId, RepositoryName,
@@ -269,6 +269,14 @@ pub enum Accounted {
         repository: String,
         members: Vec<String>,
     },
+    PackageTagSet {
+        repository: String,
+        tarball: String,
+    },
+    PackageTagRemoved {
+        repository: String,
+        tarball: String,
+    },
 }
 
 impl RecordingTrail {
@@ -297,6 +305,28 @@ impl RecordingTrail {
 }
 
 impl AuditTrail for RecordingTrail {
+    async fn package_tag_set(&self, actor: &Caller, repository: &Repository, tarball: &Digest) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
+        self.keep(Accounted::PackageTagSet {
+            repository: repository.name().to_string(),
+            tarball: tarball.to_string(),
+        });
+    }
+
+    async fn package_tag_removed(&self, actor: &Caller, repository: &Repository, tarball: &Digest) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
+        self.keep(Accounted::PackageTagRemoved {
+            repository: repository.name().to_string(),
+            tarball: tarball.to_string(),
+        });
+    }
+
     async fn tag_move_refused(&self, actor: &Caller, repository: &Repository, digest: &Digest) {
         self.1
             .lock()
@@ -1219,6 +1249,7 @@ impl Registry {
             access: self.access.clone(),
             store: self.store.clone(),
             versions: PostgresPackageVersions::new(self.pool.clone()),
+            trail: self.trail.clone(),
         }
         .publish(&caller, repository, published)
         .await
@@ -1262,6 +1293,27 @@ impl Registry {
         .tarball(&caller, &self.repository(), package, version)
         .await
         .expect("the package versions answer")
+    }
+
+    /// The package tagging of this registry's repository, accounted to its trail.
+    pub fn tagging(
+        &self,
+    ) -> PackageTagging<PostgresRepositories, DecidedAccess, PostgresPackageVersions, RecordingTrail>
+    {
+        PackageTagging {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            versions: PostgresPackageVersions::new(self.pool.clone()),
+            trail: self.trail.clone(),
+        }
+    }
+
+    /// Who the holder of `bearer` is, anonymous without one.
+    pub async fn caller(&self, bearer: Option<&str>) -> Caller {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
+            panic!("the bearer names a holder");
+        };
+        caller
     }
 
     /// This registry's repository, enforcing policy on every pull from now on.
