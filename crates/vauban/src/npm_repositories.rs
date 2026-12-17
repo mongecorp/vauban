@@ -2,15 +2,18 @@
 
 use vauban_ecosystem::application::port::{
     NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepositoriesUnavailable,
-    NpmRepository, PublishRefused,
+    NpmRepository, NpmTarball, PublishRefused,
 };
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_ecosystem::domain::{NpmVersion, Publication};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
+use vauban_policy_contract::Enforcement;
 use vauban_registry::application::port::{
     PackageVersions, Repositories, RepositoryAccess, RepositoryReading,
 };
-use vauban_registry::application::{PackagePublication, PackageReading, PublishRefused as Refused};
+use vauban_registry::application::{
+    Downloaded, PackageDownload, PackagePublication, PackageReading, PublishRefused as Refused,
+};
 use vauban_registry::domain::PublishedVersion;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
@@ -56,17 +59,19 @@ impl<Z: Authorisation + Reach> NpmRepositories for RegistryNpmRepositories<Z> {
 }
 
 /// npm packages, published and read as the registry publishes and reads any package version.
-pub struct RegistryNpmPackages<R, G, S, V> {
+pub struct RegistryNpmPackages<R, G, S, V, E> {
     pub publication: PackagePublication<R, G, S, V>,
     pub reading: PackageReading<R, G, V>,
+    pub download: PackageDownload<R, G, V, S, E>,
 }
 
-impl<R, G, S, V> NpmPackages for RegistryNpmPackages<R, G, S, V>
+impl<R, G, S, V, E> NpmPackages for RegistryNpmPackages<R, G, S, V, E>
 where
     R: Repositories,
     G: RepositoryAccess,
     S: BlobStore,
     V: PackageVersions,
+    E: Enforcement,
 {
     async fn publish(
         &self,
@@ -121,6 +126,35 @@ where
                 published_at: kept.published_at,
             })
             .collect())
+    }
+
+    async fn tarball(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+        version: &str,
+    ) -> Result<NpmTarball, NpmPackagesUnavailable> {
+        let repository = repository
+            .name
+            .parse()
+            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+        let downloaded = self
+            .download
+            .tarball(caller, &repository, package, version)
+            .await
+            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+        Ok(match downloaded {
+            Downloaded::Served(blob) => NpmTarball::Served {
+                size: blob.size,
+                content: blob.content,
+            },
+            Downloaded::Refused(refusal) => NpmTarball::Refused {
+                rule: refusal.rule,
+                denial: refusal.reference.as_str().to_owned(),
+            },
+            Downloaded::NotKept => NpmTarball::NotKept,
+        })
     }
 }
 

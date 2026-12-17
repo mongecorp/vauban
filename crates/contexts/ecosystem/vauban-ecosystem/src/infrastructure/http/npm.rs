@@ -11,12 +11,15 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use axum::{Json, Router};
 use serde_json::json;
+use tokio_util::io::ReaderStream;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
 use vauban_public_origin::PublicOrigin;
 
 use crate::application::addressed;
-use crate::application::port::{NpmPackages, NpmRepositories, NpmRepository, PublishRefused};
-use crate::domain::{Publication, abbreviated_packument, packument};
+use crate::application::port::{
+    NpmPackages, NpmRepositories, NpmRepository, NpmTarball, PublishRefused,
+};
+use crate::domain::{Publication, abbreviated_packument, packument, tarball_version};
 
 pub const PREFIX: &str = "/npm";
 
@@ -96,6 +99,17 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
             false => not_found(),
         };
     };
+    if method == Method::GET
+        && let Some((package, version)) = tarball_request(addressed.request)
+    {
+        let asked = Download {
+            caller: &caller,
+            repository: &addressed.repository,
+            package,
+            version,
+        };
+        return download(&npm.packages, asked, &npm.origin).await;
+    }
     match (method, addressed.request) {
         (Method::GET, PING) => Json(json!({})).into_response(),
         (Method::PUT, package) if is_unscoped_package(package) => {
@@ -151,6 +165,60 @@ async fn publish(
             unavailable()
         }
         Err(refused) => error(StatusCode::FORBIDDEN, &refused.to_string()),
+    }
+}
+
+/// A tarball a client asked for.
+struct Download<'a> {
+    caller: &'a Caller,
+    repository: &'a NpmRepository,
+    package: &'a str,
+    version: &'a str,
+}
+
+/// The package and version a tarball request names: `<package>/-/<package>-<version>.tgz`.
+fn tarball_request(request: &str) -> Option<(&str, &str)> {
+    let (package, file) = request.split_once("/-/")?;
+    if !is_unscoped_package(package) {
+        return None;
+    }
+    Some((package, tarball_version(package, file)?))
+}
+
+/// The tarball's bytes, or why they may not pass.
+async fn download(
+    packages: &impl NpmPackages,
+    asked: Download<'_>,
+    origin: &PublicOrigin,
+) -> Response {
+    let tarball = packages
+        .tarball(asked.caller, asked.repository, asked.package, asked.version)
+        .await;
+    match tarball {
+        Ok(NpmTarball::Served { size, content }) => (
+            [
+                (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
+                (header::CONTENT_LENGTH, size.to_string()),
+            ],
+            Body::from_stream(ReaderStream::new(content)),
+        )
+            .into_response(),
+        Ok(NpmTarball::Refused { rule, denial }) => {
+            let denial = match origin.public_url() {
+                Some(public_url) => format!("{public_url}/supply/denials/{denial}"),
+                None => denial,
+            };
+            error(
+                StatusCode::FORBIDDEN,
+                &format!("the download is refused by policy: rule `{rule}`, denial {denial}"),
+            )
+        }
+        Ok(NpmTarball::NotKept) if is_anonymous(asked.caller) => unauthorized(),
+        Ok(NpmTarball::NotKept) => not_found(),
+        Err(error) => {
+            tracing::error!(%error, "the npm packages failed a download");
+            unavailable()
+        }
     }
 }
 
