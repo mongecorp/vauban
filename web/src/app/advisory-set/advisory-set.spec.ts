@@ -80,6 +80,12 @@ describe('AdvisorySet', () => {
     );
   }
 
+  function link(fixture: ComponentFixture<AdvisorySet>, name: string) {
+    return Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('a')).find(
+      (anchor) => anchor.textContent?.trim() === name,
+    );
+  }
+
   it('reads what the advisory set changed through the template the home offers', async () => {
     const fixture = await opened();
 
@@ -103,10 +109,23 @@ describe('AdvisorySet', () => {
     const fixture = await opened();
 
     expect(section(fixture, 'became')).toMatch(/releases\/app.*sha256:abababababab.*no-critical/);
-    const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
-      '[aria-labelledby="became"] a',
+    expect(link(fixture, 'See the refusal')?.getAttribute('href')).toBe('/supply/denials/dn_0190');
+  });
+
+  it('leads from each artefact that became non-compliant to its page', async () => {
+    const fixture = await opened();
+
+    expect(link(fixture, 'sha256:abababababab')?.getAttribute('href')).toBe(
+      `/supply/artefacts/${DIGEST}`,
     );
-    expect(link?.getAttribute('href')).toBe('/supply/denials/dn_0190');
+  });
+
+  it('leads from each advisory it changed to what that advisory affects', async () => {
+    const fixture = await opened();
+
+    expect(link(fixture, 'GHSA-0000-0000-0001')?.getAttribute('href')).toBe(
+      '/supply/affected/GHSA-0000-0000-0001',
+    );
   });
 
   it('says no released artefact became non-compliant when none did', async () => {
@@ -130,5 +149,19 @@ describe('AdvisorySet', () => {
     );
 
     expect(text(fixture)).toContain('No advisory set is known by this version.');
+  });
+
+  it('says it cannot be read for now when the home cannot be read', async () => {
+    const unreading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await unreading;
+    const fixture = TestBed.createComponent(AdvisorySet);
+    fixture.componentRef.setInput('version', '42');
+    fixture.detectChanges();
+    await settled(fixture);
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'The advisory set cannot be read for now. Try again in a moment.',
+    );
   });
 });

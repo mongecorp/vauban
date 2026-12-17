@@ -1,0 +1,45 @@
+# Manual accessibility pass — Denial
+
+> The screen Jordan's journey walks: `/supply/denials/{reference}`, reached from the address a
+> refused pull answers with. Copy to `denial-YYYY-MM-DD.md`, fill it in, commit it, as
+> `TEMPLATE.md` says; the checks below add what this screen asks beyond it.
+
+- **Screen:** `/supply/denials/dn_…`
+- **Date:** `YYYY-MM-DD`
+- **Build:** `<git describe>`
+- **Result:** pass / pass with notes / fail
+
+## States
+
+Walk every check in each of these, reached as the spec named reaches it, or by hand where none
+does yet.
+
+| State                         | What the screen shows                                               | Reached by                                                                                 |
+| ----------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Unknown reference             | the server's words, and "Look the artefact up in Artefacts…"        | `a11y/routes.spec.ts` › /supply/denials/dn_unknown (opened, state not asserted)            |
+| The refusal stands            | "This refusal still stands."                                        | `journeys/jordan.spec.ts`                                                                  |
+| Superseded                    | "Superseded: against advisory set N the artefact is now {verdict}." | `scenarios/denial-states.spec.ts` › "a refusal the policy no longer makes…"                |
+| No verdict now                | "No verdict is held for this artefact now."                         | `scenarios/denial-states.spec.ts` › "a refusal whose artefact holds no verdict now…"       |
+| A fix known                   | "Upgrade {component} to {fixed}"                                    | `journeys/jordan.spec.ts`                                                                  |
+| No fix known                  | "No fixed version of {component} is known yet."                     | `scenarios/denial-states.spec.ts` › "a refusal whose finding no version fixes…"            |
+| Composition could not be read | "Its composition could not be read in full."                        | `scenarios/denial-states.spec.ts` › "a refusal because the composition could not be read…" |
+| May not waive                 | "A waiver can be granted by anyone who may waive in {repository}."  | `scenarios/denial-states.spec.ts` › "a person who may not waive a finding…"                |
+| A waiver refused              | the server's words in the form                                      | `scenarios/denial-states.spec.ts` › "a waiver beyond the longest one may last…"            |
+| Waived                        | "Waiver granted."                                                   | `journeys/jordan.spec.ts`                                                                  |
+
+## Checks
+
+| Check                                                                                       | Result | Note |
+| ------------------------------------------------------------------------------------------- | ------ | ---- |
+| Every check in `TEMPLATE.md`                                                                |        |      |
+| The heading says the pull was refused by policy, and the reference is read after it         |        |      |
+| Whether the refusal still stands is read as words, never by colour alone                    |        |      |
+| The rule, its author and when it was set are read together, as one fact                     |        |      |
+| The advisory is read with its severity, in words                                            |        |      |
+| The component and where it was found are read in full, not cut                              |        |      |
+| The waiver form's fields are labelled, and say they are required                            |        |      |
+| A waiver refused (no justification, an expiry past or beyond the cap) is announced, and why |        |      |
+| "Waiver granted." is announced once, and focus is not lost when the form leaves             |        |      |
+| A principal who may not waive sees no form, and nothing says it is missing                  |        |      |
+
+**Notes**

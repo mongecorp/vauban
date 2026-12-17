@@ -4,13 +4,14 @@ import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { firstValueFrom } from 'rxjs';
 import { RepositoriesService, RepositoryFilter } from './repositories.service';
+import { ecosystemSaid, kindSaid } from './words';
 
 type Problem = components['schemas']['Problem'];
 type RepositorySummaryView = components['schemas']['RepositorySummaryView'];
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
-  detail: 'The repositories are unavailable for now. Try again in a moment.',
+  detail: $localize`The repositories are unavailable for now. Try again in a moment.`,
   status: 503,
 };
 
@@ -20,10 +21,30 @@ export class DeclaredRepositories {
   private readonly server = inject(RepositoriesService);
   private readonly home = inject(ApiHome);
 
-  readonly isServed = computed(() => this.home.affordances().repositories != null);
+  readonly isServed = computed(
+    () => this.home.affordances().repositories != null || this.home.isUnreadable(),
+  );
   readonly repositories = signal<RepositorySummaryView[] | undefined>(undefined);
   readonly filter = signal<RepositoryFilter>({});
   readonly refusal = signal<Problem | undefined>(undefined);
+
+  readonly isReading = computed(() => !this.repositories() && !this.refusal());
+
+  /** The filters in force, said in words, so a narrowed list never looks whole. */
+  readonly statement = computed(() => {
+    const filter = this.filter();
+    const said = [
+      filter.prefix && $localize`whose name starts with “${filter.prefix}:prefix:”`,
+      filter.kind && kindSaid(filter.kind),
+      filter.ecosystem && ecosystemSaid(filter.ecosystem),
+      filter.enforcement === 'enabled' && $localize`enforced`,
+      filter.enforcement === 'disabled' && $localize`not enforced`,
+    ].filter(Boolean);
+    const narrowing = said.join(', ');
+    return said.length === 0
+      ? $localize`Showing every repository you may read.`
+      : $localize`Showing repositories ${narrowing}:filters:.`;
+  });
 
   load(): Promise<void> {
     return this.narrow({});
@@ -48,6 +69,9 @@ export async function listed(
   filter: RepositoryFilter,
 ): Promise<{ readonly repositories: RepositorySummaryView[] } | { readonly problem: Problem }> {
   const offered = home.affordances().repositories;
+  if (!offered && home.isUnreadable()) {
+    return { problem: UNAVAILABLE };
+  }
   if (!offered) {
     return { repositories: [] };
   }

@@ -15,7 +15,7 @@ flate2 = "1"
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled", "hooks"] }
 spdx = "0.13"
 tar = "0.4"
 tempfile = "3"
@@ -25,6 +25,7 @@ tokio = { workspace = true, features = ["io-util"] }
 tokio-util = { version = "0.7", features = ["io-util"] }
 utoipa = { version = "6.0.0", features = ["axum_extras"] }
 uuid = { workspace = true, features = ["v5"] }
+vauban-composition-contract.workspace = true
 vauban-ecosystem.workspace = true
 vauban-identity-contract.workspace = true
 vauban-outbox.workspace = true

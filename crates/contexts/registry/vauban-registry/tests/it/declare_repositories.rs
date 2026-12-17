@@ -4,6 +4,7 @@ use crate::oci::{Accounted, RecordingTrail};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_registry::application::port::Repositories;
 use vauban_registry::application::{DeclarationError, declare_repositories};
+use vauban_registry::contract::{ENFORCEMENT_ENABLED, REPOSITORY_HOLDINGS_CHANGED};
 use vauban_registry::domain::{
     DeclaredKind, RepositoryDeclaration, RepositoryKind, RepositoryName, RepositoryRules,
 };
@@ -11,13 +12,15 @@ use vauban_registry::infrastructure::postgres::PostgresRepositories;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
-async fn repositories() -> PostgresRepositories {
+async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
-    PostgresRepositories::new(
-        PgPool::connect(&url)
-            .await
-            .expect("the migrated database `just up` starts"),
-    )
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+async fn repositories() -> PostgresRepositories {
+    PostgresRepositories::new(pool().await)
 }
 
 fn unique_name() -> RepositoryName {
@@ -30,6 +33,7 @@ fn local(name: &RepositoryName) -> RepositoryDeclaration {
     RepositoryDeclaration {
         name: name.clone(),
         kind: DeclaredKind::Local,
+        ecosystem: Ecosystem::Oci,
         rules: RepositoryRules::default(),
         is_anonymous_readable: false,
         grants: Vec::new(),
@@ -193,6 +197,33 @@ async fn declaring_enforce_makes_a_kept_repository_enforce_policy_on_the_declara
             }]
         )
     );
+}
+
+#[tokio::test]
+async fn declaring_enforce_on_a_kept_repository_publishes_that_it_enforces_policy() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    declare_repositories(&repositories, &RecordingTrail::default(), &[local(&name)])
+        .await
+        .unwrap();
+
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        &[declared(&format!("{name};enforce"))],
+    )
+    .await
+    .unwrap();
+
+    let published: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'repository' = $2",
+    )
+    .bind(ENFORCEMENT_ENABLED)
+    .bind(name.to_string())
+    .fetch_one(&pool().await)
+    .await
+    .expect("the outbox is readable");
+    assert_eq!(published, 1);
 }
 
 #[tokio::test]
@@ -426,4 +457,137 @@ async fn accounts_for_nothing_when_the_members_declared_are_the_ones_kept() {
         .unwrap();
 
     assert_eq!(trail.accounted(), []);
+}
+
+/// How many times the outbox says what `repository` holds changed as a whole.
+async fn published_repository_holdings_changes(repository: &RepositoryName) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'repository' = $2",
+    )
+    .bind(REPOSITORY_HOLDINGS_CHANGED)
+    .bind(repository.to_string())
+    .fetch_one(&pool().await)
+    .await
+    .expect("the outbox is readable")
+}
+
+#[tokio::test]
+async fn declaring_a_repository_immutable_publishes_that_its_holdings_changed() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    declare_repositories(&repositories, &RecordingTrail::default(), &[local(&name)])
+        .await
+        .unwrap();
+    let declared: RepositoryDeclaration = format!("{name};immutable").parse().unwrap();
+    declare_repositories(&repositories, &RecordingTrail::default(), &[declared])
+        .await
+        .unwrap();
+    assert_eq!(published_repository_holdings_changes(&name).await, 1);
+}
+
+#[tokio::test]
+async fn declaring_again_with_the_same_release_rule_publishes_no_holdings_change() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    let declared: RepositoryDeclaration = format!("{name};immutable").parse().unwrap();
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        std::slice::from_ref(&declared),
+    )
+    .await
+    .unwrap();
+    declare_repositories(&repositories, &RecordingTrail::default(), &[declared])
+        .await
+        .unwrap();
+    assert_eq!(published_repository_holdings_changes(&name).await, 0);
+}
+
+#[tokio::test]
+async fn a_repository_declared_npm_is_kept_as_an_npm_repository() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        &[declared(&format!("{name};ecosystem=npm"))],
+    )
+    .await
+    .unwrap();
+    let kept = repositories.find(&name).await.unwrap().expect("declared");
+    assert_eq!(kept.ecosystem(), Ecosystem::Npm);
+}
+
+#[tokio::test]
+async fn refuses_to_start_when_a_kept_repository_is_declared_in_another_ecosystem() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    declare_repositories(&repositories, &RecordingTrail::default(), &[local(&name)])
+        .await
+        .unwrap();
+    let npm = declared(&format!("{name};ecosystem=npm"));
+
+    let refused = declare_repositories(&repositories, &RecordingTrail::default(), &[npm]).await;
+
+    assert!(matches!(
+        refused,
+        Err(DeclarationError::EcosystemChanged { repository, kept: Ecosystem::Oci, declared: Ecosystem::Npm })
+            if repository == name
+    ));
+}
+
+#[tokio::test]
+async fn refuses_a_group_whose_members_span_ecosystems() {
+    let repositories = repositories().await;
+    let (oci, npm, group) = (unique_name(), unique_name(), unique_name());
+    let declarations = [
+        local(&oci),
+        declared(&format!("{npm};ecosystem=npm")),
+        declared(&format!("{group}=[{oci}+{npm}]")),
+    ];
+
+    let refused =
+        declare_repositories(&repositories, &RecordingTrail::default(), &declarations).await;
+
+    assert!(matches!(
+        refused,
+        Err(DeclarationError::MemberOfAnotherEcosystem { repository, member, .. })
+            if repository == group && member == npm
+    ));
+}
+
+#[tokio::test]
+async fn refuses_a_group_declared_in_another_ecosystem_than_its_members() {
+    let repositories = repositories().await;
+    let (member, group) = (unique_name(), unique_name());
+    declare_repositories(&repositories, &RecordingTrail::default(), &[local(&member)])
+        .await
+        .unwrap();
+    let npm_group = declared(&format!("{group}=[{member}];ecosystem=npm"));
+
+    let refused =
+        declare_repositories(&repositories, &RecordingTrail::default(), &[npm_group]).await;
+
+    assert!(matches!(
+        refused,
+        Err(DeclarationError::MemberOfAnotherEcosystem { repository, member: oci, member_ecosystem: Ecosystem::Oci, .. })
+            if repository == group && oci == member
+    ));
+}
+
+#[tokio::test]
+async fn a_group_of_npm_repositories_declared_npm_is_kept_as_an_npm_repository() {
+    let repositories = repositories().await;
+    let (member, group) = (unique_name(), unique_name());
+    let declarations = [
+        declared(&format!("{member};ecosystem=npm")),
+        declared(&format!("{group}=[{member}];ecosystem=npm")),
+    ];
+
+    declare_repositories(&repositories, &RecordingTrail::default(), &declarations)
+        .await
+        .unwrap();
+
+    let kept = repositories.find(&group).await.unwrap().expect("declared");
+    assert_eq!(kept.ecosystem(), Ecosystem::Npm);
 }

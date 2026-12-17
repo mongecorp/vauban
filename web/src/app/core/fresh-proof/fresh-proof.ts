@@ -23,7 +23,7 @@ export interface ProofAsked {
   readonly refusal: ProofRequiredView;
 }
 
-const PASSKEY_SILENT = 'The passkey did not answer. Try again.';
+const PASSKEY_SILENT = $localize`The passkey did not answer. Try again.`;
 
 const PROOF_REQUIRED = 'urn:vauban:problem:second-factor-proof-required';
 

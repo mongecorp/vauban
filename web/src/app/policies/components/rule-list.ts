@@ -1,6 +1,7 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { components } from '@contract';
+import { authorSaid } from '@shared/author-said';
 
 type PolicyRuleView = components['schemas']['PolicyRuleView'];
 
@@ -22,20 +23,22 @@ type PolicyRuleView = components['schemas']['PolicyRuleView'];
               }
             </ul>
           }
-          <p class="text-muted-foreground">
-            Last changed by {{ rule.author }} on
+          <p class="text-muted-foreground" i18n>
+            Last changed by {{ authorSaid(rule.authorName) }} on
             {{ rule.modifiedAt | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC
           </p>
           @if (rule.disabledFor.length > 0) {
-            <p>Not inherited by {{ rule.disabledFor.join(', ') }}</p>
+            <p i18n>Not inherited by {{ rule.disabledFor.join(', ') }}</p>
           }
         </li>
       } @empty {
-        <li class="text-muted-foreground text-sm">No rule: every artefact is served.</li>
+        <li class="text-muted-foreground text-sm" i18n>No rule: every artefact is served.</li>
       }
     </ol>
   `,
 })
 export class RuleList {
   readonly rules = input.required<PolicyRuleView[]>();
+
+  protected readonly authorSaid = authorSaid;
 }

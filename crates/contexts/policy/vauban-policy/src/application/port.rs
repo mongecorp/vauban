@@ -1,16 +1,25 @@
+use std::collections::HashSet;
 use std::future::Future;
 
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_policy_contract::VerdictState;
+use vauban_registry::contract::{Holding, HoldingCursor};
 use vauban_storage::contract::Digest;
 
-use vauban_policy_contract::VerdictInputsChanged;
+use vauban_policy_contract::{
+    EnforcedRepositoryJudging, PolicyPreviewPage, PreviewUnavailable, ReleasedJudging,
+    VerdictInputsChanged,
+};
 
-use super::{DraftImpact, DraftPreviewError, JudgingError, Rejudged, RejudgingError};
+use super::{
+    DraftImpact, DraftPreviewError, JudgingError, PreviewProgress, Rejudged, RejudgingError,
+    WaiverError,
+};
 use crate::domain::{
-    Decision, Denial, DenialRef, Policy, Provenance, RegisteredWaiver, Verdict, VerdictKey, Waiver,
+    Decision, Denial, DenialRef, JudgedFinding, Policy, Provenance, RegisteredWaiver, Verdict,
+    VerdictKey, Waiver,
 };
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
@@ -20,9 +29,13 @@ pub trait VerdictCache: Send + Sync {
         key: &VerdictKey,
     ) -> impl Future<Output = Result<Option<Verdict>, VerdictCacheError>> + Send;
 
-    /// Keeping a verdict already kept changes nothing.
-    fn keep(&self, verdict: &Verdict)
-    -> impl Future<Output = Result<(), VerdictCacheError>> + Send;
+    /// Keeps a verdict, found until `valid_until` when the waivers it leaned on bound it: keeping
+    /// one already kept changes nothing.
+    fn keep(
+        &self,
+        verdict: &Verdict,
+        valid_until: Option<OffsetDateTime>,
+    ) -> impl Future<Output = Result<(), VerdictCacheError>> + Send;
 }
 
 /// The states of the verdicts cached under many keys at once: none where none is cached.
@@ -69,8 +82,12 @@ impl<C: VerdictCache> VerdictCache for &C {
         (**self).find(key).await
     }
 
-    async fn keep(&self, verdict: &Verdict) -> Result<(), VerdictCacheError> {
-        (**self).keep(verdict).await
+    async fn keep(
+        &self,
+        verdict: &Verdict,
+        valid_until: Option<OffsetDateTime>,
+    ) -> Result<(), VerdictCacheError> {
+        (**self).keep(verdict, valid_until).await
     }
 }
 
@@ -108,6 +125,12 @@ pub trait Waivers: Send + Sync {
         at: OffsetDateTime,
     ) -> impl Future<Output = Result<i64, WaiversError>> + Send;
 
+    /// The waiver-set version and the waivers in force at `now` under it, read as one.
+    fn current(
+        &self,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<(i64, Vec<Waiver>), WaiversError>> + Send;
+
     /// The waivers in force at `now`: neither revoked nor lapsed nor expired.
     fn live(
         &self,
@@ -132,6 +155,12 @@ pub trait Waivers: Send + Sync {
 pub trait WaiverRegister: Send + Sync {
     /// The ended ones kept with how they ended, newest first.
     fn register(&self) -> impl Future<Output = Result<Vec<RegisteredWaiver>, WaiversError>> + Send;
+
+    /// The one waiver `id`, as the register keeps it.
+    fn registered(
+        &self,
+        id: Uuid,
+    ) -> impl Future<Output = Result<Option<RegisteredWaiver>, WaiversError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -199,6 +228,25 @@ pub enum DenialAccessError {
     Undecidable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+/// Judges again the artefacts, in each repository that enforces policy and holds them.
+pub trait JudgeWhereEnforced: Send + Sync {
+    fn judge_where_enforced(
+        &self,
+        artefacts: &[String],
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
+/// Judges the released artefacts among those whose findings changed, keeping those that became
+/// non-compliant.
+pub trait ReevaluateReleased: Send + Sync {
+    fn reevaluate_released_among(
+        &self,
+        artefacts: &[String],
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
 /// Judges again one page of what repositories that enforce policy hold, after a change.
 pub trait RejudgeHeld: Send + Sync {
     fn rejudge(
@@ -208,11 +256,77 @@ pub trait RejudgeHeld: Send + Sync {
     ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
 }
 
+/// Takes out every waiver expired by `now`: whether `reached`, the waiver whose expiry came, is
+/// out of force after.
+pub trait LapseWaivers: Send + Sync {
+    fn lapse(
+        &self,
+        reached: Uuid,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<bool, WaiverError>> + Send;
+}
+
 /// Where the next page of a re-judging is asked for.
 pub trait RejudgingPages: Send + Sync {
     fn continue_after(
         &self,
         next: &VerdictInputsChanged,
+    ) -> impl Future<Output = Result<(), RejudgingError>> + Send;
+}
+
+/// Judges one page of what a repository that began enforcing policy already holds.
+pub trait JudgeEnforcedRepository: Send + Sync {
+    fn judge_enforced(
+        &self,
+        judging: &EnforcedRepositoryJudging,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
+/// Judges the released artefacts again after the findings were rebuilt, a page at a time, keeping
+/// those that became non-compliant.
+pub trait JudgeReleased: Send + Sync {
+    /// Starts a walk over every released artefact, stopping any in progress, and judges its first
+    /// page.
+    fn start_judging_released(
+        &self,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+
+    /// Judges `page`, unless a newer walk stopped its own or it was judged already.
+    fn judge_released(
+        &self,
+        page: &ReleasedJudging,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
+/// The walk over the released artefacts: which page is due, and the next one asked for.
+pub trait ReleasedJudgingPages: Send + Sync {
+    /// Starts a walk, stopping any in progress; answers its first page.
+    fn start(&self) -> impl Future<Output = Result<ReleasedJudging, RejudgingError>> + Send;
+
+    /// `page` belongs to the walk in progress and is the next it has to judge.
+    fn is_due(
+        &self,
+        page: &ReleasedJudging,
+    ) -> impl Future<Output = Result<bool, RejudgingError>> + Send;
+
+    /// Records `page` judged up to where `next` starts and, unless it was the last, asks for
+    /// `next`; once only, however often `page` is judged.
+    fn judged(
+        &self,
+        page: &ReleasedJudging,
+        next: &ReleasedJudging,
+        is_last: bool,
+    ) -> impl Future<Output = Result<(), RejudgingError>> + Send;
+}
+
+/// Where the next page of judging a repository that began enforcing policy is asked for.
+pub trait EnforcedRepositoryPages: Send + Sync {
+    fn continue_after(
+        &self,
+        next: &EnforcedRepositoryJudging,
     ) -> impl Future<Output = Result<(), RejudgingError>> + Send;
 }
 
@@ -226,6 +340,28 @@ pub trait JudgeArtefact: Send + Sync {
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Verdict, JudgingError>> + Send;
+}
+
+/// A verdict, the findings it was judged on, and whether it is kept: only a kept refusal's denial
+/// resolves at its reference.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Judgement {
+    pub verdict: Verdict,
+    pub findings: Vec<JudgedFinding>,
+    pub is_kept: bool,
+}
+
+/// A verdict judged now, kept nowhere, with the findings it was judged on: what a read of a
+/// verdict asks.
+pub trait ForeseeJudgement: Send + Sync {
+    fn foresee_judgement(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Judgement, JudgingError>> + Send;
 }
 
 /// A verdict as judging would give it now, kept nowhere: what a preview asks.
@@ -252,16 +388,88 @@ pub trait DecideUnderDraft: Send + Sync {
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Decision, JudgingError>> + Send;
+
+    /// What `draft` decides of each of `holdings`, in the order given, as `decide_under` would.
+    fn decide_among(
+        &self,
+        draft: &Policy,
+        holdings: &[Holding],
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Vec<Decision>, JudgingError>> + Send {
+        async move {
+            let mut decided = Vec::with_capacity(holdings.len());
+            for holding in holdings {
+                decided.push(
+                    self.decide_under(
+                        draft,
+                        &holding.repository,
+                        holding.authority,
+                        &holding.digest,
+                        holding.pushed_at,
+                        now,
+                    )
+                    .await?,
+                );
+            }
+            Ok(decided)
+        }
+    }
 }
 
-/// What a draft policy would refuse across every declared repository, asked by `caller` `at`.
+/// Previews of a draft policy across every declared repository, started and read by `caller`.
 pub trait PreviewDraft: Send + Sync {
-    fn of(
+    /// Starts previewing `draft` as asked `at`, superseding the preview still being judged; its
+    /// pages are judged later.
+    fn start(
         &self,
         caller: &Caller,
         draft: &str,
         at: OffsetDateTime,
     ) -> impl Future<Output = Result<DraftImpact, DraftPreviewError>> + Send;
+
+    /// The preview `id` as judged so far; none for a preview never started.
+    fn read(
+        &self,
+        caller: &Caller,
+        id: Uuid,
+    ) -> impl Future<Output = Result<Option<DraftImpact>, DraftPreviewError>> + Send;
+}
+
+/// Judges the next page of a draft's preview.
+pub trait JudgePreviewPage: Send + Sync {
+    fn judge(
+        &self,
+        page: &PolicyPreviewPage,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<(), PreviewUnavailable>> + Send;
+}
+
+/// Where previews of draft policies are kept while their pages are judged.
+pub trait PolicyPreviews: Send + Sync {
+    /// Keeps `preview`, supersedes any other still being judged, and asks for its first page.
+    fn start(
+        &self,
+        preview: &PreviewProgress,
+    ) -> impl Future<Output = Result<(), PreviewUnavailable>> + Send;
+
+    fn find(
+        &self,
+        id: Uuid,
+    ) -> impl Future<Output = Result<Option<PreviewProgress>, PreviewUnavailable>> + Send;
+
+    /// Drops every preview started before `moment`, judged or not.
+    fn forget_started_before(
+        &self,
+        moment: OffsetDateTime,
+    ) -> impl Future<Output = Result<(), PreviewUnavailable>> + Send;
+
+    /// Keeps `judged`, a page counted after `from`, unless the preview no longer stands at `from`
+    /// or was superseded; asks for its next page unless it is complete.
+    fn record(
+        &self,
+        from: Option<&HoldingCursor>,
+        judged: &PreviewProgress,
+    ) -> impl Future<Output = Result<(), PreviewUnavailable>> + Send;
 }
 
 /// What re-evaluation remembers: the verdicts before a set, and the released artefacts that
@@ -323,6 +531,20 @@ pub trait WaiverAccess: Send + Sync {
         &self,
         caller: &Caller,
     ) -> impl Future<Output = Result<Vec<Uuid>, WaiverAccessError>> + Send;
+
+    /// Those of `authorities` where `may_read` would answer yes, decided together.
+    fn readable_among(
+        &self,
+        caller: &Caller,
+        authorities: &[Uuid],
+    ) -> impl Future<Output = Result<HashSet<Uuid>, WaiverAccessError>> + Send;
+
+    /// Those of `authorities` where `may_waive` would answer yes, decided together.
+    fn waivable_among(
+        &self,
+        caller: &Caller,
+        authorities: &[Uuid],
+    ) -> impl Future<Output = Result<HashSet<Uuid>, WaiverAccessError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -339,3 +561,23 @@ pub trait RepositoryNames: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("the repositories' names are unavailable: {0}")]
 pub struct RepositoryNamesError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// Where each replica writes how many pulls it served without a verdict, by the hour.
+pub trait UnevaluatedPullLog: Send + Sync {
+    /// Each hour's count as this replica holds it now: writing an hour again replaces it.
+    fn keep(
+        &self,
+        replica: Uuid,
+        hours: &[(OffsetDateTime, u64)],
+    ) -> impl Future<Output = Result<(), UnevaluatedPullLogError>> + Send;
+
+    /// Drops every hour that began before `moment`, whichever replica wrote it.
+    fn forget_before(
+        &self,
+        moment: OffsetDateTime,
+    ) -> impl Future<Output = Result<(), UnevaluatedPullLogError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the unevaluated pulls cannot be written: {0}")]
+pub struct UnevaluatedPullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);

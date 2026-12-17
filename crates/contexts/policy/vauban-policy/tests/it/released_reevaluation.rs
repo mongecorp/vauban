@@ -35,6 +35,7 @@ fn key(artefact: &ReleasedArtefact) -> VerdictKey {
         repository: artefact.repository.clone(),
         artefact_digest: artefact.digest.to_string(),
         artefact_facts_version: 1,
+        matched_facts_version: 0,
         policy_version: 1,
         advisory_set_version: ADVISORY_SET,
         waiver_set_version: 1,

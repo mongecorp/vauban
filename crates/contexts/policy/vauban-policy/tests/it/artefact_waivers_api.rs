@@ -55,6 +55,7 @@ fn waiver(n: u128, advisory: &str) -> Waiver {
     Waiver {
         id: Uuid::from_u128(100 + n),
         advisory: advisory.to_owned(),
+        records: vec![advisory.to_owned()],
         scope: WaiverScope::Artefact {
             artefact: DIGEST.to_owned(),
         },
@@ -88,6 +89,12 @@ impl ArtefactFindings for Found {
     async fn of(&self, _: &str) -> Result<Vec<PublishedFinding>, FindingsUnavailable> {
         Ok(self.0.clone())
     }
+    async fn of_among(
+        &self,
+        _: &[String],
+    ) -> Result<std::collections::HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
+        unreachable!("a page of artefacts is not judged here")
+    }
 }
 
 /// The waivers in force, as the test says.
@@ -111,6 +118,9 @@ impl Waivers for Live {
         unreachable!("reading an artefact's waivers revokes none")
     }
 
+    async fn current(&self, _: OffsetDateTime) -> Result<(i64, Vec<Waiver>), WaiversError> {
+        unreachable!("only judging reads the waivers with their version")
+    }
     async fn live(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
         Ok(self.0.clone())
     }

@@ -1,45 +1,139 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { firstValueFrom } from 'rxjs';
+import { PutOffLayers } from '@core/put-off-layers/put-off-layers';
+import { spoken } from '@shared/spoken';
 import { FrameState } from '../shell/frame-state';
 import { OverviewService } from './overview.service';
 
 type OverviewView = components['schemas']['OverviewView'];
 type OverviewSignal = components['schemas']['OverviewSignal'];
+type OverviewCount = components['schemas']['OverviewCount'];
+type OverviewChanges = components['schemas']['OverviewChanges'];
+type Problem = components['schemas']['Problem'];
 
-/** A health signal as a sentence, and whether it is past its threshold. */
+const UNAVAILABLE: Problem = {
+  type: 'about:blank',
+  detail: $localize`How the platform is working cannot be read for now.`,
+  status: 503,
+};
+
+/** A screen that resolves what a row says, and the words that lead to it. */
+export interface Resolution {
+  readonly route: string;
+  readonly query?: Readonly<Record<string, string>>;
+  readonly label: string;
+}
+
+/** A health signal as a sentence, whether it is past its threshold, and where it is resolved. */
 export interface HealthSignal {
   readonly sentence: string;
   readonly isBreaching: boolean;
+  readonly resolution?: Resolution;
 }
 
-const MINUTE = 60;
-const HOUR = 60 * MINUTE;
-const TWO_DAYS = 48 * HOUR;
-
-/** An age in the largest unit that keeps it readable: seconds, minutes, hours, then days. */
-export function spoken(seconds: number): string {
-  if (seconds < MINUTE) {
-    return `${seconds} s`;
-  }
-  if (seconds < HOUR) {
-    return `${Math.floor(seconds / MINUTE)} min`;
-  }
-  if (seconds < TWO_DAYS) {
-    return `${Math.floor(seconds / HOUR)} h`;
-  }
-  return `${Math.floor(seconds / (24 * HOUR))} d`;
-}
-
-function sentence(signal: OverviewSignal, name: string, measured: (age: string) => string) {
+function feed(signal: OverviewSignal): string {
   if (signal.ageSeconds === null || signal.ageSeconds === undefined) {
-    return `No advisory ${name.toLowerCase()} has synced yet`;
+    return $localize`No advisory feed has synced yet`;
   }
-  const said = `${name} ${measured(spoken(signal.ageSeconds))}`;
-  return signal.isBreaching
-    ? `${said}, past its ${spoken(signal.thresholdSeconds)} threshold`
-    : said;
+  const age = spoken(signal.ageSeconds);
+  if (!signal.isBreaching) {
+    return $localize`Feed ${age}:age: old`;
+  }
+  const threshold = spoken(signal.thresholdSeconds);
+  return $localize`Feed ${age}:age: old, past its ${threshold}:threshold: threshold`;
+}
+
+function outbox(signal: OverviewSignal): string {
+  if (signal.ageSeconds === null || signal.ageSeconds === undefined) {
+    return $localize`No advisory outbox has synced yet`;
+  }
+  const age = spoken(signal.ageSeconds);
+  if (!signal.isBreaching) {
+    return $localize`Outbox ${age}:age: behind`;
+  }
+  const threshold = spoken(signal.thresholdSeconds);
+  return $localize`Outbox ${age}:age: behind, past its ${threshold}:threshold: threshold: check that work is running and keeping up`;
+}
+
+function unevaluated(pulls: OverviewCount): string {
+  const count = pulls.count;
+  if (count === 0) {
+    return $localize`No pull served without a verdict since yesterday`;
+  }
+  if (pulls.isBreaching) {
+    return count === 1
+      ? $localize`1 pull served without a verdict since yesterday, which enforcement did not judge`
+      : $localize`${count}:count: pulls served without a verdict since yesterday, which enforcement did not judge`;
+  }
+  return count === 1
+    ? $localize`1 pull served without a verdict since yesterday`
+    : $localize`${count}:count: pulls served without a verdict since yesterday`;
+}
+
+/** A change since yesterday: how many, its sign, the sentence, and where it is resolved. */
+export interface Change {
+  readonly count: number;
+  readonly sign: '✕' | '⚠' | '✓';
+  readonly sentence: string;
+  readonly resolution: Resolution;
+}
+
+function changesFrom(changes: OverviewChanges): Change[] {
+  const under = changes.becameNonCompliantUnder;
+  const all: Change[] = [
+    {
+      count: changes.becameNonCompliant,
+      sign: '✕',
+      sentence:
+        under === null || under === undefined
+          ? $localize`${changes.becameNonCompliant}:count: released artefacts became non-compliant`
+          : $localize`${changes.becameNonCompliant}:count: released artefacts became non-compliant, under advisory set ${under}:set:`,
+      resolution:
+        under === null || under === undefined
+          ? {
+              route: '/supply/artefacts',
+              query: { verdict: 'non-compliant' },
+              label: $localize`See which`,
+            }
+          : { route: `/supply/advisories/${under}`, label: $localize`See which` },
+    },
+    {
+      count: changes.promotionsRefused,
+      sign: '✕',
+      sentence: $localize`${changes.promotionsRefused}:count: promotions refused`,
+      resolution: {
+        route: '/supply/audit',
+        query: { action: 'promote' },
+        label: $localize`See promotions`,
+      },
+    },
+    {
+      count: changes.waiversExpiring,
+      sign: '⚠',
+      sentence: $localize`${changes.waiversExpiring}:count: waivers expiring soon`,
+      resolution: { route: '/supply/waivers', label: $localize`Review` },
+    },
+    {
+      count: changes.ingested,
+      sign: '✓',
+      sentence: $localize`${changes.ingested}:count: artefacts ingested`,
+      resolution: { route: '/supply/artefacts', label: $localize`See them` },
+    },
+    {
+      count: changes.compositionUndetermined,
+      sign: '⚠',
+      sentence: $localize`${changes.compositionUndetermined}:count: ingested with composition undetermined`,
+      resolution: {
+        route: '/supply/artefacts',
+        query: { composition: 'undetermined' },
+        label: $localize`Why?`,
+      },
+    },
+  ];
+  return all.filter((change) => change.count > 0);
 }
 
 /** How the platform is working today: the health strip and what changed. */
@@ -50,11 +144,20 @@ export class PlatformToday {
   private readonly frame = inject(FrameState);
   private readonly read = signal<OverviewView | undefined>(undefined);
 
-  readonly isUnreadable = signal(false);
+  private readonly putOff = inject(PutOffLayers);
 
-  readonly changes = computed(() => this.read()?.sinceYesterday);
+  readonly refusal = signal<Problem | undefined>(undefined);
 
-  readonly isFreshInstall = computed(() => !!this.frame.view()?.gettingStarted);
+  /** What changed since yesterday, verdict changes first, leaving out what did not happen. */
+  readonly changes = computed(() => {
+    const changes = this.read()?.sinceYesterday;
+    return changes ? changesFrom(changes) : undefined;
+  });
+
+  readonly isGetStartedOffered = computed(() => !!this.frame.view()?.gettingStarted);
+
+  /** Each degraded layer, in the strip's order. */
+  readonly degraded = computed(() => this.read()?.health.degraded ?? []);
 
   readonly signals = computed<readonly HealthSignal[]>(() => {
     const health = this.read()?.health;
@@ -63,12 +166,27 @@ export class PlatformToday {
     }
     const signals = [
       {
-        sentence: sentence(health.feed, 'Feed', (age) => `${age} old`),
+        sentence: feed(health.feed),
         isBreaching: health.feed.isBreaching,
+        resolution: health.feed.isBreaching
+          ? { route: '/supply/settings/feeds', label: $localize`Check the feeds` }
+          : undefined,
       },
       {
-        sentence: sentence(health.outbox, 'Outbox', (age) => `${age} behind`),
+        sentence: outbox(health.outbox),
         isBreaching: health.outbox.isBreaching,
+      },
+      {
+        sentence: unevaluated(health.unevaluatedPulls),
+        isBreaching: health.unevaluatedPulls.isBreaching,
+        resolution:
+          health.unevaluatedPulls.count > 0
+            ? {
+                route: '/supply/artefacts',
+                query: { verdict: 'pending' },
+                label: $localize`See pending`,
+              }
+            : undefined,
       },
     ];
     return [...signals.filter((s) => s.isBreaching), ...signals.filter((s) => !s.isBreaching)];
@@ -77,12 +195,22 @@ export class PlatformToday {
   async load(): Promise<void> {
     const offered = this.home.affordances().overview;
     if (!offered) {
+      if (this.home.isUnreadable()) {
+        this.refusal.set(UNAVAILABLE);
+      }
       return;
     }
     try {
-      this.read.set(await firstValueFrom(this.server.read(offered)));
-    } catch {
-      this.isUnreadable.set(true);
+      const view = await firstValueFrom(this.server.read(offered));
+      this.read.set(view);
+      this.putOff.keepOnly(view.health.degraded.map((each) => each.layer));
+    } catch (refusal) {
+      this.refusal.set(problemOf(refusal));
     }
   }
+}
+
+function problemOf(refusal: unknown): Problem {
+  const problem = refusal instanceof HttpErrorResponse ? (refusal.error as Problem | null) : null;
+  return problem?.detail ? problem : UNAVAILABLE;
 }

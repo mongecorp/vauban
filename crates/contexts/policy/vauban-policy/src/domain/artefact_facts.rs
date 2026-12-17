@@ -23,6 +23,51 @@ pub struct ArtefactFacts {
     pub advisories_refreshed_at: OffsetDateTime,
 }
 
+impl ArtefactFacts {
+    /// Each of its findings, with the waiver that covers it at `now`, if one does.
+    pub fn judged_findings(&self, now: OffsetDateTime) -> Vec<JudgedFinding> {
+        self.findings
+            .iter()
+            .map(|finding| JudgedFinding {
+                finding: finding.clone(),
+                waived_by: self
+                    .waivers
+                    .iter()
+                    .find(|waiver| {
+                        waiver.covers(
+                            &self.artefact,
+                            &self.repository,
+                            self.authority,
+                            finding,
+                            now,
+                        )
+                    })
+                    .map(|waiver| waiver.id),
+            })
+            .collect()
+    }
+
+    /// When the earliest of the waivers suppressing one of its findings at `now` expires: what is
+    /// judged of it holds no longer; none when no waiver suppresses any.
+    pub fn waived_until(&self, now: OffsetDateTime) -> Option<OffsetDateTime> {
+        self.waivers
+            .iter()
+            .filter(|waiver| {
+                self.findings.iter().any(|finding| {
+                    waiver.covers(
+                        &self.artefact,
+                        &self.repository,
+                        self.authority,
+                        finding,
+                        now,
+                    )
+                })
+            })
+            .map(|waiver| waiver.expires_at)
+            .min()
+    }
+}
+
 /// A match between a component of the artefact and an advisory.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Finding {
@@ -32,6 +77,13 @@ pub struct Finding {
     pub severity: Severity,
     pub score: Option<f64>,
     pub fixed_version: Option<String>,
+}
+
+/// A finding as a verdict was judged on it, and the waiver that kept it from refusing, if one did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JudgedFinding {
+    pub finding: Finding,
+    pub waived_by: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

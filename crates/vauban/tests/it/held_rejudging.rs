@@ -1,11 +1,14 @@
-//! After a waiver or policy change, `vauban work` judges again what repositories that enforce
-//! policy hold, and judging it again once more changes nothing.
+//! After a waiver or policy change, a change to an artefact's findings, a matching or an unknown
+//! composition, or a repository beginning to enforce policy, `vauban work` judges again what
+//! repositories that enforce policy hold, and a released artefact whose findings changed, and
+//! judging it again changes nothing.
 
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 use sqlx::PgPool;
 use uuid::Uuid;
+use vauban_composition::contract::{CompositionQuality, CompositionUndetermined, UnknownReason};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const JUDGED_WITHIN: Duration = Duration::from_secs(60);
@@ -44,15 +47,52 @@ fn start_work() -> Running {
 
 /// An artefact held by a repository of its own that enforces policy.
 async fn held_where_policy_is_enforced(pool: &PgPool) -> (String, String) {
-    let repository = format!("rejudged/{}", Uuid::now_v7().simple());
+    held_by_a_repository_of_its_own(pool, last_in_every_page_order(), false, true).await
+}
+
+/// The same, on the first page of a re-judging that starts from no page.
+async fn held_first_where_policy_is_enforced(pool: &PgPool) -> (String, String) {
+    held_by_a_repository_of_its_own(pool, first_in_every_page_order(), false, true).await
+}
+
+/// An artefact released by an immutable repository of its own that does not enforce policy.
+async fn released_where_policy_is_not_enforced(pool: &PgPool) -> (String, String) {
+    held_by_a_repository_of_its_own(pool, last_in_every_page_order(), true, false).await
+}
+
+/// The same, on the first page of a walk over every released artefact.
+async fn released_first_where_policy_is_not_enforced(pool: &PgPool) -> (String, String) {
+    held_by_a_repository_of_its_own(pool, first_in_every_page_order(), true, false).await
+}
+
+/// A repository name that sorts before every other, the newest first: the first page of a
+/// re-judging holds it however many artefacts the install holds.
+fn first_in_every_page_order() -> String {
+    format!("0rejudged/{:032x}", u128::MAX - Uuid::now_v7().as_u128())
+}
+
+/// A repository name that sorts after every other, the newest last: a page that starts at it
+/// holds nothing else.
+fn last_in_every_page_order() -> String {
+    format!("zzrejudged/{}", Uuid::now_v7().simple())
+}
+
+async fn held_by_a_repository_of_its_own(
+    pool: &PgPool,
+    repository: String,
+    is_immutable: bool,
+    is_enforcement_enabled: bool,
+) -> (String, String) {
     let digest = format!("sha256:{:0>64}", Uuid::now_v7().simple().to_string());
     let (repository_id, artefact_id) = (Uuid::now_v7(), Uuid::now_v7());
     sqlx::query(
         "INSERT INTO repository (id, name, kind, ecosystem, is_immutable, is_enforcement_enabled)
-         VALUES ($1, $2, 'local', 'oci', false, true)",
+         VALUES ($1, $2, 'local', 'oci', $3, $4)",
     )
     .bind(repository_id)
     .bind(&repository)
+    .bind(is_immutable)
+    .bind(is_enforcement_enabled)
     .execute(pool)
     .await
     .expect("the repository is kept");
@@ -93,6 +133,126 @@ async fn waivers_changed_from(pool: &PgPool, repository: &str) -> Uuid {
     id
 }
 
+/// What the upgrade to findings revisions queues, due before any other test's event: a policy
+/// change with no page judged yet.
+async fn judged_again_after_upgrade(pool: &PgPool) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'verdict_inputs.changed', jsonb_build_object('input', 'policy', 'version', 1),
+                 '-infinity')",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .expect("the event is enqueued");
+    id
+}
+
+/// The page of what this release is asked to judge again after its upgrade that starts at
+/// `repository`, due before any other test's event; answers the event's id.
+async fn judging_upgraded_from(pool: &PgPool, repository: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'judging.upgraded',
+                 jsonb_build_object('input', 'policy', 'version', 1,
+                                    'after', jsonb_build_object('repository', $2, 'digest', '')),
+                 '-infinity')",
+    )
+    .bind(id)
+    .bind(repository)
+    .execute(pool)
+    .await
+    .expect("the event is enqueued");
+    id
+}
+
+/// That the findings were rebuilt, due before any other test's event; answers its id.
+async fn findings_rebuilt(pool: &PgPool) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'findings.rebuilt', '{}', '-infinity')",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .expect("the event is enqueued");
+    id
+}
+
+/// That the findings of `digest` changed, due before any other test's event; answers its id.
+async fn findings_changed_of(pool: &PgPool, digest: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'findings.changed', jsonb_build_object('artefacts', jsonb_build_array($2::text)),
+                 '-infinity')",
+    )
+    .bind(id)
+    .bind(digest)
+    .execute(pool)
+    .await
+    .expect("the event is enqueued");
+    id
+}
+
+/// That `digest` was matched, due before any other test's event; answers its id.
+async fn findings_matched_of(pool: &PgPool, digest: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'findings.matched', jsonb_build_object('artefacts', jsonb_build_array($2::text)),
+                 '-infinity')",
+    )
+    .bind(id)
+    .bind(digest)
+    .execute(pool)
+    .await
+    .expect("the event is enqueued");
+    id
+}
+
+/// That the composition of `digest` is unknown, due before any other test's event; answers its id.
+async fn composition_unknown_of(pool: &PgPool, repository: &str, digest: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    let undetermined = CompositionUndetermined {
+        repository: repository.to_owned(),
+        digest: digest.to_owned(),
+        facts_version: 1,
+        quality: CompositionQuality::Unknown {
+            reason: UnknownReason::NoPackageDatabase,
+        },
+    };
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'composition.undetermined', $2, '-infinity')",
+    )
+    .bind(id)
+    .bind(sqlx::types::Json(undetermined))
+    .execute(pool)
+    .await
+    .expect("the event is enqueued");
+    id
+}
+
+/// That `repository` began enforcing policy, due before any other test's event; answers its id.
+async fn enforcement_enabled_on(pool: &PgPool, repository: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'repository.enforcement_enabled', jsonb_build_object('repository', $2::text),
+                 '-infinity')",
+    )
+    .bind(id)
+    .bind(repository)
+    .execute(pool)
+    .await
+    .expect("the event is enqueued");
+    id
+}
+
 /// A verdict kept: the versions of its key, and its state.
 type Kept = (i64, i64, i64, i64, String);
 
@@ -117,6 +277,15 @@ async fn verdicts_once_judged(pool: &PgPool, repository: &str, digest: &str) -> 
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+}
+
+/// The first verdict of `digest` in `repository`, once work judged it.
+async fn first_verdict_judged(pool: &PgPool, repository: &str, digest: &str) -> Kept {
+    verdicts_once_judged(pool, repository, digest)
+        .await
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| panic!("work judged {digest} in {repository} within {JUDGED_WITHIN:?}"))
 }
 
 /// Whether the event left the outbox, handled by every subscriber, in time.
@@ -157,11 +326,312 @@ async fn a_page_delivered_twice_leaves_the_verdicts_as_they_were() {
     let (repository, digest) = held_where_policy_is_enforced(&pool).await;
     waivers_changed_from(&pool, &repository).await;
     let _work = start_work();
-    let first = verdicts_once_judged(&pool, &repository, &digest).await[0].clone();
+    let first = first_verdict_judged(&pool, &repository, &digest).await;
 
     let replayed = waivers_changed_from(&pool, &repository).await;
 
-    assert!(is_delivered(&pool, replayed).await);
+    assert!(
+        is_delivered(&pool, replayed).await,
+        "work delivered replayed within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .contains(&first)
+    );
+}
+
+#[tokio::test]
+async fn work_judges_an_artefact_where_policy_is_enforced_once_its_findings_change() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let changed = findings_changed_of(&pool, &digest).await;
+    let _work = start_work();
+
+    assert!(
+        is_delivered(&pool, changed).await,
+        "work delivered changed within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty(),
+        "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_change_to_findings_delivered_twice_leaves_the_verdicts_as_they_were() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    findings_changed_of(&pool, &digest).await;
+    let _work = start_work();
+    let first = first_verdict_judged(&pool, &repository, &digest).await;
+
+    let replayed = findings_changed_of(&pool, &digest).await;
+
+    assert!(
+        is_delivered(&pool, replayed).await,
+        "work delivered replayed within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .contains(&first)
+    );
+}
+
+#[tokio::test]
+async fn work_judges_a_released_artefact_once_its_findings_change_though_no_maintain_judged_it() {
+    let pool = pool().await;
+    let (repository, digest) = released_where_policy_is_not_enforced(&pool).await;
+    let changed = findings_changed_of(&pool, &digest).await;
+    let _work = start_work();
+
+    assert!(
+        is_delivered(&pool, changed).await,
+        "work delivered changed within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty(),
+        "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_change_to_a_released_artefacts_findings_delivered_twice_leaves_its_verdicts_as_they_were()
+ {
+    let pool = pool().await;
+    let (repository, digest) = released_where_policy_is_not_enforced(&pool).await;
+    findings_changed_of(&pool, &digest).await;
+    let _work = start_work();
+    let first = first_verdict_judged(&pool, &repository, &digest).await;
+
+    let replayed = findings_changed_of(&pool, &digest).await;
+
+    assert!(
+        is_delivered(&pool, replayed).await,
+        "work delivered replayed within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .contains(&first)
+    );
+}
+
+#[tokio::test]
+async fn work_judges_an_artefact_where_policy_is_enforced_once_it_is_matched() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let matched = findings_matched_of(&pool, &digest).await;
+    let _work = start_work();
+
+    assert!(
+        is_delivered(&pool, matched).await,
+        "work delivered matched within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty(),
+        "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
+    );
+}
+
+#[tokio::test]
+async fn work_judges_an_artefact_where_policy_is_enforced_once_its_composition_is_unknown() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let unknown = composition_unknown_of(&pool, &repository, &digest).await;
+    let _work = start_work();
+
+    assert!(
+        is_delivered(&pool, unknown).await,
+        "work delivered unknown within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty(),
+        "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
+    );
+}
+
+#[tokio::test]
+async fn work_judges_what_a_repository_already_holds_once_it_enforces_policy() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let enabled = enforcement_enabled_on(&pool, &repository).await;
+    let _work = start_work();
+
+    assert!(
+        is_delivered(&pool, enabled).await,
+        "work delivered enabled within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty(),
+        "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
+    );
+}
+
+#[tokio::test]
+async fn enforcement_enabled_delivered_twice_leaves_the_verdicts_as_they_were() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    enforcement_enabled_on(&pool, &repository).await;
+    let _work = start_work();
+    let first = first_verdict_judged(&pool, &repository, &digest).await;
+
+    let replayed = enforcement_enabled_on(&pool, &repository).await;
+
+    assert!(
+        is_delivered(&pool, replayed).await,
+        "work delivered replayed within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .contains(&first)
+    );
+}
+
+#[tokio::test]
+async fn work_judges_what_a_repository_already_enforcing_holds_once_the_upgrade_asks() {
+    let pool = pool().await;
+    let (repository, digest) = held_first_where_policy_is_enforced(&pool).await;
+    let asked = judged_again_after_upgrade(&pool).await;
+    let _work = start_work();
+
+    assert!(
+        is_delivered(&pool, asked).await,
+        "work delivered asked within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty(),
+        "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
+    );
+}
+
+#[tokio::test]
+async fn work_judges_what_an_enforcing_repository_holds_once_its_upgrade_asks_this_release() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let asked = judging_upgraded_from(&pool, &repository).await;
+    let _work = start_work();
+
+    assert!(
+        is_delivered(&pool, asked).await,
+        "work delivered asked within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty(),
+        "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_judging_an_upgrade_asks_for_delivered_twice_leaves_the_verdicts_as_they_were() {
+    let pool = pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    judging_upgraded_from(&pool, &repository).await;
+    let _work = start_work();
+    let first = first_verdict_judged(&pool, &repository, &digest).await;
+
+    let replayed = judging_upgraded_from(&pool, &repository).await;
+
+    assert!(
+        is_delivered(&pool, replayed).await,
+        "work delivered replayed within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .contains(&first)
+    );
+}
+
+#[tokio::test]
+async fn work_judges_what_an_enforcing_repository_holds_once_the_findings_are_rebuilt() {
+    let pool = pool().await;
+    let (repository, digest) = held_first_where_policy_is_enforced(&pool).await;
+    let rebuilt = findings_rebuilt(&pool).await;
+    let _work = start_work();
+
+    assert!(
+        is_delivered(&pool, rebuilt).await,
+        "work delivered rebuilt within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty(),
+        "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
+    );
+}
+
+#[tokio::test]
+async fn work_judges_a_released_artefact_once_the_findings_are_rebuilt() {
+    let pool = pool().await;
+    let (repository, digest) = released_first_where_policy_is_not_enforced(&pool).await;
+    let rebuilt = findings_rebuilt(&pool).await;
+    let _work = start_work();
+
+    assert!(
+        is_delivered(&pool, rebuilt).await,
+        "work delivered rebuilt within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty(),
+        "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
+    );
+}
+
+#[tokio::test]
+async fn findings_rebuilt_delivered_twice_leaves_a_released_artefacts_verdicts_as_they_were() {
+    let pool = pool().await;
+    let (repository, digest) = released_first_where_policy_is_not_enforced(&pool).await;
+    findings_rebuilt(&pool).await;
+    let _work = start_work();
+    let first = first_verdict_judged(&pool, &repository, &digest).await;
+
+    let replayed = findings_rebuilt(&pool).await;
+
+    assert!(
+        is_delivered(&pool, replayed).await,
+        "work delivered replayed within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .contains(&first)
+    );
+}
+
+#[tokio::test]
+async fn findings_rebuilt_delivered_twice_leaves_the_verdicts_as_they_were() {
+    let pool = pool().await;
+    let (repository, digest) = held_first_where_policy_is_enforced(&pool).await;
+    findings_rebuilt(&pool).await;
+    let _work = start_work();
+    let first = first_verdict_judged(&pool, &repository, &digest).await;
+
+    let replayed = findings_rebuilt(&pool).await;
+
+    assert!(
+        is_delivered(&pool, replayed).await,
+        "work delivered replayed within {JUDGED_WITHIN:?}"
+    );
     assert!(
         verdicts_once_judged(&pool, &repository, &digest)
             .await

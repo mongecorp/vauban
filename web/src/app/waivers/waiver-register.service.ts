@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
+import { Consequence } from '@shared/grant-form';
 import { firstValueFrom } from 'rxjs';
 import { WaiversService } from './waivers.service';
 
@@ -18,7 +19,7 @@ export type Sent<T> = { readonly answer: T } | { readonly problem: Problem };
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
-  detail: 'The waiver register is unavailable for now. Try again in a moment.',
+  detail: $localize`The waiver register is unavailable for now. Try again in a moment.`,
   status: 503,
 };
 
@@ -30,8 +31,13 @@ export class WaiverRegister {
 
   readonly register = signal<WaiversView | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
+  /** What the waiver being asked for would suppress, once the server has counted it. */
+  readonly consequence = signal<Consequence | undefined>(undefined);
+  readonly grantRefusal = signal<Problem | undefined>(undefined);
+  readonly isReviewing = signal(false);
+  readonly isGranting = signal(false);
 
-  readonly isKept = computed(() => !!this.home.affordances().waivers);
+  readonly isKept = computed(() => !!this.home.affordances().waivers || this.home.isUnreadable());
   readonly expiring = computed(() => this.standing('expiring'));
   readonly inForce = computed(() => this.standing('in-force'));
   readonly ended = computed(() =>
@@ -44,6 +50,9 @@ export class WaiverRegister {
   async load(): Promise<void> {
     const offered = this.home.affordances().waivers;
     if (!offered) {
+      if (this.home.isUnreadable()) {
+        this.refusal.set(UNAVAILABLE);
+      }
       return;
     }
     const read = await this.send<WaiversView>(offered);
@@ -54,17 +63,39 @@ export class WaiverRegister {
     this.register.set(read.answer);
   }
 
-  consider(offered: Affordance, waiver: ConsiderWaiver): Promise<Sent<ConsequenceView>> {
-    return this.send<ConsequenceView>(offered, waiver);
+  /** Asks what the waiver would suppress, before anything is granted. */
+  async consider(offered: Affordance, waiver: ConsiderWaiver): Promise<void> {
+    this.grantRefusal.set(undefined);
+    this.isReviewing.set(true);
+    const sent = await this.send<ConsequenceView>(offered, waiver);
+    this.isReviewing.set(false);
+    if ('problem' in sent) {
+      this.grantRefusal.set(sent.problem);
+      return;
+    }
+    this.consequence.set({
+      waiver,
+      covers: sent.answer.covers,
+      suppressedFindings: sent.answer.suppressedFindings,
+    });
   }
 
-  async grant(offered: Affordance, waiver: GrantWaiver): Promise<Problem | undefined> {
+  /** Forgets the counted consequence: the waiver asked for has changed. */
+  change(): void {
+    this.consequence.set(undefined);
+  }
+
+  async grant(offered: Affordance, waiver: GrantWaiver): Promise<void> {
+    this.isGranting.set(true);
     const sent = await this.send<WaiverView>(offered, waiver);
+    this.isGranting.set(false);
     if ('problem' in sent) {
-      return sent.problem;
+      this.grantRefusal.set(sent.problem);
+      return;
     }
+    this.grantRefusal.set(undefined);
+    this.consequence.set(undefined);
     await this.load();
-    return undefined;
   }
 
   async revoke(waiver: WaiverView): Promise<Problem | undefined> {

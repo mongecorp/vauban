@@ -416,6 +416,63 @@ async fn the_password_proves_afresh_the_session_of_a_principal_holding_no_second
 }
 
 #[tokio::test]
+async fn refuses_to_enrol_a_first_second_factor_from_a_stale_session() {
+    let install = install().await;
+    let (name, cookie) = install.signed_in().await;
+    install.age_proof(&name, "6 minutes").await;
+
+    let refused = install
+        .send("POST", "/api/second-factors/totp", Some(&cookie), None)
+        .await;
+
+    assert!(is_proof_required(&refused), "{}", refused.body);
+}
+
+#[tokio::test]
+async fn offers_the_password_as_proof_before_a_first_second_factor_is_enrolled() {
+    let install = install().await;
+    let (name, cookie) = install.signed_in().await;
+    install.age_proof(&name, "6 minutes").await;
+
+    let refused = install
+        .send("POST", "/api/second-factors/totp", Some(&cookie), None)
+        .await;
+
+    assert_eq!(
+        refused.body["affordances"],
+        json!({ "proveWithPassword": { "method": "POST", "href": PROOF } })
+    );
+}
+
+#[tokio::test]
+async fn enrols_a_first_second_factor_once_the_password_proves_the_session_afresh() {
+    let install = install().await;
+    let (name, cookie) = install.signed_in().await;
+    install.age_proof(&name, "6 minutes").await;
+    install
+        .prove(&cookie, json!({ "password": PASSWORD }))
+        .await;
+
+    let begun = install
+        .send("POST", "/api/second-factors/totp", Some(&cookie), None)
+        .await;
+
+    assert_eq!(begun.status, StatusCode::CREATED, "{}", begun.body);
+}
+
+#[tokio::test]
+async fn a_session_just_signed_in_enrols_a_first_second_factor() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+
+    let begun = install
+        .send("POST", "/api/second-factors/totp", Some(&cookie), None)
+        .await;
+
+    assert_eq!(begun.status, StatusCode::CREATED, "{}", begun.body);
+}
+
+#[tokio::test]
 async fn a_wrong_password_proves_nothing() {
     let install = install().await;
     let (name, cookie) = install.signed_in().await;
@@ -638,6 +695,61 @@ async fn refuses_to_approve_a_sign_up_from_a_stale_session() {
         .await;
 
     assert!(is_proof_required(&refused), "{}", refused.body);
+}
+
+#[tokio::test]
+async fn refuses_to_open_sign_up_from_a_stale_session() {
+    let install = install().await;
+    let cookie = stale_administrator(&install).await;
+
+    let refused = install
+        .send(
+            "PUT",
+            "/api/sign-up",
+            Some(&cookie),
+            Some(json!({ "isOpen": true })),
+        )
+        .await;
+
+    assert!(is_proof_required(&refused), "{}", refused.body);
+}
+
+#[tokio::test]
+async fn refuses_to_close_sign_up_from_a_stale_session() {
+    let install = install().await;
+    let cookie = stale_administrator(&install).await;
+
+    let refused = install
+        .send(
+            "PUT",
+            "/api/sign-up",
+            Some(&cookie),
+            Some(json!({ "isOpen": false })),
+        )
+        .await;
+
+    assert!(is_proof_required(&refused), "{}", refused.body);
+}
+
+#[tokio::test]
+async fn a_stale_administrator_opens_sign_up_once_they_prove_it_is_them() {
+    let install = install().await;
+    let cookie = stale_administrator(&install).await;
+
+    let proven = install
+        .prove(&cookie, json!({ "password": PASSWORD }))
+        .await;
+    let opened = install
+        .send(
+            "PUT",
+            "/api/sign-up",
+            Some(&cookie),
+            Some(json!({ "isOpen": true })),
+        )
+        .await;
+
+    assert_eq!(proven.status, StatusCode::NO_CONTENT, "{}", proven.body);
+    assert_eq!(opened.status, StatusCode::NO_CONTENT, "{}", opened.body);
 }
 
 #[tokio::test]

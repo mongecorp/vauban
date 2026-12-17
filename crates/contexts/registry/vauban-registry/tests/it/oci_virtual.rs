@@ -4,6 +4,9 @@ use crate::oci;
 
 use axum::http::{Method, StatusCode};
 use oci::{Registry, Served};
+use time::macros::datetime;
+use vauban_policy_contract::{DenialReference, Enforcement, PullDecision, Refusal, RefusalKind};
+use vauban_storage::contract::Digest;
 
 /// A virtual repository over a remote and a local member, the remote declared first.
 struct Group {
@@ -51,6 +54,28 @@ impl Group {
     async fn pull(&self, reference: &str) -> oci::Response {
         let uri = format!("/v2/{}/manifests/{reference}", self.requested());
         self.registry.send(Method::GET, &uri, &[], Vec::new()).await
+    }
+}
+
+/// Refuses every pull of the repository it names, and serves every other.
+struct RefusingIn(String);
+
+impl Enforcement for RefusingIn {
+    async fn on_pull(&self, repository: &str, _: &Digest) -> PullDecision {
+        if repository != self.0 {
+            return PullDecision::Serve;
+        }
+        PullDecision::Refuse(Refusal {
+            kind: RefusalKind::NonCompliant,
+            reference: DenialReference::new("dn_0000".to_owned()),
+            rule: "no-critical".to_owned(),
+            rule_author: "alice".to_owned(),
+            rule_author_name: None,
+            rule_modified_at: datetime!(2026-12-01 09:00 UTC),
+            advisory: None,
+            component: None,
+            path: None,
+        })
     }
 }
 
@@ -144,4 +169,26 @@ async fn refuses_a_push_to_a_virtual_repository() {
         .await;
     assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(response.error_code(), Some("UNSUPPORTED".to_owned()));
+}
+
+#[tokio::test]
+async fn refuses_a_manifest_the_policy_of_the_member_holding_it_refuses() {
+    let group = Group::start().await;
+    group
+        .registry
+        .pushed_manifest_into(&group.local_member(), "1.0")
+        .await;
+    let member = group.local_member();
+    let group = Group {
+        registry: group
+            .registry
+            .enforced_in(&member, RefusingIn(member.clone()))
+            .await,
+        ..group
+    };
+    let response = group.pull("1.0").await;
+    assert_eq!(
+        (response.status, response.error_code()),
+        (StatusCode::FORBIDDEN, Some("DENIED".to_owned()))
+    );
 }

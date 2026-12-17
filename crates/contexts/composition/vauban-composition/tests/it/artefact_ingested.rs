@@ -67,7 +67,7 @@ fn ingested(store: MemoryStore, digest: String, media_type: &str) -> Pushed {
 
 fn handler(store: Arc<MemoryStore>, pool: PgPool) -> impl Handler {
     let traversal = StoredLayerTraversal::new(store.clone(), TraversalLimits::default());
-    let extractor = Extractor::new(traversal, TemporaryRpmSqlite);
+    let extractor = Extractor::new(traversal, TemporaryRpmSqlite::default());
     let composer = Composer::new(
         StoredImageManifests::new(store),
         extractor,
@@ -381,7 +381,7 @@ async fn two_deliveries_that_race_record_the_composition_once() {
     let (store, layers) = MemoryStore::of(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
     let digest = store.hold_manifest(image_manifest(&layers));
     let traversal = StoredLayerTraversal::new(Arc::new(store), TraversalLimits::default());
-    let composition = Extractor::new(traversal, TemporaryRpmSqlite)
+    let composition = Extractor::new(traversal, TemporaryRpmSqlite::default())
         .extract(&layers)
         .await
         .expect("the layers are in the store");
@@ -500,5 +500,90 @@ async fn no_undetermined_composition_is_counted_from_a_moment_still_to_come() {
             .await
             .expect("readable"),
         0
+    );
+}
+
+/// Enqueues `payload` under `topic`, due now.
+async fn enqueued(pool: &PgPool, topic: &str, payload: &Value) {
+    let mut connection = pool.acquire().await.expect("a connection");
+    vauban_outbox::enqueue(&mut connection, topic, payload)
+        .await
+        .expect("the event is enqueued");
+}
+
+#[tokio::test]
+async fn an_ingested_artefact_whose_manifest_is_gone_is_parked_and_later_events_are_delivered() {
+    let pool = pool().await;
+    let (store, layers) = MemoryStore::of(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    let kept = store.hold_manifest(image_manifest(&layers));
+    let store = Arc::new(store);
+    let gone = ingested(
+        MemoryStore::default(),
+        position_digest(9).to_string(),
+        IMAGE_MANIFEST,
+    );
+    let later = ingested(MemoryStore::default(), kept.to_string(), IMAGE_MANIFEST);
+    let topic = format!("test.{}", uuid::Uuid::now_v7().simple());
+    let worker = vauban_outbox::Worker::new(pool.clone(), std::time::Duration::from_secs(30))
+        .subscribe(&topic, "composition", handler(store, pool.clone()));
+    enqueued(&pool, &topic, &gone.payload).await;
+    enqueued(&pool, &topic, &later.payload).await;
+
+    let delivered = [
+        worker
+            .deliver_next()
+            .await
+            .expect("the outbox is reachable"),
+        worker
+            .deliver_next()
+            .await
+            .expect("the outbox is reachable"),
+    ];
+
+    assert_eq!(
+        delivered,
+        [
+            Some(vauban_outbox::Delivered::Parked),
+            Some(vauban_outbox::Delivered::Handled)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_ingested_artefact_whose_layer_is_gone_is_parked_and_later_events_are_delivered() {
+    let pool = pool().await;
+    let (store, layers) = MemoryStore::of(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    let kept = store.hold_manifest(image_manifest(&layers));
+    let layerless = store.hold_manifest(image_manifest(&[position_digest(11)]));
+    let store = Arc::new(store);
+    let gone = ingested(
+        MemoryStore::default(),
+        layerless.to_string(),
+        IMAGE_MANIFEST,
+    );
+    let later = ingested(MemoryStore::default(), kept.to_string(), IMAGE_MANIFEST);
+    let topic = format!("test.{}", uuid::Uuid::now_v7().simple());
+    let worker = vauban_outbox::Worker::new(pool.clone(), std::time::Duration::from_secs(30))
+        .subscribe(&topic, "composition", handler(store, pool.clone()));
+    enqueued(&pool, &topic, &gone.payload).await;
+    enqueued(&pool, &topic, &later.payload).await;
+
+    let delivered = [
+        worker
+            .deliver_next()
+            .await
+            .expect("the outbox is reachable"),
+        worker
+            .deliver_next()
+            .await
+            .expect("the outbox is reachable"),
+    ];
+
+    assert_eq!(
+        delivered,
+        [
+            Some(vauban_outbox::Delivered::Parked),
+            Some(vauban_outbox::Delivered::Handled)
+        ]
     );
 }

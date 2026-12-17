@@ -8,6 +8,7 @@ mod artefact_waivers;
 mod denials;
 mod policy;
 mod policy_previews;
+mod verdict_by_reference;
 mod waivers;
 
 use utoipa::OpenApi;
@@ -18,7 +19,10 @@ pub use artefact_waivers::{ArtefactWaiversApi, artefact_waivers_router};
 pub use denials::{DENIAL, DenialsApi, denials_router};
 pub use policy::{POLICY, PolicyApi, policy_router};
 pub use policy_previews::{
-    POLICY_PREVIEWS, PREVIEW_TIME_BOUND, PolicyPreviewsApi, policy_previews_router,
+    POLICY_PREVIEW, POLICY_PREVIEWS, PolicyPreviewsApi, policy_previews_router,
+};
+pub use verdict_by_reference::{
+    VERDICT, VERDICT_BY_REFERENCE, VerdictByReferenceApi, verdict_by_reference_router,
 };
 pub use waivers::{
     ConsequenceView, ConsiderWaiver, GrantWaiver, ScopeView, StandingView, WAIVERS, WaiverView,
@@ -35,6 +39,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
         advisory_sets::AdvisorySetsDocument::openapi(),
         policy_previews::PolicyPreviewsDocument::openapi(),
         policy::PolicyDocument::openapi(),
+        verdict_by_reference::VerdictByReferenceDocument::openapi(),
     ])
     .expect(
         "no two of policy's documents define a schema differently or declare the same operation id",

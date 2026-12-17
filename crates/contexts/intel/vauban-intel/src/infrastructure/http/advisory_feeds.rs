@@ -150,7 +150,7 @@ fn feed_view(refresh: FeedRefresh) -> AdvisoryFeedView {
     }
 }
 
-fn instant(at: OffsetDateTime) -> String {
+pub(super) fn instant(at: OffsetDateTime) -> String {
     at.format(&Rfc3339)
         .expect("a stored instant formats as RFC 3339")
 }

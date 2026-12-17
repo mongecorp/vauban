@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use vauban_identity_contract::{Audit, Authorisation, PrincipalId};
 
-use super::invitations::{WeakPasswordProblem, weak_password};
+use super::invitations::{WeakPasswordProblem, name_invalid, weak_password};
 use super::second_factors::{ChangeRefusedView, fresh_proof_required};
 use super::session::{Affordance, Problem, come_back_after};
 use super::{SignUpApi, cookie};
@@ -130,22 +130,28 @@ fn epoch_seconds(at: SystemTime) -> u64 {
     responses(
         (status = 204, description = "Switched"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "Not an install administrator, or sent from another origin",
-         body = Problem, content_type = "application/problem+json")
+        (status = 403, description = "Not an install administrator, sent from another origin, or the session \
+         must be proven afresh", body = ChangeRefusedView, content_type = "application/problem+json")
     )
 )]
-pub async fn switch<S: Sessions, U: SignUps, H, T, Z: Authorisation, A, B>(
+pub async fn switch<S: Sessions, U: SignUps, H, T, Z: Authorisation, A: Audit, B>(
     State(api): State<Shared<S, U, H, T, Z, A, B>>,
     headers: HeaderMap,
     Json(asked): Json<SwitchSignUp>,
 ) -> Response {
-    let caller = match api.caller(&headers).await {
-        Ok(caller) => caller,
+    let session = match api.held_session(&headers).await {
+        Ok(session) => session,
         Err(problem) => return problem.into_response(),
     };
-    match application::switch_sign_up(&api.sign_ups, &api.authorisation, caller, asked.is_open)
-        .await
-    {
+    let switched = application::switch_sign_up(
+        &api.sign_ups,
+        &api.authorisation,
+        &api.audit,
+        &session,
+        asked.is_open,
+    )
+    .await;
+    match switched {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => refused(error).into_response(),
     }
@@ -304,12 +310,7 @@ pub async fn request<
     Json(asked): Json<RequestSignUp>,
 ) -> Response {
     let Ok(name) = asked.name.parse::<PrincipalName>() else {
-        return Problem::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "name-invalid",
-            "A name is lowercase letters, digits, `.`, `_` or `-`.",
-        )
-        .into_response();
+        return name_invalid().into_response();
     };
     let host = headers
         .get(header::HOST)

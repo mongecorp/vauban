@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { Clipboard } from '@angular/cdk/clipboard';
 import { ApiHome } from '@core/api-home/api-home';
 import { Denial } from './denial';
 
@@ -19,11 +20,16 @@ const WAIVE = {
   },
 };
 
+const CONSEQUENCE = { method: 'POST', href: '/api/waiver-consequences' };
+
+const COVERS = [{ record: 'GHSA-2026-aaaa-bbbb', alsoKnownAs: ['CVE-2026-9999'] }];
+
 function denial(overrides: object = {}) {
   return {
     reference: REFERENCE,
     rule: 'no-critical',
-    ruleAuthor: 'bob',
+    ruleAuthor: '01a263f8-4343-7407-b44e-3b6f6a39c127',
+    ruleAuthorName: 'bob',
     ruleModifiedAt: '2026-12-01T09:00:00Z',
     advisory: 'CVE-2026-1234',
     severity: 'critical',
@@ -87,26 +93,160 @@ describe('Denial', () => {
     expect(page(fixture)).toContain(REFERENCE);
   });
 
-  it('says which rule refused, the finding behind it, and who set the rule when', async () => {
+  function region(fixture: ComponentFixture<Denial>, name: string): string {
+    const heading = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('h2')).find(
+      (candidate) => candidate.textContent?.trim() === name,
+    );
+    return (heading?.parentElement?.textContent ?? '').replace(/\s+/g, ' ');
+  }
+
+  function button(fixture: ComponentFixture<Denial>, name: string) {
+    return Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button')).find(
+      (candidate) => candidate.textContent?.trim() === name,
+    );
+  }
+
+  function waiverRoute(fixture: ComponentFixture<Denial>) {
+    return (fixture.nativeElement as HTMLElement).querySelector('details');
+  }
+
+  it('says why: the rule, the finding, where, the artefact, the repository and the advisory set', async () => {
     const fixture = await opened();
 
-    expect(fact(fixture, 'Rule')).toBe('no-critical, set by bob on 2026-12-01 09:00 UTC');
-    expect(fact(fixture, 'Advisory')).toBe('CVE-2026-1234 (critical)');
-    expect(fact(fixture, 'Component')).toBe(OPENSSL);
-    expect(fact(fixture, 'Found at')).toBe('/var/lib/dpkg/status');
+    expect(fact(fixture, 'Rule')).toBe('no-critical');
+    expect(fact(fixture, 'Finding')).toBe('CVE-2026-1234 (Critical)');
+    expect(fact(fixture, 'In')).toBe(OPENSSL);
+    expect(fact(fixture, 'Artefact')).toBe('sha256:4f2a9c0e7b1d');
     expect(fact(fixture, 'Repository')).toBe('team-a/api');
+    expect(fact(fixture, 'Judged against')).toBe('advisory set 42');
   });
 
-  it('names the version that fixes the finding when one is known', async () => {
+  it('says a removed principal set the rule when no name answers for its author, never their id', async () => {
+    const fixture = await opened(denial({ ruleAuthorName: undefined }));
+
+    expect(region(fixture, 'Who set this rule')).toContain(
+      'a removed principal, last changed 2026-12-01 09:00 UTC',
+    );
+    expect(region(fixture, 'Who set this rule')).not.toContain(
+      '01a263f8-4343-7407-b44e-3b6f6a39c127',
+    );
+  });
+
+  it('says the built-in policy set a rule as written, not as a removed principal', async () => {
+    const fixture = await opened(denial({ ruleAuthor: 'vauban', ruleAuthorName: 'vauban' }));
+
+    expect(region(fixture, 'Who set this rule')).toContain(
+      'vauban, last changed 2026-12-01 09:00 UTC',
+    );
+  });
+
+  it('says who set the rule, and when they last changed it', async () => {
     const fixture = await opened();
 
-    expect(fact(fixture, 'Fix')).toBe('Upgrade to 3.0.13-1');
+    expect(region(fixture, 'Who set this rule')).toContain(
+      'bob, last changed 2026-12-01 09:00 UTC',
+    );
   });
 
-  it('says no fix is known when none is', async () => {
+  it('leads with what can be done: the upgrade that clears the refusal, and where the component was found', async () => {
+    const fixture = await opened();
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(`Upgrade ${OPENSSL} to 3.0.13-1`);
+    expect(remedy).toContain(
+      'That version fixes CVE-2026-1234, and upgrading clears this refusal.',
+    );
+    expect(remedy).toContain('Found at /var/lib/dpkg/status');
+    const headings = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('h2'),
+      (h) => h.textContent?.trim(),
+    );
+    expect(headings).toEqual(['What you can do', 'Why', 'Who set this rule']);
+  });
+
+  it('copies where the component was found, and says so', async () => {
+    const fixture = await opened();
+    const copy = vi.spyOn(TestBed.inject(Clipboard), 'copy').mockReturnValue(true);
+
+    button(fixture, 'Copy the path')?.click();
+    await settled(fixture);
+
+    expect(copy).toHaveBeenCalledWith('/var/lib/dpkg/status');
+    expect(page(fixture)).toContain('Copied the path.');
+  });
+
+  it('says no fixed version is known and moves the waiver route up, open, to ask for a waiver', async () => {
     const fixture = await opened(denial({ fixedVersion: null }));
 
-    expect(fact(fixture, 'Fix')).toBe('No fixed version is known yet');
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(`No fixed version of ${OPENSSL} is known yet.`);
+    expect(remedy).toContain('Upgrading cannot clear this refusal for now. A waiver can.');
+    const route = waiverRoute(fixture);
+    expect(route?.open).toBe(true);
+    expect(route?.querySelector('summary')?.textContent?.trim()).toBe('Ask for a waiver');
+    const why = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('h2')).find(
+      (heading) => heading.textContent?.trim() === 'Why',
+    );
+    expect(route!.compareDocumentPosition(why!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps the waiver route last and closed while an upgrade clears the refusal', async () => {
+    const fixture = await opened();
+
+    const route = waiverRoute(fixture);
+    expect(route?.open).toBe(false);
+    expect(route?.querySelector('summary')?.textContent?.trim()).toBe('If you cannot upgrade');
+  });
+
+  it('keeps the waiver route last and closed when rebuilding clears a refusal without an advisory', async () => {
+    const fixture = await opened(
+      denial({
+        rule: 'known-composition',
+        advisory: null,
+        severity: null,
+        component: null,
+        path: null,
+        fixedVersion: null,
+      }),
+    );
+
+    const route = waiverRoute(fixture);
+    expect(route?.open).toBe(false);
+    expect(route?.querySelector('summary')?.textContent?.trim()).toBe('If you cannot rebuild');
+    const who = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('h2')).find(
+      (heading) => heading.textContent?.trim() === 'Who set this rule',
+    );
+    expect(who!.compareDocumentPosition(route!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('leads from the artefact to its page', async () => {
+    const fixture = await opened();
+
+    const link = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('a')).find(
+      (anchor) => anchor.textContent?.trim() === 'sha256:4f2a9c0e7b1d',
+    );
+    expect(link?.getAttribute('href')).toBe(`/supply/artefacts/${ARTEFACT}`);
+  });
+
+  it('explains a refusal without an advisory as a composition it could not read, not a vulnerability', async () => {
+    const fixture = await opened(
+      denial({
+        rule: 'known-composition',
+        advisory: null,
+        severity: null,
+        component: null,
+        path: null,
+        fixedVersion: null,
+      }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('Its composition could not be read in full.');
+    expect(remedy).toContain('That is not a known vulnerability.');
+    const link = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('a')).find(
+      (anchor) => anchor.textContent?.trim() === 'What could not be read',
+    );
+    expect(link?.getAttribute('href')).toBe(`/supply/artefacts/${ARTEFACT}`);
   });
 
   it('says the refusal still stands', async () => {
@@ -147,29 +287,120 @@ describe('Denial', () => {
     expect(page(fixture)).toContain('No verdict is held for this artefact now.');
   });
 
-  it('renders no waiver action at all to a person who may not waive', async () => {
+  it('tells a person who may not waive who can, and offers a summary to send them', async () => {
     const fixture = await opened();
+    const copy = vi.spyOn(TestBed.inject(Clipboard), 'copy').mockReturnValue(true);
 
     expect((fixture.nativeElement as HTMLElement).querySelector('form')).toBeNull();
-    expect((fixture.nativeElement as HTMLElement).querySelector('button')).toBeNull();
+    expect(waiverRoute(fixture)?.textContent).toContain(
+      'A waiver can be granted by anyone who may waive in team-a/api.',
+    );
+    button(fixture, 'Copy a summary to send')?.click();
+
+    expect(copy).toHaveBeenCalledWith(
+      [
+        REFERENCE,
+        `${location.origin}/supply/denials/${REFERENCE}`,
+        'no-critical',
+        'CVE-2026-1234',
+        OPENSSL,
+        'team-a/api',
+      ].join('\n'),
+    );
   });
 
-  it('grants the waiver the server offers, prefilled with the finding, once justified and dated', async () => {
+  it('offers no waiver route once the refusal is superseded', async () => {
     const fixture = await opened(
       denial({
-        links: { self: { method: 'GET', href: `/api/denials/${REFERENCE}` }, waive: WAIVE },
+        standing: { state: 'superseded', current: { verdict: 'compliant', advisorySet: 57 } },
       }),
     );
+
+    expect(waiverRoute(fixture)).toBeNull();
+  });
+
+  function waivable() {
+    return denial({
+      links: {
+        self: { method: 'GET', href: `/api/denials/${REFERENCE}` },
+        waive: WAIVE,
+        consequence: CONSEQUENCE,
+      },
+    });
+  }
+
+  function justified(fixture: ComponentFixture<Denial>) {
     const element = fixture.nativeElement as HTMLElement;
     const justification = element.querySelector('#waiver-justification') as HTMLTextAreaElement;
     justification.value = 'Not reachable from the service';
     justification.dispatchEvent(new Event('input'));
-    const expires = element.querySelector('#waiver-expires') as HTMLInputElement;
+    const expires = element.querySelector('#waiver-expiry') as HTMLInputElement;
     expires.value = '2027-01-05';
     expires.dispatchEvent(new Event('input'));
     fixture.detectChanges();
+  }
 
-    (element.querySelector('form button[type="submit"]') as HTMLButtonElement).click();
+  async function reviewed(fixture: ComponentFixture<Denial>) {
+    button(fixture, 'Review')!.click();
+    await settled(fixture);
+    const asked = server.expectOne({ method: 'POST', url: CONSEQUENCE.href });
+    asked.flush({ covers: COVERS, suppressedFindings: 1 }, OK);
+    await settled(fixture);
+    return asked.request.body;
+  }
+
+  it('says under each mandatory waiver field why it is mandatory, the expiry saying what it ends', async () => {
+    const fixture = await opened(waivable());
+    const element = fixture.nativeElement as HTMLElement;
+
+    const hintOf = (id: string) =>
+      element
+        .querySelector(`#${element.querySelector(`#${id}`)?.getAttribute('aria-describedby')}`)
+        ?.textContent?.trim();
+    expect(hintOf('waiver-justification')).toBe(
+      'Recorded in the audit trail and shown to whoever is refused.',
+    );
+    expect(hintOf('waiver-expiry')).toBe(
+      'A waiver always ends: it lapses at 00:00 UTC that day, and the refusal returns if the finding is still there.',
+    );
+  });
+
+  it('asks only why and until when, the denial fixing the repository, advisory, artefact and component', async () => {
+    const fixture = await opened(waivable());
+    const element = fixture.nativeElement as HTMLElement;
+
+    const asked = ['repository', 'advisory', 'artefact', 'component', 'breadth-finding'].filter(
+      (field) => element.querySelector(`#waiver-${field}`),
+    );
+    expect(asked).toEqual([]);
+  });
+
+  it('shows what the waiver the denial offers would suppress before granting it', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+
+    const asked = await reviewed(fixture);
+
+    expect(asked).toEqual(WAIVE.prefill);
+    expect(page(fixture)).toContain('It would suppress 1 finding.');
+  });
+
+  it('names the record the waiver the denial offers would cover, and every id it stands for', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+
+    await reviewed(fixture);
+
+    expect(page(fixture)).toContain('Covers GHSA-2026-aaaa-bbbb, also known as CVE-2026-9999.');
+  });
+
+  it('grants the waiver the server offers, prefilled with the finding, once its consequence is shown', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+
+    button(fixture, 'Grant waiver')!.click();
+    await settled(fixture);
     const granted = server.expectOne({ method: 'POST', url: '/api/waivers' });
     granted.flush({}, { status: 201, statusText: 'Created' });
     await settled(fixture);
@@ -197,5 +428,24 @@ describe('Denial', () => {
     await settled(fixture);
 
     expect(page(fixture)).toContain('No denial you may read is known under this reference.');
+    expect(page(fixture)).toContain('Look the artefact up in Artefacts to see its verdict now.');
+    const link = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('a')).find(
+      (anchor) => anchor.textContent?.trim() === 'Artefacts',
+    );
+    expect(link?.getAttribute('href')).toBe('/supply/artefacts');
+  });
+
+  it('says it cannot be read for now when the home cannot be read', async () => {
+    const unreading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await unreading;
+    const fixture = TestBed.createComponent(Denial);
+    fixture.componentRef.setInput('reference', REFERENCE);
+    fixture.detectChanges();
+    await settled(fixture);
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'The denial is unavailable for now. Try again in a moment.',
+    );
   });
 });

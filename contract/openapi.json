@@ -22,11 +22,100 @@
         "operationId": "home",
         "responses": {
           "200": {
-            "description": "What this install serves",
+            "description": "What this install offers the caller",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiHome"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/advisories/{id}/affected": {
+      "get": {
+        "tags": [
+          "advisories"
+        ],
+        "operationId": "read_affected",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A CVE, a GHSA or a feed's own advisory id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "affectedAfter",
+            "in": "query",
+            "description": "Where the previous page of affected artefacts ended, as its `next` link names it",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "undeterminedAfter",
+            "in": "query",
+            "description": "Where the previous page of undetermined artefacts ended, as its `next` link names it",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the advisory affects, in three groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffectedView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The page asked after is not one a `next` link names",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "What the advisory affects cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -114,6 +203,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No advisory set was committed under this version",
             "content": {
@@ -175,6 +274,15 @@
             "name": "verdict",
             "in": "query",
             "description": "`compliant`, `non-compliant`, `unevaluable`, or `pending` for one not judged under the\ninputs as they are now. A list narrowed so reads a bounded number of placements per\nrequest: a page may hold fewer rows than a full one, or none, and still name a `next`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "composition",
+            "in": "query",
+            "description": "`undetermined`, for the artefacts whose composition is recorded partial or unknown;\nbounded per request as `verdict` is.",
             "required": false,
             "schema": {
               "type": "string"
@@ -263,6 +371,16 @@
           "303": {
             "description": "The artefact the tag points at, at its digest's address"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -320,6 +438,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ArtefactView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -385,6 +513,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No artefact the caller may read is known under this digest",
             "content": {
@@ -432,6 +570,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ArtefactFindingsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -501,6 +649,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PromotionPreviewView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -575,6 +733,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -636,6 +804,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No artefact the caller may read is known under this digest",
             "content": {
@@ -683,6 +861,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ArtefactWaiversView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -986,6 +1174,57 @@
         }
       }
     },
+    "/api/cache-signals": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "What the read cache did over the last day; only an install administrator may read it.",
+        "operationId": "read_cache_signals",
+        "responses": {
+          "200": {
+            "description": "The read cache's hits, evictions and bypasses over the last day",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CacheSignalsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Who administers the install, or the signals, cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/denials/{reference}": {
       "get": {
         "tags": [
@@ -1014,6 +1253,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No denial the caller may read is known under this reference",
             "content": {
@@ -1026,6 +1275,67 @@
           },
           "503": {
             "description": "Denials cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/findings": {
+      "get": {
+        "tags": [
+          "findings"
+        ],
+        "operationId": "read_findings_register",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page to read, as a previous answer's `next` names it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the advisories reaching a holding the caller may read, most released first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingsRegisterView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A page that was not offered",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The register cannot be read for now",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1183,6 +1493,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Sent from another origin",
             "content": {
@@ -1323,6 +1643,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -1387,6 +1717,16 @@
         "responses": {
           "204": {
             "description": "Withdrawn"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -1536,7 +1876,7 @@
             }
           },
           "503": {
-            "description": "Who administers the install cannot be decided for now",
+            "description": "Who administers the install, or where Vauban connects, cannot be read for now",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1659,6 +1999,16 @@
           "204": {
             "description": "The draft is in force, or already was; the ETag is the version in force"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -1730,7 +2080,7 @@
         "tags": [
           "policy-previews"
         ],
-        "summary": "Previews a draft policy, sent as the text an export gives; nothing is kept.",
+        "summary": "Starts previewing a draft policy, sent as the text an export gives; no policy is put in force.",
         "operationId": "preview_policy_draft",
         "requestBody": {
           "description": "The draft policy's text",
@@ -1744,12 +2094,30 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "What the draft would refuse, were it in force",
+          "202": {
+            "description": "The preview started, nothing counted yet; it answers at its Location",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The preview's own address"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PolicyPreviewView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -1778,7 +2146,79 @@
             }
           },
           "503": {
-            "description": "Another draft is being previewed, the preview outlasted its time bound, or an input cannot be read",
+            "description": "The preview cannot be started for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/policy-previews/{preview}": {
+      "get": {
+        "tags": [
+          "policy-previews"
+        ],
+        "summary": "What a preview counted so far, and whether it is complete.",
+        "operationId": "read_policy_preview",
+        "parameters": [
+          {
+            "name": "preview",
+            "in": "path",
+            "description": "The preview, as its address names it",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the draft would refuse among what is judged so far",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyPreviewView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not set policy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No preview is known at this address",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The preview cannot be read for now",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1814,6 +2254,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InheritedRulesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -1866,6 +2316,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PrincipalsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -1924,6 +2384,16 @@
         "responses": {
           "204": {
             "description": "Reset; the principal's sessions have ended"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -2164,6 +2634,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -2221,6 +2701,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EnforcementImpactView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -2297,6 +2787,16 @@
           "204": {
             "description": "The repository enforces policy on every pull"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -2368,6 +2868,16 @@
         "responses": {
           "204": {
             "description": "The repository no longer enforces policy"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -2482,6 +2992,16 @@
           "204": {
             "description": "Changed, or already so"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -2566,6 +3086,16 @@
         "responses": {
           "204": {
             "description": "Proven for the next five minutes"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -2706,6 +3236,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -2783,6 +3323,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EnrolledPasskeyView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -2889,6 +3439,16 @@
         "responses": {
           "204": {
             "description": "Removed"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -3074,6 +3634,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -3148,6 +3718,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TotpEnrolmentView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -3245,6 +3825,16 @@
           "204": {
             "description": "Removed"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -3340,6 +3930,16 @@
         "responses": {
           "204": {
             "description": "Enrolled"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -3530,6 +4130,16 @@
           "201": {
             "description": "Created"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -3602,6 +4212,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Not an install administrator",
             "content": {
@@ -3662,6 +4282,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Not an install administrator, or the session must be proven afresh",
             "content": {
@@ -3693,7 +4323,7 @@
             }
           },
           "422": {
-            "description": "No expiry within a year, or a scope naming no declared repository",
+            "description": "A name outside the naming rule, no expiry within a year, or a scope naming no declared repository",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3736,6 +4366,16 @@
         "responses": {
           "204": {
             "description": "Revoked"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "403": {
             "description": "Not an install administrator",
@@ -3839,6 +4479,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PendingSessionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -4011,6 +4661,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EnrolledSessionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -4197,6 +4857,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session is pending",
             "content": {
@@ -4292,6 +4962,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -4421,6 +5101,16 @@
           "204": {
             "description": "Proven for the next five minutes"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -4509,6 +5199,16 @@
                 "description": "The state, for five minutes: HttpOnly, Secure, SameSite=Lax"
               }
             }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -4561,6 +5261,16 @@
                 "description": "The session cookie when signed in: HttpOnly, Secure, SameSite=Lax"
               }
             }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -4597,6 +5307,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -4680,6 +5400,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "The code is not right, or no session is pending",
             "content": {
@@ -4744,6 +5474,16 @@
           "204": {
             "description": "Switched"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -4755,11 +5495,11 @@
             }
           },
           "403": {
-            "description": "Not an install administrator, or sent from another origin",
+            "description": "Not an install administrator, sent from another origin, or the session must be proven afresh",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ChangeRefusedView"
                 }
               }
             }
@@ -4826,6 +5566,16 @@
         "responses": {
           "202": {
             "description": "Filed, for an administrator to review"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "403": {
             "description": "Sign-up is closed, or the request was sent from another origin",
@@ -4902,6 +5652,16 @@
           "204": {
             "description": "Declined and deleted"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -4956,6 +5716,16 @@
         "responses": {
           "204": {
             "description": "Approved: the principal may sign in"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -5047,6 +5817,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -5078,7 +5858,58 @@
             }
           },
           "422": {
-            "description": "No expiry within a year, or a scope naming no declared repository",
+            "description": "A name outside the naming rule, no expiry within a year, or a scope naming no declared repository",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tokens/reach": {
+      "post": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "What a personal token would reach under a scope, before it is minted.",
+        "operationId": "preview_reach",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewReach"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The declared repositories the token would read or write",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenReachView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5113,6 +5944,16 @@
           "204": {
             "description": "Revoked"
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No session",
             "content": {
@@ -5136,12 +5977,92 @@
         }
       }
     },
+    "/api/verdict": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "read_verdict_by_reference",
+        "parameters": [
+          {
+            "name": "repository",
+            "in": "query",
+            "description": "The repository's name, slashes and all.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reference",
+            "in": "query",
+            "description": "A tag, or a digest with `sha256:` and all.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The verdict a pull of the reference from the repository would meet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryVerdictView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A bearer token that names nobody",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The repository holds nothing the caller may read under this reference",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The verdict cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/waiver-consequences": {
       "post": {
         "tags": [
           "waivers"
         ],
-        "summary": "How many findings a waiver would suppress, asked before granting it.",
+        "summary": "What a waiver would cover and how many findings it would suppress, asked before granting it.",
         "operationId": "consequence",
         "requestBody": {
           "content": {
@@ -5155,11 +6076,21 @@
         },
         "responses": {
           "200": {
-            "description": "The findings it would suppress",
+            "description": "The records it would cover and the findings it would suppress",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConsequenceView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -5175,7 +6106,7 @@
             }
           },
           "422": {
-            "description": "No declared repository has that name, or a scope whose consequence is not counted yet",
+            "description": "No declared repository has that name, or no feed knows the advisory",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5234,6 +6165,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "The caller may not waive in that repository",
             "content": {
@@ -5279,6 +6220,16 @@
         "responses": {
           "204": {
             "description": "Revoked"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "403": {
             "description": "The caller may not waive in its repository",
@@ -5453,6 +6404,109 @@
           }
         }
       },
+      "AdvisoryView": {
+        "type": "object",
+        "required": [
+          "feed",
+          "id"
+        ],
+        "properties": {
+          "feed": {
+            "type": "string",
+            "example": "GHSA"
+          },
+          "id": {
+            "type": "string",
+            "example": "GHSA-7fh5-64p2-3v2j"
+          }
+        }
+      },
+      "AffectedArtefactView": {
+        "type": "object",
+        "required": [
+          "digest",
+          "repositories",
+          "isReleased",
+          "advisories"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdvisoryView"
+            },
+            "description": "The records found in it."
+          },
+          "digest": {
+            "type": "string",
+            "example": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+          },
+          "isReleased": {
+            "type": "boolean",
+            "description": "Held by a repository declared immutable."
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Each repository that holds it."
+          }
+        }
+      },
+      "AffectedGroupView": {
+        "type": "object",
+        "description": "The held artefacts the advisory is found in: how many, and a page of them, released first.",
+        "required": [
+          "count",
+          "artefacts",
+          "links"
+        ],
+        "properties": {
+          "artefacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AffectedArtefactView"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "links": {
+            "$ref": "#/components/schemas/PageLinks"
+          }
+        }
+      },
+      "AffectedView": {
+        "type": "object",
+        "description": "The groups are counted by reads moments apart, so they may for a moment not add up to every\nheld artefact.",
+        "required": [
+          "advisories",
+          "affected",
+          "undetermined",
+          "unaffected"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResolvedAdvisoryView"
+            },
+            "description": "The records the id names, in each feed that keeps one; none for an id no feed knows."
+          },
+          "affected": {
+            "$ref": "#/components/schemas/AffectedGroupView"
+          },
+          "unaffected": {
+            "$ref": "#/components/schemas/UnaffectedView"
+          },
+          "undetermined": {
+            "$ref": "#/components/schemas/UndeterminedGroupView"
+          }
+        }
+      },
       "Affordance": {
         "type": "object",
         "description": "A transition the server offers: the request that takes it.",
@@ -5491,7 +6545,7 @@
       },
       "ApiHome": {
         "type": "object",
-        "description": "What this install serves under `/api`, the same for every caller: the entry to Vauban's own\nAPIs, so a client never builds a URL.",
+        "description": "What this install offers the caller under `/api`: the entry to Vauban's own APIs, so a client\nnever builds a URL.",
         "required": [
           "affordances"
         ],
@@ -5931,6 +6985,60 @@
           }
         }
       },
+      "CacheSignalsView": {
+        "type": "object",
+        "description": "What every replica's read cache did over the last `hours`; how full it is is not a signal.",
+        "required": [
+          "hours",
+          "hits",
+          "evictions",
+          "bypasses"
+        ],
+        "properties": {
+          "bypasses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Reads served around a cache error.",
+            "minimum": 0
+          },
+          "evictions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Entries evicted to admit others.",
+            "minimum": 0
+          },
+          "hits": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Reads served from the cache.",
+            "minimum": 0
+          },
+          "hours": {
+            "type": "integer",
+            "format": "int32",
+            "example": 24,
+            "minimum": 0
+          }
+        }
+      },
+      "CauseCountView": {
+        "type": "object",
+        "required": [
+          "cause",
+          "count"
+        ],
+        "properties": {
+          "cause": {
+            "type": "string",
+            "example": "not-analysed"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "ChangeRefusedView": {
         "oneOf": [
           {
@@ -5996,13 +7104,24 @@
       },
       "ConsequenceView": {
         "type": "object",
-        "description": "What a waiver would suppress.",
+        "description": "What a waiver would cover and suppress.",
         "required": [
-          "suppressedFindings"
+          "covers"
         ],
         "properties": {
+          "covers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoveredRecordView"
+            },
+            "description": "The records the waiver would cover, which the findings it suppresses carry."
+          },
           "suppressedFindings": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Absent for a scope broader than an artefact, whose findings are not counted yet.",
             "minimum": 0
           }
         }
@@ -6043,6 +7162,26 @@
           "path": {
             "type": "string",
             "example": "app/node_modules/rxjs/package.json"
+          }
+        }
+      },
+      "CoveredRecordView": {
+        "type": "object",
+        "description": "A record a waiver would cover, and every id it stands for: waiving one of them covers the\nothers too.",
+        "required": [
+          "record",
+          "alsoKnownAs"
+        ],
+        "properties": {
+          "alsoKnownAs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "record": {
+            "type": "string",
+            "example": "GHSA-2026-aaaa-bbbb"
           }
         }
       },
@@ -6101,6 +7240,15 @@
           }
         }
       },
+      "DegradedLayer": {
+        "type": "string",
+        "description": "The layer of the platform a breaching signal measures.",
+        "enum": [
+          "advisoryFeeds",
+          "eventDelivery",
+          "pullEnforcement"
+        ]
+      },
       "DenialCurrentOutcomeView": {
         "type": "string",
         "enum": [
@@ -6143,6 +7291,17 @@
           "self"
         ],
         "properties": {
+          "consequence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What that waiver would suppress, asked before granting it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "self": {
             "$ref": "#/components/schemas/Affordance"
           },
@@ -6281,7 +7440,16 @@
             "example": "no-critical"
           },
           "ruleAuthor": {
-            "type": "string"
+            "type": "string",
+            "description": "Who last changed the rule, as kept: a principal's id, or a name such as `vauban`."
+          },
+          "ruleAuthorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name that author signs in with now; absent when their principal was removed.",
+            "example": "operator"
           },
           "ruleModifiedAt": {
             "type": "string",
@@ -6462,6 +7630,46 @@
           }
         }
       },
+      "FindingsRegisterView": {
+        "type": "object",
+        "description": "A page of the register, and how to read the next.",
+        "required": [
+          "advisorySet",
+          "advisories"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegisteredAdvisoryView"
+            }
+          },
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The advisory set the findings were matched against.",
+            "example": 12
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refreshedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the least recently refreshed feed was last refreshed; absent before the first sync.",
+            "example": "2026-12-10T11:46:00Z"
+          }
+        }
+      },
       "ForeseenRefusalView": {
         "type": "object",
         "required": [
@@ -6493,7 +7701,16 @@
             "example": "no-critical"
           },
           "ruleAuthor": {
-            "type": "string"
+            "type": "string",
+            "description": "Who last changed the rule, as kept: a principal's id, or a name such as `vauban`."
+          },
+          "ruleAuthorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name that author signs in with now; absent when their principal was removed or the\nname could not be read.",
+            "example": "operator"
           },
           "ruleModifiedAt": {
             "type": "string",
@@ -6608,9 +7825,14 @@
         "type": "object",
         "description": "Each Get started step, and where a registry client pushes to.",
         "required": [
-          "steps"
+          "steps",
+          "outbox"
         ],
         "properties": {
+          "outbox": {
+            "$ref": "#/components/schemas/OverviewSignal",
+            "description": "How far behind event delivery is, which composes what is pushed: the overview's signal."
+          },
           "registry": {
             "type": [
               "string",
@@ -6716,6 +7938,17 @@
               }
             ]
           },
+          "affected": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "What an advisory affects across the install, by a CVE, a GHSA or a feed's own id."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "artefact": {
             "oneOf": [
               {
@@ -6749,11 +7982,33 @@
               }
             ]
           },
+          "cacheSignals": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What the read cache did over the last day."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "denial": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/AffordanceTemplate",
                 "description": "One denial, by the reference a refusal names: the address a CLI error prints."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "findings": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The findings register: each advisory found, most widespread first, a page at a time."
               },
               {
                 "type": "null"
@@ -6897,6 +8152,17 @@
               {
                 "$ref": "#/components/schemas/Affordance",
                 "description": "Whether sign-up is open, and the requests waiting."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verdict": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "The verdict a pull of a reference, a tag or a digest, from one repository would meet."
               },
               {
                 "type": "null"
@@ -7177,6 +8443,13 @@
           }
         }
       },
+      "MissingPermission": {
+        "type": "string",
+        "description": "A permission the caller lacks on the repository.",
+        "enum": [
+          "set-policy"
+        ]
+      },
       "NoSessionView": {
         "oneOf": [
           {
@@ -7193,7 +8466,7 @@
       },
       "OutboundDestinationsView": {
         "type": "object",
-        "description": "Every setting naming a destination Vauban connects to, as serve was given them.",
+        "description": "Every setting naming a destination Vauban connects to, and where each leads now.",
         "required": [
           "settings"
         ],
@@ -7235,15 +8508,37 @@
         "required": [
           "ingested",
           "compositionUndetermined",
-          "waiversExpiring"
+          "waiversExpiring",
+          "becameNonCompliant",
+          "promotionsRefused"
         ],
         "properties": {
+          "becameNonCompliant": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Released artefacts an advisory set made non-compliant.",
+            "minimum": 0
+          },
+          "becameNonCompliantUnder": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The newest advisory set that made one non-compliant, whose changes list them; absent when\nnone did.",
+            "example": 42
+          },
           "compositionUndetermined": {
             "type": "integer",
             "format": "int64",
             "minimum": 0
           },
           "ingested": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "promotionsRefused": {
             "type": "integer",
             "format": "int64",
             "minimum": 0
@@ -7255,18 +8550,77 @@
           }
         }
       },
+      "OverviewCount": {
+        "type": "object",
+        "description": "A count against the threshold it is alerted at.",
+        "required": [
+          "count",
+          "threshold",
+          "isBreaching"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "isBreaching": {
+            "type": "boolean"
+          },
+          "threshold": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "OverviewDegradation": {
+        "type": "object",
+        "description": "A layer degraded because its signal breaches, and for how long.",
+        "required": [
+          "layer"
+        ],
+        "properties": {
+          "forSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Null where it cannot be told, such as a feed that never synced.",
+            "example": 3600,
+            "minimum": 0
+          },
+          "layer": {
+            "$ref": "#/components/schemas/DegradedLayer"
+          }
+        }
+      },
       "OverviewHealth": {
         "type": "object",
         "required": [
           "feed",
-          "outbox"
+          "outbox",
+          "unevaluatedPulls",
+          "degraded"
         ],
         "properties": {
+          "degraded": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewDegradation"
+            },
+            "description": "Each layer whose signal breaches, in the strip's order."
+          },
           "feed": {
             "$ref": "#/components/schemas/OverviewSignal"
           },
           "outbox": {
             "$ref": "#/components/schemas/OverviewSignal"
+          },
+          "unevaluatedPulls": {
+            "$ref": "#/components/schemas/OverviewCount",
+            "description": "Pulls served without a verdict since yesterday, which bypassed enforcement."
           }
         }
       },
@@ -7313,6 +8667,22 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/OverviewChanges"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PageLinks": {
+        "type": "object",
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The next page, when more artefacts follow."
               },
               {
                 "type": "null"
@@ -7500,9 +8870,21 @@
           }
         }
       },
+      "PolicyPreviewLinks": {
+        "type": "object",
+        "required": [
+          "self"
+        ],
+        "properties": {
+          "self": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "Where the preview answers what it counted so far."
+          }
+        }
+      },
       "PolicyPreviewView": {
         "type": "object",
-        "description": "What a pull would do with every artefact the declared repositories hold, were the draft in\nforce. `pulledRecently`, `released` and `neither` split `refused`, in that order.",
+        "description": "What a pull would do with the artefacts the declared repositories hold judged so far, were the\ndraft in force. `pulledRecently`, `released` and `neither` split `refused`, in that order.",
         "required": [
           "advisorySet",
           "judged",
@@ -7512,17 +8894,36 @@
           "released",
           "neither",
           "refusedByRepository",
-          "rules"
+          "rules",
+          "isComplete",
+          "isSuperseded",
+          "isStalled",
+          "links"
         ],
         "properties": {
           "advisorySet": {
             "type": "integer",
             "format": "int64"
           },
+          "isComplete": {
+            "type": "boolean",
+            "description": "Every holding is judged: the counts are final."
+          },
+          "isStalled": {
+            "type": "boolean",
+            "description": "Still being judged, yet no page has been kept for a minute; counting may still resume."
+          },
+          "isSuperseded": {
+            "type": "boolean",
+            "description": "A newer draft is previewed instead: the counts stay as they are."
+          },
           "judged": {
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "links": {
+            "$ref": "#/components/schemas/PolicyPreviewLinks"
           },
           "neither": {
             "type": "integer",
@@ -7583,13 +8984,17 @@
           "id",
           "kind",
           "parameters",
-          "author",
           "modifiedAt",
           "disabledFor"
         ],
         "properties": {
-          "author": {
-            "type": "string"
+          "authorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name who last changed the rule signs in with now, or a name such as `vauban`; absent\nwhen their principal was removed.",
+            "example": "operator"
           },
           "disabledFor": {
             "type": "array",
@@ -7644,6 +9049,22 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "PreviewReach": {
+        "type": "object",
+        "description": "A scope to preview a token's reach under.",
+        "properties": {
+          "scope": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ScopeEntry"
+            },
+            "description": "Absent, the token would reach everything its owner may do."
           }
         }
       },
@@ -7929,7 +9350,16 @@
             "type": "string"
           },
           "ruleAuthor": {
-            "type": "string"
+            "type": "string",
+            "description": "Who last changed the rule, as kept: a principal's id, or a name such as `vauban`."
+          },
+          "ruleAuthorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name that author signs in with now; absent when their principal was removed or the\nname could not be read.",
+            "example": "operator"
           },
           "ruleModifiedAt": {
             "type": "string",
@@ -8113,6 +9543,81 @@
           }
         }
       },
+      "RegisteredAdvisoryLinks": {
+        "type": "object",
+        "properties": {
+          "affected": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What the advisory affects across the install, artefact by artefact: offered to whoever\nadministers it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "RegisteredAdvisoryView": {
+        "type": "object",
+        "description": "An advisory found in at least one artefact.",
+        "required": [
+          "advisory",
+          "feed",
+          "isFixAvailable",
+          "affectedHoldings",
+          "released",
+          "waived",
+          "links"
+        ],
+        "properties": {
+          "advisory": {
+            "type": "string",
+            "example": "GHSA-7fh5-64p2-3v2j"
+          },
+          "affectedHoldings": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The holdings of an artefact it is found in.",
+            "example": 12,
+            "minimum": 0
+          },
+          "feed": {
+            "type": "string",
+            "example": "GHSA"
+          },
+          "isFixAvailable": {
+            "type": "boolean",
+            "description": "A version that fixes it is published."
+          },
+          "links": {
+            "$ref": "#/components/schemas/RegisteredAdvisoryLinks"
+          },
+          "released": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, the holdings in a repository declared immutable.",
+            "example": 3,
+            "minimum": 0
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As the feed states it; absent when it states none.",
+            "example": "HIGH"
+          },
+          "waived": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The released holdings in which a waiver in force suppresses every finding of it.",
+            "example": 1,
+            "minimum": 0
+          }
+        }
+      },
       "ReleaseState": {
         "type": "string",
         "enum": [
@@ -8140,6 +9645,17 @@
           "self"
         ],
         "properties": {
+          "adjustPolicy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The policy to adjust before enabling enforcement: offered with `enableEnforcement`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "disableEnforcement": {
             "oneOf": [
               {
@@ -8289,11 +9805,23 @@
         "required": [
           "repository",
           "verdict",
-          "asOf"
+          "asOf",
+          "findings",
+          "affordances"
         ],
         "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/VerdictAffordances"
+          },
           "asOf": {
             "$ref": "#/components/schemas/VerdictAsOfView"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VerdictFindingView"
+            },
+            "description": "The findings it was judged on, waived ones included."
           },
           "refusal": {
             "oneOf": [
@@ -8343,6 +9871,17 @@
           "ecosystem": {
             "type": "string",
             "example": "oci"
+          },
+          "enforcementSwitchNeeds": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MissingPermission",
+                "description": "The permission the caller lacks to switch its enforcement from the screen; absent when\nthey may, or when its configuration names its enforcement."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "isEnforcementDeclared": {
             "type": "boolean",
@@ -8445,6 +9984,27 @@
           "password": {
             "type": "string",
             "format": "password"
+          }
+        }
+      },
+      "ResolvedAdvisoryView": {
+        "type": "object",
+        "required": [
+          "feed",
+          "id",
+          "isWithdrawn"
+        ],
+        "properties": {
+          "feed": {
+            "type": "string",
+            "example": "GHSA"
+          },
+          "id": {
+            "type": "string",
+            "example": "GHSA-7fh5-64p2-3v2j"
+          },
+          "isWithdrawn": {
+            "type": "boolean"
           }
         }
       },
@@ -9090,6 +10650,21 @@
           }
         }
       },
+      "TokenReachView": {
+        "type": "object",
+        "description": "The declared repositories a token would read or write.",
+        "required": [
+          "reachable"
+        ],
+        "properties": {
+          "reachable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReachableView"
+            }
+          }
+        }
+      },
       "TokenView": {
         "type": "object",
         "required": [
@@ -9144,6 +10719,17 @@
         "properties": {
           "mint": {
             "$ref": "#/components/schemas/Affordance"
+          },
+          "previewReach": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What a personal token would reach under a scope, before it is minted."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -9250,6 +10836,80 @@
           }
         }
       },
+      "UnaffectedView": {
+        "type": "object",
+        "description": "How many held artefacts are of complete composition and not found affected.",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "UndeterminedArtefactView": {
+        "type": "object",
+        "required": [
+          "digest",
+          "repositories",
+          "isReleased",
+          "cause"
+        ],
+        "properties": {
+          "cause": {
+            "type": "string",
+            "example": "partial-composition"
+          },
+          "digest": {
+            "type": "string",
+            "example": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+          },
+          "isReleased": {
+            "type": "boolean"
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "UndeterminedGroupView": {
+        "type": "object",
+        "description": "The held artefacts neither found affected nor of a complete composition: how many, how many\nfor each cause, and a page of those of partial or unknown composition, released first. Those\nnot yet analysed are counted, never listed.",
+        "required": [
+          "count",
+          "causes",
+          "artefacts",
+          "links"
+        ],
+        "properties": {
+          "artefacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UndeterminedArtefactView"
+            }
+          },
+          "causes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CauseCountView"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "links": {
+            "$ref": "#/components/schemas/PageLinks"
+          }
+        }
+      },
       "UnknownCompositionView": {
         "type": "object",
         "required": [
@@ -9304,6 +10964,45 @@
           }
         }
       },
+      "VerdictAffordances": {
+        "type": "object",
+        "description": "What the caller may do next about this verdict, each present only when permitted and possible.",
+        "properties": {
+          "consequence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What that waiver would suppress, asked before granting it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "promote": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Choosing where to promote it from this repository, offered to whoever may promote it into\nsome target; each target judges it under its own policy."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waive": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WaiveAffordance",
+                "description": "Granting a waiver of the refusal's finding, offered to whoever may waive in the repository."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "VerdictAsOfView": {
         "type": "object",
         "description": "The versions of every input the verdict was judged on.",
@@ -9327,9 +11026,41 @@
           }
         }
       },
+      "VerdictFindingView": {
+        "type": "object",
+        "description": "A finding the verdict was judged on: which advisory affects which component, how severe\npolicy judged it, and the waiver that kept it from refusing, if one did.",
+        "required": [
+          "advisory",
+          "component",
+          "severity"
+        ],
+        "properties": {
+          "advisory": {
+            "type": "string",
+            "example": "CVE-2026-1234"
+          },
+          "component": {
+            "type": "string",
+            "example": "pkg:deb/debian/openssl@3.0.9-1"
+          },
+          "severity": {
+            "type": "string",
+            "description": "`low`, `medium`, `high` or `critical`; a severity the feed does not state is critical.",
+            "example": "high"
+          },
+          "waivedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The waiver covering it, when one does."
+          }
+        }
+      },
       "VerdictRefusalView": {
         "type": "object",
-        "description": "Why a pull would be refused: the rule, and the finding behind it.",
+        "description": "Why a pull would be refused: the rule, the finding behind it, and the denial it was kept as.",
         "required": [
           "rule"
         ],
@@ -9345,6 +11076,14 @@
               "string",
               "null"
             ]
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The denial's permanent address, `dn_…`, resolved through the home's `denial` template;\nabsent for a refusal foreseen but not yet met.",
+            "example": "dn_01936f3c2a7b7c4e9d1f2a3b4c5d6e7f"
           },
           "rule": {
             "type": "string",
@@ -9401,6 +11140,7 @@
         "required": [
           "id",
           "advisory",
+          "records",
           "scope",
           "justification",
           "grantedAt",
@@ -9433,6 +11173,13 @@
           },
           "justification": {
             "type": "string"
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The records the advisory named when it was granted, which the findings it covers carry."
           },
           "repository": {
             "type": [
@@ -9606,6 +11353,10 @@
     {
       "name": "advisory-feeds",
       "description": "The advisory feeds the install syncs."
+    },
+    {
+      "name": "advisories",
+      "description": "What an advisory affects across the install."
     },
     {
       "name": "promotions",

@@ -1,18 +1,21 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { Clipboard } from '@angular/cdk/clipboard';
 import { ApiHome } from '@core/api-home/api-home';
 import { Policies } from './policies';
 
 const POLICY = { method: 'GET', href: '/api/policy' };
 const PREVIEW = { method: 'POST', href: '/api/policy-previews' };
 const SAVE = { method: 'PUT', href: '/api/policy' };
+const PREVIEWED = { method: 'GET', href: '/api/policy-previews/0193-preview' };
 
 const WORST_FINDINGS = {
   id: 'worst-findings',
   kind: 'severity_threshold',
   parameters: [{ name: 'minimum', value: 'critical' }],
-  author: 'bob',
+  authorName: 'bob',
   modifiedAt: '2026-12-01T09:00:00Z',
   disabledFor: ['staging/app'],
 };
@@ -21,7 +24,7 @@ const SIGNED = {
   id: 'signed',
   kind: 'signature_required',
   parameters: [],
-  author: 'alice',
+  authorName: 'alice',
   modifiedAt: '2026-12-09T10:00:00Z',
   disabledFor: [],
 };
@@ -51,6 +54,10 @@ function impact(overrides: object = {}) {
     neither: 1,
     refusedByRepository: [{ repository: 'released/app', artefacts: 4 }],
     rules: [SIGNED],
+    isComplete: true,
+    isSuperseded: false,
+    isStalled: false,
+    links: { self: PREVIEWED },
     ...overrides,
   };
 }
@@ -62,7 +69,7 @@ describe('Policies', () => {
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
     server = TestBed.inject(HttpTestingController);
     const loading = TestBed.inject(ApiHome).load();
@@ -73,13 +80,18 @@ describe('Policies', () => {
   afterEach(() => server.verify());
 
   async function settled(fixture: ComponentFixture<Policies>) {
-    await new Promise((answered) => setTimeout(answered));
+    if (vi.isFakeTimers()) {
+      await vi.advanceTimersByTimeAsync(0);
+    } else {
+      await new Promise((answered) => setTimeout(answered));
+    }
     await fixture.whenStable();
     fixture.detectChanges();
   }
 
-  async function opened(answer: object = policy()) {
+  async function opened(answer: object = policy(), previewedFor?: string) {
     const fixture = TestBed.createComponent(Policies);
+    fixture.componentRef.setInput('for', previewedFor);
     fixture.detectChanges();
     server.expectOne({ method: 'GET', url: POLICY.href }).flush(answer, OK);
     await settled(fixture);
@@ -116,6 +128,22 @@ describe('Policies', () => {
     return previewed;
   }
 
+  it('leads back to the enforcement preview of the repository it was reached from', async () => {
+    const fixture = await opened(policy(), 'released/app');
+
+    const back = (fixture.nativeElement as HTMLElement).querySelector('a');
+    expect(back?.textContent?.trim()).toBe('Back to the enforcement preview of released/app');
+    expect(back?.getAttribute('href')).toBe(
+      '/supply/repositories/released/app?preview=enforcement',
+    );
+  });
+
+  it('leads back to no preview when reached from none', async () => {
+    const fixture = await opened();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('a')).toBeNull();
+  });
+
   it('reads the policy in force through the link the home offers', async () => {
     const fixture = await opened();
 
@@ -130,6 +158,19 @@ describe('Policies', () => {
     expect(page(fixture)).toContain('minimum: critical');
     expect(page(fixture)).toContain('Last changed by bob on 2026-12-01 09:00 UTC');
     expect(page(fixture)).toContain('Not inherited by staging/app');
+  });
+
+  it('names who last changed a rule by the name they sign in with, never their id', async () => {
+    const fixture = await opened();
+
+    expect(page(fixture)).not.toContain('01a263f8-4343-7407-b44e-3b6f6a39c127');
+  });
+
+  it('says a rule was last changed by a removed principal when no name answers for its author', async () => {
+    const fixture = await opened(policy({ rules: [{ ...WORST_FINDINGS, authorName: undefined }] }));
+
+    expect(page(fixture)).toContain('Last changed by a removed principal on 2026-12-01 09:00 UTC');
+    expect(page(fixture)).not.toContain('01a263f8-4343-7407-b44e-3b6f6a39c127');
   });
 
   it('offers no saving to a person who may not set policy', async () => {
@@ -228,5 +269,234 @@ describe('Policies', () => {
     await settled(fixture);
 
     expect(page(fixture)).toContain('The draft is not a policy Vauban can read.');
+  });
+
+  async function refusedDraft(fixture: ComponentFixture<Policies>) {
+    const pane = textPane(fixture);
+    pane.value = 'rules = 3';
+    pane.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    button('Save…')?.click();
+    server.expectOne({ method: 'POST', url: PREVIEW.href }).flush(
+      {
+        type: 'urn:vauban:problem:policy-unreadable',
+        detail: 'The draft is not a policy Vauban can read.',
+        status: 422,
+      },
+      { status: 422, statusText: 'Unprocessable Entity' },
+    );
+    await settled(fixture);
+  }
+
+  it('says why a draft cannot be read right under its text, keeping the text as typed', async () => {
+    const fixture = await opened();
+
+    await refusedDraft(fixture);
+
+    const pane = textPane(fixture);
+    const refusal = (fixture.nativeElement as HTMLElement).querySelector('[role="alert"]');
+    expect(pane.compareDocumentPosition(refusal!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pane.parentElement?.contains(refusal)).toBe(true);
+    expect(pane.value).toBe('rules = 3');
+  });
+
+  it('says the rules shown are the version in force while the draft cannot be read', async () => {
+    const fixture = await opened();
+
+    await refusedDraft(fixture);
+
+    expect(page(fixture)).toContain(
+      'The rules shown are the version in force. Your text is kept as typed.',
+    );
+  });
+
+  it('says changing the policy needs the set-policy permission when it may not be set', async () => {
+    const fixture = await opened(policy({ affordances: {} }));
+
+    expect(page(fixture)).toContain(
+      'Read-only: changing the policy needs the set-policy permission.',
+    );
+  });
+
+  it('fills a read-only text pane as read-only, not only by a missing button', async () => {
+    const fixture = await opened(policy({ affordances: {} }));
+
+    expect(textPane(fixture).classList).toContain('bg-muted');
+  });
+
+  it('copies the text pane as it reads, and says so', async () => {
+    const fixture = await opened();
+    const copy = vi.spyOn(TestBed.inject(Clipboard), 'copy').mockReturnValue(true);
+    const pane = textPane(fixture);
+    pane.value = DRAFT;
+    pane.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    button('Copy the policy')?.click();
+    await settled(fixture);
+
+    expect(copy).toHaveBeenCalledWith(DRAFT);
+    expect(page(fixture)).toContain('Copied the policy.');
+  });
+
+  it('offers to copy the policy to a person who may not set it', async () => {
+    await opened(policy({ affordances: {} }));
+
+    expect(button('Copy the policy')).toBeDefined();
+  });
+  describe('while the preview is still judged', () => {
+    const JUDGING = impact({
+      judged: 0,
+      refused: 0,
+      refusedByRule: [],
+      refusedByRepository: [],
+      isComplete: false,
+    });
+
+    beforeEach(() => vi.useFakeTimers());
+
+    afterEach(() => vi.useRealTimers());
+
+    async function reread(fixture: ComponentFixture<Policies>, answer: object) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      server.expectOne({ method: 'GET', url: PREVIEWED.href }).flush(answer, OK);
+      await settled(fixture);
+    }
+
+    it('says the counts are of what is judged so far, and that judging goes on', async () => {
+      const fixture = await opened();
+
+      await drafted(fixture, JUDGING);
+
+      expect(dialog()).toContain('So far, this draft would refuse 0 of the 0 artefacts judged');
+      expect(document.querySelector('[role="dialog"] [role="status"]')?.textContent).toContain(
+        'Still judging what the repositories hold; the counts refine as it goes.',
+      );
+    });
+
+    it('refines the counts in place from the preview’s own address', async () => {
+      const fixture = await opened();
+      await drafted(fixture, JUDGING);
+
+      await reread(fixture, impact({ judged: 10, refused: 2, isComplete: false }));
+
+      expect(dialog()).toContain('So far, this draft would refuse 2 of the 10 artefacts judged');
+    });
+
+    it('reads the preview no more once it is complete', async () => {
+      const fixture = await opened();
+      await drafted(fixture, JUDGING);
+      await reread(fixture, impact());
+
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(dialog()).toContain('This draft would refuse 4 of the 20 artefacts held');
+      server.expectNone({ method: 'GET', url: PREVIEWED.href });
+    });
+
+    it('says the counts stopped where they are once another preview starts', async () => {
+      const fixture = await opened();
+      await drafted(fixture, JUDGING);
+
+      await reread(fixture, impact({ judged: 10, isComplete: false, isSuperseded: true }));
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(document.querySelector('[role="dialog"] [role="status"]')?.textContent).toContain(
+        'These counts stopped where they are: another preview started.',
+      );
+      server.expectNone({ method: 'GET', url: PREVIEWED.href });
+    });
+
+    it('says the counts have not moved once a minute passes without a page, and reads them more slowly', async () => {
+      const fixture = await opened();
+      await drafted(fixture, JUDGING);
+
+      await reread(fixture, impact({ judged: 10, refused: 2, isComplete: false, isStalled: true }));
+      await vi.advanceTimersByTimeAsync(5_000);
+      server.expectNone({ method: 'GET', url: PREVIEWED.href });
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      const status = document.querySelector('[role="dialog"] [role="status"]')?.textContent ?? '';
+      expect(dialog()).toContain('So far, this draft would refuse 2 of the 10 artefacts judged');
+      expect(status).toContain(
+        'These counts have not moved for a minute. They refine again if counting resumes.',
+      );
+      expect(status).not.toContain('Still judging');
+      server.expectOne({ method: 'GET', url: PREVIEWED.href }).flush(impact(), OK);
+      await settled(fixture);
+    });
+
+    it('refines the counts again once a stalled preview moves on', async () => {
+      const fixture = await opened();
+      await drafted(fixture, JUDGING);
+      await reread(fixture, impact({ judged: 10, refused: 2, isComplete: false, isStalled: true }));
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      server
+        .expectOne({ method: 'GET', url: PREVIEWED.href })
+        .flush(impact({ judged: 30, refused: 5, isComplete: false }), OK);
+      await settled(fixture);
+
+      const status = document.querySelector('[role="dialog"] [role="status"]')?.textContent ?? '';
+      expect(dialog()).toContain('So far, this draft would refuse 5 of the 30 artefacts judged');
+      expect(status).toContain('Still judging what the repositories hold');
+      await reread(fixture, impact());
+    });
+
+    it('keeps the draft open to adjusting while the counts refine', async () => {
+      const fixture = await opened();
+      await drafted(fixture, JUDGING);
+
+      button('Cancel')?.click();
+      await settled(fixture);
+
+      expect(button('Cancel')).toBeUndefined();
+      expect(textPane(fixture).readOnly).toBe(false);
+    });
+
+    it('reads the preview no more once the screen is left', async () => {
+      const fixture = await opened();
+      await drafted(fixture, JUDGING);
+
+      fixture.destroy();
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      server.expectNone({ method: 'GET', url: PREVIEWED.href });
+    });
+
+    it('reads the preview no more once its dialog is cancelled', async () => {
+      const fixture = await opened();
+      await drafted(fixture, JUDGING);
+
+      button('Cancel')?.click();
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      server.expectNone({ method: 'GET', url: PREVIEWED.href });
+    });
+
+    it('keeps the counts so far and says they stopped when the preview cannot be read again', async () => {
+      const fixture = await opened();
+      await drafted(fixture, JUDGING);
+      await reread(fixture, impact({ judged: 10, refused: 2, isComplete: false }));
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      server.expectOne({ method: 'GET', url: PREVIEWED.href }).flush(
+        {
+          type: 'urn:vauban:problem:policy-preview-unavailable',
+          detail: 'The draft cannot be previewed for now.',
+          status: 503,
+        },
+        { status: 503, statusText: 'Service Unavailable' },
+      );
+      await settled(fixture);
+
+      const status = document.querySelector('[role="dialog"] [role="status"]')?.textContent ?? '';
+      expect(dialog()).toContain('So far, this draft would refuse 2 of the 10 artefacts judged');
+      expect(status).toContain(
+        'These counts stopped where they are: The draft cannot be previewed for now.',
+      );
+      expect(status).not.toContain('Still judging');
+      expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull();
+    });
   });
 });

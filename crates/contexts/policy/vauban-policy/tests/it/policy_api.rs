@@ -1,6 +1,7 @@
 //! `/api/policy`: the policy in force, read with its rules and their authorship, and replaced by
 //! a draft only over the version it was read at.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -12,7 +13,8 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditError, AuditEvent, Authorisation, AuthorisationError, Caller,
-    Decision, Decision as Authorised, IdentityError, PrincipalId, Resource, Sessions,
+    Decision, Decision as Authorised, IdentityError, PrincipalId, PrincipalNames, Resource,
+    Sessions,
 };
 use vauban_policy::application::port::{Policies, PoliciesError};
 use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
@@ -55,8 +57,12 @@ fn draft() -> String {
 struct Kept(Arc<Mutex<(i64, Policy)>>);
 
 impl Kept {
-    fn holding() -> Self {
-        Self(Arc::new(Mutex::new((VERSION, in_force()))))
+    fn holding(policy: Policy) -> Self {
+        Self(Arc::new(Mutex::new((VERSION, policy))))
+    }
+
+    fn policy(&self) -> Policy {
+        self.0.lock().expect("unpoisoned").1.clone()
     }
 
     fn version(&self) -> i64 {
@@ -127,6 +133,40 @@ impl Sessions for Session {
     }
 }
 
+fn dana() -> PrincipalId {
+    PrincipalId::from_uuid(Uuid::from_u128(9))
+}
+
+/// A principal the install no longer holds.
+fn removed() -> PrincipalId {
+    PrincipalId::from_uuid(Uuid::from_u128(11))
+}
+
+/// The principals the install holds: alice and dana.
+struct Directory;
+
+impl PrincipalNames for Directory {
+    async fn names(
+        &self,
+        principals: &[PrincipalId],
+    ) -> Result<HashMap<PrincipalId, String>, IdentityError> {
+        let held = HashMap::from([(alice(), "alice"), (dana(), "dana")]);
+        Ok(principals
+            .iter()
+            .filter_map(|principal| Some((*principal, held.get(principal)?.to_string())))
+            .collect())
+    }
+}
+
+/// The rule in force, last changed by `author` and kept by their id.
+fn changed_by(author: PrincipalId) -> Policy {
+    Policy::new(vec![AuthoredRule {
+        author: author.as_uuid().to_string(),
+        ..in_force().rules()[0].clone()
+    }])
+    .expect("one rule")
+}
+
 struct Install {
     kept: Kept,
     may_set_policy: bool,
@@ -135,8 +175,12 @@ struct Install {
 
 impl Install {
     fn new(may_set_policy: bool) -> Self {
+        Self::holding(in_force(), may_set_policy)
+    }
+
+    fn holding(policy: Policy, may_set_policy: bool) -> Self {
         Self {
-            kept: Kept::holding(),
+            kept: Kept::holding(policy),
             may_set_policy,
             recorded: Recorded::default(),
         }
@@ -148,6 +192,7 @@ impl Install {
             Grants(self.may_set_policy),
             self.recorded.clone(),
             Session,
+            Directory,
         ))
     }
 
@@ -223,11 +268,82 @@ async fn reads_each_rule_with_what_it_asks_and_who_last_changed_it() {
             "id": "worst-findings",
             "kind": "severity_threshold",
             "parameters": [{ "name": "minimum", "value": "critical" }],
-            "author": "bob",
+            "authorName": "bob",
             "modifiedAt": "2026-12-01T09:00:00Z",
             "disabledFor": ["staging/app"],
         }])
     );
+}
+
+#[tokio::test]
+async fn names_who_last_changed_a_rule_by_the_name_they_sign_in_with_and_never_by_their_id() {
+    let install = Install::holding(changed_by(dana()), true);
+
+    let (_, _, policy) = install.read().await;
+
+    assert_eq!(
+        (
+            policy["rules"][0]["authorName"].as_str(),
+            policy["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("author = \"dana\"")),
+            policy.to_string().contains(&dana().as_uuid().to_string())
+        ),
+        (Some("dana"), true, false)
+    );
+}
+
+#[tokio::test]
+async fn names_no_one_for_a_rule_whose_author_was_removed_and_never_shows_their_id() {
+    let install = Install::holding(changed_by(removed()), true);
+
+    let (_, _, policy) = install.read().await;
+
+    let text = policy["text"].as_str().expect("the policy text");
+    assert_eq!(
+        (
+            policy["rules"][0].get("authorName"),
+            text.contains("author = \"a removed principal\""),
+            text.contains(&removed().as_uuid().to_string())
+        ),
+        (None, true, false)
+    );
+}
+
+#[tokio::test]
+async fn keeps_who_last_changed_a_rule_by_their_id_when_someone_else_saves_the_text_read_with_names()
+ {
+    let install = Install::holding(changed_by(dana()), true);
+    let (_, _, read) = install.read().await;
+    let text = read["text"].as_str().expect("the policy text").to_owned();
+
+    install.save(Some("\"3\""), text).await;
+
+    assert_eq!(install.kept.policy(), changed_by(dana()));
+}
+
+#[tokio::test]
+async fn keeps_a_removed_principal_s_id_when_the_text_naming_them_as_removed_is_saved() {
+    let install = Install::holding(changed_by(removed()), true);
+    let (_, _, read) = install.read().await;
+    let text = read["text"].as_str().expect("the policy text").to_owned();
+
+    install.save(Some("\"3\""), text).await;
+
+    assert_eq!(install.kept.policy(), changed_by(removed()));
+}
+
+#[tokio::test]
+async fn names_who_last_changed_a_rule_a_repository_inherits() {
+    let install = Install::holding(changed_by(dana()), false);
+    let request = Request::get("/api/policy/repositories/released/app")
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+
+    let (_, _, inherited) = install.send(request).await;
+
+    assert_eq!(inherited["rules"][0]["authorName"].as_str(), Some("dana"));
 }
 
 #[tokio::test]
@@ -336,6 +452,37 @@ async fn refuses_a_draft_that_is_not_a_policy() {
             StatusCode::UNPROCESSABLE_ENTITY,
             Some("urn:vauban:problem:policy-unreadable"),
             VERSION
+        )
+    );
+}
+
+#[tokio::test]
+async fn names_the_rule_a_draft_holds_twice_when_it_refuses_it() {
+    let install = Install::new(true);
+    let twice = format!("{}\n{}", draft(), draft());
+
+    let (status, _, problem) = install.save(Some("\"3\""), twice).await;
+
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("The draft is not a policy Vauban can read: two rules are named `signed`.")
+        )
+    );
+}
+
+#[tokio::test]
+async fn says_on_which_line_a_draft_cannot_be_read() {
+    let install = Install::new(true);
+
+    let (_, _, problem) = install.save(Some("\"3\""), "rules = 3".to_owned()).await;
+
+    assert_eq!(
+        problem["detail"].as_str(),
+        Some(
+            "The draft is not a policy Vauban can read: line 1, column 9: invalid type: integer \
+             `3`, expected a sequence."
         )
     );
 }

@@ -10,17 +10,21 @@ use vauban_policy::domain::{RegisteredWaiver, Waiver, WaiverEnd, WaiverRequest, 
 use vauban_policy::infrastructure::postgres::PostgresWaivers;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
-const NOW: OffsetDateTime = datetime!(2026-12-06 12:00 UTC);
+/// A moment the real clock will not reach: nothing lapses a waiver these tests keep in force.
+const NOW: OffsetDateTime = datetime!(2200-01-01 12:00 UTC);
 
 /// The waiver set is one for the whole install, so these tests take turns.
 static THE_WAIVER_SET: Mutex<()> = Mutex::const_new(());
 
-async fn waivers() -> PostgresWaivers {
+async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
-    let pool = PgPool::connect(&url)
+    PgPool::connect(&url)
         .await
-        .expect("the migrated database `just up` starts");
-    PostgresWaivers::new(pool)
+        .expect("the migrated database `just up` starts")
+}
+
+async fn waivers() -> PostgresWaivers {
+    PostgresWaivers::new(pool().await)
 }
 
 fn granted_until(expires_at: OffsetDateTime) -> Waiver {
@@ -99,20 +103,23 @@ async fn revoking_a_waiver_takes_it_out_and_bumps_the_version() {
 }
 
 #[tokio::test]
-async fn lapsing_takes_out_the_expired_waivers_and_bumps_the_version_once() {
+async fn lapsing_takes_out_the_expired_waivers_and_moves_the_version_on() {
     let _turn = THE_WAIVER_SET.lock().await;
     let waivers = waivers().await;
-    let expired = granted_until(NOW + Duration::hours(1));
+    let expired = granted_at_until(LONG_AGO, LONG_AGO + Duration::hours(1));
     let kept = waivers.keep(&expired, alice()).await.unwrap();
-    let later = NOW + Duration::hours(2);
-    let lapsed = waivers.lapse(later).await.unwrap();
-    assert_eq!(
+
+    waivers.lapse(LONG_AGO + Duration::hours(2)).await.unwrap();
+
+    assert!(matches!(
         (
-            lapsed.contains(&expired),
-            waivers.current_version().await.unwrap()
+            registered(&waivers, &expired)
+                .await
+                .and_then(|registered| registered.ended),
+            waivers.current_version().await.unwrap() > kept,
         ),
-        (true, kept + 1)
-    );
+        (Some(WaiverEnd::Lapsed { .. }), true)
+    ));
 }
 
 #[tokio::test]
@@ -147,6 +154,48 @@ async fn waivers_expiring_within_a_window_are_listed_before_they_lapse() {
         (expiring.contains(&soon), expiring.contains(&later)),
         (true, false)
     );
+}
+
+#[tokio::test]
+async fn a_waiver_reads_back_with_the_records_its_advisory_named() {
+    let _turn = THE_WAIVER_SET.lock().await;
+    let waiver = granted_until(NOW + Duration::days(30))
+        .naming(vec![
+            "GHSA-aaaa-bbbb-cccc".to_owned(),
+            "DSA-5000-1".to_owned(),
+        ])
+        .expect("the advisory names two records");
+
+    assert!(reads_back(&waiver).await);
+}
+
+#[tokio::test]
+async fn a_waiver_kept_without_its_records_reads_back_as_naming_its_own_advisory() {
+    let _turn = THE_WAIVER_SET.lock().await;
+    let pool = pool().await;
+    let waiver = granted_until(NOW + Duration::days(30))
+        .naming(vec!["GHSA-aaaa-bbbb-cccc".to_owned()])
+        .expect("the advisory names a record");
+    PostgresWaivers::new(pool.clone())
+        .keep(&waiver, alice())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE waiver SET records = NULL WHERE id = $1")
+        .bind(waiver.id)
+        .execute(&pool)
+        .await
+        .expect("a waiver as the previous release keeps it");
+
+    let read: Vec<Vec<String>> = PostgresWaivers::new(pool)
+        .live(NOW)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|live| live.id == waiver.id)
+        .map(|live| live.records)
+        .collect();
+
+    assert_eq!(read, [vec![waiver.advisory]]);
 }
 
 #[tokio::test]
@@ -220,15 +269,17 @@ async fn a_revoked_waiver_stays_registered_with_when_it_was_revoked() {
 async fn a_lapsed_waiver_stays_registered_with_when_it_lapsed() {
     let _turn = THE_WAIVER_SET.lock().await;
     let waivers = waivers().await;
-    let waiver = granted_until(NOW - Duration::hours(1));
+    let waiver = granted_at_until(LONG_AGO, LONG_AGO + Duration::hours(1));
     waivers.keep(&waiver, alice()).await.unwrap();
-    waivers.lapse(NOW).await.unwrap();
-    assert_eq!(
+
+    waivers.lapse(LONG_AGO + Duration::hours(2)).await.unwrap();
+
+    assert!(matches!(
         registered(&waivers, &waiver)
             .await
             .and_then(|registered| registered.ended),
-        Some(WaiverEnd::Lapsed { at: NOW })
-    );
+        Some(WaiverEnd::Lapsed { at }) if at > waiver.expires_at
+    ));
 }
 
 /// A moment of its own, far past every other test's waivers and ten notices from any other
@@ -334,4 +385,15 @@ async fn a_lapsed_waiver_is_not_counted() {
     waivers.lapse(now + Duration::days(3)).await.unwrap();
 
     assert_eq!(waivers.waivers_expiring(now).await.unwrap(), before);
+}
+
+#[tokio::test]
+async fn reads_the_waivers_in_force_with_the_version_of_the_set_they_make() {
+    let _turn = THE_WAIVER_SET.lock().await;
+    let (waivers, waiver) = (waivers().await, granted_until(NOW + Duration::days(7)));
+    let granted_as = waivers.keep(&waiver, alice()).await.unwrap();
+
+    let (version, live) = waivers.current(NOW).await.unwrap();
+
+    assert!(version >= granted_as && live.contains(&waiver));
 }

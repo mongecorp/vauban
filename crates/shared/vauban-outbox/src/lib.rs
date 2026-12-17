@@ -4,7 +4,9 @@ mod backlog;
 mod delivery;
 
 pub use backlog::{Backlog, backlog};
-pub use delivery::{Delivered, Failure, Handler, Handling, PARKED_AFTER, Worker};
+pub use delivery::{
+    Delivered, Failure, Handler, Handling, PARKED_AFTER, PARKED_UNSUBSCRIBED_AFTER, Worker,
+};
 use serde::Serialize;
 use sqlx::PgConnection;
 
@@ -19,6 +21,25 @@ pub async fn enqueue(
         uuid::Uuid::now_v7(),
         topic,
         serde_json::to_value(payload)?,
+    )
+    .execute(transaction)
+    .await?;
+    Ok(())
+}
+
+/// Records an event in the caller's transaction, delivered no sooner than `due`.
+pub async fn enqueue_at(
+    transaction: &mut PgConnection,
+    topic: &str,
+    payload: &impl Serialize,
+    due: time::OffsetDateTime,
+) -> Result<(), OutboxError> {
+    sqlx::query!(
+        "INSERT INTO outbox (id, topic, payload, available_at) VALUES ($1, $2, $3, $4)",
+        uuid::Uuid::now_v7(),
+        topic,
+        serde_json::to_value(payload)?,
+        due,
     )
     .execute(transaction)
     .await?;

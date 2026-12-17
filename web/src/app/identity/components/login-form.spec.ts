@@ -4,6 +4,7 @@ import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { components } from '@contract';
+import { ApiHome } from '@core/api-home/api-home';
 import { Session } from '@core/session/session';
 import { PAGE } from '../sign-in.service';
 import { LoginForm } from './login-form';
@@ -17,6 +18,7 @@ const SIGN_IN = { method: 'POST', href: '/api/session' };
 const WITH_PROVIDER = { method: 'GET', href: '/api/session/provider' };
 const SIGN_UP = { method: 'POST', href: '/api/sign-up-requests' };
 const UNAUTHORIZED = { status: 401, statusText: 'Unauthorized' };
+const PRINCIPALS = { method: 'GET', href: '/api/principals' };
 
 const SIGNED_IN = {
   principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' },
@@ -109,6 +111,13 @@ describe('LoginForm', () => {
     fixture.detectChanges();
   }
 
+  async function homeAnswered(fixture: ComponentFixture<LoginForm>) {
+    TestBed.inject(HttpTestingController)
+      .expectOne({ method: 'GET', url: '/api' })
+      .flush({ affordances: {} });
+    await settled(fixture);
+  }
+
   function providerButton(fixture: ComponentFixture<LoginForm>) {
     return Array.from(
       (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('button'),
@@ -131,6 +140,15 @@ describe('LoginForm', () => {
       'Sign in',
     );
     expect(element(fixture).textContent).not.toMatch(/log ?in/i);
+  });
+
+  it('offers no link that leads back to the screen it is on', async () => {
+    const fixture = await openedWith({ signIn: SIGN_IN, signUp: SIGN_UP });
+    const here = new URL(TestBed.inject(Router).url, document.baseURI).href;
+
+    const links = Array.from(element(fixture).querySelectorAll<HTMLAnchorElement>('a'));
+
+    expect(links.filter((link) => !link.href || link.href === here)).toEqual([]);
   });
 
   it('offers the identity provider when the signed-out view does', async () => {
@@ -214,8 +232,23 @@ describe('LoginForm', () => {
     await signInAs(fixture, 'alex', 'a long enough passphrase');
     answerSignIn(SIGNED_IN, { status: 201, statusText: 'Created' });
     await settled(fixture);
+    await homeAnswered(fixture);
 
     expect(TestBed.inject(Router).url).toBe('/supply/findings?severity=critical');
+  });
+
+  it('offers what the home offers the person once signed in', async () => {
+    const fixture = await openedAt({});
+
+    await signInAs(fixture, 'alex', 'a long enough passphrase');
+    answerSignIn(SIGNED_IN, { status: 201, statusText: 'Created' });
+    await settled(fixture);
+    TestBed.inject(HttpTestingController)
+      .expectOne({ method: 'GET', url: '/api' })
+      .flush({ affordances: { principals: PRINCIPALS } });
+    await settled(fixture);
+
+    expect(TestBed.inject(ApiHome).affordances()).toEqual({ principals: PRINCIPALS });
   });
 
   it('goes to the overview after a sign-in that names no URL to return to', async () => {
@@ -224,6 +257,7 @@ describe('LoginForm', () => {
     await signInAs(fixture, 'alex', 'a long enough passphrase');
     answerSignIn(SIGNED_IN, { status: 201, statusText: 'Created' });
     await settled(fixture);
+    await homeAnswered(fixture);
 
     expect(TestBed.inject(Router).url).toBe('/supply');
   });
@@ -234,6 +268,7 @@ describe('LoginForm', () => {
     await signInAs(fixture, 'alex', 'a long enough passphrase');
     answerSignIn(SIGNED_IN, { status: 201, statusText: 'Created' });
     await settled(fixture);
+    await homeAnswered(fixture);
 
     expect(TestBed.inject(Router).url).toBe('/supply');
   });
@@ -254,6 +289,41 @@ describe('LoginForm', () => {
 
     expect(refusal(fixture)).toBe('The name or the password is not right.');
     expect(TestBed.inject(Session).isAuthenticated()).toBe(false);
+  });
+
+  function reveal(fixture: ComponentFixture<LoginForm>) {
+    element(fixture).querySelector<HTMLButtonElement>('button[aria-controls="password"]')!.click();
+    fixture.detectChanges();
+  }
+
+  function passwordType(fixture: ComponentFixture<LoginForm>) {
+    return element(fixture).querySelector<HTMLInputElement>('#password')!.type;
+  }
+
+  it('lets the person show the password they are typing', async () => {
+    const fixture = await openedAt({});
+
+    reveal(fixture);
+
+    expect(passwordType(fixture)).toBe('text');
+  });
+
+  it('keeps the password shown after a refused sign-in', async () => {
+    const fixture = await openedAt({});
+    reveal(fixture);
+
+    await signInAs(fixture, 'alex', 'not the password');
+    answerSignIn(
+      {
+        type: 'urn:vauban:problem:sign-in-refused',
+        detail: 'The name or the password is not right.',
+        status: 401,
+      },
+      UNAUTHORIZED,
+    );
+    await settled(fixture);
+
+    expect(passwordType(fixture)).toBe('text');
   });
 
   it('says the session ended when it did', async () => {

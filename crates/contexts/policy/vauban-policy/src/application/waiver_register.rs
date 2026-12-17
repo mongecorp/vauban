@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use uuid::Uuid;
 use vauban_identity_contract::Caller;
-use vauban_intel::contract::ArtefactFindings;
+use vauban_intel::contract::{AdvisoryRecords, ArtefactFindings, NamedRecord};
 
 use super::port::{RepositoryNames, WaiverAccess, WaiverRegister};
 use crate::domain::{RegisteredWaiver, WaiverScope};
@@ -23,8 +23,8 @@ pub enum RegisterError {
     UnknownRepository(String),
     #[error("the caller may not waive in that repository")]
     NotWaivable,
-    #[error("what a waiver of that scope would suppress is not counted yet")]
-    NotCounted,
+    #[error("no feed knows `{0}`")]
+    UnknownAdvisory(String),
     #[error("the waiver register is unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -41,28 +41,64 @@ pub async fn readable_waivers(
     caller: &Caller,
 ) -> Result<Vec<VisibleWaiver>, RegisterError> {
     let declared = names.declared().await.map_err(unavailable)?;
-    let mut visible = Vec::new();
-    for registered in register.register().await.map_err(unavailable)? {
-        let authority = registered.waiver.authority;
-        if !access
-            .may_read(caller, authority)
-            .await
-            .map_err(unavailable)?
-        {
-            continue;
-        }
-        let may_revoke = registered.ended.is_none()
-            && access
-                .may_waive(caller, authority)
-                .await
-                .map_err(unavailable)?;
-        visible.push(VisibleWaiver {
-            repository: name_of(&declared, authority),
-            registered,
-            may_revoke,
-        });
-    }
-    Ok(visible)
+    let registered = register.register().await.map_err(unavailable)?;
+    visible_among(access, &declared, caller, registered).await
+}
+
+/// The registered waiver `id`, if `caller` may read its repository.
+pub async fn readable_waiver(
+    register: &impl WaiverRegister,
+    access: &impl WaiverAccess,
+    names: &impl RepositoryNames,
+    caller: &Caller,
+    id: Uuid,
+) -> Result<Option<VisibleWaiver>, RegisterError> {
+    let Some(registered) = register.registered(id).await.map_err(unavailable)? else {
+        return Ok(None);
+    };
+    let declared = names.declared().await.map_err(unavailable)?;
+    let visible = visible_among(access, &declared, caller, vec![registered]).await?;
+    Ok(visible.into_iter().next())
+}
+
+/// Those of `registered` the caller may read, each repository asked about once.
+async fn visible_among(
+    access: &impl WaiverAccess,
+    declared: &[(Uuid, String)],
+    caller: &Caller,
+    registered: Vec<RegisteredWaiver>,
+) -> Result<Vec<VisibleWaiver>, RegisterError> {
+    let authorities = distinct(registered.iter().map(|kept| kept.waiver.authority));
+    let readable = access
+        .readable_among(caller, &authorities)
+        .await
+        .map_err(unavailable)?;
+    let in_force = distinct(
+        registered
+            .iter()
+            .filter(|kept| kept.ended.is_none() && readable.contains(&kept.waiver.authority))
+            .map(|kept| kept.waiver.authority),
+    );
+    let waivable = access
+        .waivable_among(caller, &in_force)
+        .await
+        .map_err(unavailable)?;
+    Ok(registered
+        .into_iter()
+        .filter(|kept| readable.contains(&kept.waiver.authority))
+        .map(|kept| {
+            let authority = kept.waiver.authority;
+            VisibleWaiver {
+                repository: name_of(declared, authority),
+                may_revoke: kept.ended.is_none() && waivable.contains(&authority),
+                registered: kept,
+            }
+        })
+        .collect())
+}
+
+fn distinct(authorities: impl Iterator<Item = Uuid>) -> Vec<Uuid> {
+    authorities.collect::<HashSet<_>>().into_iter().collect()
 }
 
 /// The declared repositories the caller may waive in, by name.
@@ -104,23 +140,35 @@ pub async fn authority_named(
         .ok_or_else(|| RegisterError::UnknownRepository(name.to_owned()))
 }
 
-/// How many findings a waiver of `advisory` within `scope` would suppress, asked by someone who
-/// may waive in the repository it would be granted in. Counted for a finding or an artefact; a
-/// broader scope waits for a read across artefacts.
+/// What a waiver would do before it is granted: the records its advisory names, each with every id
+/// it stands for, and how many findings it would suppress where that is counted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Consequence {
+    pub covers: Vec<NamedRecord>,
+    pub suppressed_findings: Option<usize>,
+}
+
+/// What a waiver of `advisory` within `scope` would cover and suppress, by the records `advisory`
+/// names, asked by someone who may waive in the repository it would be granted in. Findings are
+/// counted for a finding or an artefact; a broader scope waits for a read across artefacts.
 pub async fn suppressed_findings(
-    findings: &impl ArtefactFindings,
+    findings: &(impl ArtefactFindings + AdvisoryRecords),
     access: &impl WaiverAccess,
     caller: &Caller,
     authority: Uuid,
     advisory: &str,
     scope: &WaiverScope,
-) -> Result<usize, RegisterError> {
+) -> Result<Consequence, RegisterError> {
     if !access
         .may_waive(caller, authority)
         .await
         .map_err(unavailable)?
     {
         return Err(RegisterError::NotWaivable);
+    }
+    let records = findings.named(advisory).await.map_err(unavailable)?;
+    if records.is_empty() {
+        return Err(RegisterError::UnknownAdvisory(advisory.to_owned()));
     }
     let (artefact, component) = match scope {
         WaiverScope::Finding {
@@ -129,15 +177,33 @@ pub async fn suppressed_findings(
         } => (artefact, Some(component)),
         WaiverScope::Artefact { artefact } => (artefact, None),
         WaiverScope::Repository { .. } | WaiverScope::Component { .. } => {
-            return Err(RegisterError::NotCounted);
+            return Ok(Consequence {
+                covers: asked_first(records, advisory),
+                suppressed_findings: None,
+            });
         }
     };
     let found = findings.of(artefact).await.map_err(unavailable)?;
-    Ok(found
+    let suppressed_findings = found
         .iter()
-        .filter(|finding| finding.advisory == advisory)
+        .filter(|finding| records.iter().any(|record| record.id == finding.advisory))
         .filter(|finding| component.is_none_or(|component| &finding.component == component))
-        .count())
+        .count();
+    Ok(Consequence {
+        covers: asked_first(records, advisory),
+        suppressed_findings: Some(suppressed_findings),
+    })
+}
+
+/// Each record with `advisory`, the id the waiver was asked for, first among its other ids.
+fn asked_first(records: Vec<NamedRecord>, advisory: &str) -> Vec<NamedRecord> {
+    records
+        .into_iter()
+        .map(|mut record| {
+            record.aliases.sort_by_key(|alias| alias != advisory);
+            record
+        })
+        .collect()
 }
 
 fn name_of(declared: &[(Uuid, String)], authority: Uuid) -> Option<String> {

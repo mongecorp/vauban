@@ -13,13 +13,15 @@ import { SecondStep } from '../second-step.service';
     @if (secondStep.due(); as due) {
       <hlm-field-group>
         <div class="flex flex-col items-center gap-1 text-center">
-          <h1 class="text-2xl font-bold">Finish signing in</h1>
+          <h1 class="text-2xl font-bold" i18n>Finish signing in</h1>
           <p class="text-muted-foreground text-sm text-balance">{{ due.detail }}</p>
         </div>
         @if (due.affordances.verifyTotp; as verifyTotp) {
           <form [formRoot]="codeForm">
             <hlm-field>
-              <label hlmFieldLabel for="code">Code from your authenticator app (required)</label>
+              <label hlmFieldLabel for="code" i18n
+                >Code from your authenticator app (required)</label
+              >
               <input
                 hlmInput
                 type="text"
@@ -40,7 +42,11 @@ import { SecondStep } from '../second-step.service';
             </hlm-field>
             <hlm-field class="mt-4">
               <button hlmBtn type="submit" [disabled]="codeForm().submitting()">
-                {{ codeForm().submitting() ? 'Verifying…' : 'Verify' }}
+                @if (codeForm().submitting()) {
+                  <ng-container i18n>Verifying…</ng-container>
+                } @else {
+                  <ng-container i18n>Verify</ng-container>
+                }
               </button>
             </hlm-field>
           </form>
@@ -54,17 +60,21 @@ import { SecondStep } from '../second-step.service';
               [disabled]="isAskingThePasskey()"
               (click)="proveWithPasskey(usePasskey)"
             >
-              {{ isAskingThePasskey() ? 'Waiting for your passkey…' : 'Use a passkey' }}
+              @if (isAskingThePasskey()) {
+                <ng-container i18n>Waiting for your passkey…</ng-container>
+              } @else {
+                <ng-container i18n>Use a passkey</ng-container>
+              }
             </button>
             @if (passkeyRefusal(); as refusal) {
               <p role="alert" class="text-destructive text-sm">{{ refusal }}</p>
             }
           </hlm-field>
         }
-        <hlm-field-separator>Or</hlm-field-separator>
+        <hlm-field-separator i18n>Or</hlm-field-separator>
         <form [formRoot]="recoveryForm">
           <hlm-field>
-            <label hlmFieldLabel for="recovery-code">Recovery code (required)</label>
+            <label hlmFieldLabel for="recovery-code" i18n>Recovery code (required)</label>
             <input
               hlmInput
               type="text"
@@ -86,12 +96,16 @@ import { SecondStep } from '../second-step.service';
           </hlm-field>
           <hlm-field class="mt-4">
             <button hlmBtn variant="outline" type="submit" [disabled]="recoveryForm().submitting()">
-              {{ recoveryForm().submitting() ? 'Checking…' : 'Use recovery code' }}
+              @if (recoveryForm().submitting()) {
+                <ng-container i18n>Checking…</ng-container>
+              } @else {
+                <ng-container i18n>Use recovery code</ng-container>
+              }
             </button>
           </hlm-field>
         </form>
         <hlm-field>
-          <button hlmBtn variant="ghost" type="button" (click)="secondStep.signOut()">
+          <button hlmBtn variant="ghost" type="button" (click)="secondStep.signOut()" i18n>
             Sign out
           </button>
         </hlm-field>
@@ -113,8 +127,8 @@ export class SecondStepForm {
   public readonly codeForm = form(
     signal({ code: '' }),
     (schemaPath) => {
-      required(schemaPath.code, { message: 'A code is required.' });
-      pattern(schemaPath.code, /^\d{6}$/, { message: 'The code is six digits.' });
+      required(schemaPath.code, { message: $localize`A code is required.` });
+      pattern(schemaPath.code, /^\d{6}$/, { message: $localize`The code is six digits.` });
     },
     {
       submission: {
@@ -133,7 +147,7 @@ export class SecondStepForm {
   public readonly recoveryForm = form(
     signal({ code: '' }),
     (schemaPath) => {
-      required(schemaPath.code, { message: 'A recovery code is required.' });
+      required(schemaPath.code, { message: $localize`A recovery code is required.` });
     },
     {
       submission: {

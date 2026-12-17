@@ -1,16 +1,29 @@
 mod advisory_feeds;
+mod affected_by;
 mod artefact_findings;
+mod exposure_pages;
 mod feed_age;
+mod findings_register;
 mod match_artefact;
 pub mod port;
 mod rebuild_findings;
+mod refresh_exposure;
 mod rematch_advisories;
 mod sync_advisories;
 
 pub use advisory_feeds::{AdvisoryFeeds, AdvisoryFeedsError, read_advisory_feeds};
+pub use affected_by::{
+    AffectedAnswer, AffectedArtefact, AffectedBy, AffectedByError, AffectedGroup, CauseCount,
+    FindAffected, PageCursor, Pages, UndeterminedArtefact, UndeterminedCause, UndeterminedGroup,
+};
 pub use artefact_findings::{ArtefactFindingsError, artefact_findings};
+pub use exposure_pages::{ARTEFACTS_AT_A_TIME, ExposurePages};
 pub use feed_age::feed_age;
+pub use findings_register::{
+    FindingsRegisterError, RegisterPage, RegisteredAdvisory, findings_register,
+};
 pub use match_artefact::{ArtefactMatching, match_artefact};
-pub use rebuild_findings::{Rebuilt, rebuild_findings};
+pub use rebuild_findings::{Phase, Rebuilt, rebuild_findings};
+pub use refresh_exposure::{ExposureRefresh, counted_by_authority};
 pub use rematch_advisories::{Rematched, rematch_advisories};
 pub use sync_advisories::{SyncError, SyncReport, sync_advisories};

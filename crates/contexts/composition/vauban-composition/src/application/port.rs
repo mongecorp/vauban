@@ -16,7 +16,7 @@ pub trait ComposeArtefact: Send + Sync {
     ) -> impl Future<Output = Result<(), CompositionFailure>> + Send;
 }
 
-/// The artefact could not be composed now; the delivery is retried.
+/// The artefact could not be composed: retried, unless no attempt ever could.
 #[derive(Debug, thiserror::Error)]
 pub enum CompositionFailure {
     #[error("the ingested digest is not one: {0}")]
@@ -29,6 +29,18 @@ pub enum CompositionFailure {
     Records(#[from] RecordsError),
 }
 
+impl CompositionFailure {
+    /// Whether no later attempt could compose the artefact: a document it names is gone from the
+    /// store.
+    pub fn is_permanent(&self) -> bool {
+        matches!(
+            self,
+            Self::Manifest(ManifestError::Missing(_))
+                | Self::Extraction(ExtractionError(TraversalError::MissingLayer { .. }))
+        )
+    }
+}
+
 /// Attaches an artefact's canonical SBOM to it as a referrer in `repository`.
 pub trait AttachSbom: Send + Sync {
     fn attach(
@@ -38,7 +50,7 @@ pub trait AttachSbom: Send + Sync {
     ) -> impl Future<Output = Result<(), SbomFailure>> + Send;
 }
 
-/// The SBOM could not be attached now; the delivery is retried.
+/// The SBOM could not be attached: retried, unless no attempt ever could.
 #[derive(Debug, thiserror::Error)]
 pub enum SbomFailure {
     #[error("the recorded digest is not one: {0}")]
@@ -49,6 +61,13 @@ pub enum SbomFailure {
     ReadModel(#[from] ReadModelError),
     #[error(transparent)]
     Attach(#[from] AttachError),
+}
+
+impl SbomFailure {
+    /// Whether no later attempt could attach it: its repository no longer holds the artefact.
+    pub fn is_permanent(&self) -> bool {
+        matches!(self, Self::Attach(AttachError::SubjectNotHeld(_)))
+    }
 }
 
 /// A supplied SBOM's document, and the artefact it was pushed as a referrer of.

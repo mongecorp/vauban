@@ -3,6 +3,10 @@ use std::future::Future;
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 
+use crate::contract::{ExposureRebuildRequested, FindingsUnavailable, RepositoryExposurePage};
+use vauban_registry::contract::ArtefactHoldings;
+use vauban_storage::contract::Digest;
+
 use crate::domain::{Advisory, AdvisoryRange, Finding};
 
 /// Where advisories are kept, one advisory set after another: each sync commits one.
@@ -184,10 +188,12 @@ pub trait MatchingTurns: Send + Sync {
 
 /// The finding projection, kept per artefact.
 pub trait Findings: Send + Sync {
-    /// Replaces every finding of the artefact: matching it again changes nothing.
+    /// Replaces every finding of the artefact, matched against its facts at `facts_version`:
+    /// matching it again changes nothing.
     fn replace(
         &self,
         digest: &str,
+        facts_version: i64,
         findings: &[Finding],
     ) -> impl Future<Output = Result<(), MatchingError>> + Send;
 }
@@ -202,9 +208,11 @@ pub enum MatchingError {
 
 /// Matching's in-port: an artefact's findings brought up to its composition.
 pub trait MatchArtefact: Send + Sync {
+    /// Matches the artefact's composition as recorded at `facts_version`.
     fn match_artefact(
         &self,
         digest: &str,
+        facts_version: i64,
     ) -> impl Future<Output = Result<(), MatchingError>> + Send;
 }
 
@@ -212,8 +220,126 @@ impl<M: MatchArtefact> MatchArtefact for &M {
     fn match_artefact(
         &self,
         digest: &str,
+        facts_version: i64,
     ) -> impl Future<Output = Result<(), MatchingError>> + Send {
-        (**self).match_artefact(digest)
+        (**self).match_artefact(digest, facts_version)
+    }
+}
+
+/// What each advisory reaches, kept an artefact at a time.
+pub trait Exposures: Send + Sync {
+    /// Counts the artefact's holdings, by authority, toward the advisories found in it now, in
+    /// place of what it counted before, both read once no other refresh of it is under way:
+    /// refreshing it again changes nothing.
+    fn refresh(
+        &self,
+        digest: &Digest,
+        holdings: &impl ArtefactHoldings,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send;
+
+    /// Counts again what every advisory reaches from what each artefact last counted toward it,
+    /// in place of what was kept: what a rebuild ends on, and what repairs any drift.
+    fn recount(&self) -> impl Future<Output = Result<(), ExposureError>> + Send;
+}
+
+impl<E: Exposures> Exposures for &E {
+    fn refresh(
+        &self,
+        digest: &Digest,
+        holdings: &impl ArtefactHoldings,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send {
+        (**self).refresh(digest, holdings)
+    }
+
+    fn recount(&self) -> impl Future<Output = Result<(), ExposureError>> + Send {
+        (**self).recount()
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ExposureError {
+    #[error("not an artefact digest: {0}")]
+    NotADigest(#[from] vauban_storage::contract::DigestError),
+    #[error(transparent)]
+    Holdings(#[from] vauban_registry::contract::HoldingsError),
+    #[error("what advisories reach is unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// Exposure's in-port: what an artefact counts toward brought up to its findings and holdings.
+pub trait RefreshExposure: Send + Sync {
+    fn refresh_exposure(
+        &self,
+        digest: &str,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send;
+}
+
+impl<R: RefreshExposure> RefreshExposure for &R {
+    fn refresh_exposure(
+        &self,
+        digest: &str,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send {
+        (**self).refresh_exposure(digest)
+    }
+}
+
+/// Exposure's in-port for many artefacts at once, a page at a time.
+pub trait RefreshExposurePages: Send + Sync {
+    /// Refreshes a page of what the repository holds, and asks for the next if there may be one.
+    fn refresh_repository(
+        &self,
+        page: &RepositoryExposurePage,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send;
+
+    /// Refreshes a page of every held artefact, and asks for the next if there may be one.
+    fn rebuild(
+        &self,
+        page: &ExposureRebuildRequested,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send;
+}
+
+impl<P: RefreshExposurePages> RefreshExposurePages for &P {
+    fn refresh_repository(
+        &self,
+        page: &RepositoryExposurePage,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send {
+        (**self).refresh_repository(page)
+    }
+
+    fn rebuild(
+        &self,
+        page: &ExposureRebuildRequested,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send {
+        (**self).rebuild(page)
+    }
+}
+
+/// Where the next page of refreshing is asked for.
+pub trait ExposurePageQueue: Send + Sync {
+    fn continue_repository(
+        &self,
+        next: &RepositoryExposurePage,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send;
+
+    fn continue_rebuild(
+        &self,
+        next: &ExposureRebuildRequested,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send;
+}
+
+impl<Q: ExposurePageQueue> ExposurePageQueue for &Q {
+    fn continue_repository(
+        &self,
+        next: &RepositoryExposurePage,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send {
+        (**self).continue_repository(next)
+    }
+
+    fn continue_rebuild(
+        &self,
+        next: &ExposureRebuildRequested,
+    ) -> impl Future<Output = Result<(), ExposureError>> + Send {
+        (**self).continue_rebuild(next)
     }
 }
 
@@ -229,4 +355,120 @@ pub trait FeedsAccess: Send + Sync {
 pub enum FeedsAccessError {
     #[error("who may read the feeds cannot be decided: {0}")]
     Undecidable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// Who may read the findings register: whoever administers the install.
+pub trait FindingsAccess: Send + Sync {
+    fn may_read(
+        &self,
+        caller: &Caller,
+    ) -> impl Future<Output = Result<bool, FeedsAccessError>> + Send;
+}
+
+/// The advisories an id names: its own record in each feed, and every record that aliases it.
+pub trait AdvisoryResolution: Send + Sync {
+    fn resolve(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<Vec<ResolvedAdvisory>, FindingsUnavailable>> + Send;
+}
+
+/// A record an id names, and whether its feed withdrew it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedAdvisory {
+    pub advisory: AdvisoryReference,
+    pub is_withdrawn: bool,
+}
+
+/// Who may ask what an advisory affects across the install: whoever administers it.
+pub trait AffectedAccess: Send + Sync {
+    fn may_ask(
+        &self,
+        caller: &Caller,
+    ) -> impl Future<Output = Result<bool, FeedsAccessError>> + Send;
+}
+
+/// The findings register: each advisory found in at least one artefact, the most widespread first.
+pub trait FindingsRegister: Send + Sync {
+    /// Up to `limit` advisories reaching a holding in `scope` after `after`, by released holdings
+    /// reached, most first, then by holdings reached, most first, then by feed and advisory.
+    fn page(
+        &self,
+        scope: &RegisterScope,
+        after: Option<&RegisterCursor>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<FoundAdvisory>, FindingsUnavailable>> + Send;
+
+    /// Each component of each artefact the advisory affects.
+    fn affected(
+        &self,
+        feed: &str,
+        advisory: &str,
+    ) -> impl Future<Output = Result<Vec<AffectedComponent>, FindingsUnavailable>> + Send;
+}
+
+/// Whose holdings a page of the register counts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegisterScope {
+    /// Every holding of the install.
+    Install,
+    /// The holdings under these declared repositories, by authority.
+    Authorities(Vec<uuid::Uuid>),
+}
+
+/// An advisory reaching at least one holding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundAdvisory {
+    pub feed: String,
+    pub advisory: String,
+    /// As the feed states it; none when it states none.
+    pub severity: Option<String>,
+    pub is_fix_available: bool,
+    /// The holdings of an artefact it is found in.
+    pub affected: u64,
+    /// Of those, the holdings in a repository declared immutable.
+    pub released: u64,
+}
+
+/// Where a reading of the register left off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisterCursor {
+    pub released: u64,
+    pub affected: u64,
+    pub feed: String,
+    pub advisory: String,
+}
+
+impl From<&FoundAdvisory> for RegisterCursor {
+    fn from(found: &FoundAdvisory) -> Self {
+        Self {
+            released: found.released,
+            affected: found.affected,
+            feed: found.feed.clone(),
+            advisory: found.advisory.clone(),
+        }
+    }
+}
+
+/// A component an advisory affects in one artefact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AffectedComponent {
+    pub digest: String,
+    pub component: String,
+}
+
+/// The artefacts any of a set of advisories is found in.
+pub trait AffectedArtefacts: Send + Sync {
+    /// Each one once.
+    fn affected(
+        &self,
+        advisories: &[AdvisoryReference],
+    ) -> impl Future<Output = Result<Vec<ArtefactFound>, FindingsUnavailable>> + Send;
+}
+
+/// An artefact, by digest, and those of the advisories asked about that are found in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtefactFound {
+    pub digest: String,
+    pub advisories: Vec<AdvisoryReference>,
 }

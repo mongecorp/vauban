@@ -11,6 +11,7 @@ pub async fn match_artefact(
     findings: &impl Findings,
     turns: &impl MatchingTurns,
     digest: &str,
+    facts_version: i64,
 ) -> Result<(), MatchingError> {
     let _turn = turns.shared().await?;
     let mut matched = Vec::new();
@@ -27,7 +28,7 @@ pub async fn match_artefact(
     }
     matched.sort();
     matched.dedup();
-    findings.replace(digest, &matched).await
+    findings.replace(digest, facts_version, &matched).await
 }
 
 /// What `filed` finds in the artefact at `occurrence`.
@@ -54,13 +55,14 @@ pub struct ArtefactMatching<C, R, F, T> {
 impl<C: ArtefactCompositions, R: RangesByKey, F: Findings, T: MatchingTurns> MatchArtefact
     for ArtefactMatching<C, R, F, T>
 {
-    async fn match_artefact(&self, digest: &str) -> Result<(), MatchingError> {
+    async fn match_artefact(&self, digest: &str, facts_version: i64) -> Result<(), MatchingError> {
         match_artefact(
             &self.compositions,
             &self.ranges,
             &self.findings,
             &self.turns,
             digest,
+            facts_version,
         )
         .await
     }

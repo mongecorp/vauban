@@ -12,7 +12,7 @@ type Problem = components['schemas']['Problem'];
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
-  detail: 'The advisory set cannot be read for now. Try again in a moment.',
+  detail: $localize`The advisory set cannot be read for now. Try again in a moment.`,
   status: 503,
 };
 
@@ -33,6 +33,9 @@ export class AdvisorySetPage {
   private async readChanges(version: string): Promise<void> {
     const template = this.home.affordances().advisorySet;
     if (!template) {
+      if (this.home.isUnreadable()) {
+        this.refusal.set(UNAVAILABLE);
+      }
       return;
     }
     try {

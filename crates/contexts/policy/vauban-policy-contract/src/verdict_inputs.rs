@@ -3,6 +3,10 @@ use serde::{Deserialize, Serialize};
 /// The outbox topic of [`VerdictInputsChanged`].
 pub const VERDICT_INPUTS_CHANGED: &str = "verdict_inputs.changed";
 
+/// The outbox topic of a [`VerdictInputsChanged`] an upgrade asks of the release it installs: only
+/// that release subscribes, so a previous release still running takes none of its pages.
+pub const JUDGING_UPGRADED: &str = "judging.upgraded";
+
 /// A policy or waiver change left every kept verdict behind: what repositories that enforce
 /// policy hold is judged again, a page at a time, after `after`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

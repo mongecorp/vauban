@@ -1,23 +1,32 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, OnInit } from '@angular/core';
+import { NoMatch } from '@shared/no-match';
 import { Refusal } from '@shared/refusal';
 import { Snippet } from '@shared/snippet';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
-import { AvailableArtefacts } from './available-artefacts';
+import { AvailableArtefacts, NO_FILTERS } from './available-artefacts';
 import { ArtefactFilters } from './components/artefact-filters';
 import { ArtefactRows } from './components/artefact-rows';
 
 /** Artefacts: what is available in Vauban. */
 @Component({
   selector: 'vb-artefacts',
-  imports: [ArtefactFilters, ArtefactRows, HlmButtonImports, HlmSkeletonImports, Refusal, Snippet],
+  imports: [
+    ArtefactFilters,
+    ArtefactRows,
+    HlmButtonImports,
+    HlmSkeletonImports,
+    NoMatch,
+    Refusal,
+    Snippet,
+  ],
   providers: [AvailableArtefacts],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="flex flex-col gap-6 p-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold">Artefacts</h1>
-        <p class="text-muted-foreground">What is available in Vauban, newest push first.</p>
+        <h1 class="text-2xl font-semibold" i18n>Artefacts</h1>
+        <p class="text-muted-foreground" i18n>What is available in Vauban, newest push first.</p>
       </header>
       @if (available.isServed()) {
         <vb-artefact-filters />
@@ -28,23 +37,26 @@ import { ArtefactRows } from './components/artefact-rows';
           @if (artefacts.length > 0) {
             <vb-artefact-rows [artefacts]="artefacts" />
           } @else if (available.more()) {
-            <p class="text-muted-foreground text-sm">
+            <p class="text-muted-foreground text-sm" i18n>
               None found in what was read so far; more may follow.
             </p>
           } @else if (available.isNarrowed()) {
-            <p class="text-muted-foreground text-sm">
-              No artefact matches these filters. Clear them to see every artefact you may read.
-            </p>
+            <vb-no-match
+              said="No artefact matches these filters."
+              i18n-said
+              [clearings]="available.clearings()"
+              (clear)="available.clear($event)"
+            />
           } @else {
             <div class="flex max-w-2xl flex-col gap-3">
-              <p>Nothing you may read has been pushed yet. Log in, then push an image:</p>
-              <vb-snippet [text]="available.login()" names="the login command" />
-              <vb-snippet [text]="available.push()" names="the push command" />
+              <p i18n>Nothing you may read has been pushed yet. Log in, then push an image:</p>
+              <vb-snippet [text]="available.login()" names="the login command" i18n-names />
+              <vb-snippet [text]="available.push()" names="the push command" i18n-names />
             </div>
           }
           @if (available.more()) {
             <div>
-              <button hlmBtn variant="outline" type="button" (click)="available.showMore()">
+              <button hlmBtn variant="outline" type="button" (click)="available.showMore()" i18n>
                 Show more
               </button>
             </div>
@@ -57,7 +69,7 @@ import { ArtefactRows } from './components/artefact-rows';
           </div>
         }
       } @else {
-        <p class="text-muted-foreground text-sm">This install serves no artefacts.</p>
+        <p class="text-muted-foreground text-sm" i18n>This install serves no artefacts.</p>
       }
     </section>
   `,
@@ -67,7 +79,19 @@ export class Artefacts implements OnInit {
 
   protected readonly placeholders = [1, 2, 3, 4, 5];
 
+  /** The filters the address names, so a link can open the list narrowed. */
+  readonly q = input<string>();
+  readonly repository = input<string>();
+  readonly verdict = input<string>();
+  readonly composition = input<string>();
+
   ngOnInit(): Promise<void> {
-    return this.available.load();
+    return this.available.load({
+      ...NO_FILTERS,
+      q: this.q() ?? '',
+      repository: this.repository() ?? '',
+      verdict: this.verdict() ?? '',
+      composition: this.composition() ?? '',
+    });
   }
 }

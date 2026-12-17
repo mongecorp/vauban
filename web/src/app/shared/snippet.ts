@@ -11,12 +11,12 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
     <div class="flex flex-col gap-2 rounded-md border p-3">
       <code class="font-mono text-sm break-all">{{ text() }}</code>
       <div class="flex items-center gap-3">
-        <button hlmBtn variant="outline" size="sm" type="button" (click)="copy()">
+        <button hlmBtn variant="outline" size="sm" type="button" (click)="copy()" i18n>
           Copy {{ names() }}
         </button>
         <p role="status" class="text-muted-foreground text-sm">
           @if (hasCopied()) {
-            Copied {{ names() }}.
+            <ng-container i18n>Copied {{ names() }}.</ng-container>
           }
         </p>
       </div>

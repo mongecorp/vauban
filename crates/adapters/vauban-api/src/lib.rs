@@ -11,29 +11,38 @@ use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 use vauban_telemetry::Sample;
 
+mod administration;
 mod frame;
 mod getting_started;
-mod outbound_destinations;
+mod home;
+mod malformed;
 mod overview;
+mod protocols;
 
 pub use frame::{
     Attention, FRAME, FrameMode, FrameState, FrameStateUnavailable, FrameView, GettingStarted,
     GettingStartedSteps, frame_router,
 };
 pub use getting_started::{GETTING_STARTED, GettingStartedView, getting_started_router};
+pub use home::{HomeOffers, offering_home_router};
 pub use overview::{
     CHANGES_WINDOW, OVERVIEW, OverviewState, OverviewStateUnavailable, OverviewView,
     PlatformChanges, PlatformHealth, overview_router,
 };
+pub use protocols::{ProtocolRoutes, SharedPrefix, protocols};
 
-pub use outbound_destinations::{
+pub use administration::{
     AdministrationUndecidable, AuthorisedAdministration, InstallAdministration,
-    OUTBOUND_DESTINATIONS, OutboundDestinationsView, OutboundSetting, outbound_destinations_router,
 };
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(home, frame::read, getting_started::read, outbound_destinations::read, overview::read),
+    paths(
+        home,
+        frame::read,
+        getting_started::read,
+        overview::read
+    ),
     info(
         title = "Vauban",
         description = "Supply chain and registry. OCI, npm and Maven, with policy enforced \
@@ -94,8 +103,8 @@ impl AffordanceTemplate {
     }
 }
 
-/// What this install serves under `/api`, the same for every caller: the entry to Vauban's own
-/// APIs, so a client never builds a URL.
+/// What this install offers the caller under `/api`: the entry to Vauban's own APIs, so a client
+/// never builds a URL.
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
 pub struct ApiHome {
     pub affordances: HomeAffordances,
@@ -114,6 +123,12 @@ pub struct HomeAffordances {
     /// The audit record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audit: Option<Affordance>,
+    /// The findings register: each advisory found, most widespread first, a page at a time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub findings: Option<Affordance>,
+    /// What the read cache did over the last day.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_signals: Option<Affordance>,
     /// What the frame shows around every screen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<Affordance>,
@@ -159,12 +174,18 @@ pub struct HomeAffordances {
     /// One artefact, by its digest.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artefact: Option<AffordanceTemplate>,
+    /// What an advisory affects across the install, by a CVE, a GHSA or a feed's own id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub affected: Option<AffordanceTemplate>,
     /// One denial, by the reference a refusal names: the address a CLI error prints.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub denial: Option<AffordanceTemplate>,
     /// What one advisory set changed, by its version: where a verdict's "as of" leads.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub advisory_set: Option<AffordanceTemplate>,
+    /// The verdict a pull of a reference, a tag or a digest, from one repository would meet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<AffordanceTemplate>,
 }
 
 const REFERENCE_PATH: &str = "/api/reference";
@@ -198,7 +219,7 @@ async fn health() -> Json<Health> {
     get,
     path = HOME_PATH,
     tag = "operations",
-    responses((status = 200, description = "What this install serves", body = ApiHome))
+    responses((status = 200, description = "What this install offers the caller", body = ApiHome))
 )]
 async fn home(State(home): State<ApiHome>) -> Json<ApiHome> {
     Json(home)
@@ -243,8 +264,9 @@ pub fn api(contexts: utoipa::openapi::OpenApi) -> (Router, utoipa::openapi::Open
         .routes(routes!(health))
         .routes(routes!(openapi_document))
         .split_for_parts();
-    let spec = vauban_openapi::fold([own, contexts])
+    let mut spec = vauban_openapi::fold([own, contexts])
         .expect("no context defines a schema differently from the API's own or declares one of its operation ids");
+    malformed::declare_malformed(&mut spec);
 
     let document = spec.to_json().expect("the document serialises");
 
@@ -256,9 +278,13 @@ pub fn api(contexts: utoipa::openapi::OpenApi) -> (Router, utoipa::openapi::Open
 
 /// Every route Vauban serves, with what applies to all of them.
 pub fn assembled(router: Router) -> Router {
-    request_spans(router.layer(middleware::from_fn(
-        vauban_same_origin::refuse_another_origin,
-    )))
+    request_spans(
+        router
+            .layer(middleware::from_fn(malformed::malformed_as_problem))
+            .layer(middleware::from_fn(
+                vauban_same_origin::refuse_another_origin,
+            )),
+    )
 }
 
 /// One span per request, named by its method and the route it matched, never the path it asked for.

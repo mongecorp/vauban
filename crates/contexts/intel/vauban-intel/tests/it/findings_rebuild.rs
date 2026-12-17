@@ -99,6 +99,7 @@ async fn stale_finding_of(pool: &PgPool, artefact: &str) {
     PostgresFindings::new(pool.clone())
         .replace(
             artefact,
+            1,
             &[Finding {
                 artefact_digest: artefact.to_owned(),
                 component_purl: "pkg:npm/gone@1.0.0".to_owned(),
@@ -179,6 +180,33 @@ async fn a_rebuild_leaves_the_summary_as_the_rebuilt_findings_count_it() {
         summarised(&app, &[&advisory, "GHSA-GONE"]).await,
         vec![Some(1), None]
     );
+}
+
+/// How many times the outbox asks for what every advisory reaches to be refreshed from the start.
+async fn exposure_rebuilds_asked(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM outbox
+          WHERE topic = 'exposure.rebuild_requested' AND payload = '{\"after\": null}'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("the outbox is readable")
+}
+
+#[tokio::test]
+async fn a_rebuild_asks_for_what_every_advisory_reaches_to_be_counted_again() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let (artefact, corpus) = holding(&package);
+    kept_affecting(&app, &unique("GHSA"), &package).await;
+    stale_finding_of(&app, &artefact).await;
+    requested(&migration).await;
+    let before = exposure_rebuilds_asked(&app).await;
+
+    rebuilt(&app, &migration, &corpus).await;
+
+    assert_eq!(exposure_rebuilds_asked(&app).await, before + 1);
 }
 
 /// The artefacts the summary counts for each advisory, whatever its feed; none without a row.
@@ -276,6 +304,18 @@ impl ArtefactCompositions for Recorded {
     async fn facts_version(&self, _: &str) -> Result<i64, ReadModelError> {
         Ok(1)
     }
+    async fn quality_among(
+        &self,
+        _: &[String],
+    ) -> Result<std::collections::HashMap<String, CompositionQuality>, ReadModelError> {
+        unreachable!("a page of artefacts is not composed here")
+    }
+    async fn occurrences_among(
+        &self,
+        _: &[String],
+    ) -> Result<std::collections::HashMap<String, Vec<Occurrence>>, ReadModelError> {
+        unreachable!("a page of artefacts is not composed here")
+    }
 }
 
 /// The corpus as a rebuild reads it while the artefact it holds is being recorded: the first
@@ -311,7 +351,7 @@ impl PackageOccurrences for RecordedDuringTheRebuild {
         let digest = self.holding.artefact_digest.clone();
         let ingest = tokio::spawn(async move {
             matching
-                .match_artefact(&digest)
+                .match_artefact(&digest, 1)
                 .await
                 .expect("matching at ingest reads its inputs");
         });
@@ -382,4 +422,93 @@ async fn a_rebuilt_finding_keeps_a_path_holding_a_comma_and_a_quote() {
             .await
             .expect("findings are readable");
     assert_eq!(paths, vec![r#"/app/a "quoted", odd/package.json"#]);
+}
+
+/// The findings revision `artefact` is judged on; none before it was ever matched.
+async fn revision_of(pool: &PgPool, artefact: &str) -> Option<i64> {
+    sqlx::query_scalar("SELECT facts_version FROM findings_matched WHERE artefact_digest = $1")
+        .bind(artefact)
+        .fetch_optional(pool)
+        .await
+        .expect("the revisions are readable")
+}
+
+/// How many times the findings were said to be rebuilt since `since`.
+async fn rebuilds_said_since(pool: &PgPool, since: time::OffsetDateTime) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM outbox WHERE topic = 'findings.rebuilt' AND enqueued_at >= $1",
+    )
+    .bind(since)
+    .fetch_one(pool)
+    .await
+    .expect("the outbox is readable")
+}
+
+async fn database_now(pool: &PgPool) -> time::OffsetDateTime {
+    sqlx::query_scalar("SELECT now()")
+        .fetch_one(pool)
+        .await
+        .expect("the clock is readable")
+}
+
+#[tokio::test]
+async fn an_artefact_a_rebuild_finds_affected_is_judged_on_a_fresh_findings_revision() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let (artefact, corpus) = holding(&package);
+    kept_affecting(&app, &unique("GHSA"), &package).await;
+    stale_finding_of(&app, &artefact).await;
+    let judged_on = revision_of(&app, &artefact).await;
+    requested(&migration).await;
+
+    rebuilt(&app, &migration, &corpus).await;
+
+    assert_ne!(revision_of(&app, &artefact).await, judged_on);
+}
+
+#[tokio::test]
+async fn an_artefact_a_rebuild_finds_no_longer_affected_is_judged_on_a_fresh_findings_revision() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let (artefact, corpus) = holding(&unique("pkg"));
+    stale_finding_of(&app, &artefact).await;
+    let judged_on = revision_of(&app, &artefact).await;
+    requested(&migration).await;
+
+    rebuilt(&app, &migration, &corpus).await;
+
+    assert_ne!(revision_of(&app, &artefact).await, judged_on);
+}
+
+#[tokio::test]
+async fn a_rebuild_says_the_findings_were_rebuilt() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let (_, corpus) = holding(&package);
+    kept_affecting(&app, &unique("GHSA"), &package).await;
+    requested(&migration).await;
+    let before = database_now(&app).await;
+
+    rebuilt(&app, &migration, &corpus).await;
+
+    assert_eq!(rebuilds_said_since(&app, before).await, 1);
+}
+
+#[tokio::test]
+async fn a_rebuild_says_how_long_matching_writing_and_swapping_took() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let (_, corpus) = holding(&package);
+    kept_affecting(&app, &unique("GHSA"), &package).await;
+    requested(&migration).await;
+
+    let rebuilt = rebuilt(&app, &migration, &corpus)
+        .await
+        .expect("the request is answered");
+
+    let phases: Vec<&str> = rebuilt.phases.iter().map(|phase| phase.name).collect();
+    assert_eq!(phases, ["matched", "written", "swapped"]);
 }

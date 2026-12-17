@@ -1,12 +1,15 @@
 use super::Denial;
 
 /// The repository whose policy judges the artefact, and the version of every input the verdict is
-/// computed from: a changed input makes the old verdict unreachable rather than stale.
+/// computed from: a changed input makes the old verdict unreachable rather than stale. The advisory
+/// set is what it was judged under, not part of what finds it: its findings revision is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct VerdictKey {
     pub repository: String,
     pub artefact_digest: String,
     pub artefact_facts_version: i64,
+    /// The artefact's findings revision, moved by every matching that changes its findings.
+    pub matched_facts_version: i64,
     pub policy_version: i64,
     pub advisory_set_version: i64,
     pub waiver_set_version: i64,

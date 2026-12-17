@@ -129,11 +129,16 @@ describe('Waivers', () => {
     fixture.detectChanges();
   }
 
+  /** What the server answers a waiver covers: the record the advisory names, and every id it is. */
+  const COVERS = [
+    { record: 'GHSA-2026-aaaa-bbbb', alsoKnownAs: ['CVE-2026-9999', 'CVE-2026-5678'] },
+  ];
+
   async function reviewed(fixture: ComponentFixture<Waivers>, suppressed = 1) {
     control('Review')!.click();
     await settled(fixture);
     const asked = server.expectOne({ method: 'POST', url: CONSEQUENCE.href });
-    asked.flush({ suppressedFindings: suppressed }, OK);
+    asked.flush({ covers: COVERS, suppressedFindings: suppressed }, OK);
     await settled(fixture);
     return asked.request.body;
   }
@@ -184,6 +189,28 @@ describe('Waivers', () => {
     expect(text(fixture)).toContain('Recorded in the audit trail and shown to whoever is refused.');
   });
 
+  it('announces why the justification is mandatory with the field itself', async () => {
+    await opened();
+
+    const hint = document.getElementById(
+      field('Justification (required)').getAttribute('aria-describedby') ?? '',
+    );
+    expect(hint?.textContent?.trim()).toBe(
+      'Recorded in the audit trail and shown to whoever is refused.',
+    );
+  });
+
+  it('announces with the expiry that a waiver always ends, and what its end brings back', async () => {
+    await opened();
+
+    const hint = document.getElementById(
+      field('Expires on (required)').getAttribute('aria-describedby') ?? '',
+    );
+    expect(hint?.textContent?.trim()).toBe(
+      'A waiver always ends: it lapses at 00:00 UTC that day, and the refusal returns if the finding is still there.',
+    );
+  });
+
   it('asks nothing until the waiver is justified', async () => {
     const fixture = await opened();
     described(fixture, '');
@@ -209,6 +236,17 @@ describe('Waivers', () => {
     expect(text(fixture)).toContain('It expires on 2027-01-05 at 00:00 UTC.');
   });
 
+  it('names the record a waiver would cover and every id it stands for, before granting', async () => {
+    const fixture = await opened();
+    described(fixture);
+
+    await reviewed(fixture);
+
+    expect(text(fixture)).toContain(
+      'Covers GHSA-2026-aaaa-bbbb, also known as CVE-2026-9999 and CVE-2026-5678.',
+    );
+  });
+
   it('asks what a waiver of the whole artefact would suppress when widened to it', async () => {
     const fixture = await opened();
     described(fixture);
@@ -219,6 +257,15 @@ describe('Waivers', () => {
 
     expect(asked.scope).toEqual({ kind: 'artefact', artefact: ARTEFACT });
     expect(text(fixture)).toContain('It would suppress 3 findings.');
+  });
+
+  it('says a waiver that would suppress no finding in words, not as a count', async () => {
+    const fixture = await opened();
+    described(fixture);
+
+    await reviewed(fixture, 0);
+
+    expect(text(fixture)).toContain('It would suppress no finding.');
   });
 
   it('grants the waiver as offered once its consequence is shown', async () => {
@@ -283,5 +330,19 @@ describe('Waivers', () => {
     await settled(fixture);
 
     expect(section('ended')).toContain('revoked 2026-12-06 · kept for audit');
+  });
+
+  it('says the waiver register cannot be read for now when the home cannot be read', async () => {
+    const unreading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await unreading;
+    const fixture = TestBed.createComponent(Waivers);
+    fixture.detectChanges();
+    await settled(fixture);
+
+    expect([
+      document.querySelector('[role="alert"]')?.textContent?.trim(),
+      text(fixture).includes('This install keeps no waiver register.'),
+    ]).toEqual(['The waiver register is unavailable for now. Try again in a moment.', false]);
   });
 });

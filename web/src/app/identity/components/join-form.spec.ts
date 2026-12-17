@@ -12,6 +12,7 @@ class Screen {}
 
 const ACCEPT = { method: 'POST', href: '/api/invitation-acceptances' };
 const PASSWORD = 'violet tractor mumbles quietly';
+const PRINCIPALS = { method: 'GET', href: '/api/principals' };
 
 const SIGNED_IN = {
   principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' },
@@ -91,6 +92,15 @@ describe('JoinForm', () => {
     return (harness.routeNativeElement?.textContent ?? '').replace(/\s+/g, ' ');
   }
 
+  it('lets the person show the password they are choosing', async () => {
+    const harness = await openedAt('/join#Xk2q-secret');
+
+    document.querySelector<HTMLButtonElement>('button[aria-controls="join-password"]')!.click();
+    harness.detectChanges();
+
+    expect(document.querySelector<HTMLInputElement>('#join-password')!.type).toBe('text');
+  });
+
   it('joins with the secret the link carries and the password chosen, then signs the person in', async () => {
     const harness = await openedAt('/join#Xk2q-secret');
 
@@ -102,9 +112,27 @@ describe('JoinForm', () => {
     await settled(harness);
     server.expectOne('/api/session').flush(SIGNED_IN);
     await settled(harness);
+    server.expectOne('/api').flush({ affordances: {} });
+    await settled(harness);
 
     expect(accepted.request.body).toEqual({ secret: 'Xk2q-secret', password: PASSWORD });
     expect(TestBed.inject(Router).url).toBe('/supply');
+  });
+
+  it('offers what the home offers the person once joined', async () => {
+    const harness = await openedAt('/join#Xk2q-secret');
+
+    type('Choose a password (required)', PASSWORD);
+    join();
+    await settled(harness);
+    server.expectOne({ method: 'POST', url: ACCEPT.href }).flush(SIGNED_IN, CREATED);
+    await settled(harness);
+    server.expectOne('/api/session').flush(SIGNED_IN);
+    await settled(harness);
+    server.expectOne('/api').flush({ affordances: { principals: PRINCIPALS } });
+    await settled(harness);
+
+    expect(TestBed.inject(ApiHome).affordances()).toEqual({ principals: PRINCIPALS });
   });
 
   it('leads to enrolling a second factor when the install requires one', async () => {

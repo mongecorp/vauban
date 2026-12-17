@@ -10,36 +10,39 @@ use axum::{Json, Router};
 use serde::Serialize;
 use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
-use vauban_identity_contract::{Caller, Sessions};
+use vauban_identity_contract::{Caller, PrincipalNames, Sessions};
 
-use super::waivers::{ScopeView, WAIVERS};
+use super::waivers::{CONSEQUENCES, ScopeView, WAIVERS};
 use crate::application::port::{DenialAccess, Denials, VerdictCache, VerdictKeys};
 use crate::application::{
-    CurrentOutcome, CurrentVerdict, ReadDenial, Standing, WaivableFinding, read_denial,
+    AuthorNames, CurrentOutcome, CurrentVerdict, ReadDenial, Standing, WaivableFinding,
+    author_names, read_denial,
 };
 use crate::domain::DenialRef;
 
 pub const DENIAL: &str = "/api/denials/{reference}";
 
-type Shared<D, A, K, C, S> = Arc<DenialsApi<D, A, K, C, S>>;
+type Shared<D, A, K, C, S, N> = Arc<DenialsApi<D, A, K, C, S, N>>;
 
 /// What the denial routes answer from.
-pub struct DenialsApi<D, A, K, C, S> {
+pub struct DenialsApi<D, A, K, C, S, N> {
     denials: D,
     access: A,
     keys: K,
     cache: C,
     sessions: S,
+    names: N,
 }
 
-impl<D, A, K, C, S> DenialsApi<D, A, K, C, S> {
-    pub fn new(denials: D, access: A, keys: K, cache: C, sessions: S) -> Self {
+impl<D, A, K, C, S, N> DenialsApi<D, A, K, C, S, N> {
+    pub fn new(denials: D, access: A, keys: K, cache: C, sessions: S, names: N) -> Self {
         Self {
             denials,
             access,
             keys,
             cache,
             sessions,
+            names,
         }
     }
 }
@@ -60,6 +63,9 @@ pub struct DenialLinks {
     /// Granting a waiver of the finding, offered only to whoever may waive in its repository.
     #[serde(skip_serializing_if = "Option::is_none")]
     waive: Option<WaiveAffordance>,
+    /// What that waiver would suppress, asked before granting it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    consequence: Option<Affordance>,
 }
 
 /// `POST` a waiver, prefilled with the finding the refusal names; the caller adds why and until when.
@@ -107,7 +113,12 @@ pub struct DenialView {
     reference: String,
     #[schema(example = "no-critical")]
     rule: String,
+    /// Who last changed the rule, as kept: a principal's id, or a name such as `vauban`.
     rule_author: String,
+    /// The name that author signs in with now; absent when their principal was removed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "operator")]
+    rule_author_name: Option<String>,
     /// RFC 3339.
     rule_modified_at: String,
     /// Absent for a rule judging no advisory.
@@ -204,18 +215,20 @@ fn link_to(reference: &DenialRef) -> Affordance {
     }
 }
 
-impl From<ReadDenial> for DenialView {
-    fn from(
+impl DenialView {
+    fn of(
         ReadDenial {
             denial,
             standing,
             waivable,
         }: ReadDenial,
+        names: &AuthorNames,
     ) -> Self {
         let judged = denial.judged;
         Self {
             reference: denial.reference.as_str().to_owned(),
             rule: denial.rule,
+            rule_author_name: names.of(&denial.rule_author),
             rule_author: denial.rule_author,
             rule_modified_at: denial
                 .rule_modified_at
@@ -232,6 +245,10 @@ impl From<ReadDenial> for DenialView {
             standing: standing.map(DenialStandingView::from),
             links: DenialLinks {
                 own: link_to(&denial.reference),
+                consequence: waivable.is_some().then(|| Affordance {
+                    method: "POST",
+                    href: CONSEQUENCES.to_owned(),
+                }),
                 waive: waivable.map(WaiveAffordance::from),
             },
         }
@@ -244,14 +261,18 @@ pub struct Problem {
     #[serde(rename = "type")]
     #[schema(example = "urn:vauban:problem:session-required")]
     pub kind: String,
-    pub detail: &'static str,
+    pub detail: String,
     pub status: u16,
 }
 
-pub(super) fn problem(status: StatusCode, kind: &'static str, detail: &'static str) -> Response {
+pub(super) fn problem(
+    status: StatusCode,
+    kind: &'static str,
+    detail: impl Into<String>,
+) -> Response {
     let body = Problem {
         kind: kind.to_owned(),
-        detail,
+        detail: detail.into(),
         status: status.as_u16(),
     };
     (
@@ -292,8 +313,8 @@ fn unavailable() -> Response {
         (status = 503, description = "Denials cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<D, A, K, C, S>(
-    State(api): State<Shared<D, A, K, C, S>>,
+pub async fn read<D, A, K, C, S, N>(
+    State(api): State<Shared<D, A, K, C, S, N>>,
     Path(reference): Path<String>,
     headers: HeaderMap,
 ) -> Response
@@ -303,6 +324,7 @@ where
     K: VerdictKeys,
     C: VerdictCache,
     S: Sessions,
+    N: PrincipalNames,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
         return unavailable();
@@ -315,14 +337,23 @@ where
         &caller,
         &reference,
     );
-    match read.await {
-        Ok(Some(denial)) => Json(DenialView::from(denial)).into_response(),
-        Ok(None) => unknown(),
+    let denial = match read.await {
+        Ok(Some(denial)) => denial,
+        Ok(None) => return unknown(),
         Err(error) => {
             tracing::error!(%error, "a denial could not be read");
-            unavailable()
+            return unavailable();
         }
-    }
+    };
+    let author = [denial.denial.rule_author.as_str()];
+    let names = match author_names(&api.names, author).await {
+        Ok(names) => names,
+        Err(error) => {
+            tracing::warn!(%error, "who set a denial's rule could not be named");
+            AuthorNames::unread(author)
+        }
+    };
+    Json(DenialView::of(denial, &names)).into_response()
 }
 
 /// Who the session names, or the anonymous principal without one: an address a CLI prints is
@@ -340,16 +371,17 @@ pub(super) async fn caller(sessions: &impl Sessions, headers: &HeaderMap) -> Res
     }
 }
 
-pub fn denials_router<D, A, K, C, S>(api: DenialsApi<D, A, K, C, S>) -> Router
+pub fn denials_router<D, A, K, C, S, N>(api: DenialsApi<D, A, K, C, S, N>) -> Router
 where
     D: Denials + 'static,
     A: DenialAccess + 'static,
     K: VerdictKeys + 'static,
     C: VerdictCache + 'static,
     S: Sessions + 'static,
+    N: PrincipalNames + 'static,
 {
     Router::new()
-        .route(DENIAL, get(read::<D, A, K, C, S>))
+        .route(DENIAL, get(read::<D, A, K, C, S, N>))
         .with_state(Arc::new(api))
 }
 

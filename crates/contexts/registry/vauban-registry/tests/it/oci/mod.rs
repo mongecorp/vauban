@@ -6,6 +6,7 @@ mod memory_store;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
+use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{Method, Request, StatusCode};
 use axum::response::IntoResponse;
 use sha2::{Digest as _, Sha256};
@@ -15,20 +16,24 @@ use tower::ServiceExt;
 
 use vauban_identity_contract::{Action, Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy_contract::{Enforcement, PromotionDecision, PromotionGate};
+use vauban_public_origin::PublicOrigin;
+use vauban_registry::application::port::PackageVersions;
 use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
 };
 use vauban_registry::application::{
-    PulledManifests, ReferrerAttachment, apply_retention, declare_repositories, flush_pulls,
-    keep_flushing,
+    Downloaded, PackageDownload, PackagePublication, PackageReading, PackageTagging,
+    PublishRefused, PulledManifests, ReferrerAttachment, apply_retention, declare_repositories,
+    flush_pulls, keep_flushing,
 };
 use vauban_registry::domain::{
-    Repository, RepositoryDeclaration, RepositoryId, RepositoryName, Upstream,
+    KeptVersion, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId, RepositoryName,
+    Upstream,
 };
 use vauban_registry::infrastructure::http::{Oci, Promotions, promotions_router, router};
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresManifests, PostgresPlacements, PostgresPullLog,
-    PostgresRepositories,
+    PostgresArtefactHoldings, PostgresManifests, PostgresPackageVersions, PostgresPlacements,
+    PostgresPullLog, PostgresRepositories,
 };
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::contract::{BlobStore, Digest};
@@ -129,7 +134,76 @@ async fn bearer_gate(
     next.run(request).await
 }
 
-fn base64(text: &str) -> String {
+/// A token service on a host of its own: it grants a token to every request, and keeps the
+/// `Authorization` each request carried.
+pub struct TokenService {
+    served: Served,
+    authorizations: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl TokenService {
+    pub async fn start() -> Self {
+        let authorizations = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = authorizations.clone();
+        let service = Router::new().route(
+            "/token",
+            axum::routing::get(move |headers: axum::http::HeaderMap| {
+                let kept = kept.clone();
+                async move {
+                    let authorization = headers
+                        .get("authorization")
+                        .and_then(|value| value.to_str().ok())
+                        .unwrap_or_default()
+                        .to_owned();
+                    kept.lock()
+                        .expect("the token service's record")
+                        .push(authorization);
+                    axum::Json(serde_json::json!({ "token": "granted" }))
+                }
+            }),
+        );
+        Self {
+            served: serve(service).await,
+            authorizations,
+        }
+    }
+
+    /// The host and port, as a Docker config names it.
+    pub fn host(&self) -> String {
+        self.served.host()
+    }
+
+    /// Every distinct `Authorization` its token requests carried, empty when one carried none.
+    pub fn authorizations(&self) -> std::collections::BTreeSet<String> {
+        self.authorizations
+            .lock()
+            .expect("the token service's record")
+            .iter()
+            .cloned()
+            .collect()
+    }
+}
+
+/// A registry that wants a token from the service at `realm`.
+async fn realm_gate(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+    realm: &str,
+) -> axum::response::Response {
+    let is_granted = request
+        .headers()
+        .get("authorization")
+        .is_some_and(|value| value == "Bearer granted");
+    if !is_granted {
+        let challenge = format!("Bearer realm=\"{realm}\",service=\"test\"");
+        return (StatusCode::UNAUTHORIZED, [("www-authenticate", challenge)]).into_response();
+    }
+    let mut request = request;
+    request.headers_mut().remove("authorization");
+    next.run(request).await
+}
+
+pub fn base64(text: &str) -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut encoded = String::new();
     for chunk in text.as_bytes().chunks(3) {
@@ -195,6 +269,18 @@ pub enum Accounted {
         repository: String,
         members: Vec<String>,
     },
+    PackageTagSet {
+        repository: String,
+        tarball: String,
+    },
+    PackageTagRemoved {
+        repository: String,
+        tarball: String,
+    },
+    PackageRepublishRefused {
+        repository: String,
+        tarball: String,
+    },
 }
 
 impl RecordingTrail {
@@ -223,6 +309,44 @@ impl RecordingTrail {
 }
 
 impl AuditTrail for RecordingTrail {
+    async fn package_republish_refused(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        tarball: &Digest,
+    ) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
+        self.keep(Accounted::PackageRepublishRefused {
+            repository: repository.name().to_string(),
+            tarball: tarball.to_string(),
+        });
+    }
+
+    async fn package_tag_set(&self, actor: &Caller, repository: &Repository, tarball: &Digest) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
+        self.keep(Accounted::PackageTagSet {
+            repository: repository.name().to_string(),
+            tarball: tarball.to_string(),
+        });
+    }
+
+    async fn package_tag_removed(&self, actor: &Caller, repository: &Repository, tarball: &Digest) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
+        self.keep(Accounted::PackageTagRemoved {
+            repository: repository.name().to_string(),
+            tarball: tarball.to_string(),
+        });
+    }
+
     async fn tag_move_refused(&self, actor: &Caller, repository: &Repository, digest: &Digest) {
         self.1
             .lock()
@@ -582,6 +706,31 @@ impl Registry {
         registry.deciding(Readable::Only(authorities))
     }
 
+    /// The same registry, sending clients for a token where `origin` says they reached it.
+    pub fn reached_through(self, origin: PublicOrigin) -> Self {
+        let router = router(
+            Oci::new(
+                PostgresRepositories::new(self.pool.clone()),
+                PostgresManifests::new(self.pool.clone()),
+                self.store.clone(),
+                HttpUpstream::new(),
+                self.trail.clone(),
+                self.access.clone(),
+            )
+            .reached_through(origin),
+        );
+        Self { router, ..self }
+    }
+
+    /// The same registry, every request arriving from `peer`.
+    pub fn arriving_from(self, peer: &str) -> Self {
+        let peer = std::net::SocketAddr::new(peer.parse().expect("an address"), 443);
+        Self {
+            router: self.router.layer(MockConnectInfo(peer)),
+            ..self
+        }
+    }
+
     /// The same registry, where read access is decided as `readable` says.
     pub fn deciding(self, readable: Readable) -> Self {
         let access = DecidedAccess::new(readable);
@@ -605,8 +754,18 @@ impl Registry {
 
     /// The same registry, its repository enforcing policy as `enforcement` decides.
     pub async fn enforced_by<E: Enforcement + 'static>(self, enforcement: E) -> Self {
+        let repository = self.name.clone();
+        self.enforced_in(&repository, enforcement).await
+    }
+
+    /// The same registry, `repository` enforcing policy as `enforcement` decides.
+    pub async fn enforced_in<E: Enforcement + 'static>(
+        self,
+        repository: &str,
+        enforcement: E,
+    ) -> Self {
         sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
-            .bind(&self.name)
+            .bind(repository)
             .execute(&self.pool)
             .await
             .expect("the repository enforces policy");
@@ -906,6 +1065,19 @@ impl Registry {
         (digest, content)
     }
 
+    /// `content`, kept by this registry's store and by nothing else.
+    pub async fn stored_blob_of(&self, content: &[u8]) {
+        let hex: String = Sha256::digest(content)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let digest = format!("sha256:{hex}");
+        self.store
+            .put(&digest.parse().expect("a valid digest"), content)
+            .await
+            .expect("the blob is stored");
+    }
+
     /// A blob pushed into this registry's repository in one request, as a client uploads it.
     pub async fn uploaded_blob(&self, size: usize) -> (String, Vec<u8>) {
         let (digest, content) = blob(size);
@@ -913,6 +1085,18 @@ impl Registry {
         let response = self.send(Method::POST, &uri, &[], content.clone()).await;
         assert_eq!(response.status, StatusCode::CREATED);
         (digest, content)
+    }
+
+    /// How many times the outbox says the holdings of `digest` changed.
+    pub async fn published_holdings_changes(&self, digest: &str) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'digest' = $2",
+        )
+        .bind(vauban_registry::contract::HOLDINGS_CHANGED)
+        .bind(digest)
+        .fetch_one(&self.pool)
+        .await
+        .expect("the outbox is readable")
     }
 
     pub async fn holds_blob(&self, digest: &str) -> bool {
@@ -1059,6 +1243,126 @@ impl Registry {
         PostgresArtefactHoldings::new(self.pool.clone())
     }
 
+    /// Publishes `published` into this registry's repository, as the holder of `bearer` or
+    /// anonymously without one.
+    pub async fn published(
+        &self,
+        bearer: Option<&str>,
+        published: PublishedVersion,
+    ) -> Result<(), PublishRefused> {
+        self.published_into(&self.repository(), bearer, published)
+            .await
+    }
+
+    /// The same, into `repository`.
+    pub async fn published_into(
+        &self,
+        repository: &RepositoryName,
+        bearer: Option<&str>,
+        published: PublishedVersion,
+    ) -> Result<(), PublishRefused> {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
+            panic!("the bearer names a holder");
+        };
+        PackagePublication {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            store: self.store.clone(),
+            versions: PostgresPackageVersions::new(self.pool.clone()),
+            trail: self.trail.clone(),
+        }
+        .publish(&caller, repository, published)
+        .await
+    }
+
+    /// Every version of `package` this registry's repository holds, as the holder of `bearer`
+    /// or anonymously without one may read them.
+    pub async fn read_versions(&self, bearer: Option<&str>, package: &str) -> Vec<KeptVersion> {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
+            panic!("the bearer names a holder");
+        };
+        PackageReading {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            versions: PostgresPackageVersions::new(self.pool.clone()),
+        }
+        .versions(&caller, &self.repository(), package)
+        .await
+        .expect("the package versions answer")
+    }
+
+    /// The tarball of `package` at `version`, downloaded from this registry's repository by the
+    /// holder of `bearer` (anonymously without one), policy decided by `enforcement`.
+    pub async fn downloaded(
+        &self,
+        bearer: Option<&str>,
+        package: &str,
+        version: &str,
+        enforcement: impl Enforcement,
+    ) -> Downloaded {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
+            panic!("the bearer names a holder");
+        };
+        PackageDownload {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            versions: PostgresPackageVersions::new(self.pool.clone()),
+            store: self.store.clone(),
+            enforcement,
+        }
+        .tarball(&caller, &self.repository(), package, version)
+        .await
+        .expect("the package versions answer")
+    }
+
+    /// The package tagging of this registry's repository, accounted to its trail.
+    pub fn tagging(
+        &self,
+    ) -> PackageTagging<PostgresRepositories, DecidedAccess, PostgresPackageVersions, RecordingTrail>
+    {
+        PackageTagging {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            versions: PostgresPackageVersions::new(self.pool.clone()),
+            trail: self.trail.clone(),
+        }
+    }
+
+    /// Who the holder of `bearer` is, anonymous without one.
+    pub async fn caller(&self, bearer: Option<&str>) -> Caller {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
+            panic!("the bearer names a holder");
+        };
+        caller
+    }
+
+    /// This registry's repository, enforcing policy on every pull from now on.
+    pub async fn enforcing_policy(&self) {
+        sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
+            .bind(&self.name)
+            .execute(&self.pool)
+            .await
+            .expect("the repository enforces policy");
+    }
+
+    /// What this registry's repository keeps of `package` at `version`.
+    pub async fn kept_version(&self, package: &str, version: &str) -> Option<KeptVersion> {
+        PostgresPackageVersions::new(self.pool.clone())
+            .kept(&self.repository(), package, version)
+            .await
+            .expect("the package versions answer")
+    }
+
+    /// The tarball this registry's store holds under `digest`.
+    pub async fn stored(&self, digest: &Digest) -> Option<Vec<u8>> {
+        let mut blob = self.store.get(digest).await.expect("the store answers")?;
+        let mut content = Vec::new();
+        tokio::io::AsyncReadExt::read_to_end(&mut blob.content, &mut content)
+            .await
+            .expect("the blob reads");
+        Some(content)
+    }
+
     pub fn manifests(&self) -> PostgresManifests {
         PostgresManifests::new(self.pool.clone())
     }
@@ -1127,6 +1431,18 @@ impl Registry {
             move |request: axum::extract::Request, next: axum::middleware::Next| {
                 let expected = expected.clone();
                 async move { bearer_gate(request, next, &expected).await }
+            },
+        );
+        serve(self.router.clone().layer(gate)).await
+    }
+
+    /// Serves this registry behind the token service `tokens`, on a host of its own.
+    pub async fn serve_behind_token_service(&self, tokens: &TokenService) -> Served {
+        let realm = format!("http://{}/token", tokens.host());
+        let gate = axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let realm = realm.clone();
+                async move { realm_gate(request, next, &realm).await }
             },
         );
         serve(self.router.clone().layer(gate)).await

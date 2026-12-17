@@ -4,6 +4,9 @@ use sqlx::PgPool;
 use vauban_ecosystem::contract::Ecosystem;
 
 use crate::application::port::{Repositories, RepositoriesError};
+use crate::contract::{
+    ENFORCEMENT_ENABLED, EnforcementEnabled, REPOSITORY_HOLDINGS_CHANGED, RepositoryHoldingsChanged,
+};
 use crate::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, Upstream,
     UpstreamOutcome, UpstreamStanding,
@@ -57,15 +60,26 @@ impl PostgresRepositories {
         name: &RepositoryName,
         is_enforced: bool,
     ) -> Result<(), RepositoriesError> {
-        sqlx::query!(
-            "UPDATE repository SET is_enforcement_enabled = $2 WHERE name = $1",
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let changed = sqlx::query!(
+            "UPDATE repository SET is_enforcement_enabled = $2
+              WHERE name = $1 AND is_enforcement_enabled <> $2",
             name.to_string(),
             is_enforced,
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await
-        .map(|_| ())
-        .map_err(unavailable)
+        .map_err(unavailable)?
+        .rows_affected();
+        if is_enforced && changed > 0 {
+            let enabled = EnforcementEnabled {
+                repository: name.to_string(),
+            };
+            vauban_outbox::enqueue(&mut transaction, ENFORCEMENT_ENABLED, &enabled)
+                .await
+                .map_err(unavailable)?;
+        }
+        transaction.commit().await.map_err(unavailable)
     }
 
     async fn set_retirement(
@@ -274,6 +288,14 @@ impl Repositories for PostgresRepositories {
         name: &RepositoryName,
         rules: RepositoryRules,
     ) -> Result<(), RepositoriesError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let was_immutable = sqlx::query_scalar!(
+            "SELECT is_immutable FROM repository WHERE name = $1 FOR UPDATE",
+            name.to_string(),
+        )
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
         sqlx::query!(
             "UPDATE repository
              SET is_immutable = $2, keep_days = $3, keep_last = $4, quota_bytes = $5,
@@ -286,10 +308,18 @@ impl Repositories for PostgresRepositories {
             rules.quota.map(size_column),
             rules.enforcement,
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
-        Ok(())
+        if was_immutable.is_some_and(|was| was != rules.is_immutable) {
+            let changed = RepositoryHoldingsChanged {
+                repository: name.to_string(),
+            };
+            vauban_outbox::enqueue(&mut transaction, REPOSITORY_HOLDINGS_CHANGED, &changed)
+                .await
+                .map_err(unavailable)?;
+        }
+        transaction.commit().await.map_err(unavailable)
     }
 }
 
@@ -375,16 +405,11 @@ fn kind_from(text: &str) -> Result<RepositoryKind, RepositoriesError> {
 }
 
 pub(super) fn ecosystem_text(ecosystem: Ecosystem) -> &'static str {
-    match ecosystem {
-        Ecosystem::Oci => "oci",
-    }
+    ecosystem.as_str()
 }
 
 pub(super) fn ecosystem_from(text: &str) -> Result<Ecosystem, RepositoriesError> {
-    match text {
-        "oci" => Ok(Ecosystem::Oci),
-        unknown => Err(unrecognised("ecosystem", unknown)),
-    }
+    text.parse().map_err(|_| unrecognised("ecosystem", text))
 }
 
 fn unrecognised(what: &str, text: &str) -> RepositoriesError {

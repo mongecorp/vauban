@@ -1,11 +1,13 @@
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
+use time::OffsetDateTime;
 use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
-use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_identity_contract::{Caller, IdentityError, PrincipalId, PrincipalNames, Sessions};
 use vauban_policy::application::port::{
     DenialAccess, DenialAccessError, Denials, DenialsError, VerdictCache, VerdictCacheError,
     VerdictKeys, VerdictKeysError,
@@ -27,6 +29,39 @@ fn kept() -> Denial {
             "alice".to_owned(),
             datetime!(2026-12-01 09:00 UTC),
         )
+    }
+}
+
+fn dana() -> PrincipalId {
+    PrincipalId::from_uuid(Uuid::from_u128(9))
+}
+
+/// A principal the install no longer holds.
+fn removed() -> PrincipalId {
+    PrincipalId::from_uuid(Uuid::from_u128(11))
+}
+
+/// The principals the install holds: dana alone.
+struct Directory;
+
+impl PrincipalNames for Directory {
+    async fn names(
+        &self,
+        principals: &[PrincipalId],
+    ) -> Result<HashMap<PrincipalId, String>, IdentityError> {
+        Ok(principals
+            .iter()
+            .filter(|principal| **principal == dana())
+            .map(|principal| (*principal, "dana".to_owned()))
+            .collect())
+    }
+}
+
+/// The denial, its rule last changed by `author` and kept by their id.
+fn set_by(author: PrincipalId) -> Denial {
+    Denial {
+        rule_author: author.as_uuid().to_string(),
+        ..kept()
     }
 }
 
@@ -71,6 +106,7 @@ impl VerdictKeys for Current {
             repository: repository.to_owned(),
             artefact_digest: digest.to_string(),
             artefact_facts_version: 1,
+            matched_facts_version: 0,
             policy_version: 1,
             advisory_set_version: self.advisory_set,
             waiver_set_version: 1,
@@ -83,7 +119,7 @@ impl VerdictCache for Current {
         Ok(self.verdict.map(|verdict| verdict(key.clone())))
     }
 
-    async fn keep(&self, _: &Verdict) -> Result<(), VerdictCacheError> {
+    async fn keep(&self, _: &Verdict, _: Option<OffsetDateTime>) -> Result<(), VerdictCacheError> {
         panic!("reading a denial judges nothing, so it keeps no verdict");
     }
 }
@@ -179,6 +215,7 @@ async fn judged_now(
         current.clone(),
         current,
         Session,
+        Directory,
     ));
     let mut request = Request::get(format!("/api/denials/{reference}"));
     if let Some(cookie) = cookie {
@@ -226,6 +263,7 @@ async fn a_reader_gets_the_rule_the_finding_and_who_set_the_rule() {
                 "reference": reference,
                 "rule": "no-critical",
                 "ruleAuthor": "alice",
+                "ruleAuthorName": "alice",
                 "ruleModifiedAt": "2026-12-01T09:00:00Z",
                 "advisory": "CVE-2026-1234",
                 "component": "pkg:deb/debian/openssl@3.0.1",
@@ -234,6 +272,22 @@ async fn a_reader_gets_the_rule_the_finding_and_who_set_the_rule() {
             })
         )
     );
+}
+
+#[tokio::test]
+async fn names_who_set_the_rule_by_the_name_they_sign_in_with() {
+    let denial = set_by(dana());
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body["ruleAuthorName"].as_str(), Some("dana"));
+}
+
+#[tokio::test]
+async fn names_no_one_for_a_rule_whose_author_was_removed() {
+    let denial = set_by(removed());
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body.get("ruleAuthorName"), None);
 }
 
 #[tokio::test]
@@ -352,6 +406,25 @@ async fn offers_whoever_may_waive_a_waiver_of_the_finding_prefilled() {
 }
 
 #[tokio::test]
+async fn offers_whoever_may_waive_what_the_waiver_would_suppress_asked_before_granting() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, waivers(), &reference, Some(SESSION)).await;
+    assert_eq!(
+        body["links"]["consequence"],
+        serde_json::json!({ "method": "POST", "href": "/api/waiver-consequences" })
+    );
+}
+
+#[tokio::test]
+async fn offers_no_consequence_to_whoever_may_not_waive() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body["links"].get("consequence"), None);
+}
+
+#[tokio::test]
 async fn whether_one_may_waive_is_asked_of_the_denial_s_authority() {
     let denial = judged();
     let reference = denial.reference.as_str().to_owned();
@@ -436,6 +509,53 @@ impl Denials for Unreadable {
     }
 }
 
+/// Identity, unreachable.
+struct Unreachable;
+
+impl PrincipalNames for Unreachable {
+    async fn names(
+        &self,
+        _: &[PrincipalId],
+    ) -> Result<HashMap<PrincipalId, String>, IdentityError> {
+        Err(IdentityError::Unavailable("identity is down".into()))
+    }
+}
+
+#[tokio::test]
+async fn answers_the_denial_without_a_name_when_names_cannot_be_read() {
+    let denial = set_by(dana());
+    let reference = denial.reference.as_str().to_owned();
+    let router = denials_router(DenialsApi::new(
+        Kept(denial),
+        readers(true),
+        unjudged(),
+        unjudged(),
+        Session,
+        Unreachable,
+    ));
+    let response = router
+        .oneshot(
+            Request::get(format!("/api/denials/{reference}"))
+                .header("cookie", SESSION)
+                .body(Body::empty())
+                .expect("a request"),
+        )
+        .await
+        .expect("a response");
+    let status = response.status();
+    let body: serde_json::Value = serde_json::from_slice(
+        &to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("a body"),
+    )
+    .expect("a JSON body");
+
+    assert_eq!(
+        (status, body["rule"].as_str(), body.get("ruleAuthorName")),
+        (StatusCode::OK, Some("no-critical"), None)
+    );
+}
+
 #[tokio::test]
 async fn denials_that_cannot_be_read_answer_service_unavailable() {
     let router = denials_router(DenialsApi::new(
@@ -444,6 +564,7 @@ async fn denials_that_cannot_be_read_answer_service_unavailable() {
         unjudged(),
         unjudged(),
         Session,
+        Directory,
     ));
     let response = router
         .oneshot(

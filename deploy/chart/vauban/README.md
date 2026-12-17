@@ -17,7 +17,8 @@ The chart ships no database and no object store. It needs:
   (1.23 or later); the Gateway API (`gateway.networking.k8s.io/v1`) only with `gateway.enabled`;
   the Prometheus Operator's CRDs only with `monitoring.*`.
 - PostgreSQL 14 or later, prepared once with three roles and a schema.
-- An S3-compatible store and its bucket, for the registry.
+- An S3-compatible store and its bucket, for the registry. It must be read-after-write consistent,
+  as Garage and S3 are: an object just written is read back.
 - An ingress controller or a Gateway that terminates TLS in front of it.
 
 ## Versions
@@ -81,11 +82,13 @@ The images verify the same way, and everything verifies offline too:
 **4. Install.** Take the example, replace every `example.com` and the store's settings with
 your own, and declare your repositories in `registry.repositories`: a declaration with the
 `enforce` rule refuses pulls by policy from the first start, and one without it leaves that to the
-screen. `serve` applies the declarations when it starts, so a change to them rolls its pods and takes
-effect as each one restarts; nothing reloads them in a running pod. A repository left out of the
-list is retired at the next start, never deleted: it keeps what it holds and still serves pulls, but
-refuses pushes, deletions and promotions, and declaring it again returns it to service. Its grants
-stay as they were; whether retiring should take them back is an open question. Then install:
+screen. The declare hook Job applies the list once per install or upgrade, after the rollout: a
+new repository answers 404 until the Job completes, and a Job that fails, as when a repository is
+declared as another kind, leaves the previous declaration in place and fails the release
+(`kubectl -n vauban logs job/vauban-declare`). A repository left out of the list is retired, never
+deleted: it keeps what it holds and still serves pulls, but refuses pushes, deletions and
+promotions, and declaring it again returns it to service. Its grants stay as they were; whether
+retiring should take them back is an open question. Then install:
 
 ```sh
 helm pull oci://ghcr.io/mongecorp/charts/vauban --version <version> --untar
@@ -102,7 +105,8 @@ what is missing (`kubectl -n vauban logs job/vauban-migrate`). Once the pods are
 
 `helm upgrade` with the next chart version. The migrate hook runs before any pod is replaced, and
 every migration is forward-only and leaves the schema usable by the release before it, so the
-old pods keep serving until the rollout ends.
+old pods keep serving until the rollout ends. `serve`'s pods are replaced one at a time, each old
+one stopped only once its replacement is ready, so an upgrade never lowers the number serving.
 
 ## Configuring
 

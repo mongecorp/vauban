@@ -16,7 +16,7 @@ export interface JoinRefusal {
 }
 
 const UNAVAILABLE: JoinRefusal = {
-  detail: 'Joining is unavailable for now. Try again in a moment.',
+  detail: $localize`Joining is unavailable for now. Try again in a moment.`,
   suggestions: [],
 };
 
@@ -45,6 +45,9 @@ export class InvitationAcceptance {
       return refusalOf(refusal);
     }
     await this.session.load();
+    if (this.session.isAuthenticated()) {
+      await this.home.load();
+    }
     await this.router.navigateByUrl(this.session.isAuthenticated() ? OVERVIEW : SIGN_IN);
     return undefined;
   }

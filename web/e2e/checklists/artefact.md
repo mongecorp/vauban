@@ -1,0 +1,41 @@
+# Manual accessibility pass — Artefact
+
+> One artefact: its composition, verdicts, findings, waivers and promotion. Copy to
+> `artefact-YYYY-MM-DD.md`, fill it in, commit it, as `TEMPLATE.md` says; the checks below add
+> what this screen asks beyond it.
+
+- **Screen:** `/supply/artefacts/sha256:…`
+- **Date:** `YYYY-MM-DD`
+- **Build:** `<git describe>`
+- **Result:** pass / pass with notes / fail
+
+## States
+
+Walk every check in each of these, reached as the spec named reaches it, or by hand where none
+does yet.
+
+| State                                    | What the screen shows                                                             | Reached by                                                                                                                            |
+| ---------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Unknown digest                           | "No artefact you may read is known under this name."                              | `a11y/routes.spec.ts` › /supply/artefacts/sha256:000… (opened, state not asserted)                                                    |
+| Unavailable                              | "The artefact cannot be read for now. Try again in a moment."                     | `scenarios/artefact-states.spec.ts` › "an artefact that cannot be read is said to be unavailable for now"                             |
+| Composition unknown                      | "Composition unknown"                                                             | `scenarios/judged-before-pull.spec.ts` › "an artefact of unknown composition…" (reached, not asserted)                                |
+| Composition partial, or not recorded yet | "Composition partial · N components read" / "Composition not recorded yet"        | `scenarios/artefact-states.spec.ts` › "…package database could be read only in part…"; "…composition work has not recorded yet…"      |
+| Compliant                                | "Compliant", as of an advisory set and a policy version                           | `scenarios/judged-before-pull.spec.ts`; `scenarios/feed-sync.spec.ts`                                                                 |
+| Non-compliant                            | "Non-compliant" and the rule that refuses it                                      | `scenarios/feed-sync.spec.ts` › "a feed sync that adds a finding…"                                                                    |
+| Not evaluated                            | "Not evaluated because its composition is unknown… This is not a policy refusal." | `scenarios/artefact-states.spec.ts` › "an artefact of unknown composition, where no rule asks for a known one…"                       |
+| Pending                                  | "Pending"                                                                         | transient in `scenarios/feed-sync.spec.ts` (not asserted)                                                                             |
+| No finding, or no fix known              | "No known advisory affects it" / "No fixed version is known yet"                  | `scenarios/artefact-states.spec.ts` › "an artefact no advisory affects…"; "a finding no version fixes yet…"                           |
+| No waiver                                | "No waiver covers it."                                                            | `scenarios/waivers.spec.ts`                                                                                                           |
+| Nowhere to promote, or promotion refused | "Nowhere you may promote into." / "Promotion into X would be refused by rule …"   | `scenarios/artefact-states.spec.ts` › "an artefact held where nothing may be promoted into…"; "a promotion that policy would refuse…" |
+
+## Checks
+
+| Check                                                                                      | Result | Note |
+| ------------------------------------------------------------------------------------------ | ------ | ---- |
+| Every check in `TEMPLATE.md`, in each state above                                          |        |      |
+| Each repository's verdict is read as words with its advisory set and policy version        |        |      |
+| Not evaluated is read as not a refusal                                                     |        |      |
+| Composition quality is read as words, and what could not be read is listed                 |        |      |
+| The promotion dialog takes focus, says what would refuse it, and gives focus back on close |        |      |
+
+**Notes**

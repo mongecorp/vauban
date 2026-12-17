@@ -14,13 +14,13 @@ use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 use vauban_identity_contract::{Audit, Authorisation, Caller, Sessions};
-use vauban_intel::contract::ArtefactFindings;
+use vauban_intel::contract::{AdvisoryRecords, ArtefactFindings};
 
 use super::denials::{Affordance, Problem};
 use crate::application::port::{RepositoryNames, WaiverAccess, WaiverRegister, Waivers};
 use crate::application::{
-    self, RegisterError, VisibleWaiver, WaiverError, authority_named, readable_waivers,
-    suppressed_findings, waivable_repositories,
+    self, RegisterError, VisibleWaiver, WaiverError, authority_named, readable_waiver,
+    readable_waivers, suppressed_findings, waivable_repositories,
 };
 use crate::domain::{InvalidWaiver, WaiverEnd, WaiverRequest, WaiverScope, WaiverStanding};
 
@@ -127,6 +127,8 @@ pub struct WaiverView {
     pub id: Uuid,
     #[schema(example = "CVE-2026-1234")]
     pub advisory: String,
+    /// The records the advisory named when it was granted, which the findings it covers carry.
+    pub records: Vec<String>,
     pub scope: ScopeView,
     /// The repository it was granted in; null once the registry no longer declares it.
     pub repository: Option<String>,
@@ -188,17 +190,31 @@ pub struct ConsiderWaiver {
     pub repository: String,
 }
 
-/// What a waiver would suppress.
+/// What a waiver would cover and suppress.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ConsequenceView {
-    pub suppressed_findings: usize,
+    /// The records the waiver would cover, which the findings it suppresses carry.
+    pub covers: Vec<CoveredRecordView>,
+    /// Absent for a scope broader than an artefact, whose findings are not counted yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suppressed_findings: Option<usize>,
 }
 
-fn problem(status: StatusCode, kind: &str, detail: &'static str) -> Response {
+/// A record a waiver would cover, and every id it stands for: waiving one of them covers the
+/// others too.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CoveredRecordView {
+    #[schema(example = "GHSA-2026-aaaa-bbbb")]
+    pub record: String,
+    pub also_known_as: Vec<String>,
+}
+
+fn problem(status: StatusCode, kind: &str, detail: impl Into<String>) -> Response {
     let body = Problem {
         kind: format!("urn:vauban:problem:{kind}"),
-        detail,
+        detail: detail.into(),
         status: status.as_u16(),
     };
     (
@@ -237,13 +253,18 @@ fn register_refusal(error: RegisterError) -> Response {
     match error {
         RegisterError::UnknownRepository(_) => unknown_repository(),
         RegisterError::NotWaivable => refused(),
-        RegisterError::NotCounted => problem(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "consequence-not-counted",
-            "What a waiver of that scope would suppress is not counted yet.",
-        ),
+        RegisterError::UnknownAdvisory(advisory) => unknown_advisory(&advisory),
         RegisterError::Unavailable(_) => unavailable(),
     }
+}
+
+/// A waiver of `advisory`, as it was typed, that names no advisory any feed keeps.
+fn unknown_advisory(advisory: &str) -> Response {
+    problem(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "waiver-advisory-unknown",
+        format!("No feed knows {advisory}. Check the id, or wait for the next feed sync."),
+    )
 }
 
 fn waiver_refusal(error: WaiverError) -> Response {
@@ -290,6 +311,7 @@ fn view(visible: VisibleWaiver, now: OffsetDateTime) -> WaiverView {
         }),
         id: waiver.id,
         advisory: waiver.advisory,
+        records: waiver.records,
         scope: waiver.scope.into(),
         repository: visible.repository,
         justification: waiver.justification,
@@ -385,6 +407,7 @@ where
     W: Waivers + WaiverRegister,
     A: WaiverAccess,
     N: RepositoryNames,
+    F: AdvisoryRecords,
     Z: Authorisation,
     U: Audit,
     S: Sessions,
@@ -403,6 +426,7 @@ where
         Ok(authority) => authority,
         Err(error) => return register_refusal(error),
     };
+    let advisory = asked.advisory.clone();
     let request = WaiverRequest {
         advisory: asked.advisory,
         scope: asked.scope.into(),
@@ -415,6 +439,7 @@ where
         &api.authorisation,
         &api.audit,
         &api.waivers,
+        &api.findings,
         caller.principal(),
         request,
         now,
@@ -422,17 +447,14 @@ where
     .await;
     let id = match granted {
         Ok(id) => id,
+        Err(WaiverError::Invalid(InvalidWaiver::UnknownAdvisory)) => {
+            return unknown_advisory(&advisory);
+        }
         Err(error) => return waiver_refusal(error),
     };
-    let Ok(visible) = readable_waivers(&api.waivers, &api.access, &api.names, &caller).await else {
-        return unavailable();
-    };
-    match visible
-        .into_iter()
-        .find(|waiver| waiver.registered.waiver.id == id)
-    {
-        Some(waiver) => (StatusCode::CREATED, Json(view(waiver, now))).into_response(),
-        None => unavailable(),
+    match readable_waiver(&api.waivers, &api.access, &api.names, &caller, id).await {
+        Ok(Some(waiver)) => (StatusCode::CREATED, Json(view(waiver, now))).into_response(),
+        Ok(None) | Err(_) => unavailable(),
     }
 }
 
@@ -496,18 +518,19 @@ where
     }
 }
 
-/// How many findings a waiver would suppress, asked before granting it.
+/// What a waiver would cover and how many findings it would suppress, asked before granting it.
 #[utoipa::path(
     post,
     path = CONSEQUENCES,
     tag = "waivers",
     request_body = ConsiderWaiver,
     responses(
-        (status = 200, description = "The findings it would suppress", body = ConsequenceView),
+        (status = 200, description = "The records it would cover and the findings it would suppress",
+         body = ConsequenceView),
         (status = 403, description = "The caller may not waive in that repository", body = Problem,
          content_type = "application/problem+json"),
-        (status = 422, description = "No declared repository has that name, or a scope whose \
-         consequence is not counted yet", body = Problem, content_type = "application/problem+json")
+        (status = 422, description = "No declared repository has that name, or no feed knows the \
+         advisory", body = Problem, content_type = "application/problem+json")
     )
 )]
 pub async fn consequence<W, A, N, F, Z, U, S>(
@@ -518,7 +541,7 @@ pub async fn consequence<W, A, N, F, Z, U, S>(
 where
     A: WaiverAccess,
     N: RepositoryNames,
-    F: ArtefactFindings,
+    F: ArtefactFindings + AdvisoryRecords,
     S: Sessions,
 {
     let Some(caller) = caller(&api.sessions, &headers).await else {
@@ -539,8 +562,16 @@ where
     )
     .await;
     match counted {
-        Ok(suppressed_findings) => Json(ConsequenceView {
-            suppressed_findings,
+        Ok(consequence) => Json(ConsequenceView {
+            covers: consequence
+                .covers
+                .into_iter()
+                .map(|named| CoveredRecordView {
+                    record: named.id,
+                    also_known_as: named.aliases,
+                })
+                .collect(),
+            suppressed_findings: consequence.suppressed_findings,
         })
         .into_response(),
         Err(error) => register_refusal(error),
@@ -552,7 +583,7 @@ where
     W: Waivers + WaiverRegister + 'static,
     A: WaiverAccess + 'static,
     N: RepositoryNames + 'static,
-    F: ArtefactFindings + 'static,
+    F: ArtefactFindings + AdvisoryRecords + 'static,
     Z: Authorisation + 'static,
     U: Audit + 'static,
     S: Sessions + 'static,

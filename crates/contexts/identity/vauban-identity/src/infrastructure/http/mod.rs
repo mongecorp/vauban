@@ -1,7 +1,6 @@
 //! `/api/session`: the web session the SPA signs in to.
 
 mod audit;
-mod client_address;
 mod cookie;
 mod enrolment;
 mod invitations;
@@ -28,7 +27,6 @@ use utoipa::OpenApi;
 use vauban_identity_contract::{Audit, Authorisation, Reach};
 
 pub use audit::AUDIT;
-pub use client_address::{InvalidTrustedProxy, TrustedProxies};
 pub use invitations::{
     ACCEPTANCES as INVITATION_ACCEPTANCES, AcceptInvitation, INVITATIONS, InvitationView,
     InvitationsView, Invite, IssuedInvitationView, WeakPasswordProblem,
@@ -62,6 +60,7 @@ pub use tokens::{
     SERVICE_ACCOUNTS, ScopeAction, ScopeEntry, ServiceAccountView, ServiceAccountsView, TokenView,
     TokensView,
 };
+pub use vauban_public_origin::{InvalidTrustedProxy, TrustedProxies};
 
 use crate::application::{
     AuditNames, AuditRecords, BreachedPasswords, IdentityProvider, IdentityStoreError, Invitations,
@@ -825,6 +824,10 @@ where
         )
         .route(tokens::TOKEN, delete(tokens::revoke::<S, P, K, Z, A, D>))
         .route(
+            tokens::TOKEN_REACH,
+            post(tokens::preview_reach::<S, P, K, Z, A, D>),
+        )
+        .route(
             tokens::SERVICE_ACCOUNTS,
             get(tokens::list_service_accounts::<S, P, K, Z, A, D>)
                 .post(tokens::create_service_account::<S, P, K, Z, A, D>),
@@ -1326,6 +1329,7 @@ where
         second_factor_policy::change,
         tokens::list,
         tokens::mint,
+        tokens::preview_reach,
         tokens::revoke,
         tokens::list_service_accounts,
         tokens::create_service_account,

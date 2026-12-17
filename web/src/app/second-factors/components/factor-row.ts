@@ -15,6 +15,7 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { Factor, OwnFactors } from '../own-factors.service';
 import { Refusal } from '@shared/refusal';
+import { removeSaid, renameSaid } from '../words';
 
 type Problem = components['schemas']['Problem'];
 
@@ -37,7 +38,7 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
     <div class="flex flex-wrap items-center gap-3 p-3">
       <div class="flex flex-col">
         <span class="font-medium">{{ label() }}</span>
-        <span class="text-muted-foreground text-sm">
+        <span class="text-muted-foreground text-sm" i18n>
           enrolled {{ factor().enrolledAt * 1000 | date: enrolledAt : 'UTC' }} UTC
         </span>
       </div>
@@ -48,8 +49,9 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
           size="sm"
           type="button"
           class="ml-auto"
-          [attr.aria-label]="'Rename ' + label()"
+          [attr.aria-label]="said.rename(label())"
           (click)="isRenaming.set(true)"
+          i18n
         >
           Rename
         </button>
@@ -58,8 +60,9 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
           variant="outline"
           size="sm"
           type="button"
-          [attr.aria-label]="'Remove ' + label()"
+          [attr.aria-label]="said.remove(label())"
           (click)="remove()"
+          i18n
         >
           Remove
         </button>
@@ -68,7 +71,7 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
     @if (isRenaming()) {
       <form [formRoot]="nameForm" class="flex flex-wrap items-end gap-2 px-3 pb-3">
         <hlm-field class="min-w-48 flex-1">
-          <label hlmFieldLabel [for]="'name-' + factor().id">
+          <label hlmFieldLabel [for]="'name-' + factor().id" i18n>
             New name for {{ label() }} (required)
           </label>
           <input hlmInput type="text" [id]="'name-' + factor().id" [formField]="nameForm.name" />
@@ -78,8 +81,10 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
             }
           }
         </hlm-field>
-        <button hlmBtn size="sm" type="submit" [disabled]="nameForm().submitting()">Save</button>
-        <button hlmBtn variant="ghost" size="sm" type="button" (click)="isRenaming.set(false)">
+        <button hlmBtn size="sm" type="submit" [disabled]="nameForm().submitting()" i18n>
+          Save
+        </button>
+        <button hlmBtn variant="ghost" size="sm" type="button" (click)="isRenaming.set(false)" i18n>
           Cancel
         </button>
       </form>
@@ -100,11 +105,12 @@ export class FactorRow {
   protected readonly enrolledAt = ENROLLED_AT;
   protected readonly label = computed(() => this.factor().name ?? this.kind());
   protected readonly isRenaming = signal(false);
+  protected readonly said = { rename: renameSaid, remove: removeSaid };
   protected readonly refusal = signal<Problem | undefined>(undefined);
 
   public readonly nameForm = form(
     signal({ name: '' }),
-    (schemaPath) => required(schemaPath.name, { message: 'A name is required.' }),
+    (schemaPath) => required(schemaPath.name, { message: $localize`A name is required.` }),
     {
       submission: {
         action: async (field) => {
@@ -123,9 +129,10 @@ export class FactorRow {
   private change(): string {
     const factor = this.factor();
     if (factor.name) {
-      return `To remove ${factor.name}.`;
+      return $localize`To remove ${factor.name}:name:.`;
     }
     const enrolled = formatDate(factor.enrolledAt * 1000, ENROLLED_AT, this.locale, 'UTC');
-    return `To remove the ${this.kind().toLowerCase()} enrolled ${enrolled} UTC.`;
+    const kind = this.kind().toLowerCase();
+    return $localize`To remove the ${kind}:kind: enrolled ${enrolled}:enrolled: UTC.`;
   }
 }

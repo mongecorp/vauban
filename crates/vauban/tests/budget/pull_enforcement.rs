@@ -7,7 +7,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
-use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
+use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
 use vauban_policy::application::port::{VerdictCache, VerdictKeys};
 use vauban_policy::application::{CurrentVerdictKeys, PullEnforcement};
 use vauban_policy::domain::{Denial, Verdict};
@@ -30,6 +30,7 @@ async fn pool() -> PgPool {
 fn keys(pool: &PgPool) -> impl VerdictKeys + use<> {
     CurrentVerdictKeys::new(
         PostgresCompositionRecords::new(pool.clone()),
+        PostgresFindings::new(pool.clone()),
         PostgresAdvisorySets::new(pool.clone()),
         PostgresPolicies::new(pool.clone()),
         PostgresWaivers::new(pool.clone()),
@@ -60,10 +61,13 @@ async fn refused_now(pool: &PgPool, repository: &str, digest: &Digest) {
         OffsetDateTime::now_utc(),
     );
     PostgresVerdictCache::new(pool.clone())
-        .keep(&Verdict::NonCompliant {
-            key,
-            denial: Box::new(denial),
-        })
+        .keep(
+            &Verdict::NonCompliant {
+                key,
+                denial: Box::new(denial),
+            },
+            None,
+        )
         .await
         .expect("the verdict is kept");
 }

@@ -18,6 +18,7 @@ fn key() -> VerdictKey {
         repository: "team/app".to_owned(),
         artefact_digest: format!("sha256:{}", "ab".repeat(32)),
         artefact_facts_version: 1,
+        matched_facts_version: 0,
         policy_version: 1,
         advisory_set_version: 1,
         waiver_set_version: 1,
@@ -720,4 +721,37 @@ fn a_denial_names_the_severity_and_the_fix_of_the_finding_behind_it() {
         (denial.severity, denial.fixed_version),
         (Some(Severity::High), Some("3.0.2".to_owned()))
     );
+}
+
+#[test]
+fn what_no_waiver_suppresses_in_holds_until_its_inputs_change() {
+    let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical));
+
+    assert_eq!(facts.waived_until(NOW), None);
+}
+
+#[test]
+fn what_waivers_suppress_findings_in_holds_until_the_earliest_of_them_expires() {
+    let facts = ArtefactFacts {
+        waivers: vec![
+            waived_until(NOW + Duration::days(7)),
+            waived_until(NOW + Duration::days(3)),
+        ],
+        ..with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical))
+    };
+
+    assert_eq!(facts.waived_until(NOW), Some(NOW + Duration::days(3)));
+}
+
+#[test]
+fn a_waiver_that_covers_none_of_its_findings_does_not_bound_it() {
+    let facts = ArtefactFacts {
+        waivers: vec![granted_by(
+            uuid::Uuid::from_u128(7),
+            NOW + Duration::days(3),
+        )],
+        ..with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical))
+    };
+
+    assert_eq!(facts.waived_until(NOW), None);
 }

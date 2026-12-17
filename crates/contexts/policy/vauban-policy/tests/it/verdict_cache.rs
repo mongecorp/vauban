@@ -28,6 +28,7 @@ async fn key_of_a_new_artefact(pool: &PgPool) -> VerdictKey {
         repository: "team/app".to_owned(),
         artefact_digest: digest,
         artefact_facts_version: 3,
+        matched_facts_version: 3,
         policy_version: 5,
         advisory_set_version: 7,
         waiver_set_version: 11,
@@ -54,7 +55,7 @@ async fn finds_a_compliant_verdict_under_its_key() {
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
     cache
-        .keep(&Verdict::Compliant { key: key.clone() })
+        .keep(&Verdict::Compliant { key: key.clone() }, None)
         .await
         .unwrap();
     assert_eq!(
@@ -72,7 +73,7 @@ async fn finds_a_non_compliant_verdict_with_its_denial() {
         key: key.clone(),
         denial: Box::new(denial()),
     };
-    cache.keep(&verdict).await.unwrap();
+    cache.keep(&verdict, None).await.unwrap();
     assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
 }
 
@@ -85,7 +86,7 @@ async fn finds_an_unevaluable_verdict_with_its_reason() {
         key: key.clone(),
         reason: UnevaluableReason::CompositionUnknown,
     };
-    cache.keep(&verdict).await.unwrap();
+    cache.keep(&verdict, None).await.unwrap();
     assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
 }
 
@@ -94,10 +95,13 @@ async fn found_after_keeping(reason: UnevaluableReason) -> Option<Verdict> {
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
     cache
-        .keep(&Verdict::Unevaluable {
-            key: key.clone(),
-            reason,
-        })
+        .keep(
+            &Verdict::Unevaluable {
+                key: key.clone(),
+                reason,
+            },
+            None,
+        )
         .await
         .unwrap();
     cache.find(&key).await.unwrap()
@@ -156,8 +160,8 @@ async fn keeping_a_verdict_again_changes_nothing() {
         key: key.clone(),
         denial: Box::new(denial()),
     };
-    cache.keep(&verdict).await.unwrap();
-    cache.keep(&verdict).await.unwrap();
+    cache.keep(&verdict, None).await.unwrap();
+    cache.keep(&verdict, None).await.unwrap();
     assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
 }
 
@@ -167,7 +171,7 @@ async fn new_artefact_facts_make_the_old_verdict_unreachable() {
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
     cache
-        .keep(&Verdict::Compliant { key: key.clone() })
+        .keep(&Verdict::Compliant { key: key.clone() }, None)
         .await
         .unwrap();
     let newer = VerdictKey {
@@ -178,12 +182,31 @@ async fn new_artefact_facts_make_the_old_verdict_unreachable() {
 }
 
 #[tokio::test]
+async fn findings_matched_since_make_the_old_verdict_unreachable() {
+    let pool = pool().await;
+    let key = VerdictKey {
+        matched_facts_version: 0,
+        ..key_of_a_new_artefact(&pool).await
+    };
+    let cache = PostgresVerdictCache::new(pool);
+    cache
+        .keep(&Verdict::Compliant { key: key.clone() }, None)
+        .await
+        .unwrap();
+    let matched = VerdictKey {
+        matched_facts_version: key.artefact_facts_version,
+        ..key.clone()
+    };
+    assert_eq!(cache.find(&matched).await.unwrap(), None);
+}
+
+#[tokio::test]
 async fn a_new_policy_version_makes_the_old_verdict_unreachable() {
     let pool = pool().await;
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
     cache
-        .keep(&Verdict::Compliant { key: key.clone() })
+        .keep(&Verdict::Compliant { key: key.clone() }, None)
         .await
         .unwrap();
     let newer = VerdictKey {
@@ -194,19 +217,41 @@ async fn a_new_policy_version_makes_the_old_verdict_unreachable() {
 }
 
 #[tokio::test]
-async fn a_new_advisory_set_makes_the_old_verdict_unreachable() {
+async fn a_verdict_is_still_found_once_a_new_advisory_set_left_its_findings_as_they_were() {
     let pool = pool().await;
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
     cache
-        .keep(&Verdict::Compliant { key: key.clone() })
+        .keep(&Verdict::Compliant { key: key.clone() }, None)
         .await
         .unwrap();
     let newer = VerdictKey {
         advisory_set_version: key.advisory_set_version + 1,
         ..key.clone()
     };
-    assert_eq!(cache.find(&newer).await.unwrap(), None);
+
+    let found = cache.find(&newer).await.unwrap();
+
+    assert_eq!(found, Some(Verdict::Compliant { key: newer }));
+}
+
+#[tokio::test]
+async fn a_verdict_state_is_still_read_once_a_new_advisory_set_left_its_findings_as_they_were() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    cache
+        .keep(&Verdict::Compliant { key: key.clone() }, None)
+        .await
+        .unwrap();
+    let newer = VerdictKey {
+        advisory_set_version: key.advisory_set_version + 1,
+        ..key
+    };
+
+    let states = cache.states(&[newer]).await.unwrap();
+
+    assert_eq!(states, [Some(VerdictState::Compliant)]);
 }
 
 #[tokio::test]
@@ -215,7 +260,7 @@ async fn a_new_waiver_set_makes_the_old_verdict_unreachable() {
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
     cache
-        .keep(&Verdict::Compliant { key: key.clone() })
+        .keep(&Verdict::Compliant { key: key.clone() }, None)
         .await
         .unwrap();
     let newer = VerdictKey {
@@ -263,7 +308,7 @@ async fn a_verdict_judged_for_one_repository_is_unreachable_from_another() {
     let key = key_of_a_new_artefact(&pool).await;
     let cache = PostgresVerdictCache::new(pool);
     cache
-        .keep(&Verdict::Compliant { key: key.clone() })
+        .keep(&Verdict::Compliant { key: key.clone() }, None)
         .await
         .unwrap();
     let elsewhere = VerdictKey {
@@ -287,7 +332,7 @@ async fn a_denial_keeps_the_finding_behind_it() {
             ..denial()
         }),
     };
-    cache.keep(&verdict).await.unwrap();
+    cache.keep(&verdict, None).await.unwrap();
     assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
 }
 
@@ -303,7 +348,7 @@ async fn a_denial_keeps_the_authority_it_was_made_under() {
             ..denial()
         }),
     };
-    cache.keep(&verdict).await.unwrap();
+    cache.keep(&verdict, None).await.unwrap();
     assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
 }
 
@@ -325,7 +370,7 @@ async fn a_denial_keeps_what_it_was_judged_on_and_the_fix_of_its_finding() {
             ..denial()
         }),
     };
-    cache.keep(&verdict).await.unwrap();
+    cache.keep(&verdict, None).await.unwrap();
     assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
 }
 
@@ -335,10 +380,13 @@ async fn a_kept_denial_is_found_under_its_reference() {
     let key = key_of_a_new_artefact(&pool).await;
     let denial = denial();
     PostgresVerdictCache::new(pool.clone())
-        .keep(&Verdict::NonCompliant {
-            key,
-            denial: Box::new(denial.clone()),
-        })
+        .keep(
+            &Verdict::NonCompliant {
+                key,
+                denial: Box::new(denial.clone()),
+            },
+            None,
+        )
         .await
         .unwrap();
     let found = PostgresDenials::new(pool)
@@ -366,9 +414,12 @@ async fn reads_the_states_kept_under_many_keys_at_once_in_the_order_asked() {
     );
     let cache = PostgresVerdictCache::new(pool);
     cache
-        .keep(&Verdict::Compliant {
-            key: judged.clone(),
-        })
+        .keep(
+            &Verdict::Compliant {
+                key: judged.clone(),
+            },
+            None,
+        )
         .await
         .expect("the verdict is kept");
 
@@ -378,4 +429,47 @@ async fn reads_the_states_kept_under_many_keys_at_once_in_the_order_asked() {
         .expect("the states read");
 
     assert_eq!(states, [None, Some(VerdictState::Compliant)]);
+}
+
+fn an_hour_ago() -> Option<OffsetDateTime> {
+    Some(OffsetDateTime::now_utc() - time::Duration::hours(1))
+}
+
+fn in_an_hour() -> Option<OffsetDateTime> {
+    Some(OffsetDateTime::now_utc() + time::Duration::hours(1))
+}
+
+#[tokio::test]
+async fn finds_a_verdict_its_waivers_still_hold() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let verdict = Verdict::Compliant { key: key.clone() };
+    cache.keep(&verdict, in_an_hour()).await.unwrap();
+
+    assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+}
+
+#[tokio::test]
+async fn finds_no_verdict_once_the_earliest_of_its_waivers_has_expired() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let verdict = Verdict::Compliant { key: key.clone() };
+    cache.keep(&verdict, an_hour_ago()).await.unwrap();
+
+    assert_eq!(cache.find(&key).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn reads_no_state_for_a_verdict_whose_waivers_have_expired() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    cache
+        .keep(&Verdict::Compliant { key: key.clone() }, an_hour_ago())
+        .await
+        .unwrap();
+
+    assert_eq!(cache.states(&[key]).await.unwrap(), [None]);
 }

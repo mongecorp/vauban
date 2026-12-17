@@ -3,76 +3,102 @@ import { RouterLink } from '@angular/router';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmLabelImports } from '@spartan-ng/helm/label';
 import { Refusal } from '@shared/refusal';
+import { TableImports } from '@shared/table';
+import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { DeclaredRepositories } from './declared-repositories';
+import { ecosystemSaid, kindSaid } from './words';
 
 /** Repositories: one flat list, filtered rather than nested. */
 @Component({
   selector: 'vb-repositories',
-  imports: [HlmInputImports, HlmLabelImports, Refusal, RouterLink],
+  imports: [
+    HlmInputImports,
+    HlmLabelImports,
+    HlmSkeletonImports,
+    Refusal,
+    RouterLink,
+    TableImports,
+  ],
   providers: [DeclaredRepositories],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="flex max-w-4xl flex-col gap-6 p-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold">Repositories</h1>
-        <p class="text-muted-foreground">The repositories you may read, and how each is set.</p>
+        <h1 class="text-2xl font-semibold" i18n>Repositories</h1>
+        <p class="text-muted-foreground" i18n>
+          The repositories you may read, and how each is set.
+        </p>
       </header>
       @if (!declared.isServed()) {
-        <p class="text-muted-foreground">This install serves no repositories.</p>
+        <p class="text-muted-foreground" i18n>This install serves no repositories.</p>
       } @else {
-        <form class="flex flex-wrap items-end gap-4" role="search" aria-label="Filter repositories">
+        <form
+          class="flex flex-wrap items-end gap-4"
+          role="search"
+          aria-label="Filter repositories"
+          i18n-aria-label
+        >
           <div class="flex flex-col gap-1">
-            <label hlmLabel for="repository-kind">Kind</label>
+            <label hlmLabel for="repository-kind" i18n>Kind</label>
             <select hlmInput id="repository-kind" (change)="narrow('kind', $event)">
-              <option value="">Any</option>
-              <option value="local">Local</option>
-              <option value="remote">Remote</option>
-              <option value="virtual">Virtual</option>
+              <option value="" i18n>Any</option>
+              <option value="local" i18n>Local</option>
+              <option value="remote" i18n>Remote</option>
+              <option value="virtual" i18n>Virtual</option>
             </select>
           </div>
           <div class="flex flex-col gap-1">
-            <label hlmLabel for="repository-ecosystem">Ecosystem</label>
+            <label hlmLabel for="repository-ecosystem" i18n>Ecosystem</label>
             <select hlmInput id="repository-ecosystem" (change)="narrow('ecosystem', $event)">
-              <option value="">Any</option>
-              <option value="oci">OCI</option>
+              <option value="" i18n>Any</option>
+              <option value="oci" i18n>OCI</option>
             </select>
           </div>
           <div class="flex flex-col gap-1">
-            <label hlmLabel for="repository-enforcement">Enforcement</label>
+            <label hlmLabel for="repository-enforcement" i18n>Enforcement</label>
             <select hlmInput id="repository-enforcement" (change)="narrow('enforcement', $event)">
-              <option value="">Any</option>
-              <option value="enabled">Enforced</option>
-              <option value="disabled">Not enforced</option>
+              <option value="" i18n>Any</option>
+              <option value="enabled" i18n>Enforced</option>
+              <option value="disabled" i18n>Not enforced</option>
             </select>
           </div>
           <div class="flex flex-col gap-1">
-            <label hlmLabel for="repository-prefix">Name starts with</label>
+            <label hlmLabel for="repository-prefix" i18n>Name starts with</label>
             <input
               hlmInput
               type="search"
               id="repository-prefix"
               placeholder="released/"
+              i18n-placeholder
               (input)="narrow('prefix', $event)"
             />
           </div>
         </form>
+        <p class="text-sm" aria-live="polite">{{ declared.statement() }}</p>
         @if (declared.refusal(); as refusal) {
           <vb-refusal [problem]="refusal" />
         }
+        @if (declared.isReading()) {
+          <div class="flex flex-col gap-2" aria-hidden="true">
+            @for (row of placeholders; track row) {
+              <hlm-skeleton class="h-10 w-full" />
+            }
+          </div>
+        }
         @if (declared.repositories(); as repositories) {
-          <table class="w-full text-left text-sm">
-            <thead class="text-muted-foreground text-xs uppercase">
+          <table vbTable>
+            <thead vbTableHead>
               <tr>
-                <th scope="col" class="p-2">Name</th>
-                <th scope="col" class="p-2">Kind</th>
-                <th scope="col" class="p-2">Ecosystem</th>
-                <th scope="col" class="p-2">Enforcement</th>
+                <th vbHeaderCell scope="col" i18n>Name</th>
+                <th vbHeaderCell scope="col" class="w-30" i18n>Kind</th>
+                <th vbHeaderCell scope="col" class="w-30" i18n>Ecosystem</th>
+                <th vbHeaderCell scope="col" class="w-40" i18n>Enforcement</th>
               </tr>
             </thead>
-            <tbody class="divide-y">
+            <tbody vbTableBody>
               @for (repository of repositories; track repository.name) {
                 <tr>
-                  <td class="p-2">
+                  <td vbCell>
                     <a
                       class="underline-offset-4 hover:underline"
                       [routerLink]="'/supply/repositories/' + repository.name"
@@ -80,20 +106,26 @@ import { DeclaredRepositories } from './declared-repositories';
                       {{ repository.name }}
                     </a>
                     @if (repository.isRetired) {
-                      <span class="text-muted-foreground ml-2 rounded border px-1.5 text-xs">
+                      <span class="text-muted-foreground ml-2 rounded border px-1.5 text-xs" i18n>
                         No longer declared
                       </span>
                     }
                   </td>
-                  <td class="p-2">{{ repository.kind }}</td>
-                  <td class="p-2">{{ repository.ecosystem }}</td>
-                  <td class="p-2">
-                    {{ repository.isEnforcementEnabled ? 'Enforced' : 'Not enforced' }}
+                  <td vbCell>{{ kindSaid(repository.kind) }}</td>
+                  <td vbCell>{{ ecosystemSaid(repository.ecosystem) }}</td>
+                  <td vbCell>
+                    @if (repository.isEnforcementEnabled) {
+                      <ng-container i18n>Enforced</ng-container>
+                    } @else {
+                      <ng-container i18n>Not enforced</ng-container>
+                    }
                   </td>
                 </tr>
               } @empty {
                 <tr>
-                  <td colspan="4" class="text-muted-foreground p-2">No repository matches.</td>
+                  <td vbCell colspan="4" class="text-muted-foreground" i18n>
+                    No repository matches.
+                  </td>
                 </tr>
               }
             </tbody>
@@ -105,6 +137,9 @@ import { DeclaredRepositories } from './declared-repositories';
 })
 export class Repositories implements OnInit {
   protected readonly declared = inject(DeclaredRepositories);
+  protected readonly placeholders = [1, 2, 3, 4];
+  protected readonly kindSaid = kindSaid;
+  protected readonly ecosystemSaid = ecosystemSaid;
 
   ngOnInit(): Promise<void> {
     return this.declared.load();

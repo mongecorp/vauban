@@ -2,7 +2,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { ApiHome } from '@core/api-home/api-home';
 import { Artefacts } from './artefacts';
+import { AvailableArtefacts, NO_FILTERS } from './available-artefacts';
 
 const ARTEFACTS = { method: 'GET', href: '/api/artefacts' };
 const GETTING_STARTED = { method: 'GET', href: '/api/getting-started' };
@@ -176,6 +178,68 @@ describe('Artefacts', () => {
     );
   });
 
+  it('opens narrowed to the search, repository and verdict the address names', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.componentRef.setInput('q', 'app');
+    fixture.componentRef.setInput('verdict', 'pending');
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await settled(fixture);
+
+    const asked = server.expectOne((request) => request.url === ARTEFACTS.href);
+    expect(asked.request.params.get('q')).toBe('app');
+    expect(asked.request.params.get('verdict')).toBe('pending');
+    expect(asked.request.params.has('repository')).toBe(false);
+    asked.flush(page({ artefacts: [PENDING] }), OK);
+    await settled(fixture);
+    expect(text(fixture)).toContain(
+      'Showing artefacts matching “app”, pending, newest push first.',
+    );
+    expect((document.getElementById('artefacts-verdict') as HTMLSelectElement | null)?.value).toBe(
+      'pending',
+    );
+  });
+
+  it('opens narrowed to the artefacts of undetermined composition when the address names them', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.componentRef.setInput('composition', 'undetermined');
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await settled(fixture);
+
+    const asked = server.expectOne((request) => request.url === ARTEFACTS.href);
+    expect(asked.request.params.get('composition')).toBe('undetermined');
+    asked.flush(page({ artefacts: [PENDING] }), OK);
+    await settled(fixture);
+    expect(text(fixture)).toContain(
+      'Showing artefacts of undetermined composition, newest push first.',
+    );
+  });
+
+  it('keeps a filter chosen while the list was still loading', async () => {
+    const homeLoaded = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await homeLoaded;
+    const fixture = TestBed.createComponent(Artefacts);
+    const available = fixture.debugElement.injector.get(AvailableArtefacts);
+    fixture.detectChanges();
+
+    const filtering = available.filter({ ...NO_FILTERS, verdict: 'pending' });
+    for (let round = 0; round < 3; round += 1) {
+      await new Promise((answered) => setTimeout(answered));
+      for (const home of server.match('/api')) {
+        home.flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+      }
+      for (const asked of server.match((request) => request.url === ARTEFACTS.href)) {
+        asked.flush(page({ artefacts: [PENDING] }), OK);
+      }
+    }
+    await filtering;
+    await settled(fixture);
+
+    expect(available.filters().verdict).toBe('pending');
+  });
+
   it('shows more below the artefacts already shown, through the next page the server named', async () => {
     const fixture = await opened(page({ next: NEXT }));
     control('Show more')!.click();
@@ -233,6 +297,64 @@ describe('Artefacts', () => {
     expect(text(fixture)).toContain('No artefact matches these filters.');
   });
 
+  it('offers to clear each filter in force on its own when none matches', async () => {
+    const fixture = await opened();
+    type('Search', 'api');
+    type('Repository', 'released/app');
+    type('Verdict', 'non-compliant');
+    await filtered(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(page({ artefacts: [] }), OK);
+    await settled(fixture);
+
+    expect(control('Clear “api”')).toBeDefined();
+    expect(control('Clear released/app')).toBeDefined();
+    expect(control('Clear non-compliant')).toBeDefined();
+  });
+
+  it('clears one filter alone, asking again under the others', async () => {
+    const fixture = await opened();
+    type('Search', 'api');
+    type('Repository', 'released/app');
+    await filtered(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(page({ artefacts: [] }), OK);
+    await settled(fixture);
+
+    control('Clear released/app')!.click();
+    await settled(fixture);
+
+    const asked = server.expectOne((request) => request.url === ARTEFACTS.href);
+    expect(asked.request.params.get('q')).toBe('api');
+    expect(asked.request.params.has('repository')).toBe(false);
+    asked.flush(page(), OK);
+    await settled(fixture);
+    expect(field('Repository').value).toBe('');
+    expect(field('Search').value).toBe('api');
+  });
+
+  it('offers the verdicts in the words the rows use', async () => {
+    await opened();
+
+    expect(Array.from(field('Verdict').options, (option) => option.textContent?.trim())).toEqual([
+      'Any',
+      'Compliant',
+      'Non-compliant',
+      'Not evaluated — served without a policy check',
+      'Pending',
+    ]);
+  });
+
+  it("keeps a verdict's icon on its first line while its words wrap beside it", async () => {
+    await opened();
+
+    const icon = document.querySelector('tbody td:last-child ng-icon');
+    expect(icon?.parentElement?.classList).toContain('items-start');
+    expect(icon?.classList).toContain('shrink-0');
+  });
+
   it('names docker login and docker push, to the registry Get started names, when nothing is pushed', async () => {
     const fixture = await opened(page({ artefacts: [] }), {
       artefacts: ARTEFACTS,
@@ -244,7 +366,7 @@ describe('Artefacts', () => {
     await settled(fixture);
 
     expect(text(fixture)).toContain('docker login vauban.example');
-    expect(text(fixture)).toContain('docker push vauban.example/<repository>/<image>:<tag>');
+    expect(text(fixture)).toContain('docker push vauban.example/<repository>:<tag>');
   });
 
   it('names a placeholder registry when Get started is not offered', async () => {
@@ -277,6 +399,42 @@ describe('Artefacts', () => {
     const fixture = await opened(page(), {});
 
     expect(text(fixture)).toContain('This install serves no artefacts.');
+  });
+
+  it('lists the artefacts through the home already read, reading it no more', async () => {
+    const homeLoaded = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await homeLoaded;
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.detectChanges();
+    await settled(fixture);
+
+    server.expectNone('/api');
+    server.expectOne({ method: 'GET', url: ARTEFACTS.href }).flush(page(), OK);
+    await settled(fixture);
+    expect(rows()).toEqual([expect.stringContaining('released/app')]);
+  });
+
+  it('reads the home again when it could not be read before, and lists the artefacts', async () => {
+    const homeLoaded = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await homeLoaded;
+
+    await opened();
+
+    expect(rows()).toEqual([expect.stringContaining('released/app')]);
+  });
+
+  it('says the artefacts cannot be read for now when the home cannot be read', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.detectChanges();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+
+    expect([
+      document.querySelector('[role="alert"]')?.textContent?.trim(),
+      text(fixture).includes('This install serves no artefacts.'),
+    ]).toEqual(['Artefacts cannot be read for now. Try again in a moment.', false]);
   });
 
   it('focuses the search when / is pressed outside a field', async () => {
