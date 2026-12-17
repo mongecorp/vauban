@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use sqlx::{PgConnection, PgPool};
+use vauban_storage::contract::Digest;
 
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{PackageVersions, PackageVersionsError};
@@ -129,20 +130,28 @@ impl PackageVersions for PostgresPackageVersions {
         repository: &RepositoryName,
         package: &str,
         tag: &str,
-    ) -> Result<Option<String>, PackageVersionsError> {
-        sqlx::query_scalar!(
-            "DELETE FROM package_tag
-             USING repository
-             WHERE repository.id = package_tag.repository_id AND repository.name = $1
-               AND package_tag.package = $2 AND package_tag.tag = $3
-             RETURNING package_tag.version",
+    ) -> Result<Option<Digest>, PackageVersionsError> {
+        let tarball = sqlx::query_scalar!(
+            "WITH removed AS (
+               DELETE FROM package_tag
+               USING repository
+               WHERE repository.id = package_tag.repository_id AND repository.name = $1
+                 AND package_tag.package = $2 AND package_tag.tag = $3
+               RETURNING package_tag.repository_id, package_tag.package, package_tag.version
+             )
+             SELECT artefact.digest FROM removed
+             JOIN package_version USING (repository_id, package, version)
+             JOIN artefact ON artefact.id = package_version.artefact_id",
             repository.to_string(),
             package,
             tag,
         )
         .fetch_optional(&self.pool)
         .await
-        .map_err(unavailable)
+        .map_err(unavailable)?;
+        tarball
+            .map(|tarball| tarball.parse().map_err(unavailable))
+            .transpose()
     }
 }
 
