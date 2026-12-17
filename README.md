@@ -215,7 +215,7 @@ kubectl -n vauban create secret generic vauban-otlp \
 
 ### Routing
 
-One edge sends `serve.pathPrefixes` (`/api`, `/v2`) to `serve` and every other path to the SPA:
+One edge sends `serve.pathPrefixes` (`/api`, `/v2`, `/npm`) to `serve` and every other path to the SPA:
 the Ingress (`ingress.*`) or, in its place, the Gateway API (`gateway.*`). With `gateway.className`
 the chart brings its own Gateway, terminating TLS with `gateway.tlsSecret`; with
 `gateway.parentRef` it attaches an HTTPRoute to an existing Gateway instead, a shared
