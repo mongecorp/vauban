@@ -15,7 +15,7 @@ does yet.
 
 | State                         | What the screen shows                                                | Reached by                                                                                                                        |
 | ----------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| No register                   | "This install keeps no waiver register."                             | not reachable yet: the home offers it to every principal, whoever asks (#743)                                                     |
+| No register                   | "This install keeps no waiver register."                             | not reachable, by design: the home offers it to every signed-in principal                                                         |
 | Refused                       | the server's words, or "The waiver register is unavailable for now…" | `scenarios/waiver-states.spec.ts` › "a register that cannot be read…"                                                             |
 | None expiring                 | "None expires within 7 days."                                        | `journeys/waivers.spec.ts` › "the waiver register opens from the rail…" (not asserted)                                            |
 | Expiring                      | "expires YYYY-MM-DD" under "Expiring within 7 days"                  | `scenarios/waiver-states.spec.ts` › "a waiver expiring within seven days…"                                                        |

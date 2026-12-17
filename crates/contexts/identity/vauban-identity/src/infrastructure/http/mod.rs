@@ -1,7 +1,6 @@
 //! `/api/session`: the web session the SPA signs in to.
 
 mod audit;
-mod client_address;
 mod cookie;
 mod enrolment;
 mod invitations;
@@ -28,7 +27,6 @@ use utoipa::OpenApi;
 use vauban_identity_contract::{Audit, Authorisation, Reach};
 
 pub use audit::AUDIT;
-pub use client_address::{InvalidTrustedProxy, TrustedProxies};
 pub use invitations::{
     ACCEPTANCES as INVITATION_ACCEPTANCES, AcceptInvitation, INVITATIONS, InvitationView,
     InvitationsView, Invite, IssuedInvitationView, WeakPasswordProblem,
@@ -62,6 +60,7 @@ pub use tokens::{
     SERVICE_ACCOUNTS, ScopeAction, ScopeEntry, ServiceAccountView, ServiceAccountsView, TokenView,
     TokensView,
 };
+pub use vauban_public_origin::{InvalidTrustedProxy, TrustedProxies};
 
 use crate::application::{
     AuditNames, AuditRecords, BreachedPasswords, IdentityProvider, IdentityStoreError, Invitations,

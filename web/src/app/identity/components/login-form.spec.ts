@@ -4,6 +4,7 @@ import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { components } from '@contract';
+import { ApiHome } from '@core/api-home/api-home';
 import { Session } from '@core/session/session';
 import { PAGE } from '../sign-in.service';
 import { LoginForm } from './login-form';
@@ -17,6 +18,7 @@ const SIGN_IN = { method: 'POST', href: '/api/session' };
 const WITH_PROVIDER = { method: 'GET', href: '/api/session/provider' };
 const SIGN_UP = { method: 'POST', href: '/api/sign-up-requests' };
 const UNAUTHORIZED = { status: 401, statusText: 'Unauthorized' };
+const PRINCIPALS = { method: 'GET', href: '/api/principals' };
 
 const SIGNED_IN = {
   principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' },
@@ -107,6 +109,13 @@ describe('LoginForm', () => {
     await new Promise((answered) => setTimeout(answered));
     await fixture.whenStable();
     fixture.detectChanges();
+  }
+
+  async function homeAnswered(fixture: ComponentFixture<LoginForm>) {
+    TestBed.inject(HttpTestingController)
+      .expectOne({ method: 'GET', url: '/api' })
+      .flush({ affordances: {} });
+    await settled(fixture);
   }
 
   function providerButton(fixture: ComponentFixture<LoginForm>) {
@@ -223,8 +232,23 @@ describe('LoginForm', () => {
     await signInAs(fixture, 'alex', 'a long enough passphrase');
     answerSignIn(SIGNED_IN, { status: 201, statusText: 'Created' });
     await settled(fixture);
+    await homeAnswered(fixture);
 
     expect(TestBed.inject(Router).url).toBe('/supply/findings?severity=critical');
+  });
+
+  it('offers what the home offers the person once signed in', async () => {
+    const fixture = await openedAt({});
+
+    await signInAs(fixture, 'alex', 'a long enough passphrase');
+    answerSignIn(SIGNED_IN, { status: 201, statusText: 'Created' });
+    await settled(fixture);
+    TestBed.inject(HttpTestingController)
+      .expectOne({ method: 'GET', url: '/api' })
+      .flush({ affordances: { principals: PRINCIPALS } });
+    await settled(fixture);
+
+    expect(TestBed.inject(ApiHome).affordances()).toEqual({ principals: PRINCIPALS });
   });
 
   it('goes to the overview after a sign-in that names no URL to return to', async () => {
@@ -233,6 +257,7 @@ describe('LoginForm', () => {
     await signInAs(fixture, 'alex', 'a long enough passphrase');
     answerSignIn(SIGNED_IN, { status: 201, statusText: 'Created' });
     await settled(fixture);
+    await homeAnswered(fixture);
 
     expect(TestBed.inject(Router).url).toBe('/supply');
   });
@@ -243,6 +268,7 @@ describe('LoginForm', () => {
     await signInAs(fixture, 'alex', 'a long enough passphrase');
     answerSignIn(SIGNED_IN, { status: 201, statusText: 'Created' });
     await settled(fixture);
+    await homeAnswered(fixture);
 
     expect(TestBed.inject(Router).url).toBe('/supply');
   });

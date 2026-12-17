@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# A migration version is applied once and in order: a branch that repeats a version, or adds one no newer than
-# the newest on main, fails the check; a branch that adds a newer one passes.
+# A migration version is applied once and in order, and a migration on main is never changed: a branch that
+# repeats a version, adds one no newer than the newest on main, or deletes, edits or renames one main holds,
+# fails the check; a branch that adds a newer one passes, even after merging main in.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -43,5 +44,30 @@ expect "a version no newer than main's newest fails the check" refused "${older}
 newer="$(repository newer)"
 commit "${newer}" 20261211100000_newer.sql
 expect "a version newer than main's newest passes" passed "${newer}"
+
+merged="$(repository merged)"
+commit "${merged}" 20261211100000_on_the_branch.sql
+git -C "${merged}" checkout -q main
+commit "${merged}" 20261212100000_newer_on_main.sql
+git -C "${merged}" checkout -q branch
+git -C "${merged}" -c user.name=test -c user.email=test@example.org merge -q --no-edit main
+expect "a version main overtook after the branch merges main in fails the check" \
+  refused "${merged}" "20261211100000_on_the_branch.sql"
+
+deleted="$(repository deleted)"
+git -C "${deleted}" rm -q migrations/20261201100000_first.sql
+git -C "${deleted}" -c user.name=test -c user.email=test@example.org commit -q -m "delete"
+expect "a migration on main deleted fails the check" refused "${deleted}" "20261201100000_first.sql"
+
+edited="$(repository edited)"
+printf 'SELECT 2;\n' > "${edited}/migrations/20261201100000_first.sql"
+git -C "${edited}" -c user.name=test -c user.email=test@example.org commit -qam "edit"
+expect "a migration on main edited fails the check" refused "${edited}" "20261201100000_first.sql"
+
+renamed="$(repository renamed)"
+git -C "${renamed}" mv migrations/20261201100000_first.sql migrations/20261220100000_first.sql
+git -C "${renamed}" -c user.name=test -c user.email=test@example.org commit -q -m "rename"
+expect "a migration on main renamed to a newer version fails the check" \
+  refused "${renamed}" "20261201100000_first.sql"
 
 (( failures == 0 ))

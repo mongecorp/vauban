@@ -26,6 +26,7 @@ use vauban_ecosystem::contract::Ecosystem;
 use crate::application::port::{ArtefactQuery, ListCursor};
 use crate::application::port::{Placements, Repositories, RepositoryReading};
 use crate::application::{ArtefactsPage, JudgedPlacement, Narrowing, ReadablePlacements};
+use crate::contract::ArtefactTags;
 use crate::contract::{ArtefactPlacements, Placement};
 
 pub const ARTEFACTS: &str = "/api/artefacts";
@@ -270,13 +271,11 @@ impl ListedArtefactView {
 }
 
 fn ecosystem_text(ecosystem: Ecosystem) -> &'static str {
-    match ecosystem {
-        Ecosystem::Oci => "oci",
-    }
+    ecosystem.as_str()
 }
 
 fn ecosystem_from(text: &str) -> Option<Ecosystem> {
-    (text == "oci").then_some(Ecosystem::Oci)
+    text.parse().ok()
 }
 
 fn artefacts_view(query: &ListQuery, page: ArtefactsPage) -> ArtefactsView {
@@ -548,7 +547,7 @@ where
     };
     match api
         .placements
-        .resolve(&caller, &query.repository, &query.tag)
+        .tagged(&caller, &query.repository, &query.tag)
         .await
     {
         Ok(Some(digest)) => (

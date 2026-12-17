@@ -17,7 +17,7 @@ const RPMDB_SQLITE: &str = "usr/lib/sysimage/rpm/rpmdb.sqlite";
 async fn composition_of_image(entries: &[Entry<'_>]) -> Composition {
     let (store, digests) = MemoryStore::of(&[layer(entries)]);
     let traversal = StoredLayerTraversal::new(Arc::new(store), TraversalLimits::default());
-    Extractor::new(traversal, TemporaryRpmSqlite)
+    Extractor::new(traversal, TemporaryRpmSqlite::default())
         .extract(&digests)
         .await
         .expect("the layers are in the store")
