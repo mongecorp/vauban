@@ -1,16 +1,18 @@
 //! The npm registry protocol at `/npm/<repository>`, as the npm client speaks it.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
-use axum::extract::{Path, State};
+use axum::extract::rejection::ExtensionRejection;
+use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use axum::{Json, Router};
 use serde_json::json;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
-use vauban_public_origin::reached_origin;
+use vauban_public_origin::PublicOrigin;
 
 use crate::application::addressed;
 use crate::application::port::{NpmPackages, NpmRepositories, NpmRepository, PublishRefused};
@@ -34,7 +36,8 @@ pub struct Npm<I, R, P> {
     identity: I,
     repositories: R,
     packages: P,
-    public_url: Option<String>,
+    /// Where a client reached this install, as the tarballs it is pointed at are addressed.
+    origin: PublicOrigin,
 }
 
 impl<I, R, P> Npm<I, R, P> {
@@ -43,17 +46,13 @@ impl<I, R, P> Npm<I, R, P> {
             identity,
             repositories,
             packages,
-            public_url: None,
+            origin: PublicOrigin::default(),
         }
     }
 
-    /// The same protocol, pointing tarballs under `public_url` rather than where the client
-    /// reached it.
-    pub fn addressing_tarballs_at(self, public_url: &str) -> Self {
-        Self {
-            public_url: Some(public_url.trim_end_matches('/').to_owned()),
-            ..self
-        }
+    /// The same protocol, pointing tarballs where `origin` says the client reached it.
+    pub fn reached_through(self, origin: PublicOrigin) -> Self {
+        Self { origin, ..self }
     }
 }
 
@@ -70,6 +69,7 @@ where
 
 async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
     State(npm): State<Arc<Npm<I, R, P>>>,
+    peer: Result<ConnectInfo<SocketAddr>, ExtensionRejection>,
     method: Method,
     headers: HeaderMap,
     Path(path): Path<String>,
@@ -102,11 +102,10 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
             publish(&npm.packages, &caller, &addressed.repository, package, body).await
         }
         (Method::GET, package) if is_unscoped_package(package) => {
+            let peer = peer.ok().map(|ConnectInfo(peer)| peer.ip());
             let tarballs = format!(
                 "{}{PREFIX}/{}",
-                npm.public_url
-                    .clone()
-                    .unwrap_or_else(|| reached_origin(&headers)),
+                npm.origin.reached_by(peer, &headers),
                 addressed.repository.name
             );
             let asked = Asked {

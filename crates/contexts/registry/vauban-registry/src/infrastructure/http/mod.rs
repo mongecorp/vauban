@@ -29,10 +29,12 @@ pub use repositories::{
 };
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::body::Body;
-use axum::extract::{Path, Query, State};
+use axum::extract::rejection::ExtensionRejection;
+use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
@@ -42,7 +44,7 @@ use tokio::io::AsyncRead;
 use tokio_util::io::StreamReader;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_policy_contract::{Enforcement, PullDecision};
-use vauban_public_origin::reached_origin;
+use vauban_public_origin::PublicOrigin;
 use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
 
 use self::error::OciError;
@@ -104,10 +106,15 @@ impl Who {
 /// The name the token endpoint and its challenges give this registry.
 const SERVICE: &str = "vauban";
 
-/// Where a client is sent for a bearer token: this host, as the client reached it.
-fn realm(headers: &HeaderMap) -> String {
-    format!("{}/v2/token", reached_origin(headers))
+/// Where a client is sent for a bearer token: this install, where `origin` says the request
+/// from `peer` reached it.
+fn realm(origin: &PublicOrigin, peer: Peer, headers: &HeaderMap) -> String {
+    let peer = peer.ok().map(|ConnectInfo(peer)| peer.ip());
+    format!("{}/v2/token", origin.reached_by(peer, headers))
 }
+
+/// The address a request arrived from, when the server was run to record it.
+type Peer = Result<ConnectInfo<SocketAddr>, ExtensionRejection>;
 
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     headers
@@ -133,9 +140,16 @@ pub struct Oci<R, M, S, T, G, E = Unenforced> {
     pulled: Arc<PulledManifests>,
     /// Where people reach Vauban, under which a refusal's denial has its page.
     public_url: Option<String>,
+    /// Where a client reached this install, as its token realm is addressed.
+    origin: PublicOrigin,
 }
 
 impl<R, M, S, T, G, E> Oci<R, M, S, T, G, E> {
+    /// The same protocol, sending clients for a token where `origin` says they reached it.
+    pub fn reached_through(self, origin: PublicOrigin) -> Self {
+        Self { origin, ..self }
+    }
+
     /// The same protocol, printing each refusal's address under `public_url`.
     pub fn addressing_denials_at(self, public_url: &str) -> Self {
         Self {
@@ -170,6 +184,7 @@ impl<R, M, S, T, G> Oci<R, M, S, T, G> {
             enforcement: Unenforced,
             pulled: Arc::default(),
             public_url: None,
+            origin: PublicOrigin::default(),
         }
     }
 
@@ -190,6 +205,7 @@ impl<R, M, S, T, G> Oci<R, M, S, T, G> {
             enforcement,
             pulled: self.pulled,
             public_url: self.public_url,
+            origin: self.origin,
         }
     }
 }
@@ -381,6 +397,7 @@ where
 /// client that holds none is sent for one.
 async fn version_check<R, M, S, T, G: RepositoryAccess, E: Enforcement>(
     State(oci): State<Shared<R, M, S, T, G, E>>,
+    peer: Peer,
     headers: HeaderMap,
 ) -> Response {
     let asking = match bearer(&headers) {
@@ -388,7 +405,10 @@ async fn version_check<R, M, S, T, G: RepositoryAccess, E: Enforcement>(
         Some(token) => oci.access.caller(Some(token)).await,
     };
     if asking == Asking::Nobody {
-        let challenge = format!("Bearer realm=\"{}\",service=\"{SERVICE}\"", realm(&headers));
+        let challenge = format!(
+            "Bearer realm=\"{}\",service=\"{SERVICE}\"",
+            realm(&oci.origin, peer, &headers)
+        );
         return OciError::Unauthorized(challenge).into_response();
     }
     (
@@ -400,6 +420,7 @@ async fn version_check<R, M, S, T, G: RepositoryAccess, E: Enforcement>(
 
 async fn dispatch<R, M, S, T, G, E>(
     State(oci): State<Shared<R, M, S, T, G, E>>,
+    peer: Peer,
     method: Method,
     Path(path): Path<String>,
     Query(query): Query<HashMap<String, String>>,
@@ -419,7 +440,7 @@ where
     };
     let who = Who {
         asking: oci.access.caller(bearer(&headers)).await,
-        realm: realm(&headers),
+        realm: realm(&oci.origin, peer, &headers),
     };
     let who = &who;
     let answer = match (endpoint, method) {

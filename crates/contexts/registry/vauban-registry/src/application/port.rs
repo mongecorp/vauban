@@ -457,8 +457,8 @@ pub enum ManifestsError {
 
 /// Where the package versions a repository holds are kept, each with its tarball counted.
 pub trait PackageVersions: Send + Sync {
-    /// Holds `version`, its artefact and a reference on its tarball, all of them or none; holding
-    /// a version already held with the same integrity changes nothing.
+    /// Holds `version`, its artefact and a reference on its tarball, all of them or none; a version
+    /// already held is refused, whatever its tarball.
     fn hold(
         &self,
         version: &HeldVersion,
@@ -481,7 +481,7 @@ pub trait PackageVersions: Send + Sync {
 
 #[derive(Debug, thiserror::Error)]
 pub enum PackageVersionsError {
-    #[error("the repository already holds another tarball under this version")]
+    #[error("the repository already holds this version")]
     VersionTaken,
     #[error("the version would take its repository past its quota")]
     QuotaExceeded,
