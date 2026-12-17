@@ -470,6 +470,13 @@ pub trait PackageVersions: Send + Sync {
         package: &str,
         version: &str,
     ) -> impl Future<Output = Result<Option<KeptVersion>, PackageVersionsError>> + Send;
+
+    /// Every version of `package` the repository holds, in the order they were published.
+    fn of(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+    ) -> impl Future<Output = Result<Vec<KeptVersion>, PackageVersionsError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]

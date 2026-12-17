@@ -1,19 +1,22 @@
 //! The npm registry protocol at `/npm/<repository>`, as the npm client speaks it.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
-use axum::extract::{Path, State};
+use axum::extract::rejection::ExtensionRejection;
+use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use axum::{Json, Router};
 use serde_json::json;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
+use vauban_public_origin::PublicOrigin;
 
 use crate::application::addressed;
 use crate::application::port::{NpmPackages, NpmRepositories, NpmRepository, PublishRefused};
-use crate::domain::Publication;
+use crate::domain::{Publication, abbreviated_packument, packument};
 
 pub const PREFIX: &str = "/npm";
 
@@ -22,12 +25,19 @@ pub const MAX_PUBLICATION_BYTES: usize = 64 * 1024 * 1024 / 3 * 4 + 1024 * 1024;
 
 const PING: &str = "-/ping";
 
+/// The packument npm's installers ask for: only what installing a version needs.
+const ABBREVIATED: &str = "application/vnd.npm.install-v1+json";
+
+const JSON: &str = "application/json";
+
 /// What the protocol answers from: who a token names, the npm repositories they may read, and
 /// where what they publish is kept.
 pub struct Npm<I, R, P> {
     identity: I,
     repositories: R,
     packages: P,
+    /// Where a client reached this install, as the tarballs it is pointed at are addressed.
+    origin: PublicOrigin,
 }
 
 impl<I, R, P> Npm<I, R, P> {
@@ -36,7 +46,13 @@ impl<I, R, P> Npm<I, R, P> {
             identity,
             repositories,
             packages,
+            origin: PublicOrigin::default(),
         }
+    }
+
+    /// The same protocol, pointing tarballs where `origin` says the client reached it.
+    pub fn reached_through(self, origin: PublicOrigin) -> Self {
+        Self { origin, ..self }
     }
 }
 
@@ -53,6 +69,7 @@ where
 
 async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
     State(npm): State<Arc<Npm<I, R, P>>>,
+    peer: Result<ConnectInfo<SocketAddr>, ExtensionRejection>,
     method: Method,
     headers: HeaderMap,
     Path(path): Path<String>,
@@ -83,6 +100,21 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
         (Method::GET, PING) => Json(json!({})).into_response(),
         (Method::PUT, package) if is_unscoped_package(package) => {
             publish(&npm.packages, &caller, &addressed.repository, package, body).await
+        }
+        (Method::GET, package) if is_unscoped_package(package) => {
+            let peer = peer.ok().map(|ConnectInfo(peer)| peer.ip());
+            let tarballs = format!(
+                "{}{PREFIX}/{}",
+                npm.origin.reached_by(peer, &headers),
+                addressed.repository.name
+            );
+            let asked = Asked {
+                caller: &caller,
+                repository: &addressed.repository,
+                package,
+                is_abbreviated: accepts_abbreviated(&headers),
+            };
+            serve_packument(&npm.packages, asked, &tarballs).await
         }
         _ => not_found(),
     }
@@ -120,6 +152,57 @@ async fn publish(
         }
         Err(refused) => error(StatusCode::FORBIDDEN, &refused.to_string()),
     }
+}
+
+/// What a client asked of a package's packument.
+struct Asked<'a> {
+    caller: &'a Caller,
+    repository: &'a NpmRepository,
+    package: &'a str,
+    is_abbreviated: bool,
+}
+
+/// The package's packument, in the form the client accepts.
+async fn serve_packument(
+    packages: &impl NpmPackages,
+    asked: Asked<'_>,
+    tarballs: &str,
+) -> Response {
+    let versions = match packages
+        .versions(asked.caller, asked.repository, asked.package)
+        .await
+    {
+        Ok(versions) => versions,
+        Err(error) => {
+            tracing::error!(%error, "the npm packages failed a packument");
+            return unavailable();
+        }
+    };
+    let (served, content_type) = match asked.is_abbreviated {
+        true => (
+            abbreviated_packument(asked.package, &versions, tarballs),
+            ABBREVIATED,
+        ),
+        false => (packument(asked.package, &versions, tarballs), JSON),
+    };
+    let Some(served) = served else {
+        return not_found();
+    };
+    (
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::VARY, "Accept"),
+        ],
+        served.to_string(),
+    )
+        .into_response()
+}
+
+fn accepts_abbreviated(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|accept| accept.contains(ABBREVIATED))
 }
 
 /// An unscoped package name, which is one path segment; scoped names are not published yet.

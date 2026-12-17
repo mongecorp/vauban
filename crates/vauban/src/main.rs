@@ -113,8 +113,9 @@ use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
-    PackagePublication, PromotionPreviews, PulledManifests, ReadablePlacements, ReferrerAttachment,
-    apply_retention, declare_repositories, keep_flushing, retire_undeclared_repositories,
+    PackagePublication, PackageReading, PromotionPreviews, PulledManifests, ReadablePlacements,
+    ReferrerAttachment, apply_retention, declare_repositories, keep_flushing,
+    retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
@@ -1042,6 +1043,7 @@ async fn oci_registry(
     };
     let promotion_access = access();
     let publication_access = access();
+    let reading_access = access();
     let access = access();
     let npm_identity = TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME);
     let origin = PublicOrigin::new(public_url.as_deref(), proxies.clone());
@@ -1063,19 +1065,27 @@ async fn oci_registry(
         )
         .await?,
     );
-    let npm = npm::router(Npm::new(
+    let npm = Npm::new(
         npm_identity,
         RegistryNpmRepositories::new(
             PostgresRepositories::new(pool.clone()),
             CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
         ),
-        RegistryNpmPackages(PackagePublication {
-            repositories: PostgresRepositories::new(pool.clone()),
-            access: publication_access,
-            store: cache.clone(),
-            versions: PostgresPackageVersions::new(pool.clone()),
-        }),
-    ));
+        RegistryNpmPackages {
+            publication: PackagePublication {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: publication_access,
+                store: cache.clone(),
+                versions: PostgresPackageVersions::new(pool.clone()),
+            },
+            reading: PackageReading {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: reading_access,
+                versions: PostgresPackageVersions::new(pool.clone()),
+            },
+        },
+    );
+    let npm = npm::router(npm.reached_through(origin.clone()));
     let upstream = match &settings.upstream_credentials {
         Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
         None => HttpUpstream::new(),
