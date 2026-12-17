@@ -109,6 +109,8 @@ struct RecordRow {
     principal: Option<uuid::Uuid>,
     waiver: Option<uuid::Uuid>,
     decision_reference: Option<String>,
+    package: Option<String>,
+    tag: Option<String>,
 }
 
 impl From<RecordRow> for KeptRecord {
@@ -128,13 +130,15 @@ impl From<RecordRow> for KeptRecord {
             principal: row.principal,
             waiver: row.waiver,
             decision_reference: row.decision_reference,
+            package: row.package,
+            tag: row.tag,
         }
     }
 }
 
 const PAGE: &str =
     "SELECT id, recorded_at, actor, authority, delegation, token, action, code, outcome,
-        repository, artefact, principal, waiver, decision_reference
+        repository, artefact, principal, waiver, decision_reference, package, tag
     FROM audit_record
     WHERE ($1::uuid IS NULL OR actor = $1)
       AND ($2::text IS NULL OR action = $2)
