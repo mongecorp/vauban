@@ -43,7 +43,8 @@ where
     T: AuditTrail,
 {
     /// Puts the tarball under its digest, then holds the version in `repository`, on `caller`'s
-    /// account. A version already published is refused, whatever its tarball.
+    /// account. A version already published is refused, whatever its tarball, before its tarball
+    /// is stored, and the refusal accounted for.
     pub async fn publish(
         &self,
         caller: &Caller,
@@ -65,6 +66,20 @@ where
         }
         if kept.is_retired() {
             return Err(PublishRefused::Retired(repository.clone()));
+        }
+        let already = self
+            .versions
+            .kept(repository, &published.package, &published.version)
+            .await
+            .map_err(unavailable)?;
+        if let Some(already) = already {
+            self.trail
+                .package_republish_refused(caller, &kept, &already.tarball)
+                .await;
+            return Err(PublishRefused::VersionTaken {
+                package: published.package,
+                version: published.version,
+            });
         }
         let tarball = digest_of(&published.tarball);
         self.store
