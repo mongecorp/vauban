@@ -6,7 +6,7 @@ mod rule;
 mod verdict;
 mod waiver;
 
-pub use artefact_facts::{ArtefactFacts, Finding, Provenance};
+pub use artefact_facts::{ArtefactFacts, Finding, JudgedFinding, Provenance};
 pub use denial::{Denial, DenialRef, Judged};
 pub use policy::{AuthoredRule, InvalidPolicy, Policy};
 pub use rule::{Rule, Severity};

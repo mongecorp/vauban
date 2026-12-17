@@ -20,7 +20,7 @@ pub trait InstallAdministration: Send + Sync {
 
 #[derive(Debug, thiserror::Error)]
 #[error("whether the caller administers the install cannot be decided: {0}")]
-pub struct AdministrationUndecidable(#[source] Box<dyn std::error::Error + Send + Sync>);
+pub struct AdministrationUndecidable(#[source] pub(crate) Box<dyn std::error::Error + Send + Sync>);
 
 /// Who administers the install, as the authorisation port decides, within what the caller's
 /// credential reaches.

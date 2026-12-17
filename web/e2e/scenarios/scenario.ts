@@ -323,3 +323,51 @@ export async function untilVerdictInputChangesAreJudged(): Promise<void> {
     )
     .toBe('0');
 }
+
+/** The elements a screen reader speaks from without the person moving to them. */
+const LIVE_REGIONS = '[role="alert"], [role="status"], [aria-live]';
+
+/**
+ * Listens from now on for what the page's live regions say that a screen reader announces:
+ * whatever an alert says, and what a polite region says once it is already on the page.
+ */
+export function listenForAnnouncements(page: Page): Promise<void> {
+  return page.evaluate((regions) => {
+    const heard = window as unknown as { announced: string[] };
+    heard.announced = [];
+    document.querySelectorAll<HTMLElement>(regions).forEach((region) => {
+      region.dataset['heardBefore'] = '';
+    });
+    const announced = (region: HTMLElement | null | undefined) =>
+      region &&
+      (region.getAttribute('role') === 'alert' || region.dataset['heardBefore'] !== undefined) &&
+      region.textContent?.trim();
+    new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        const node = mutation.target;
+        const touched = [
+          (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(regions),
+        ];
+        for (const added of mutation.addedNodes) {
+          if (added instanceof HTMLElement) {
+            touched.push(
+              ...(added.matches(regions) ? [added] : []),
+              ...added.querySelectorAll<HTMLElement>(regions),
+            );
+          }
+        }
+        for (const region of touched) {
+          const said = announced(region);
+          if (said) {
+            heard.announced.push(said.replace(/\s+/g, ' '));
+          }
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }, LIVE_REGIONS);
+}
+
+/** What the page's live regions announced since the listening began. */
+export function announced(page: Page): Promise<string> {
+  return page.evaluate(() => (window as unknown as { announced: string[] }).announced.join(' '));
+}

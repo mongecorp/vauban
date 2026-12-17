@@ -1,0 +1,340 @@
+//! `/api/verdict`: the verdict a pull of a reference, a tag or a digest, from one repository
+//! would meet.
+
+use std::collections::HashSet;
+
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode, header};
+use serde_json::{Value, json};
+use time::OffsetDateTime;
+use time::macros::datetime;
+use tower::ServiceExt;
+use uuid::Uuid;
+use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, Sessions};
+use vauban_policy::application::JudgingError;
+use vauban_policy::application::port::{
+    ForeseeJudgement, Judgement, WaiverAccess, WaiverAccessError,
+};
+use vauban_policy::domain::{Finding, JudgedFinding, Severity, Verdict, VerdictKey};
+use vauban_policy::infrastructure::http::{VerdictByReferenceApi, verdict_by_reference_router};
+use vauban_registry::contract::{
+    ArtefactPlacements, ArtefactTags, Placement, PlacementsError, PromotionTargets,
+    PromotionTargetsError,
+};
+use vauban_storage::contract::Digest;
+
+const SESSION: &str = "vauban_session=a-live-session";
+const TOKEN: &str = "a-live-token";
+const DIGEST: &str = "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e";
+const REPOSITORY: &str = "released/app";
+const TAG: &str = "1.4.2";
+
+fn placement(repository: &str) -> Placement {
+    Placement {
+        repository: repository.to_owned(),
+        authority: Uuid::from_u128(1),
+        media_type: "application/vnd.oci.image.manifest.v1+json".to_owned(),
+        tags: vec![TAG.to_owned()],
+        is_released: true,
+        pushed_at: datetime!(2026-12-01 09:00 UTC),
+    }
+}
+
+fn compliant(repository: &str) -> Verdict {
+    Verdict::Compliant {
+        key: VerdictKey {
+            repository: repository.to_owned(),
+            artefact_digest: DIGEST.to_owned(),
+            artefact_facts_version: 1,
+            matched_facts_version: 0,
+            policy_version: 7,
+            advisory_set_version: 42,
+            waiver_set_version: 3,
+        },
+    }
+}
+
+/// Where the caller may read the artefact, anonymous read reaching nothing: the registry's
+/// check, as a double.
+struct Held(Vec<Placement>);
+
+impl ArtefactPlacements for Held {
+    async fn readable(
+        &self,
+        caller: &Caller,
+        digest: &Digest,
+    ) -> Result<Vec<Placement>, PlacementsError> {
+        Ok(
+            if digest.to_string() == DIGEST && caller.principal() != PrincipalId::ANONYMOUS {
+                self.0.clone()
+            } else {
+                Vec::new()
+            },
+        )
+    }
+}
+
+impl ArtefactTags for Held {
+    async fn tagged(
+        &self,
+        _: &Caller,
+        repository: &str,
+        tag: &str,
+    ) -> Result<Option<Digest>, PlacementsError> {
+        let is_tagged = self.0.iter().any(|placement| {
+            placement.repository == repository && placement.tags.contains(&tag.to_owned())
+        });
+        Ok(is_tagged.then(|| DIGEST.parse().expect("a digest")))
+    }
+}
+
+/// Every repository's verdict is compliant, judged on one medium finding.
+struct Foresee;
+
+impl ForeseeJudgement for Foresee {
+    async fn foresee_judgement(
+        &self,
+        repository: &str,
+        _: Uuid,
+        _: &Digest,
+        _: OffsetDateTime,
+        _: OffsetDateTime,
+    ) -> Result<Judgement, JudgingError> {
+        Ok(Judgement {
+            verdict: compliant(repository),
+            findings: vec![JudgedFinding {
+                finding: Finding {
+                    advisory: "CVE-2026-1234".to_owned(),
+                    component: "pkg:deb/debian/openssl@3.0.9-1".to_owned(),
+                    path: "/var/lib/dpkg/status".to_owned(),
+                    severity: Severity::Medium,
+                    score: None,
+                    fixed_version: None,
+                },
+                waived_by: None,
+            }],
+            is_kept: false,
+        })
+    }
+}
+
+/// Nobody may waive, wherever it is asked.
+struct NoWaiving;
+
+impl WaiverAccess for NoWaiving {
+    async fn may_read(&self, _: &Caller, _: Uuid) -> Result<bool, WaiverAccessError> {
+        Ok(true)
+    }
+
+    async fn may_waive(&self, _: &Caller, _: Uuid) -> Result<bool, WaiverAccessError> {
+        Ok(false)
+    }
+
+    async fn waivable(&self, _: &Caller) -> Result<Vec<Uuid>, WaiverAccessError> {
+        Ok(Vec::new())
+    }
+
+    async fn readable_among(
+        &self,
+        _: &Caller,
+        authorities: &[Uuid],
+    ) -> Result<HashSet<Uuid>, WaiverAccessError> {
+        Ok(authorities.iter().copied().collect())
+    }
+
+    async fn waivable_among(
+        &self,
+        _: &Caller,
+        _: &[Uuid],
+    ) -> Result<HashSet<Uuid>, WaiverAccessError> {
+        Ok(HashSet::new())
+    }
+}
+
+/// Nowhere the caller may promote the artefact.
+struct NoTarget;
+
+impl PromotionTargets for NoTarget {
+    async fn has_target(
+        &self,
+        _: &Caller,
+        _: &Digest,
+        _: &str,
+    ) -> Result<bool, PromotionTargetsError> {
+        Ok(false)
+    }
+}
+
+struct Session;
+
+impl Sessions for Session {
+    async fn caller(&self, cookie_header: &str) -> Result<Option<Caller>, IdentityError> {
+        Ok((cookie_header == SESSION)
+            .then(|| Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7)))))
+    }
+}
+
+/// Who a bearer token names: `TOKEN` names principal 8, and identity cannot say for `"down"`.
+struct Bearers;
+
+impl Identity for Bearers {
+    async fn resolve(&self, bearer: &str) -> Result<Option<Caller>, IdentityError> {
+        match bearer {
+            TOKEN => Ok(Some(Caller::unscoped(PrincipalId::from_uuid(
+                Uuid::from_u128(8),
+            )))),
+            "down" => Err(IdentityError::Unavailable("identity is down".into())),
+            _ => Ok(None),
+        }
+    }
+}
+
+async fn get(held: Vec<Placement>, repository: &str, reference: &str) -> (StatusCode, Value) {
+    asked(held, repository, reference, (header::COOKIE, SESSION)).await
+}
+
+async fn get_with(held: Vec<Placement>, bearer: &str) -> (StatusCode, Value) {
+    let authorization = format!("Bearer {bearer}");
+    asked(
+        held,
+        REPOSITORY,
+        TAG,
+        (header::AUTHORIZATION, &authorization),
+    )
+    .await
+}
+
+async fn asked(
+    held: Vec<Placement>,
+    repository: &str,
+    reference: &str,
+    credential: (header::HeaderName, &str),
+) -> (StatusCode, Value) {
+    let router = verdict_by_reference_router(VerdictByReferenceApi::new(
+        Held(held),
+        Foresee,
+        NoWaiving,
+        NoTarget,
+        Session,
+        Bearers,
+    ));
+    let request = Request::get(format!(
+        "/api/verdict?repository={repository}&reference={reference}"
+    ))
+    .header(credential.0, credential.1)
+    .body(Body::empty())
+    .expect("a request");
+    let response = router.oneshot(request).await.expect("a response");
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn answers_the_verdict_a_pull_of_a_tag_from_the_repository_would_meet() {
+    let (status, verdict) = get(vec![placement(REPOSITORY)], REPOSITORY, TAG).await;
+
+    assert_eq!(
+        (status, verdict),
+        (
+            StatusCode::OK,
+            json!({
+                "repository": REPOSITORY,
+                "verdict": "compliant",
+                "asOf": { "policyVersion": 7, "advisorySet": 42, "waiverSet": 3 },
+                "findings": [{
+                    "advisory": "CVE-2026-1234",
+                    "component": "pkg:deb/debian/openssl@3.0.9-1",
+                    "severity": "medium",
+                }],
+                "affordances": {},
+            })
+        )
+    );
+}
+
+#[tokio::test]
+async fn answers_the_same_verdict_by_digest_as_by_tag() {
+    let by_tag = get(vec![placement(REPOSITORY)], REPOSITORY, TAG).await;
+
+    let by_digest = get(vec![placement(REPOSITORY)], REPOSITORY, DIGEST).await;
+
+    assert_eq!(by_digest, (StatusCode::OK, by_tag.1));
+}
+
+#[tokio::test]
+async fn answers_a_problem_for_a_tag_the_repository_does_not_hold() {
+    let (status, problem) = get(vec![placement(REPOSITORY)], REPOSITORY, "9.9.9").await;
+
+    assert_eq!(
+        (status, problem["type"].clone()),
+        (
+            StatusCode::NOT_FOUND,
+            json!("urn:vauban:problem:artefact-unknown")
+        )
+    );
+}
+
+#[tokio::test]
+async fn answers_a_problem_for_a_digest_held_only_in_another_repository() {
+    let (status, problem) = get(vec![placement("team/app")], REPOSITORY, DIGEST).await;
+
+    assert_eq!(
+        (status, problem["type"].clone()),
+        (
+            StatusCode::NOT_FOUND,
+            json!("urn:vauban:problem:artefact-unknown")
+        )
+    );
+}
+
+#[tokio::test]
+async fn answers_a_problem_for_a_reference_the_caller_may_read_nowhere() {
+    let (status, problem) = get(Vec::new(), REPOSITORY, DIGEST).await;
+
+    assert_eq!(
+        (status, problem["type"].clone()),
+        (
+            StatusCode::NOT_FOUND,
+            json!("urn:vauban:problem:artefact-unknown")
+        )
+    );
+}
+
+#[tokio::test]
+async fn answers_a_client_that_presents_a_bearer_token_the_verdict() {
+    let (status, verdict) = get_with(vec![placement(REPOSITORY)], TOKEN).await;
+
+    assert_eq!(
+        (status, verdict["verdict"].clone()),
+        (StatusCode::OK, json!("compliant"))
+    );
+}
+
+#[tokio::test]
+async fn answers_a_bearer_token_that_names_nobody_with_a_problem() {
+    let (status, problem) = get_with(vec![placement(REPOSITORY)], "an-expired-token").await;
+
+    assert_eq!(
+        (status, problem["type"].clone()),
+        (
+            StatusCode::UNAUTHORIZED,
+            json!("urn:vauban:problem:token-invalid")
+        )
+    );
+}
+
+#[tokio::test]
+async fn answers_that_the_verdict_cannot_be_read_while_identity_cannot_say_who_a_token_names() {
+    let (status, problem) = get_with(vec![placement(REPOSITORY)], "down").await;
+
+    assert_eq!(
+        (status, problem["type"].clone()),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!("urn:vauban:problem:verdict-unavailable")
+        )
+    );
+}

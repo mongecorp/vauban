@@ -31,6 +31,7 @@ pub(super) enum OciError {
     QuotaExceeded,
     Unsupported,
     TooManyRequests(Option<String>),
+    AccessUndecidable,
     Unavailable,
     /// A repository that enforces policy has no verdict on the artefact yet: a retry passes once
     /// it is judged.
@@ -131,6 +132,11 @@ impl OciError {
                 StatusCode::TOO_MANY_REQUESTS,
                 "TOOMANYREQUESTS",
                 "the upstream is rate limiting; retry later",
+            ),
+            Self::AccessUndecidable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "UNKNOWN",
+                "who may do this cannot be decided right now; retry later",
             ),
             Self::Unavailable => (
                 StatusCode::INTERNAL_SERVER_ERROR,

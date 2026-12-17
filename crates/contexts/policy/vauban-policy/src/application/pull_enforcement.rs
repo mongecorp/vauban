@@ -190,7 +190,7 @@ impl<K: VerdictKeys, C: VerdictCache, J: JudgeArtefact + Clone + 'static> Enforc
 }
 
 /// What a pull does with an artefact decided so.
-fn pull_decision(decision: Decision) -> PullDecision {
+pub(super) fn pull_decision(decision: Decision) -> PullDecision {
     match decision {
         Decision::Compliant => PullDecision::Serve,
         Decision::NonCompliant(denial) => PullDecision::Refuse(refusal(*denial)),

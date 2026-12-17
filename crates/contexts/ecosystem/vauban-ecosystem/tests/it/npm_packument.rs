@@ -1,0 +1,230 @@
+//! The packument `npm view` and `npm install` read.
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use serde_json::json;
+use vauban_ecosystem::domain::Publication;
+use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
+use vauban_public_origin::{PublicOrigin, TrustedProxies};
+
+use crate::support::{Answer, Answering, Packages, TOKEN, Tokens, answered, declared};
+
+const ABBREVIATED: &str = "application/vnd.npm.install-v1+json";
+const HELLO_INTEGRITY: &str = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+
+/// `left-pad@1.0.0`, kept in `team/js`.
+fn holding_left_pad() -> Packages {
+    let packages = Packages::answering(Answering::Kept);
+    let document = json!({
+        "name": "left-pad",
+        "versions": { "1.0.0": {
+            "name": "left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": HELLO_INTEGRITY }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let publication = Publication::read("left-pad", &serde_json::to_vec(&document).unwrap())
+        .expect("a valid publication");
+    packages
+        .kept
+        .lock()
+        .unwrap()
+        .push(("team/js".to_owned(), publication));
+    packages
+}
+
+async fn get(
+    npm: Npm<Tokens, crate::support::Declared, Packages>,
+    path: &str,
+    accept: &str,
+) -> Answer {
+    let request = Request::get(path)
+        .header("host", "vauban.example")
+        .header("authorization", format!("Bearer {TOKEN}"))
+        .header("accept", accept)
+        .body(Body::empty())
+        .expect("a request");
+    answered(router(npm), request).await
+}
+
+fn npm(packages: Packages) -> Npm<Tokens, crate::support::Declared, Packages> {
+    Npm::new(Tokens, declared(), packages)
+}
+
+#[tokio::test]
+async fn serves_the_packument_its_tarballs_at_the_host_the_client_reached() {
+    let answer = get(
+        npm(holding_left_pad()),
+        "/npm/team/js/left-pad",
+        "application/json",
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(
+        answer.body["versions"]["1.0.0"]["dist"],
+        json!({
+            "integrity": HELLO_INTEGRITY,
+            "tarball": "http://vauban.example/npm/team/js/left-pad/-/left-pad-1.0.0.tgz"
+        })
+    );
+}
+
+#[tokio::test]
+async fn points_the_tarballs_at_the_install_s_public_address_when_it_has_one() {
+    let answer = get(
+        npm(holding_left_pad()).reached_through(PublicOrigin::new(
+            Some("https://vauban.example.org/"),
+            TrustedProxies::default(),
+        )),
+        "/npm/team/js/left-pad",
+        "application/json",
+    )
+    .await;
+
+    assert_eq!(
+        answer.body["versions"]["1.0.0"]["dist"]["tarball"],
+        "https://vauban.example.org/npm/team/js/left-pad/-/left-pad-1.0.0.tgz"
+    );
+}
+
+#[tokio::test]
+async fn serves_the_abbreviated_form_to_a_client_that_accepts_it() {
+    let answer = get(
+        npm(holding_left_pad()),
+        "/npm/team/js/left-pad",
+        "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*",
+    )
+    .await;
+
+    assert_eq!(
+        answer
+            .headers
+            .get(header::CONTENT_TYPE)
+            .map(|value| value.to_str().unwrap()),
+        Some(ABBREVIATED)
+    );
+    assert!(answer.body.get("time").is_none());
+    assert_eq!(answer.body["dist-tags"], json!({ "latest": "1.0.0" }));
+}
+
+#[tokio::test]
+async fn serves_the_full_form_as_json() {
+    let answer = get(
+        npm(holding_left_pad()),
+        "/npm/team/js/left-pad",
+        "application/json",
+    )
+    .await;
+
+    assert_eq!(
+        answer
+            .headers
+            .get(header::CONTENT_TYPE)
+            .map(|value| value.to_str().unwrap()),
+        Some("application/json")
+    );
+    assert!(answer.body.get("time").is_some());
+}
+
+#[tokio::test]
+async fn says_the_form_served_depends_on_what_the_client_accepts() {
+    let answer = get(
+        npm(holding_left_pad()),
+        "/npm/team/js/left-pad",
+        "application/json",
+    )
+    .await;
+
+    assert_eq!(
+        answer
+            .headers
+            .get(header::VARY)
+            .map(|value| value.to_str().unwrap()),
+        Some("Accept")
+    );
+}
+
+#[tokio::test]
+async fn a_package_never_published_is_not_found() {
+    let answer = get(
+        npm(holding_left_pad()),
+        "/npm/team/js/right-pad",
+        "application/json",
+    )
+    .await;
+
+    assert_eq!(
+        (answer.status, answer.body),
+        (StatusCode::NOT_FOUND, json!({ "error": "Not found" }))
+    );
+}
+
+#[tokio::test]
+async fn the_packument_is_unavailable_while_the_packages_are() {
+    let answer = get(
+        npm(Packages::answering(Answering::Unavailable)),
+        "/npm/team/js/left-pad",
+        "application/json",
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+/// `@team/left-pad@1.0.0` and the legacy `JSONStream@1.0.0`, kept in `team/js`.
+fn holding_scoped_and_legacy() -> Packages {
+    let packages = Packages::answering(Answering::Kept);
+    for package in ["@team/left-pad", "JSONStream"] {
+        let document = json!({
+            "name": package,
+            "versions": { "1.0.0": {
+                "name": package,
+                "version": "1.0.0",
+                "dist": { "integrity": HELLO_INTEGRITY }
+            }},
+            "_attachments": { "tarball.tgz": { "data": "aGVsbG8=", "length": 5 } }
+        });
+        let publication = Publication::read(package, &serde_json::to_vec(&document).unwrap())
+            .expect("a valid publication");
+        packages
+            .kept
+            .lock()
+            .unwrap()
+            .push(("team/js".to_owned(), publication));
+    }
+    packages
+}
+
+#[tokio::test]
+async fn serves_a_scoped_package_s_packument_named_encoded_or_raw() {
+    for path in [
+        "/npm/team/js/@team%2fleft-pad",
+        "/npm/team/js/@team/left-pad",
+    ] {
+        let answer = get(npm(holding_scoped_and_legacy()), path, "application/json").await;
+
+        assert_eq!(
+            (answer.status, answer.body["name"].clone()),
+            (StatusCode::OK, json!("@team/left-pad")),
+            "{path}"
+        );
+        assert_eq!(
+            answer.body["versions"]["1.0.0"]["dist"]["tarball"],
+            "http://vauban.example/npm/team/js/@team/left-pad/-/left-pad-1.0.0.tgz"
+        );
+    }
+}
+
+#[tokio::test]
+async fn serves_a_legacy_name_npm_still_serves() {
+    let answer = get(
+        npm(holding_scoped_and_legacy()),
+        "/npm/team/js/JSONStream",
+        "application/json",
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+}

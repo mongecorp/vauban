@@ -289,6 +289,32 @@ describe('Affected', () => {
 
     expect(text(fixture)).toContain('Only an install administrator may do this.');
   });
+
+  it('says Find affected is not offered, and asks nothing, when the home offers none', async () => {
+    const loading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({ affordances: {} });
+    await loading;
+    const fixture = TestBed.createComponent(Affected);
+    fixture.componentRef.setInput('id', 'CVE-2026-1234');
+    fixture.detectChanges();
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('Find affected is not offered to you.');
+  });
+
+  it('says it cannot be read for now when the home cannot be read', async () => {
+    const unreading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await unreading;
+    const fixture = TestBed.createComponent(Affected);
+    fixture.componentRef.setInput('id', 'CVE-2026-1234');
+    fixture.detectChanges();
+    await settled(fixture);
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'What the advisory affects cannot be read for now. Try again in a moment.',
+    );
+  });
 });
 
 describe('FindAffected', () => {

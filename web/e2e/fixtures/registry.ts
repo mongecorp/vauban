@@ -58,7 +58,7 @@ function layerWithoutPackageDatabase(tag: string): Buffer {
 }
 
 /** A bearer token for `repository`, exchanged for a Vauban token the signed-in principal mints. */
-async function bearerFor(
+export async function bearerFor(
   app: APIRequestContext,
   registry: APIRequestContext,
   principal: string,
@@ -169,6 +169,21 @@ async function pushedLayer(
   expect(put.status(), await put.text()).toBe(201);
   await request.dispose();
   return digestOf(manifest);
+}
+
+/**
+ * A bearer token for `repository` that the principal `app` is signed in as mints, as a client
+ * that is no browser presents it.
+ */
+export async function clientBearer(
+  app: APIRequestContext,
+  principal: string,
+  repository: string,
+): Promise<string> {
+  const registry = await requests.newContext({ baseURL: REGISTRY });
+  const bearer = await bearerFor(app, registry, principal, repository);
+  await registry.dispose();
+  return bearer;
 }
 
 /** What the registry answered a pull of a manifest: its status, and the body of a refusal. */

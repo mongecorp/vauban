@@ -16,7 +16,7 @@ does yet.
 
 | State                              | What the screen shows                                                   | Reached by                                                                                                                   |
 | ---------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Not served                         | "This install serves no artefacts."                                     | not reachable yet: the home offers it to every principal, whoever asks (#743)                                                |
+| Not served                         | "This install serves no artefacts."                                     | not reachable, by design: the home offers it to every signed-in principal                                                    |
 | Loading                            | skeleton rows, hidden from assistive technology                         | every visit (not asserted)                                                                                                   |
 | Refused                            | the server's words, or "Artefacts cannot be read for now…"              | `scenarios/artefacts-states.spec.ts` › "a list asked for by an address it cannot answer…"                                    |
 | Nothing pushed yet                 | "Nothing you may read has been pushed yet. Log in, then push an image:" | `scenarios/artefacts-states.spec.ts` › "a person who may read nothing…"                                                      |

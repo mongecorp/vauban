@@ -5,6 +5,7 @@ mod enforced_repository_judging;
 mod enforcement;
 mod impact;
 mod policy_preview_page;
+mod released_judging;
 mod verdict_inputs;
 mod verdict_states;
 mod waiver_expiry_reached;
@@ -18,6 +19,7 @@ pub use enforcement::{
 };
 pub use impact::{Impact, ImpactPreview, PreviewUnavailable, RuleCount};
 pub use policy_preview_page::{POLICY_PREVIEW_PAGE, PolicyPreviewPage};
+pub use released_judging::{RELEASED_JUDGING, ReleasedJudging};
 pub use verdict_inputs::{
     ChangedInput, JUDGING_UPGRADED, JudgedUpTo, VERDICT_INPUTS_CHANGED, VerdictInputsChanged,
 };
