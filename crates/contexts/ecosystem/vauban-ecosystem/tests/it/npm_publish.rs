@@ -254,3 +254,49 @@ async fn refuses_to_publish_a_name_npm_no_longer_allows_for_a_new_package() {
     assert_eq!(answer.status, StatusCode::BAD_REQUEST);
     assert!(packages.kept().is_empty());
 }
+
+#[tokio::test]
+async fn refuses_a_deprecation_plainly_and_keeps_nothing() {
+    let mut deprecated = left_pad();
+    deprecated["versions"]["1.0.0"]["deprecated"] = json!("use right-pad");
+    deprecated
+        .as_object_mut()
+        .expect("a document")
+        .remove("_attachments");
+
+    let (answer, packages) = published_at("/npm/team/js/left-pad", deprecated).await;
+
+    assert_eq!(
+        (answer.status, answer.body),
+        (
+            StatusCode::BAD_REQUEST,
+            json!({ "error": "deprecating is not supported by this registry" })
+        )
+    );
+    assert!(packages.kept().is_empty());
+}
+
+#[tokio::test]
+async fn an_unpublish_changes_nothing() {
+    let packages = Packages::answering(Answering::Kept);
+    put(
+        &packages,
+        "/npm/team/js/left-pad",
+        Some(TOKEN),
+        serde_json::to_vec(&left_pad()).unwrap(),
+    )
+    .await;
+
+    let answer = send(
+        declared(),
+        packages.clone(),
+        Request::delete("/npm/team/js/left-pad/-rev/1-abc")
+            .header("authorization", format!("Bearer {TOKEN}"))
+            .body(Body::empty())
+            .expect("a request"),
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::NOT_FOUND);
+    assert_eq!(packages.kept().len(), 1);
+}

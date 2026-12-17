@@ -26,6 +26,9 @@ pub enum InvalidPublication {
     AnotherPackage(String),
     #[error("a publication carries exactly one version")]
     NotOneVersion,
+    /// What `npm deprecate` sends: the packument again, with no tarball.
+    #[error("deprecating is not supported by this registry")]
+    Deprecation,
     #[error("a publication carries exactly one tarball")]
     NotOneTarball,
     #[error("the tarball is not the length the publication declares")]
@@ -43,7 +46,7 @@ struct Document {
     name: String,
     versions: Map<String, Value>,
     #[serde(rename = "_attachments")]
-    attachments: Map<String, Value>,
+    attachments: Option<Map<String, Value>>,
     #[serde(rename = "dist-tags", default)]
     tags: Map<String, Value>,
 }
@@ -64,8 +67,10 @@ impl Publication {
         }
         let [(version, metadata)] =
             one(document.versions).ok_or(InvalidPublication::NotOneVersion)?;
-        let [(_, attachment)] =
-            one(document.attachments).ok_or(InvalidPublication::NotOneTarball)?;
+        let attachments = document
+            .attachments
+            .ok_or(InvalidPublication::Deprecation)?;
+        let [(_, attachment)] = one(attachments).ok_or(InvalidPublication::NotOneTarball)?;
         let tarball = tarball(attachment)?;
         let integrity: Integrity = metadata["dist"]["integrity"]
             .as_str()
@@ -235,6 +240,14 @@ mod tests {
         document["versions"]["1.0.1"] = document["versions"]["1.0.0"].clone();
 
         assert_eq!(read(document), Err(InvalidPublication::NotOneVersion));
+    }
+
+    #[test]
+    fn reads_a_document_without_attachments_as_a_deprecation_it_does_not_support() {
+        let mut document = published();
+        document.as_object_mut().unwrap().remove("_attachments");
+
+        assert_eq!(read(document), Err(InvalidPublication::Deprecation));
     }
 
     #[test]
