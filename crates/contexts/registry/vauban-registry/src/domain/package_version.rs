@@ -1,4 +1,5 @@
 use serde_json::Value;
+use time::OffsetDateTime;
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::Digest;
 
@@ -30,7 +31,9 @@ pub struct HeldVersion {
 /// What a repository keeps of a version it holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptVersion {
+    pub version: String,
     pub tarball: Digest,
     pub integrity: String,
     pub metadata: Value,
+    pub published_at: OffsetDateTime,
 }

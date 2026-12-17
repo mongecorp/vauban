@@ -28,7 +28,8 @@ impl PackageVersions for PostgresPackageVersions {
         version: &str,
     ) -> Result<Option<KeptVersion>, PackageVersionsError> {
         let Some(row) = sqlx::query!(
-            "SELECT artefact.digest, package_version.integrity, package_version.metadata
+            "SELECT package_version.version, artefact.digest, package_version.integrity,
+                    package_version.metadata, package_version.published_at
              FROM package_version
              JOIN artefact ON artefact.id = package_version.artefact_id
              JOIN repository ON repository.id = package_version.repository_id
@@ -45,10 +46,44 @@ impl PackageVersions for PostgresPackageVersions {
             return Ok(None);
         };
         Ok(Some(KeptVersion {
+            version: row.version,
             tarball: row.digest.parse().map_err(unavailable)?,
             integrity: row.integrity,
             metadata: row.metadata,
+            published_at: row.published_at,
         }))
+    }
+
+    async fn of(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+    ) -> Result<Vec<KeptVersion>, PackageVersionsError> {
+        let rows = sqlx::query!(
+            "SELECT package_version.version, artefact.digest, package_version.integrity,
+                    package_version.metadata, package_version.published_at
+             FROM package_version
+             JOIN artefact ON artefact.id = package_version.artefact_id
+             JOIN repository ON repository.id = package_version.repository_id
+             WHERE repository.name = $1 AND package_version.package = $2
+             ORDER BY package_version.published_at, package_version.version",
+            repository.to_string(),
+            package,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(KeptVersion {
+                    version: row.version,
+                    tarball: row.digest.parse().map_err(unavailable)?,
+                    integrity: row.integrity,
+                    metadata: row.metadata,
+                    published_at: row.published_at,
+                })
+            })
+            .collect()
     }
 }
 

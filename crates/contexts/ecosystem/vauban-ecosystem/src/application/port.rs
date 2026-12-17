@@ -2,7 +2,7 @@ use std::future::Future;
 
 use vauban_identity_contract::Caller;
 
-use crate::domain::Publication;
+use crate::domain::{NpmVersion, Publication};
 
 /// A declared npm repository, by the name its requests address it under.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +35,20 @@ pub trait NpmPackages: Send + Sync {
         repository: &NpmRepository,
         publication: Publication,
     ) -> impl Future<Output = Result<(), PublishRefused>> + Send;
+
+    /// Every version of `package` in `repository`, in the order they were published; none alike
+    /// for a package never published and one the caller may not read.
+    fn versions(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+    ) -> impl Future<Output = Result<Vec<NpmVersion>, NpmPackagesUnavailable>> + Send;
 }
+
+#[derive(Debug, thiserror::Error)]
+#[error("the npm packages are unavailable: {0}")]
+pub struct NpmPackagesUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 #[derive(Debug, thiserror::Error)]
 pub enum PublishRefused {

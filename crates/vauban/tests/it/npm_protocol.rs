@@ -207,3 +207,50 @@ async fn keeps_a_published_version_s_integrity_exactly_as_npm_sent_it() {
     .expect("the version is kept");
     assert_eq!(kept, integrity);
 }
+
+#[tokio::test]
+async fn serves_a_published_version_s_integrity_as_published_and_its_tarball_at_vauban() {
+    let (publisher, bearer) = token_holder().await;
+    let repository = kept_for(
+        "npm",
+        &[
+            (Action::Read, Holder::Named(publisher.clone())),
+            (Action::Write, Holder::Named(publisher)),
+        ],
+    )
+    .await;
+    let integrity = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+    let publication = serde_json::json!({
+        "name": "left-pad",
+        "versions": { "1.0.0": {
+            "name": "left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let serving = serving();
+    let path = format!("/npm/{repository}/left-pad");
+    exchange(
+        &serving.address,
+        "PUT",
+        &path,
+        &bearer,
+        &publication.to_string(),
+    );
+
+    let answer = exchange(&serving.address, "GET", &path, &bearer, "");
+
+    let (_, body) = answer.split_once("\r\n\r\n").expect("a body");
+    let packument: serde_json::Value = serde_json::from_str(body).expect("a packument");
+    assert_eq!(
+        packument["versions"]["1.0.0"]["dist"],
+        serde_json::json!({
+            "integrity": integrity,
+            "tarball": format!(
+                "http://{}/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz",
+                serving.address
+            )
+        })
+    );
+}

@@ -1,15 +1,16 @@
 //! The registry's declared repositories, as the npm protocol reads and publishes into them.
 
 use vauban_ecosystem::application::port::{
-    NpmPackages, NpmRepositories, NpmRepositoriesUnavailable, NpmRepository, PublishRefused,
+    NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepositoriesUnavailable,
+    NpmRepository, PublishRefused,
 };
 use vauban_ecosystem::contract::Ecosystem;
-use vauban_ecosystem::domain::Publication;
+use vauban_ecosystem::domain::{NpmVersion, Publication};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
 use vauban_registry::application::port::{
     PackageVersions, Repositories, RepositoryAccess, RepositoryReading,
 };
-use vauban_registry::application::{PackagePublication, PublishRefused as Refused};
+use vauban_registry::application::{PackagePublication, PackageReading, PublishRefused as Refused};
 use vauban_registry::domain::PublishedVersion;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
@@ -54,8 +55,11 @@ impl<Z: Authorisation + Reach> NpmRepositories for RegistryNpmRepositories<Z> {
     }
 }
 
-/// npm publications, published as the registry publishes any package version.
-pub struct RegistryNpmPackages<R, G, S, V>(pub PackagePublication<R, G, S, V>);
+/// npm packages, published and read as the registry publishes and reads any package version.
+pub struct RegistryNpmPackages<R, G, S, V> {
+    pub publication: PackagePublication<R, G, S, V>,
+    pub reading: PackageReading<R, G, V>,
+}
 
 impl<R, G, S, V> NpmPackages for RegistryNpmPackages<R, G, S, V>
 where
@@ -81,7 +85,7 @@ where
             integrity: publication.integrity.as_str().to_owned(),
             metadata: publication.metadata,
         };
-        self.0
+        self.publication
             .publish(caller, &repository, published)
             .await
             .map_err(|refused| match refused {
@@ -91,6 +95,32 @@ where
                 Refused::QuotaExceeded => PublishRefused::QuotaExceeded,
                 other => PublishRefused::Unavailable(Box::new(other)),
             })
+    }
+
+    async fn versions(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+    ) -> Result<Vec<NpmVersion>, NpmPackagesUnavailable> {
+        let repository = repository
+            .name
+            .parse()
+            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+        let kept = self
+            .reading
+            .versions(caller, &repository, package)
+            .await
+            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+        Ok(kept
+            .into_iter()
+            .map(|kept| NpmVersion {
+                version: kept.version,
+                metadata: kept.metadata,
+                integrity: kept.integrity,
+                published_at: kept.published_at,
+            })
+            .collect())
     }
 }
 
