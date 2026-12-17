@@ -1,6 +1,56 @@
 use std::fmt;
 use std::str::FromStr;
 
+/// Names npm keeps from every new package.
+const RESERVED: [&str; 2] = ["node_modules", "favicon.ico"];
+
+/// Node's core modules reachable without the `node:` prefix: npm keeps their names from a new
+/// unscoped package.
+const CORE_MODULES: [&str; 42] = [
+    "assert",
+    "async_hooks",
+    "buffer",
+    "child_process",
+    "cluster",
+    "console",
+    "constants",
+    "crypto",
+    "dgram",
+    "diagnostics_channel",
+    "dns",
+    "domain",
+    "events",
+    "fs",
+    "http",
+    "http2",
+    "https",
+    "inspector",
+    "module",
+    "net",
+    "os",
+    "path",
+    "perf_hooks",
+    "process",
+    "punycode",
+    "querystring",
+    "readline",
+    "repl",
+    "stream",
+    "string_decoder",
+    "sys",
+    "timers",
+    "tls",
+    "trace_events",
+    "tty",
+    "url",
+    "util",
+    "v8",
+    "vm",
+    "wasi",
+    "worker_threads",
+    "zlib",
+];
+
 /// The longest name npm accepts for a new package, its scope included.
 const LONGEST: usize = 214;
 
@@ -21,9 +71,12 @@ impl PackageName {
     }
 
     /// The same name, if npm allows it for a new package: lowercase and URL-safe, starting with
-    /// neither `.` nor `_`, at most 214 characters.
+    /// neither `.` nor `_`, at most 214 characters, and none npm reserves.
     pub fn for_publication(self) -> Result<Self, InvalidPackageName> {
-        let is_allowed = self.to_string().len() <= LONGEST
+        let is_reserved = RESERVED.contains(&self.name.as_str())
+            || (self.scope.is_none() && CORE_MODULES.contains(&self.name.as_str()));
+        let is_allowed = !is_reserved
+            && self.to_string().len() <= LONGEST
             && self.scope.as_deref().is_none_or(is_new_part)
             && is_new_part(&self.name);
         match is_allowed {
@@ -158,6 +211,27 @@ mod tests {
                 "{text:?} was published"
             );
         }
+    }
+
+    #[test]
+    fn publishes_no_name_npm_reserves() {
+        for text in [
+            "node_modules",
+            "favicon.ico",
+            "http",
+            "fs",
+            "worker_threads",
+        ] {
+            assert!(
+                named(text).for_publication().is_err(),
+                "{text:?} was published"
+            );
+        }
+    }
+
+    #[test]
+    fn publishes_a_core_module_s_name_under_a_scope() {
+        assert!(named("@team/http").for_publication().is_ok());
     }
 
     #[test]
