@@ -454,3 +454,15 @@ async fn answers_manifest_unknown_for_a_tag_never_pushed_here() {
     assert_eq!(response.status, StatusCode::NOT_FOUND);
     assert_eq!(response.error_code(), Some("MANIFEST_UNKNOWN".to_owned()));
 }
+
+#[tokio::test]
+async fn refuses_a_push_to_an_npm_repository_as_to_one_nobody_declared() {
+    let name = format!("npm/{}", uuid::Uuid::now_v7().simple());
+    let registry = Registry::declaring_all(&[format!("{name};ecosystem=npm")]).await;
+    let uri = format!("/v2/{name}/blobs/uploads/");
+
+    let response = registry.send(Method::POST, &uri, &[], Vec::new()).await;
+
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    assert_eq!(response.error_code(), Some("NAME_UNKNOWN".to_owned()));
+}

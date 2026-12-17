@@ -33,6 +33,7 @@ fn local(name: &RepositoryName) -> RepositoryDeclaration {
     RepositoryDeclaration {
         name: name.clone(),
         kind: DeclaredKind::Local,
+        ecosystem: Ecosystem::Oci,
         rules: RepositoryRules::default(),
         is_anonymous_readable: false,
         grants: Vec::new(),
@@ -500,4 +501,93 @@ async fn declaring_again_with_the_same_release_rule_publishes_no_holdings_change
         .await
         .unwrap();
     assert_eq!(published_repository_holdings_changes(&name).await, 0);
+}
+
+#[tokio::test]
+async fn a_repository_declared_npm_is_kept_as_an_npm_repository() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        &[declared(&format!("{name};ecosystem=npm"))],
+    )
+    .await
+    .unwrap();
+    let kept = repositories.find(&name).await.unwrap().expect("declared");
+    assert_eq!(kept.ecosystem(), Ecosystem::Npm);
+}
+
+#[tokio::test]
+async fn refuses_to_start_when_a_kept_repository_is_declared_in_another_ecosystem() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    declare_repositories(&repositories, &RecordingTrail::default(), &[local(&name)])
+        .await
+        .unwrap();
+    let npm = declared(&format!("{name};ecosystem=npm"));
+
+    let refused = declare_repositories(&repositories, &RecordingTrail::default(), &[npm]).await;
+
+    assert!(matches!(
+        refused,
+        Err(DeclarationError::EcosystemChanged { repository, kept: Ecosystem::Oci, declared: Ecosystem::Npm })
+            if repository == name
+    ));
+}
+
+#[tokio::test]
+async fn refuses_a_group_whose_members_span_ecosystems() {
+    let repositories = repositories().await;
+    let (oci, npm, group) = (unique_name(), unique_name(), unique_name());
+    let declarations = [
+        local(&oci),
+        declared(&format!("{npm};ecosystem=npm")),
+        declared(&format!("{group}=[{oci}+{npm}]")),
+    ];
+
+    let refused =
+        declare_repositories(&repositories, &RecordingTrail::default(), &declarations).await;
+
+    assert!(matches!(
+        refused,
+        Err(DeclarationError::MemberOfAnotherEcosystem { repository, member, .. })
+            if repository == group && member == npm
+    ));
+}
+
+#[tokio::test]
+async fn refuses_a_group_declared_in_another_ecosystem_than_its_members() {
+    let repositories = repositories().await;
+    let (member, group) = (unique_name(), unique_name());
+    declare_repositories(&repositories, &RecordingTrail::default(), &[local(&member)])
+        .await
+        .unwrap();
+    let npm_group = declared(&format!("{group}=[{member}];ecosystem=npm"));
+
+    let refused =
+        declare_repositories(&repositories, &RecordingTrail::default(), &[npm_group]).await;
+
+    assert!(matches!(
+        refused,
+        Err(DeclarationError::MemberOfAnotherEcosystem { repository, member: oci, member_ecosystem: Ecosystem::Oci, .. })
+            if repository == group && oci == member
+    ));
+}
+
+#[tokio::test]
+async fn a_group_of_npm_repositories_declared_npm_is_kept_as_an_npm_repository() {
+    let repositories = repositories().await;
+    let (member, group) = (unique_name(), unique_name());
+    let declarations = [
+        declared(&format!("{member};ecosystem=npm")),
+        declared(&format!("{group}=[{member}];ecosystem=npm")),
+    ];
+
+    declare_repositories(&repositories, &RecordingTrail::default(), &declarations)
+        .await
+        .unwrap();
+
+    let kept = repositories.find(&group).await.unwrap().expect("declared");
+    assert_eq!(kept.ecosystem(), Ecosystem::Npm);
 }

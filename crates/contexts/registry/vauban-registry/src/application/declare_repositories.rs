@@ -15,11 +15,24 @@ pub enum DeclarationError {
         kept: RepositoryKind,
         declared: RepositoryKind,
     },
+    #[error("`{repository}` is kept as an {} repository and declared as an {} one", kept.as_str(), declared.as_str())]
+    EcosystemChanged {
+        repository: RepositoryName,
+        kept: Ecosystem,
+        declared: Ecosystem,
+    },
+    #[error("`{repository}` is an {} group over `{member}`, an {} repository", ecosystem.as_str(), member_ecosystem.as_str())]
+    MemberOfAnotherEcosystem {
+        repository: RepositoryName,
+        ecosystem: Ecosystem,
+        member: RepositoryName,
+        member_ecosystem: Ecosystem,
+    },
     #[error(transparent)]
     Repositories(#[from] RepositoriesError),
 }
 
-/// Makes every declared repository an OCI repository; one already kept takes the rules, the
+/// Makes every declared repository a repository of its ecosystem; one already kept takes the rules, the
 /// upstream and the members declared now, and is refused another kind. Enforcement declared is applied, on the
 /// declaration's account; left undeclared, it stays as it is.
 pub async fn declare_repositories(
@@ -28,8 +41,10 @@ pub async fn declare_repositories(
     declarations: &[RepositoryDeclaration],
 ) -> Result<(), DeclarationError> {
     for declared in declarations {
+        same_ecosystem_as_members(repositories, declarations, declared).await?;
         if let Some(kept) = repositories.find(&declared.name).await? {
             same_kind(&kept, &declared.kind)?;
+            same_ecosystem(&kept, declared.ecosystem)?;
             if let DeclaredKind::Remote(upstream) = &declared.kind
                 && kept.upstream() != Some(upstream)
             {
@@ -52,12 +67,12 @@ pub async fn declare_repositories(
         }
         let name = declared.name.clone();
         let repository = match &declared.kind {
-            DeclaredKind::Local => Repository::local(name, Ecosystem::Oci),
+            DeclaredKind::Local => Repository::local(name, declared.ecosystem),
             DeclaredKind::Remote(upstream) => {
-                Repository::remote(name, Ecosystem::Oci, upstream.clone())
+                Repository::remote(name, declared.ecosystem, upstream.clone())
             }
             DeclaredKind::Virtual(members) => {
-                Repository::virtual_over(name, Ecosystem::Oci, members.clone())
+                Repository::virtual_over(name, declared.ecosystem, members.clone())
             }
         };
         let repository = repository.with_rules(declared.rules);
@@ -108,4 +123,51 @@ fn same_kind(kept: &Repository, declared: &DeclaredKind) -> Result<(), Declarati
             declared,
         }),
     }
+}
+
+fn same_ecosystem(kept: &Repository, declared: Ecosystem) -> Result<(), DeclarationError> {
+    match kept.ecosystem() == declared {
+        true => Ok(()),
+        false => Err(DeclarationError::EcosystemChanged {
+            repository: kept.name().clone(),
+            kept: kept.ecosystem(),
+            declared,
+        }),
+    }
+}
+
+/// Refuses a group over a repository, declared or kept, of another ecosystem than its own.
+async fn same_ecosystem_as_members(
+    repositories: &impl Repositories,
+    declarations: &[RepositoryDeclaration],
+    group: &RepositoryDeclaration,
+) -> Result<(), DeclarationError> {
+    let DeclaredKind::Virtual(members) = &group.kind else {
+        return Ok(());
+    };
+    for member in members {
+        let Some(member_ecosystem) = ecosystem_of(repositories, declarations, member).await? else {
+            continue;
+        };
+        if member_ecosystem != group.ecosystem {
+            return Err(DeclarationError::MemberOfAnotherEcosystem {
+                repository: group.name.clone(),
+                ecosystem: group.ecosystem,
+                member: member.clone(),
+                member_ecosystem,
+            });
+        }
+    }
+    Ok(())
+}
+
+async fn ecosystem_of(
+    repositories: &impl Repositories,
+    declarations: &[RepositoryDeclaration],
+    name: &RepositoryName,
+) -> Result<Option<Ecosystem>, RepositoriesError> {
+    if let Some(declared) = declarations.iter().find(|declared| &declared.name == name) {
+        return Ok(Some(declared.ecosystem));
+    }
+    Ok(repositories.find(name).await?.map(|kept| kept.ecosystem()))
 }

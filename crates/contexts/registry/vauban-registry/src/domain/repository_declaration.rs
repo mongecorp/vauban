@@ -1,5 +1,6 @@
 use std::str::FromStr;
 
+use vauban_ecosystem::contract::{Ecosystem, UnknownEcosystem};
 use vauban_identity_contract::Action;
 
 use super::{
@@ -13,6 +14,8 @@ use super::{
 pub struct RepositoryDeclaration {
     pub name: RepositoryName,
     pub kind: DeclaredKind,
+    /// The ecosystem it serves, `;ecosystem=npm`; OCI when the declaration names none.
+    pub ecosystem: Ecosystem,
     pub rules: RepositoryRules,
     /// Whether anyone may read it without a credential; a grant, not a rule the registry keeps.
     pub is_anonymous_readable: bool,
@@ -37,9 +40,12 @@ pub enum InvalidDeclaration {
     EmptyGroup,
     #[error(transparent)]
     Rule(#[from] UnknownRule),
+    #[error(transparent)]
+    Ecosystem(#[from] UnknownEcosystem),
 }
 
 const ANONYMOUS_READ: &str = "anonymous-read";
+const ECOSYSTEM: &str = "ecosystem=";
 
 /// Every repository a declaration's entries declare; a blank entry declares none.
 pub fn declarations(
@@ -63,11 +69,14 @@ impl FromStr for RepositoryDeclaration {
             None => (repository, DeclaredKind::Local),
         };
         let mut is_anonymous_readable = false;
+        let mut ecosystem = Ecosystem::Oci;
         let mut grants = Vec::new();
         let mut kept = Vec::new();
         for rule in rules.split(';') {
             if rule == ANONYMOUS_READ {
                 is_anonymous_readable = true;
+            } else if let Some(named) = rule.strip_prefix(ECOSYSTEM) {
+                ecosystem = named.parse()?;
             } else if let Some(grant) = grant(rule)? {
                 grants.push(grant);
             } else {
@@ -77,6 +86,7 @@ impl FromStr for RepositoryDeclaration {
         Ok(Self {
             name: name.parse()?,
             kind,
+            ecosystem,
             rules: kept.join(";").parse()?,
             is_anonymous_readable,
             grants,
@@ -153,6 +163,26 @@ mod tests {
         assert_eq!(
             names(&["team/app", " ", "releases", ""]),
             ["team/app", "releases"]
+        );
+    }
+
+    #[test]
+    fn a_repository_declared_without_an_ecosystem_is_an_oci_one() {
+        assert_eq!(declared("team/app").ecosystem, Ecosystem::Oci);
+    }
+
+    #[test]
+    fn an_ecosystem_rule_declares_the_repository_s_ecosystem() {
+        assert_eq!(declared("team/js;ecosystem=npm").ecosystem, Ecosystem::Npm);
+    }
+
+    #[test]
+    fn an_ecosystem_no_protocol_answers_to_is_refused() {
+        assert_eq!(
+            "team/java;ecosystem=maven".parse::<RepositoryDeclaration>(),
+            Err(InvalidDeclaration::Ecosystem(UnknownEcosystem(
+                "maven".to_owned()
+            )))
         );
     }
 

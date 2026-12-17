@@ -2,6 +2,7 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Ecosystem {
     Oci,
+    Npm,
 }
 
 impl Ecosystem {
@@ -9,6 +10,7 @@ impl Ecosystem {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Oci => "oci",
+            Self::Npm => "npm",
         }
     }
 }
@@ -19,6 +21,7 @@ impl std::str::FromStr for Ecosystem {
     fn from_str(name: &str) -> Result<Self, Self::Err> {
         match name {
             "oci" => Ok(Self::Oci),
+            "npm" => Ok(Self::Npm),
             unknown => Err(UnknownEcosystem(unknown.to_owned())),
         }
     }
@@ -34,7 +37,15 @@ mod tests {
 
     #[test]
     fn names_each_ecosystem_as_a_declaration_spells_it() {
-        assert_eq!(Ecosystem::Oci.as_str(), "oci");
+        assert_eq!(
+            (Ecosystem::Oci.as_str(), Ecosystem::Npm.as_str()),
+            ("oci", "npm")
+        );
+    }
+
+    #[test]
+    fn reads_npm_from_its_name() {
+        assert_eq!("npm".parse::<Ecosystem>(), Ok(Ecosystem::Npm));
     }
 
     #[test]
