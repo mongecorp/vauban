@@ -9,7 +9,9 @@ use crate::oci::Registry;
 use serde_json::json;
 use time::macros::datetime;
 use vauban_identity_contract::Action;
-use vauban_policy_contract::{DenialReference, Enforcement, PullDecision, Refusal, RefusalKind};
+use vauban_policy_contract::{
+    DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind,
+};
 use vauban_registry::application::Downloaded;
 use vauban_registry::domain::PublishedVersion;
 use vauban_storage::contract::Digest;
@@ -35,7 +37,7 @@ impl Deciding {
 }
 
 impl Enforcement for Deciding {
-    async fn on_pull(&self, _: &str, _: &Digest) -> PullDecision {
+    async fn on_pull(&self, _: &str, _: uuid::Uuid, _: &Digest, _: &impl PushTime) -> PullDecision {
         self.asked.fetch_add(1, Ordering::SeqCst);
         self.decision.clone()
     }
@@ -152,6 +154,41 @@ async fn refuses_a_tarball_policy_refuses_in_a_repository_that_enforces_it() {
         .await;
 
     assert!(matches!(downloaded, Downloaded::Refused(refusal) if refusal.rule == "no-critical"));
+}
+
+#[tokio::test]
+async fn leaves_undecided_a_tarball_policy_is_still_judging_in_a_repository_that_enforces_it() {
+    let (registry, _) = holding_left_pad().await;
+    registry.enforcing_policy().await;
+
+    let downloaded = registry
+        .downloaded(
+            None,
+            "left-pad",
+            "1.0.0",
+            Deciding::always(PullDecision::RefuseUnjudged),
+        )
+        .await;
+
+    assert!(matches!(downloaded, Downloaded::Undecided));
+}
+
+#[tokio::test]
+async fn leaves_undecided_a_tarball_policy_cannot_be_asked_about_in_a_repository_that_enforces_it()
+{
+    let (registry, _) = holding_left_pad().await;
+    registry.enforcing_policy().await;
+
+    let downloaded = registry
+        .downloaded(
+            None,
+            "left-pad",
+            "1.0.0",
+            Deciding::always(PullDecision::RefuseUnavailable),
+        )
+        .await;
+
+    assert!(matches!(downloaded, Downloaded::Undecided));
 }
 
 #[tokio::test]

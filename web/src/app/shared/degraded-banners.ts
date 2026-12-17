@@ -41,7 +41,7 @@ function degradation(degraded: OverviewDegradation): Degradation {
         title: span
           ? $localize`Degraded: pull enforcement, for ${span}:for:`
           : $localize`Degraded: pull enforcement`,
-        stillWorks: $localize`Pulls were served without a verdict. Being unevaluable is not a refusal: those pulls were served, and their artefacts will be judged.`,
+        stillWorks: $localize`In enforced repositories, a pull that policy cannot judge in time is refused for now and can be retried; it is not a policy refusal. In repositories not enforced, it is served without a verdict, and its artefact will be judged.`,
       };
   }
 }

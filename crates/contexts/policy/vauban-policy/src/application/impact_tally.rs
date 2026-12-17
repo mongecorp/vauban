@@ -1,11 +1,10 @@
 use std::collections::BTreeMap;
 
 use time::{Duration, OffsetDateTime};
-use vauban_policy_contract::{Impact, PullDecision, RuleCount};
+use vauban_policy_contract::{Impact, RuleCount};
 use vauban_registry::contract::{ArtefactActivity, Holding};
 use vauban_storage::contract::Digest;
 
-use super::pull_enforcement::pull_decision;
 use crate::domain::Decision;
 
 /// How far back a pull counts as recent.
@@ -24,13 +23,13 @@ impl<'a> Tally<'a> {
     /// Counts `holding` as a pull would treat it under `decision`.
     pub(super) fn count(&mut self, holding: &'a Holding, decision: Decision) {
         self.judged += 1;
-        match pull_decision(Some(decision)) {
-            PullDecision::Refuse(refusal) => {
-                *self.by_rule.entry(refusal.rule).or_default() += 1;
+        match decision {
+            Decision::NonCompliant(denial) => {
+                *self.by_rule.entry(denial.rule).or_default() += 1;
                 self.refused.push(holding);
             }
-            PullDecision::ServeUnevaluated => self.served_unevaluated += 1,
-            PullDecision::Serve => {}
+            Decision::Unevaluable(_) => self.served_unevaluated += 1,
+            Decision::Compliant => {}
         }
     }
 

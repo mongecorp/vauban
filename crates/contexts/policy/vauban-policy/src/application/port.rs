@@ -342,6 +342,21 @@ pub trait JudgeArtefact: Send + Sync {
     ) -> impl Future<Output = Result<Verdict, JudgingError>> + Send;
 }
 
+impl<J: JudgeArtefact> JudgeArtefact for std::sync::Arc<J> {
+    async fn judge(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        (**self)
+            .judge(repository, authority, digest, pushed_at, now)
+            .await
+    }
+}
+
 /// A verdict, the findings it was judged on, and whether it is kept: only a kept refusal's denial
 /// resolves at its reference.
 #[derive(Debug, Clone, PartialEq)]

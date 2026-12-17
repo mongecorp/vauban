@@ -110,7 +110,7 @@ where
             tracing::warn!(%error, "a verdict offers no promotion: where it may go cannot be told");
             false
         });
-    let decision = pull_decision(Some(verdict.clone().decision()));
+    let decision = pull_decision(verdict.clone().decision());
     Ok(RepositoryVerdict {
         repository: placement.repository,
         verdict,

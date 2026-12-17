@@ -160,6 +160,11 @@ where
                 denial: refusal.reference.as_str().to_owned(),
             },
             Downloaded::NotKept => NpmTarball::NotKept,
+            Downloaded::Undecided => {
+                return Err(NpmPackagesUnavailable(
+                    "policy has not decided the download yet".into(),
+                ));
+            }
         })
     }
 

@@ -214,7 +214,13 @@ impl<R, M, S, T, G> Oci<R, M, S, T, G> {
 pub struct Unenforced;
 
 impl Enforcement for Unenforced {
-    async fn on_pull(&self, _: &str, _: &Digest) -> PullDecision {
+    async fn on_pull(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+        _: &impl vauban_policy_contract::PushTime,
+    ) -> PullDecision {
         PullDecision::Serve
     }
 }

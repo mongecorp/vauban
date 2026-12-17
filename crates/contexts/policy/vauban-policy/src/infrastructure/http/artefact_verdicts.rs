@@ -177,7 +177,9 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                 }),
                 None,
             ),
-            PullDecision::ServeUnevaluated => {
+            PullDecision::ServeUnevaluated
+            | PullDecision::RefuseUnjudged
+            | PullDecision::RefuseUnavailable => {
                 ("unevaluable", None, unevaluable_reason(&judged.verdict))
             }
         };
