@@ -121,6 +121,32 @@ async fn a_deleted_manifest_is_audited_with_its_digest() {
 }
 
 #[tokio::test]
+async fn a_refused_republish_is_audited_against_its_publisher_with_the_kept_tarball() {
+    let pool = audit_writer().await;
+    let grants = grants().await;
+    let repository = released();
+    let publisher = writer(&grants, &repository).await;
+    let trail = AuditedTrail::new(
+        LocalAuthorisation::new(grants),
+        PostgresAudit::new(pool.clone()),
+    );
+
+    trail
+        .package_republish_refused(&Caller::unscoped(publisher), &repository, &digest())
+        .await;
+
+    let recorded = recorded_for(&pool, &repository).await;
+    assert_eq!(
+        (recorded[0].0, recorded[0].2.as_str(), recorded[0].3.clone()),
+        (
+            publisher.as_uuid(),
+            "package_republish_refused",
+            Some(digest().to_string())
+        )
+    );
+}
+
+#[tokio::test]
 async fn a_package_tag_set_is_audited_against_its_setter_with_the_tagged_tarball() {
     let pool = audit_writer().await;
     let grants = grants().await;
