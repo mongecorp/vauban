@@ -5091,6 +5091,7 @@ dependencies = [
  "vauban-policy",
  "vauban-policy-contract",
  "vauban-preflight",
+ "vauban-public-origin",
  "vauban-registry",
  "vauban-storage",
  "vauban-telemetry",
@@ -5225,6 +5226,7 @@ dependencies = [
  "utoipa",
  "uuid",
  "vauban-identity-contract",
+ "vauban-public-origin",
  "vauban-same-origin",
  "vauban-storage",
  "vauban-telemetry",
@@ -5346,6 +5348,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vauban-public-origin"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "vauban-registry"
 version = "0.1.0"
 dependencies = [
@@ -5370,6 +5380,7 @@ dependencies = [
  "vauban-identity-contract",
  "vauban-outbox",
  "vauban-policy-contract",
+ "vauban-public-origin",
  "vauban-storage",
  "vauban-telemetry",
  "vauban-tls",
