@@ -53,7 +53,7 @@ async fn a_repository_nobody_declared_is_not_found() {
 
 #[tokio::test]
 async fn what_the_protocol_does_not_answer_yet_is_not_found() {
-    let answer = get("/npm/open/js/left-pad/-/left-pad-1.0.0.tgz", None).await;
+    let answer = get("/npm/open/js/-/v1/search", None).await;
 
     assert_eq!(answer.status, StatusCode::NOT_FOUND);
 }
