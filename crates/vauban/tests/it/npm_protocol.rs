@@ -362,3 +362,67 @@ async fn keeps_a_scoped_package_with_its_scope_and_serves_it_encoded_or_raw() {
     .expect("the version is kept");
     assert_eq!(kept, "@team/left-pad");
 }
+
+#[tokio::test]
+async fn sets_lists_and_removes_dist_tags_through_serve() {
+    let (publisher, bearer) = token_holder().await;
+    let repository = kept_for(
+        "npm",
+        &[
+            (Action::Read, Holder::Named(publisher.clone())),
+            (Action::Write, Holder::Named(publisher)),
+        ],
+    )
+    .await;
+    let integrity = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+    let publication = serde_json::json!({
+        "name": "left-pad",
+        "dist-tags": { "next": "1.0.0" },
+        "versions": { "1.0.0": {
+            "name": "left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let serving = serving();
+    let tags = format!("/npm/{repository}/-/package/left-pad/dist-tags");
+    let listed = |answer: String| -> serde_json::Value {
+        let (_, body) = answer.split_once("\r\n\r\n").expect("a body");
+        serde_json::from_str(body).expect("the tags")
+    };
+    exchange(
+        &serving.address,
+        "PUT",
+        &format!("/npm/{repository}/left-pad"),
+        &bearer,
+        &publication.to_string(),
+    );
+
+    let published = listed(exchange(&serving.address, "GET", &tags, &bearer, ""));
+    exchange(
+        &serving.address,
+        "PUT",
+        &format!("{tags}/latest"),
+        &bearer,
+        "\"1.0.0\"",
+    );
+    let added = listed(exchange(&serving.address, "GET", &tags, &bearer, ""));
+    exchange(
+        &serving.address,
+        "DELETE",
+        &format!("{tags}/next"),
+        &bearer,
+        "",
+    );
+    let removed = listed(exchange(&serving.address, "GET", &tags, &bearer, ""));
+
+    assert_eq!(
+        (published, added, removed),
+        (
+            serde_json::json!({ "next": "1.0.0" }),
+            serde_json::json!({ "latest": "1.0.0", "next": "1.0.0" }),
+            serde_json::json!({ "latest": "1.0.0" })
+        )
+    );
+}

@@ -1,10 +1,11 @@
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 
 use tokio::io::AsyncRead;
 use vauban_identity_contract::Caller;
 
-use crate::domain::{NpmVersion, Publication};
+use crate::domain::{NpmVersion, Publication, TagName};
 
 /// A declared npm repository, by the name its requests address it under.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +57,49 @@ pub trait NpmPackages: Send + Sync {
         package: &str,
         version: &str,
     ) -> impl Future<Output = Result<NpmTarball, NpmPackagesUnavailable>> + Send;
+
+    /// The version each of `package`'s dist-tags points at; none alike for a package without
+    /// one and a repository the caller may not read.
+    fn tags(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+    ) -> impl Future<Output = Result<BTreeMap<String, String>, NpmPackagesUnavailable>> + Send;
+
+    /// Points `tag` at `version`, on `caller`'s account.
+    fn set_tag(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+        tag: &TagName,
+        version: &str,
+    ) -> impl Future<Output = Result<(), TagRefused>> + Send;
+
+    /// Removes `tag`, on `caller`'s account.
+    fn remove_tag(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+        tag: &TagName,
+    ) -> impl Future<Output = Result<(), TagRefused>> + Send;
+}
+
+/// Why a dist-tag could not be set or removed.
+#[derive(Debug, thiserror::Error)]
+pub enum TagRefused {
+    #[error("the caller may not tag in the repository")]
+    NotPermitted,
+    #[error("the repository is retired")]
+    Retired,
+    #[error("the repository holds no such version")]
+    VersionNotKept,
+    #[error("the package has no such tag")]
+    TagNotKept,
+    #[error("tagging is unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 /// What a download of a version's tarball comes to.

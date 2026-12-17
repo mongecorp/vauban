@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::future::Future;
 
 use time::OffsetDateTime;
@@ -274,6 +275,22 @@ pub trait AuditTrail: Send + Sync {
         is_retired: bool,
     ) -> impl Future<Output = ()> + Send;
 
+    /// `actor` pointed one of a package's tags at the version whose tarball is `tarball`.
+    fn package_tag_set(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        tarball: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
+    /// `actor` removed a package's tag from the version whose tarball is `tarball`.
+    fn package_tag_removed(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        tarball: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
     /// `repository`'s declaration pointed it at another upstream.
     fn upstream_declared(
         &self,
@@ -477,6 +494,30 @@ pub trait PackageVersions: Send + Sync {
         repository: &RepositoryName,
         package: &str,
     ) -> impl Future<Output = Result<Vec<KeptVersion>, PackageVersionsError>> + Send;
+
+    /// The version each of `package`'s tags points at, by tag.
+    fn tags(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+    ) -> impl Future<Output = Result<BTreeMap<String, String>, PackageVersionsError>> + Send;
+
+    /// Points `tag` at `version`, which the repository must hold.
+    fn set_tag(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        tag: &str,
+        version: &str,
+    ) -> impl Future<Output = Result<(), PackageVersionsError>> + Send;
+
+    /// Removes `tag`; answers the version it pointed at, none when there was no such tag.
+    fn remove_tag(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        tag: &str,
+    ) -> impl Future<Output = Result<Option<String>, PackageVersionsError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -485,6 +526,8 @@ pub enum PackageVersionsError {
     VersionTaken,
     #[error("the version would take its repository past its quota")]
     QuotaExceeded,
+    #[error("the repository holds no such version")]
+    VersionNotKept,
     #[error("the tarball {0} is not held or is being collected")]
     TarballNotHeld(Digest),
     #[error("the package versions are unavailable: {0}")]

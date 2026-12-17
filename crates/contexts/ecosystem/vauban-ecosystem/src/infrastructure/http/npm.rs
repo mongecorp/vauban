@@ -17,9 +17,11 @@ use vauban_public_origin::PublicOrigin;
 
 use crate::application::addressed;
 use crate::application::port::{
-    NpmPackages, NpmRepositories, NpmRepository, NpmTarball, PublishRefused,
+    NpmPackages, NpmRepositories, NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
-use crate::domain::{PackageName, Publication, abbreviated_packument, packument, tarball_version};
+use crate::domain::{
+    PackageName, Publication, TagName, abbreviated_packument, packument, tarball_version,
+};
 
 pub const PREFIX: &str = "/npm";
 
@@ -32,6 +34,12 @@ const PING: &str = "-/ping";
 const ABBREVIATED: &str = "application/vnd.npm.install-v1+json";
 
 const JSON: &str = "application/json";
+
+/// The tag every package has, which npm never lets be removed.
+const LATEST: &str = "latest";
+
+/// The largest dist-tag request body accepted: a version, as a JSON string.
+const MAX_TAG_BYTES: usize = 1024;
 
 /// What the protocol answers from: who a token names, the npm repositories they may read, and
 /// where what they publish is kept.
@@ -113,6 +121,15 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
         };
         return download(&npm.packages, asked, &npm.origin).await;
     }
+    if let Some((package, tag)) = dist_tags_request(addressed.request) {
+        let asked = TagRequest {
+            caller: &caller,
+            repository: &addressed.repository,
+            package: &package,
+            tag,
+        };
+        return dist_tags(&npm.packages, asked, method, body).await;
+    }
     let Ok(package) = addressed.request.parse::<PackageName>() else {
         return not_found();
     };
@@ -173,6 +190,90 @@ async fn publish(
         }
         Err(refused) => error(StatusCode::FORBIDDEN, &refused.to_string()),
     }
+}
+
+/// A package's dist-tags a client asked about: all of them, or one.
+struct TagRequest<'a> {
+    caller: &'a Caller,
+    repository: &'a NpmRepository,
+    package: &'a PackageName,
+    tag: Option<&'a str>,
+}
+
+/// The package and tag a dist-tag request names: `-/package/<package>/dist-tags[/<tag>]`.
+fn dist_tags_request(request: &str) -> Option<(PackageName, Option<&str>)> {
+    let (package, rest) = request
+        .strip_prefix("-/package/")?
+        .split_once("/dist-tags")?;
+    let tag = match rest {
+        "" => None,
+        rest => Some(rest.strip_prefix('/')?),
+    };
+    Some((package.parse().ok()?, tag))
+}
+
+/// `npm dist-tag ls`, `add` and `rm`.
+async fn dist_tags(
+    packages: &impl NpmPackages,
+    asked: TagRequest<'_>,
+    method: Method,
+    body: Body,
+) -> Response {
+    let package = asked.package.to_string();
+    let Some(tag) = asked.tag else {
+        if method != Method::GET {
+            return not_found();
+        }
+        return match packages
+            .tags(asked.caller, asked.repository, &package)
+            .await
+        {
+            Ok(tags) => Json(tags).into_response(),
+            Err(error) => {
+                tracing::error!(%error, "the npm packages failed a dist-tag listing");
+                unavailable()
+            }
+        };
+    };
+    if method == Method::DELETE && tag == LATEST {
+        return error(StatusCode::BAD_REQUEST, "The latest tag cannot be removed");
+    }
+    let tag: TagName = match tag.parse() {
+        Ok(tag) => tag,
+        Err(invalid) => return error(StatusCode::BAD_REQUEST, &invalid.to_string()),
+    };
+    let changed = match method {
+        Method::PUT => {
+            let Some(version) = tagged_version(body).await else {
+                return error(StatusCode::BAD_REQUEST, "The tag names no version");
+            };
+            packages
+                .set_tag(asked.caller, asked.repository, &package, &tag, &version)
+                .await
+                .map(|()| StatusCode::CREATED)
+        }
+        Method::DELETE => packages
+            .remove_tag(asked.caller, asked.repository, &package, &tag)
+            .await
+            .map(|()| StatusCode::OK),
+        _ => return not_found(),
+    };
+    match changed {
+        Ok(status) => (status, Json(json!({}))).into_response(),
+        Err(TagRefused::NotPermitted) if is_anonymous(asked.caller) => unauthorized(),
+        Err(TagRefused::VersionNotKept | TagRefused::TagNotKept) => not_found(),
+        Err(TagRefused::Unavailable(error)) => {
+            tracing::error!(%error, "the npm packages failed a dist-tag change");
+            unavailable()
+        }
+        Err(refused) => error(StatusCode::FORBIDDEN, &refused.to_string()),
+    }
+}
+
+/// The version a dist-tag request's body names, as the JSON string npm sends.
+async fn tagged_version(body: Body) -> Option<String> {
+    let body = to_bytes(body, MAX_TAG_BYTES).await.ok()?;
+    serde_json::from_slice(&body).ok()
 }
 
 /// A tarball a client asked for.
@@ -248,11 +349,13 @@ async fn serve_packument(
     asked: Asked<'_>,
     tarballs: &str,
 ) -> Response {
-    let versions = match packages
-        .versions(asked.caller, asked.repository, &asked.package.to_string())
-        .await
-    {
-        Ok(versions) => versions,
+    let package = asked.package.to_string();
+    let read = tokio::try_join!(
+        packages.versions(asked.caller, asked.repository, &package),
+        packages.tags(asked.caller, asked.repository, &package),
+    );
+    let (versions, tags) = match read {
+        Ok(read) => read,
         Err(error) => {
             tracing::error!(%error, "the npm packages failed a packument");
             return unavailable();
@@ -260,10 +363,10 @@ async fn serve_packument(
     };
     let (served, content_type) = match asked.is_abbreviated {
         true => (
-            abbreviated_packument(asked.package, &versions, tarballs),
+            abbreviated_packument(asked.package, &versions, &tags, tarballs),
             ABBREVIATED,
         ),
-        false => (packument(asked.package, &versions, tarballs), JSON),
+        false => (packument(asked.package, &versions, &tags, tarballs), JSON),
     };
     let Some(served) = served else {
         return not_found();

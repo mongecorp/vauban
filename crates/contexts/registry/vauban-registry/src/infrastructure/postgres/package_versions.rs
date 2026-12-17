@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use sqlx::{PgConnection, PgPool};
 
 use super::usage::{quota_held, usage_of};
@@ -85,6 +87,63 @@ impl PackageVersions for PostgresPackageVersions {
             })
             .collect()
     }
+
+    async fn tags(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+    ) -> Result<BTreeMap<String, String>, PackageVersionsError> {
+        let rows = sqlx::query!(
+            "SELECT package_tag.tag, package_tag.version FROM package_tag
+             JOIN repository ON repository.id = package_tag.repository_id
+             WHERE repository.name = $1 AND package_tag.package = $2",
+            repository.to_string(),
+            package,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(rows.into_iter().map(|row| (row.tag, row.version)).collect())
+    }
+
+    async fn set_tag(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        tag: &str,
+        version: &str,
+    ) -> Result<(), PackageVersionsError> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        set_tag(
+            &mut connection,
+            &repository.to_string(),
+            package,
+            tag,
+            version,
+        )
+        .await
+    }
+
+    async fn remove_tag(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        tag: &str,
+    ) -> Result<Option<String>, PackageVersionsError> {
+        sqlx::query_scalar!(
+            "DELETE FROM package_tag
+             USING repository
+             WHERE repository.id = package_tag.repository_id AND repository.name = $1
+               AND package_tag.package = $2 AND package_tag.tag = $3
+             RETURNING package_tag.version",
+            repository.to_string(),
+            package,
+            tag,
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
 }
 
 /// The version, its artefact and a reference on its tarball; refused for a version already held.
@@ -147,7 +206,48 @@ async fn hold(
     {
         return Err(PackageVersionsError::QuotaExceeded);
     }
+    for tag in &version.tags {
+        set_tag(
+            transaction,
+            &repository,
+            &version.package,
+            tag,
+            &version.version,
+        )
+        .await?;
+    }
     Ok(())
+}
+
+/// Points `tag` at `version`, which must be held.
+async fn set_tag(
+    connection: &mut PgConnection,
+    repository: &str,
+    package: &str,
+    tag: &str,
+    version: &str,
+) -> Result<(), PackageVersionsError> {
+    let set = sqlx::query!(
+        "INSERT INTO package_tag (repository_id, package, tag, version)
+         SELECT package_version.repository_id, package_version.package, $3, package_version.version
+         FROM package_version
+         JOIN repository ON repository.id = package_version.repository_id
+         WHERE repository.name = $1 AND package_version.package = $2
+           AND package_version.version = $4
+         ON CONFLICT (repository_id, package, tag)
+         DO UPDATE SET version = EXCLUDED.version, updated_at = now()",
+        repository,
+        package,
+        tag,
+        version,
+    )
+    .execute(&mut *connection)
+    .await
+    .map_err(unavailable)?;
+    match set.rows_affected() {
+        0 => Err(PackageVersionsError::VersionNotKept),
+        _ => Ok(()),
+    }
 }
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> PackageVersionsError {

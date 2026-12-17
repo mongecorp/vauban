@@ -75,6 +75,7 @@ async fn collection_leaves_a_published_tarball_in_place() {
         access: OpenAccess,
         store: store.clone(),
         versions: PostgresPackageVersions::new(pool.clone()),
+        trail: Unaccounted,
     }
     .publish(
         &Caller::anonymous(),
@@ -85,6 +86,7 @@ async fn collection_leaves_a_published_tarball_in_place() {
             tarball: tarball.clone(),
             integrity: "sha512-as-published".to_owned(),
             metadata: serde_json::json!({}),
+            tags: Vec::new(),
         },
     )
     .await
