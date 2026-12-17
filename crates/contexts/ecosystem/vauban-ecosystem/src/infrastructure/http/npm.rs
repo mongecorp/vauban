@@ -19,7 +19,7 @@ use crate::application::addressed;
 use crate::application::port::{
     NpmPackages, NpmRepositories, NpmRepository, NpmTarball, PublishRefused,
 };
-use crate::domain::{Publication, abbreviated_packument, packument, tarball_version};
+use crate::domain::{PackageName, Publication, abbreviated_packument, packument, tarball_version};
 
 pub const PREFIX: &str = "/npm";
 
@@ -99,23 +99,26 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
             false => not_found(),
         };
     };
+    if method == Method::GET && addressed.request == PING {
+        return Json(json!({})).into_response();
+    }
     if method == Method::GET
         && let Some((package, version)) = tarball_request(addressed.request)
     {
         let asked = Download {
             caller: &caller,
             repository: &addressed.repository,
-            package,
+            package: &package,
             version,
         };
         return download(&npm.packages, asked, &npm.origin).await;
     }
-    match (method, addressed.request) {
-        (Method::GET, PING) => Json(json!({})).into_response(),
-        (Method::PUT, package) if is_unscoped_package(package) => {
-            publish(&npm.packages, &caller, &addressed.repository, package, body).await
-        }
-        (Method::GET, package) if is_unscoped_package(package) => {
+    let Ok(package) = addressed.request.parse::<PackageName>() else {
+        return not_found();
+    };
+    match method {
+        Method::PUT => publish(&npm.packages, &caller, &addressed.repository, package, body).await,
+        Method::GET => {
             let peer = peer.ok().map(|ConnectInfo(peer)| peer.ip());
             let tarballs = format!(
                 "{}{PREFIX}/{}",
@@ -125,7 +128,7 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
             let asked = Asked {
                 caller: &caller,
                 repository: &addressed.repository,
-                package,
+                package: &package,
                 is_abbreviated: accepts_abbreviated(&headers),
             };
             serve_packument(&npm.packages, asked, &tarballs).await
@@ -139,16 +142,20 @@ async fn publish(
     packages: &impl NpmPackages,
     caller: &Caller,
     repository: &NpmRepository,
-    package: &str,
+    package: PackageName,
     body: Body,
 ) -> Response {
+    let package = match package.for_publication() {
+        Ok(package) => package,
+        Err(invalid) => return error(StatusCode::BAD_REQUEST, &invalid.to_string()),
+    };
     let Ok(document) = to_bytes(body, MAX_PUBLICATION_BYTES).await else {
         return error(
             StatusCode::PAYLOAD_TOO_LARGE,
             "The publication is too large",
         );
     };
-    let publication = match Publication::read(package, &document) {
+    let publication = match Publication::read(&package.to_string(), &document) {
         Ok(publication) => publication,
         Err(invalid) => return error(StatusCode::BAD_REQUEST, &invalid.to_string()),
     };
@@ -172,17 +179,17 @@ async fn publish(
 struct Download<'a> {
     caller: &'a Caller,
     repository: &'a NpmRepository,
-    package: &'a str,
+    package: &'a PackageName,
     version: &'a str,
 }
 
-/// The package and version a tarball request names: `<package>/-/<package>-<version>.tgz`.
-fn tarball_request(request: &str) -> Option<(&str, &str)> {
+/// The package and version a tarball request names: `<package>/-/<name>-<version>.tgz`, the
+/// scope left out of the file name.
+fn tarball_request(request: &str) -> Option<(PackageName, &str)> {
     let (package, file) = request.split_once("/-/")?;
-    if !is_unscoped_package(package) {
-        return None;
-    }
-    Some((package, tarball_version(package, file)?))
+    let package: PackageName = package.parse().ok()?;
+    let version = tarball_version(&package, file)?;
+    Some((package, version))
 }
 
 /// The tarball's bytes, or why they may not pass.
@@ -192,7 +199,12 @@ async fn download(
     origin: &PublicOrigin,
 ) -> Response {
     let tarball = packages
-        .tarball(asked.caller, asked.repository, asked.package, asked.version)
+        .tarball(
+            asked.caller,
+            asked.repository,
+            &asked.package.to_string(),
+            asked.version,
+        )
         .await;
     match tarball {
         Ok(NpmTarball::Served { size, content }) => (
@@ -226,7 +238,7 @@ async fn download(
 struct Asked<'a> {
     caller: &'a Caller,
     repository: &'a NpmRepository,
-    package: &'a str,
+    package: &'a PackageName,
     is_abbreviated: bool,
 }
 
@@ -237,7 +249,7 @@ async fn serve_packument(
     tarballs: &str,
 ) -> Response {
     let versions = match packages
-        .versions(asked.caller, asked.repository, asked.package)
+        .versions(asked.caller, asked.repository, &asked.package.to_string())
         .await
     {
         Ok(versions) => versions,
@@ -271,11 +283,6 @@ fn accepts_abbreviated(headers: &HeaderMap) -> bool {
         .get(header::ACCEPT)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|accept| accept.contains(ABBREVIATED))
-}
-
-/// An unscoped package name, which is one path segment; scoped names are not published yet.
-fn is_unscoped_package(request: &str) -> bool {
-    !request.is_empty() && !request.contains('/') && !request.starts_with(['@', '-', '.'])
 }
 
 fn is_anonymous(caller: &Caller) -> bool {
