@@ -110,6 +110,7 @@ use vauban_policy_contract::{
     VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
+use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
     PackagePublication, PackageReading, PromotionPreviews, PulledManifests, ReadablePlacements,
@@ -1045,6 +1046,7 @@ async fn oci_registry(
     let reading_access = access();
     let access = access();
     let npm_identity = TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME);
+    let origin = PublicOrigin::new(public_url.as_deref(), proxies.clone());
     let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
         tokens,
         PostgresSignInThrottle::new(pool.clone()),
@@ -1083,10 +1085,7 @@ async fn oci_registry(
             },
         },
     );
-    let npm = npm::router(match &public_url {
-        Some(public_url) => npm.addressing_tarballs_at(public_url),
-        None => npm,
-    });
+    let npm = npm::router(npm.reached_through(origin.clone()));
     let upstream = match &settings.upstream_credentials {
         Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
         None => HttpUpstream::new(),
@@ -1130,7 +1129,8 @@ async fn oci_registry(
         }
     });
     let oci = Oci::new(repositories, manifests, cache, upstream, trail, access)
-        .recording_pulls_in(pulled);
+        .recording_pulls_in(pulled)
+        .reached_through(origin);
     let oci = match public_url {
         Some(public_url) => oci.addressing_denials_at(&public_url),
         None => oci,

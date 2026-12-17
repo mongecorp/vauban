@@ -2,6 +2,9 @@ use vauban_identity_contract::Caller;
 
 use super::port::{NpmRepositories, NpmRepositoriesUnavailable, NpmRepository};
 
+/// The most path segments a repository name addressed over npm has.
+const DEEPEST_REPOSITORY: usize = 8;
+
 /// What an npm request asks of the repository its path addresses.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Addressed<'p> {
@@ -10,13 +13,17 @@ pub struct Addressed<'p> {
 }
 
 /// The repository `path` addresses: the longest declared npm repository the caller may read
-/// whose name the path starts with.
+/// whose name the path starts with, at most `DEEPEST_REPOSITORY` segments deep.
 pub async fn addressed<'p>(
     repositories: &impl NpmRepositories,
     caller: &Caller,
     path: &'p str,
 ) -> Result<Option<Addressed<'p>>, NpmRepositoriesUnavailable> {
-    let mut boundaries: Vec<usize> = path.match_indices('/').map(|(at, _)| at).collect();
+    let mut boundaries: Vec<usize> = path
+        .match_indices('/')
+        .map(|(at, _)| at)
+        .take(DEEPEST_REPOSITORY)
+        .collect();
     boundaries.reverse();
     for at in boundaries {
         if let Some(repository) = repositories.find(caller, &path[..at]).await? {
@@ -84,6 +91,36 @@ mod tests {
     #[tokio::test]
     async fn a_path_that_starts_with_no_declared_repository_addresses_none() {
         assert_eq!(addressed_among(&["team/js"], "other/left-pad").await, None);
+    }
+
+    /// Declares nothing, and counts how often it is asked.
+    #[derive(Default)]
+    struct Counted(std::sync::atomic::AtomicUsize);
+
+    impl NpmRepositories for Counted {
+        async fn find(
+            &self,
+            _: &Caller,
+            _: &str,
+        ) -> Result<Option<NpmRepository>, NpmRepositoriesUnavailable> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(None)
+        }
+    }
+
+    #[tokio::test]
+    async fn asks_for_no_repository_deeper_than_a_repository_name_goes() {
+        let repositories = Counted::default();
+        let path = ["deep"; 40].join("/");
+
+        addressed(&repositories, &Caller::anonymous(), &path)
+            .await
+            .expect("the repositories answer");
+
+        assert_eq!(
+            repositories.0.load(std::sync::atomic::Ordering::SeqCst),
+            DEEPEST_REPOSITORY
+        );
     }
 
     #[tokio::test]

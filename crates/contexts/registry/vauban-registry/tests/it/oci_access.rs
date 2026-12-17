@@ -61,7 +61,7 @@ async fn sends_a_pusher_without_a_token_for_one_that_may_push() {
         .send(
             Method::POST,
             &format!("/v2/{name}/blobs/uploads/"),
-            &[HOST, ("x-forwarded-proto", "https")],
+            &[HOST],
             Vec::new(),
         )
         .await;
@@ -70,7 +70,7 @@ async fn sends_a_pusher_without_a_token_for_one_that_may_push() {
     assert!(answer
         .header("www-authenticate")
         .unwrap()
-        .contains(&format!("realm=\"https://registry.example/v2/token\",service=\"vauban\",scope=\"repository:{name}:pull,push\"")));
+        .contains(&format!("realm=\"http://registry.example/v2/token\",service=\"vauban\",scope=\"repository:{name}:pull,push\"")));
 }
 
 #[tokio::test]

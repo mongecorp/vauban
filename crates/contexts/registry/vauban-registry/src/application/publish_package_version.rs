@@ -23,7 +23,7 @@ pub enum PublishRefused {
     NotPermitted(RepositoryName),
     #[error("`{0}` is retired")]
     Retired(RepositoryName),
-    #[error("{package}@{version} is already published, with another tarball")]
+    #[error("{package}@{version} is already published")]
     VersionTaken { package: String, version: String },
     #[error("the version would take its repository past its quota")]
     QuotaExceeded,
@@ -39,7 +39,7 @@ where
     V: PackageVersions,
 {
     /// Puts the tarball under its digest, then holds the version in `repository`, on `caller`'s
-    /// account. A version published again with the same integrity is published already.
+    /// account. A version already published is refused, whatever its tarball.
     pub async fn publish(
         &self,
         caller: &Caller,

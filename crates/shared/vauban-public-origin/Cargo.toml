@@ -10,4 +10,4 @@ publish.workspace = true
 
 [dependencies]
 axum.workspace = true
-
+thiserror.workspace = true

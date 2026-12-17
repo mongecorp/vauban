@@ -87,7 +87,7 @@ impl PackageVersions for PostgresPackageVersions {
     }
 }
 
-/// The version, its artefact and a reference on its tarball, or the version as already held.
+/// The version, its artefact and a reference on its tarball; refused for a version already held.
 async fn hold(
     transaction: &mut PgConnection,
     version: &HeldVersion,
@@ -97,25 +97,6 @@ async fn hold(
     let quota = quota_held(transaction, &repository)
         .await
         .map_err(unavailable)?;
-    let held = sqlx::query_scalar!(
-        "SELECT artefact.digest FROM package_version
-         JOIN artefact ON artefact.id = package_version.artefact_id
-         JOIN repository ON repository.id = package_version.repository_id
-         WHERE repository.name = $1 AND package_version.package = $2
-           AND package_version.version = $3
-         FOR UPDATE OF package_version",
-        repository,
-        version.package,
-        version.version,
-    )
-    .fetch_optional(&mut *transaction)
-    .await
-    .map_err(unavailable)?;
-    match held {
-        Some(held) if held == tarball => return Ok(()),
-        Some(_) => return Err(PackageVersionsError::VersionTaken),
-        None => {}
-    }
     sqlx::query!(
         "INSERT INTO artefact (id, digest) VALUES ($1, $2) ON CONFLICT (digest) DO NOTHING",
         uuid::Uuid::now_v7(),

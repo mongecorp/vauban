@@ -84,7 +84,7 @@ async fn counts_a_reference_on_the_published_tarball() {
 }
 
 #[tokio::test]
-async fn publishing_a_version_again_with_the_same_tarball_changes_nothing() {
+async fn refuses_a_version_published_again_with_the_same_tarball_like_any_other() {
     let registry = npm_registry().await;
     let tarball = uuid::Uuid::now_v7().to_string();
     registry
@@ -96,7 +96,10 @@ async fn publishing_a_version_again_with_the_same_tarball_changes_nothing() {
         .published(None, left_pad("1.0.0", tarball.as_bytes()))
         .await;
 
-    assert!(again.is_ok(), "{again:?}");
+    assert!(
+        matches!(again, Err(PublishRefused::VersionTaken { .. })),
+        "{again:?}"
+    );
     assert_eq!(
         registry
             .reference_count(&digest_of(tarball.as_bytes()).to_string())

@@ -5,6 +5,7 @@ use axum::http::{Request, StatusCode, header};
 use serde_json::json;
 use vauban_ecosystem::domain::Publication;
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
+use vauban_public_origin::{PublicOrigin, TrustedProxies};
 
 use crate::support::{Answer, Answering, Packages, TOKEN, Tokens, answered, declared};
 
@@ -73,7 +74,10 @@ async fn serves_the_packument_its_tarballs_at_the_host_the_client_reached() {
 #[tokio::test]
 async fn points_the_tarballs_at_the_install_s_public_address_when_it_has_one() {
     let answer = get(
-        npm(holding_left_pad()).addressing_tarballs_at("https://vauban.example.org/"),
+        npm(holding_left_pad()).reached_through(PublicOrigin::new(
+            Some("https://vauban.example.org/"),
+            TrustedProxies::default(),
+        )),
         "/npm/team/js/left-pad",
         "application/json",
     )
