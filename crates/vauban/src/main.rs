@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use clap::Parser;
+use npm_repositories::RegistryNpmRepositories;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
@@ -21,6 +22,7 @@ use vauban_composition::infrastructure::{
     PostgresCompositionRecords, PostgresLineage, StoredImageManifests, StoredLayerTraversal,
     TemporaryRpmSqlite,
 };
+use vauban_ecosystem::infrastructure::http::npm::{self, Npm};
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
     appoint_install_administrator, bootstrap_principal, close_ended_passkey_ceremonies,
@@ -198,6 +200,7 @@ const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
 mod frame;
 mod home;
 mod migration_timings;
+mod npm_repositories;
 mod outbound;
 mod overview;
 
@@ -1039,6 +1042,13 @@ async fn oci_registry(
     };
     let promotion_access = access();
     let access = access();
+    let npm = npm::router(Npm::new(
+        TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
+        RegistryNpmRepositories::new(
+            PostgresRepositories::new(pool.clone()),
+            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+        ),
+    ));
     let origin = PublicOrigin::new(public_url.as_deref(), proxies.clone());
     let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
         tokens,
@@ -1107,10 +1117,16 @@ async fn oci_registry(
         Some(public_url) => oci.addressing_denials_at(&public_url),
         None => oci,
     };
-    let router = vauban_api::protocols(vec![vauban_api::ProtocolRoutes {
-        prefix: oci::PREFIX,
-        router: oci::router(oci.enforcing(enforcement)),
-    }])?
+    let router = vauban_api::protocols(vec![
+        vauban_api::ProtocolRoutes {
+            prefix: oci::PREFIX,
+            router: oci::router(oci.enforcing(enforcement)),
+        },
+        vauban_api::ProtocolRoutes {
+            prefix: npm::PREFIX,
+            router: npm,
+        },
+    ])?
     .merge(token_endpoint)
     .merge(promotions)
     .merge(vauban_api::metrics(move || {
