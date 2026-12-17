@@ -204,3 +204,26 @@ async fn is_unavailable_while_the_packages_are() {
 
     assert_eq!(download.status, StatusCode::SERVICE_UNAVAILABLE);
 }
+
+#[tokio::test]
+async fn serves_a_scoped_tarball_named_without_its_scope() {
+    let packages = holding_left_pad(Answering::Kept);
+    packages
+        .kept
+        .lock()
+        .unwrap()
+        .iter_mut()
+        .for_each(|(_, publication)| publication.package = "@team/left-pad".to_owned());
+
+    let download = download(
+        npm(packages),
+        "/npm/team/js/@team/left-pad/-/left-pad-1.0.0.tgz",
+        Some(TOKEN),
+    )
+    .await;
+
+    assert_eq!(
+        (download.status, download.body.as_slice()),
+        (StatusCode::OK, b"hello".as_slice())
+    );
+}

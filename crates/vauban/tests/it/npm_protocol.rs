@@ -296,3 +296,69 @@ async fn serves_a_published_tarball_s_bytes_to_npm_install() {
     assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
     assert!(answer.ends_with("\r\n\r\nhello"), "{answer}");
 }
+
+#[tokio::test]
+async fn keeps_a_scoped_package_with_its_scope_and_serves_it_encoded_or_raw() {
+    let (publisher, bearer) = token_holder().await;
+    let repository = kept_for(
+        "npm",
+        &[
+            (Action::Read, Holder::Named(publisher.clone())),
+            (Action::Write, Holder::Named(publisher)),
+        ],
+    )
+    .await;
+    let integrity = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+    let publication = serde_json::json!({
+        "name": "@team/left-pad",
+        "versions": { "1.0.0": {
+            "name": "@team/left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity }
+        }},
+        "_attachments": { "@team/left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let serving = serving();
+
+    let published = exchange(
+        &serving.address,
+        "PUT",
+        &format!("/npm/{repository}/@team%2fleft-pad"),
+        &bearer,
+        &publication.to_string(),
+    );
+    let packument = exchange(
+        &serving.address,
+        "GET",
+        &format!("/npm/{repository}/@team/left-pad"),
+        &bearer,
+        "",
+    );
+    let tarball = exchange(
+        &serving.address,
+        "GET",
+        &format!("/npm/{repository}/@team/left-pad/-/left-pad-1.0.0.tgz"),
+        &bearer,
+        "",
+    );
+
+    assert!(published.starts_with("HTTP/1.1 201"), "{published}");
+    assert!(
+        packument.contains("\"name\":\"@team/left-pad\""),
+        "{packument}"
+    );
+    assert!(tarball.ends_with("\r\n\r\nhello"), "{tarball}");
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database `just up` starts");
+    let kept: String = sqlx::query_scalar(
+        "SELECT package_version.package FROM package_version
+         JOIN repository ON repository.id = package_version.repository_id
+         WHERE repository.name = $1",
+    )
+    .bind(&repository)
+    .fetch_one(&pool)
+    .await
+    .expect("the version is kept");
+    assert_eq!(kept, "@team/left-pad");
+}
