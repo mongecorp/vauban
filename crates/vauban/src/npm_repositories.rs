@@ -1,13 +1,19 @@
-//! The registry's declared repositories, as the npm protocol reads them.
+//! The registry's declared repositories, as the npm protocol reads and publishes into them.
 
 use vauban_ecosystem::application::port::{
-    NpmRepositories, NpmRepositoriesUnavailable, NpmRepository,
+    NpmPackages, NpmRepositories, NpmRepositoriesUnavailable, NpmRepository, PublishRefused,
 };
 use vauban_ecosystem::contract::Ecosystem;
+use vauban_ecosystem::domain::Publication;
 use vauban_identity_contract::{Authorisation, Caller, Reach};
-use vauban_registry::application::port::{Repositories, RepositoryReading};
+use vauban_registry::application::port::{
+    PackageVersions, Repositories, RepositoryAccess, RepositoryReading,
+};
+use vauban_registry::application::{PackagePublication, PublishRefused as Refused};
+use vauban_registry::domain::PublishedVersion;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
+use vauban_storage::contract::BlobStore;
 
 /// The npm repositories the registry declared, as far as a caller may read them.
 pub struct RegistryNpmRepositories<Z> {
@@ -45,6 +51,46 @@ impl<Z: Authorisation + Reach> NpmRepositories for RegistryNpmRepositories<Z> {
         Ok(may_read.then(|| NpmRepository {
             name: name.to_string(),
         }))
+    }
+}
+
+/// npm publications, published as the registry publishes any package version.
+pub struct RegistryNpmPackages<R, G, S, V>(pub PackagePublication<R, G, S, V>);
+
+impl<R, G, S, V> NpmPackages for RegistryNpmPackages<R, G, S, V>
+where
+    R: Repositories,
+    G: RepositoryAccess,
+    S: BlobStore,
+    V: PackageVersions,
+{
+    async fn publish(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        publication: Publication,
+    ) -> Result<(), PublishRefused> {
+        let repository = repository
+            .name
+            .parse()
+            .map_err(|error| PublishRefused::Unavailable(Box::new(error)))?;
+        let published = PublishedVersion {
+            package: publication.package,
+            version: publication.version,
+            tarball: publication.tarball,
+            integrity: publication.integrity.as_str().to_owned(),
+            metadata: publication.metadata,
+        };
+        self.0
+            .publish(caller, &repository, published)
+            .await
+            .map_err(|refused| match refused {
+                Refused::NotPermitted(_) => PublishRefused::NotPermitted,
+                Refused::Retired(_) => PublishRefused::Retired,
+                Refused::VersionTaken { .. } => PublishRefused::VersionTaken,
+                Refused::QuotaExceeded => PublishRefused::QuotaExceeded,
+                other => PublishRefused::Unavailable(Box::new(other)),
+            })
     }
 }
 
