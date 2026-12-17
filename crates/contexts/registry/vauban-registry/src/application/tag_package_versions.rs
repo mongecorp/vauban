@@ -99,7 +99,7 @@ where
         tag: &str,
     ) -> Result<(), TaggingRefused> {
         let kept = self.writable(caller, repository).await?;
-        let Some(version) = self
+        let Some(untagged) = self
             .versions
             .remove_tag(repository, package, tag)
             .await
@@ -107,14 +107,8 @@ where
         else {
             return Err(TaggingRefused::TagNotKept);
         };
-        let untagged = self
-            .versions
-            .kept(repository, package, &version)
-            .await
-            .map_err(unavailable)?
-            .expect("a tag points at a version its repository holds");
         self.trail
-            .package_tag_removed(caller, &kept, &untagged.tarball)
+            .package_tag_removed(caller, &kept, &untagged)
             .await;
         Ok(())
     }

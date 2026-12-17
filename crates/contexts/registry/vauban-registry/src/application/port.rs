@@ -511,13 +511,14 @@ pub trait PackageVersions: Send + Sync {
         version: &str,
     ) -> impl Future<Output = Result<(), PackageVersionsError>> + Send;
 
-    /// Removes `tag`; answers the version it pointed at, none when there was no such tag.
+    /// Removes `tag`; answers the tarball of the version it pointed at, none when there was no
+    /// such tag.
     fn remove_tag(
         &self,
         repository: &RepositoryName,
         package: &str,
         tag: &str,
-    ) -> impl Future<Output = Result<Option<String>, PackageVersionsError>> + Send;
+    ) -> impl Future<Output = Result<Option<Digest>, PackageVersionsError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
