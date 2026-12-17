@@ -20,6 +20,11 @@ impl PublicOrigin {
         }
     }
 
+    /// The install's public address, where people reach its pages; none when it has none.
+    pub fn public_url(&self) -> Option<&str> {
+        self.public_url.as_deref()
+    }
+
     /// The scheme and host a request from `peer` reached; an unknown peer is trusted with
     /// nothing it forwards.
     pub fn reached_by(&self, peer: Option<IpAddr>, headers: &HeaderMap) -> String {
@@ -130,6 +135,18 @@ mod tests {
             PublicOrigin::new(None, proxies()).reached_by(peer(PROXY), &headers),
             "http://registry.example"
         );
+    }
+
+    #[test]
+    fn names_the_install_s_public_address_without_its_trailing_slash() {
+        let origin = PublicOrigin::new(Some("https://vauban.example.org/"), proxies());
+
+        assert_eq!(origin.public_url(), Some("https://vauban.example.org"));
+    }
+
+    #[test]
+    fn names_no_public_address_for_an_install_without_one() {
+        assert_eq!(PublicOrigin::default().public_url(), None);
     }
 
     #[test]

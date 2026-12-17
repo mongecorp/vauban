@@ -22,8 +22,9 @@ use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
 };
 use vauban_registry::application::{
-    PackagePublication, PackageReading, PublishRefused, PulledManifests, ReferrerAttachment,
-    apply_retention, declare_repositories, flush_pulls, keep_flushing,
+    Downloaded, PackageDownload, PackagePublication, PackageReading, PublishRefused,
+    PulledManifests, ReferrerAttachment, apply_retention, declare_repositories, flush_pulls,
+    keep_flushing,
 };
 use vauban_registry::domain::{
     KeptVersion, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId, RepositoryName,
@@ -1237,6 +1238,39 @@ impl Registry {
         .versions(&caller, &self.repository(), package)
         .await
         .expect("the package versions answer")
+    }
+
+    /// The tarball of `package` at `version`, downloaded from this registry's repository by the
+    /// holder of `bearer` (anonymously without one), policy decided by `enforcement`.
+    pub async fn downloaded(
+        &self,
+        bearer: Option<&str>,
+        package: &str,
+        version: &str,
+        enforcement: impl Enforcement,
+    ) -> Downloaded {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
+            panic!("the bearer names a holder");
+        };
+        PackageDownload {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            versions: PostgresPackageVersions::new(self.pool.clone()),
+            store: self.store.clone(),
+            enforcement,
+        }
+        .tarball(&caller, &self.repository(), package, version)
+        .await
+        .expect("the package versions answer")
+    }
+
+    /// This registry's repository, enforcing policy on every pull from now on.
+    pub async fn enforcing_policy(&self) {
+        sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
+            .bind(&self.name)
+            .execute(&self.pool)
+            .await
+            .expect("the repository enforces policy");
     }
 
     /// What this registry's repository keeps of `package` at `version`.

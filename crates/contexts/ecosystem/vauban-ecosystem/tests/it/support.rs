@@ -8,7 +8,7 @@ use serde_json::Value;
 use tower::ServiceExt;
 use vauban_ecosystem::application::port::{
     NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepositoriesUnavailable,
-    NpmRepository, PublishRefused,
+    NpmRepository, NpmTarball, PublishRefused,
 };
 use vauban_ecosystem::domain::{NpmVersion, Publication};
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
@@ -73,6 +73,8 @@ pub enum Answering {
     VersionTaken,
     QuotaExceeded,
     Unavailable,
+    /// Kept, and every tarball refused by policy.
+    RefusedByPolicy,
 }
 
 /// The publications kept, by repository.
@@ -118,6 +120,7 @@ impl NpmPackages for Packages {
             Answering::VersionTaken => PublishRefused::VersionTaken,
             Answering::QuotaExceeded => PublishRefused::QuotaExceeded,
             Answering::Unavailable => PublishRefused::Unavailable("the store is down".into()),
+            Answering::RefusedByPolicy => PublishRefused::NotPermitted,
         };
         Err(refusal)
     }
@@ -145,6 +148,37 @@ impl NpmPackages for Packages {
                 published_at: time::OffsetDateTime::UNIX_EPOCH + time::Duration::days(order as i64),
             })
             .collect())
+    }
+
+    async fn tarball(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+        version: &str,
+    ) -> Result<NpmTarball, NpmPackagesUnavailable> {
+        let kept = self.versions(caller, repository, package).await?;
+        if !kept.iter().any(|kept| kept.version == version) {
+            return Ok(NpmTarball::NotKept);
+        }
+        if let Answering::RefusedByPolicy = self.answering {
+            return Ok(NpmTarball::Refused {
+                rule: "no-critical".to_owned(),
+                denial: "dn_0000".to_owned(),
+            });
+        }
+        let tarball = self
+            .kept()
+            .into_iter()
+            .find(|(_, publication)| {
+                publication.package == package && publication.version == version
+            })
+            .map(|(_, publication)| publication.tarball)
+            .expect("a kept version has its tarball");
+        Ok(NpmTarball::Served {
+            size: tarball.len() as u64,
+            content: Box::pin(std::io::Cursor::new(tarball)),
+        })
     }
 }
 

@@ -1,5 +1,7 @@
 use std::future::Future;
+use std::pin::Pin;
 
+use tokio::io::AsyncRead;
 use vauban_identity_contract::Caller;
 
 use crate::domain::{NpmVersion, Publication};
@@ -44,6 +46,28 @@ pub trait NpmPackages: Send + Sync {
         repository: &NpmRepository,
         package: &str,
     ) -> impl Future<Output = Result<Vec<NpmVersion>, NpmPackagesUnavailable>> + Send;
+
+    /// The tarball of `package` at `version` in `repository`, as far as the caller may read it
+    /// and policy lets it pass.
+    fn tarball(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+        version: &str,
+    ) -> impl Future<Output = Result<NpmTarball, NpmPackagesUnavailable>> + Send;
+}
+
+/// What a download of a version's tarball comes to.
+pub enum NpmTarball {
+    Served {
+        size: u64,
+        content: Pin<Box<dyn AsyncRead + Send>>,
+    },
+    /// Refused by policy, under `rule`; `denial` is the reference people look the refusal up by.
+    Refused { rule: String, denial: String },
+    /// Alike for a repository the caller may not read and a version it does not hold.
+    NotKept,
 }
 
 #[derive(Debug, thiserror::Error)]
