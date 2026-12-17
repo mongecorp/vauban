@@ -2,6 +2,7 @@
 
 use sqlx::{PgConnection, PgPool};
 
+use super::usage::{quota_held, usage_of};
 use crate::application::port::{Manifests, ManifestsError, RepositoryUsage, UsageError};
 use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, HOLDINGS_CHANGED, HoldingsChanged};
 use vauban_identity_contract::PrincipalId;
@@ -176,7 +177,9 @@ impl Manifests for PostgresManifests {
 
     async fn usage(&self, repository: &RepositoryName) -> Result<u64, ManifestsError> {
         let mut connection = self.pool.acquire().await.map_err(unavailable)?;
-        usage_of(&mut connection, &repository.to_string()).await
+        usage_of(&mut connection, &repository.to_string())
+            .await
+            .map_err(unavailable)
     }
 
     async fn record_resolution(
@@ -357,51 +360,6 @@ impl Manifests for PostgresManifests {
 
 /// The repository's quota, if it has one, with the repository locked so racing pushes are
 /// counted one after the other.
-async fn quota_held(
-    transaction: &mut PgConnection,
-    repository: &str,
-) -> Result<Option<u64>, ManifestsError> {
-    let quota = sqlx::query_scalar!(
-        "SELECT quota_bytes FROM repository WHERE name = $1",
-        repository
-    )
-    .fetch_optional(&mut *transaction)
-    .await
-    .map_err(unavailable)?
-    .flatten();
-    if quota.is_some() {
-        sqlx::query!(
-            "SELECT id FROM repository WHERE name = $1 FOR UPDATE",
-            repository
-        )
-        .fetch_one(&mut *transaction)
-        .await
-        .map_err(unavailable)?;
-    }
-    Ok(quota.and_then(|bytes| u64::try_from(bytes).ok()))
-}
-
-async fn usage_of(connection: &mut PgConnection, repository: &str) -> Result<u64, ManifestsError> {
-    let usage = sqlx::query_scalar!(
-        r#"SELECT COALESCE(SUM(blob.size), 0)::bigint AS "usage!" FROM blob
-           WHERE blob.digest IN (
-             SELECT manifest_reference.blob_digest FROM manifest_reference
-             JOIN repository ON repository.id = manifest_reference.repository_id
-             WHERE repository.name = $1
-             UNION
-             SELECT artefact.digest FROM manifest
-             JOIN artefact ON artefact.id = manifest.artefact_id
-             JOIN repository ON repository.id = manifest.repository_id
-             WHERE repository.name = $1
-           )"#,
-        repository
-    )
-    .fetch_one(&mut *connection)
-    .await
-    .map_err(unavailable)?;
-    Ok(u64::try_from(usage).unwrap_or_default())
-}
-
 async fn record(
     transaction: &mut PgConnection,
     manifest: &PushedManifest,
@@ -425,7 +383,9 @@ async fn keep(
 ) -> Result<(), ManifestsError> {
     let digest = manifest.digest.to_string();
     let repository = manifest.repository.to_string();
-    let quota = quota_held(transaction, &repository).await?;
+    let quota = quota_held(transaction, &repository)
+        .await
+        .map_err(unavailable)?;
     sqlx::query!(
         "INSERT INTO artefact (id, digest) VALUES ($1, $2) ON CONFLICT (digest) DO NOTHING",
         uuid::Uuid::now_v7(),
@@ -453,7 +413,10 @@ async fn keep(
         publish_holdings_changed(transaction, &digest).await?;
     }
     if let Some(quota) = quota
-        && usage_of(transaction, &repository).await? > quota
+        && usage_of(transaction, &repository)
+            .await
+            .map_err(unavailable)?
+            > quota
     {
         return Err(ManifestsError::QuotaExceeded);
     }

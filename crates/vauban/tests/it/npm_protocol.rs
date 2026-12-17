@@ -8,7 +8,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_identity::application::{Holder, declare_repository_grants};
 use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
-use vauban_identity_contract::{Action, Resource};
+use vauban_identity::infrastructure::registry_token::SigningKeys;
+use vauban_identity_contract::{Action, PrincipalId, Resource};
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const SIGNING_KEYS: &str = "npm=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -59,10 +60,19 @@ fn serving() -> Serving {
 }
 
 fn get(address: &str, path: &str) -> String {
+    exchange(address, "GET", path, "", "")
+}
+
+fn exchange(address: &str, method: &str, path: &str, bearer: &str, body: &str) -> String {
     let mut stream = TcpStream::connect(address).expect("serve accepts");
+    let authorization = match bearer {
+        "" => String::new(),
+        bearer => format!("Authorization: Bearer {bearer}\r\n"),
+    };
     write!(
         stream,
-        "GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
+        "{method} {path} HTTP/1.1\r\nHost: {address}\r\n{authorization}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
     )
     .expect("the request is sent");
     let mut answer = String::new();
@@ -72,6 +82,39 @@ fn get(address: &str, path: &str) -> String {
 
 /// A repository of `ecosystem` that anyone may read, kept as a declaration would keep it.
 async fn readable_by_anyone(ecosystem: &str) -> String {
+    kept_for(ecosystem, &[(Action::Read, Holder::Anyone)]).await
+}
+
+/// A principal holding a live Vauban token, and the bearer token that presents it.
+async fn token_holder() -> (String, String) {
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database `just up` starts");
+    let (principal, token) = (Uuid::now_v7(), Uuid::now_v7());
+    let name = format!("publisher-{}", principal.simple());
+    sqlx::query("INSERT INTO principal (id, name) VALUES ($1, $2)")
+        .bind(principal)
+        .bind(&name)
+        .execute(&pool)
+        .await
+        .expect("a principal is insertable");
+    sqlx::query(
+        "INSERT INTO token (id, owner_id, name, kind, secret_hash, expires_at)
+         VALUES ($1, $2, 'npm', 'personal', $3, now() + interval '1 hour')",
+    )
+    .bind(token)
+    .bind(principal)
+    .bind(token.as_bytes().to_vec())
+    .execute(&pool)
+    .await
+    .expect("a token is insertable");
+    let keys: SigningKeys = SIGNING_KEYS.parse().expect("signing keys");
+    let bearer = keys.issue(PrincipalId::from_uuid(principal), Some(token));
+    (name, bearer)
+}
+
+/// A repository of `ecosystem` on which each holder may do its action.
+async fn kept_for(ecosystem: &str, grants: &[(Action, Holder)]) -> String {
     let pool = PgPool::connect(&database_url())
         .await
         .expect("the migrated database `just up` starts");
@@ -90,7 +133,7 @@ async fn readable_by_anyone(ecosystem: &str) -> String {
         &PostgresPrincipals::new(pool.clone()),
         &PostgresGrants::new(pool.clone()),
         Resource::repository(id),
-        &[(Action::Read, Holder::Anyone)],
+        grants,
     )
     .await
     .expect("the grants are declared");
@@ -116,4 +159,51 @@ async fn an_oci_repository_is_no_npm_repository() {
     let answer = get(&serving.address, &format!("/npm/{repository}/-/ping"));
 
     assert!(!answer.starts_with("HTTP/1.1 200"), "{answer}");
+}
+
+#[tokio::test]
+async fn keeps_a_published_version_s_integrity_exactly_as_npm_sent_it() {
+    let (publisher, bearer) = token_holder().await;
+    let repository = kept_for(
+        "npm",
+        &[
+            (Action::Read, Holder::Named(publisher.clone())),
+            (Action::Write, Holder::Named(publisher)),
+        ],
+    )
+    .await;
+    let integrity = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+    let publication = serde_json::json!({
+        "name": "left-pad",
+        "versions": { "1.0.0": {
+            "name": "left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let serving = serving();
+
+    let answer = exchange(
+        &serving.address,
+        "PUT",
+        &format!("/npm/{repository}/left-pad"),
+        &bearer,
+        &publication.to_string(),
+    );
+
+    assert!(answer.starts_with("HTTP/1.1 201"), "{answer}");
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database `just up` starts");
+    let kept: String = sqlx::query_scalar(
+        "SELECT package_version.integrity FROM package_version
+         JOIN repository ON repository.id = package_version.repository_id
+         WHERE repository.name = $1 AND package = 'left-pad' AND version = '1.0.0'",
+    )
+    .bind(&repository)
+    .fetch_one(&pool)
+    .await
+    .expect("the version is kept");
+    assert_eq!(kept, integrity);
 }

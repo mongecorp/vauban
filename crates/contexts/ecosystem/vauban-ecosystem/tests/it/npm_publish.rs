@@ -1,0 +1,213 @@
+//! `npm publish`, as the npm client sends it.
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use serde_json::{Value, json};
+use vauban_ecosystem::infrastructure::http::npm::MAX_PUBLICATION_BYTES;
+
+use crate::support::{Answer, Answering, Packages, TOKEN, declared, send};
+
+const HELLO_INTEGRITY: &str = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+
+/// What `npm publish` sends for `left-pad@1.0.0`, whose tarball is `hello`.
+fn left_pad() -> Value {
+    json!({
+        "_id": "left-pad",
+        "name": "left-pad",
+        "dist-tags": { "latest": "1.0.0" },
+        "versions": {
+            "1.0.0": {
+                "name": "left-pad",
+                "version": "1.0.0",
+                "dist": {
+                    "integrity": HELLO_INTEGRITY,
+                    "tarball": "http://localhost/npm/team/js/left-pad/-/left-pad-1.0.0.tgz"
+                }
+            }
+        },
+        "_attachments": {
+            "left-pad-1.0.0.tgz": {
+                "content_type": "application/octet-stream",
+                "data": "aGVsbG8=",
+                "length": 5
+            }
+        }
+    })
+}
+
+async fn put(packages: &Packages, path: &str, token: Option<&str>, body: Vec<u8>) -> Answer {
+    let mut request = Request::put(path).header("content-type", "application/json");
+    if let Some(token) = token {
+        request = request.header("authorization", format!("Bearer {token}"));
+    }
+    send(
+        declared(),
+        packages.clone(),
+        request.body(Body::from(body)).expect("a request"),
+    )
+    .await
+}
+
+async fn published(answering: Answering, document: Value) -> (Answer, Packages) {
+    let packages = Packages::answering(answering);
+    let answer = put(
+        &packages,
+        "/npm/team/js/left-pad",
+        Some(TOKEN),
+        serde_json::to_vec(&document).unwrap(),
+    )
+    .await;
+    (answer, packages)
+}
+
+#[tokio::test]
+async fn keeps_the_published_version_in_the_repository_it_was_published_to() {
+    let (answer, packages) = published(Answering::Kept, left_pad()).await;
+
+    assert_eq!(answer.status, StatusCode::CREATED);
+    let kept: Vec<_> = packages
+        .kept()
+        .into_iter()
+        .map(|(repository, publication)| {
+            (
+                repository,
+                publication.package,
+                publication.version,
+                publication.tarball,
+            )
+        })
+        .collect();
+    assert_eq!(
+        kept,
+        [(
+            "team/js".to_owned(),
+            "left-pad".to_owned(),
+            "1.0.0".to_owned(),
+            b"hello".to_vec()
+        )]
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_tarball_its_integrity_does_not_match_and_keeps_nothing() {
+    let mut document = left_pad();
+    document["_attachments"]["left-pad-1.0.0.tgz"]["data"] = json!("aGVsbG8hIQ==");
+    document["_attachments"]["left-pad-1.0.0.tgz"]["length"] = json!(7);
+
+    let (answer, packages) = published(Answering::Kept, document).await;
+
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    assert!(
+        answer.body["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("integrity"))
+    );
+    assert!(packages.kept().is_empty());
+}
+
+#[tokio::test]
+async fn refuses_a_publication_sent_to_another_package() {
+    let packages = Packages::answering(Answering::Kept);
+
+    let answer = put(
+        &packages,
+        "/npm/team/js/right-pad",
+        Some(TOKEN),
+        serde_json::to_vec(&left_pad()).unwrap(),
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    assert!(packages.kept().is_empty());
+}
+
+#[tokio::test]
+async fn asks_an_anonymous_client_to_authenticate() {
+    let packages = Packages::answering(Answering::Kept);
+
+    let answer = put(
+        &packages,
+        "/npm/open/js/left-pad",
+        None,
+        serde_json::to_vec(&left_pad()).unwrap(),
+    )
+    .await;
+
+    assert_eq!(
+        (answer.status, answer.authenticate.as_deref()),
+        (StatusCode::UNAUTHORIZED, Some("Bearer"))
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_caller_who_may_not_publish() {
+    let (answer, _) = published(Answering::NotPermitted, left_pad()).await;
+
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn refuses_a_publication_into_a_retired_repository() {
+    let (answer, _) = published(Answering::Retired, left_pad()).await;
+
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn refuses_to_publish_over_a_published_version_as_npm_says_it() {
+    let (answer, _) = published(Answering::VersionTaken, left_pad()).await;
+
+    assert_eq!(
+        (answer.status, answer.body),
+        (
+            StatusCode::FORBIDDEN,
+            json!({ "error": "You cannot publish over the previously published versions: 1.0.0." })
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_version_past_the_repository_s_quota() {
+    let (answer, _) = published(Answering::QuotaExceeded, left_pad()).await;
+
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn is_unavailable_while_the_packages_are() {
+    let (answer, _) = published(Answering::Unavailable, left_pad()).await;
+
+    assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn refuses_a_publication_larger_than_it_accepts() {
+    let packages = Packages::answering(Answering::Kept);
+
+    let answer = put(
+        &packages,
+        "/npm/team/js/left-pad",
+        Some(TOKEN),
+        vec![b' '; MAX_PUBLICATION_BYTES + 1],
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(answer.body["error"].is_string());
+}
+
+#[tokio::test]
+async fn does_not_publish_a_scoped_package_yet() {
+    let packages = Packages::answering(Answering::Kept);
+
+    let answer = put(
+        &packages,
+        "/npm/team/js/@scope%2fleft-pad",
+        Some(TOKEN),
+        serde_json::to_vec(&left_pad()).unwrap(),
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::NOT_FOUND);
+    assert!(packages.kept().is_empty());
+}

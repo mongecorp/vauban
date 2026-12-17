@@ -7,8 +7,9 @@ use vauban_storage::contract::Digest;
 
 use crate::contract::{Placement, PlacementsError};
 use crate::domain::{
-    HeldManifest, KeptManifest, PushedManifest, Referrer, Repository, RepositoryId, RepositoryName,
-    RepositoryRules, TagMove, TagName, Upstream, UpstreamOutcome, UpstreamStanding,
+    HeldManifest, HeldVersion, KeptManifest, KeptVersion, PushedManifest, Referrer, Repository,
+    RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Upstream, UpstreamOutcome,
+    UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -451,6 +452,35 @@ pub enum ManifestsError {
     #[error("the manifest would take its repository past its quota")]
     QuotaExceeded,
     #[error("the manifests are unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// Where the package versions a repository holds are kept, each with its tarball counted.
+pub trait PackageVersions: Send + Sync {
+    /// Holds `version`, its artefact and a reference on its tarball, all of them or none; a version
+    /// already held is refused, whatever its tarball.
+    fn hold(
+        &self,
+        version: &HeldVersion,
+    ) -> impl Future<Output = Result<(), PackageVersionsError>> + Send;
+
+    fn kept(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        version: &str,
+    ) -> impl Future<Output = Result<Option<KeptVersion>, PackageVersionsError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PackageVersionsError {
+    #[error("the repository already holds this version")]
+    VersionTaken,
+    #[error("the version would take its repository past its quota")]
+    QuotaExceeded,
+    #[error("the tarball {0} is not held or is being collected")]
+    TarballNotHeld(Digest),
+    #[error("the package versions are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 

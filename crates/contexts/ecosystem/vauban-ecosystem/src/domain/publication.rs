@@ -1,0 +1,229 @@
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use serde::Deserialize;
+use serde_json::{Map, Value};
+
+use super::{Integrity, InvalidIntegrity};
+
+/// One version of a package, as `npm publish` sends it: its metadata, and the tarball its
+/// integrity was computed from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Publication {
+    pub package: String,
+    pub version: String,
+    pub metadata: Value,
+    pub integrity: Integrity,
+    pub tarball: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum InvalidPublication {
+    #[error("the publication is not a package document")]
+    NotADocument,
+    #[error("the publication names `{0}`, not the package it was sent to")]
+    AnotherPackage(String),
+    #[error("a publication carries exactly one version")]
+    NotOneVersion,
+    #[error("a publication carries exactly one tarball")]
+    NotOneTarball,
+    #[error("the tarball is not the length the publication declares")]
+    LengthMismatch,
+    #[error(transparent)]
+    Integrity(#[from] InvalidIntegrity),
+    #[error("the tarball does not match its integrity {0}")]
+    IntegrityMismatch(String),
+}
+
+#[derive(Deserialize)]
+struct Document {
+    name: String,
+    versions: Map<String, Value>,
+    #[serde(rename = "_attachments")]
+    attachments: Map<String, Value>,
+}
+
+#[derive(Deserialize)]
+struct Attachment {
+    data: String,
+    length: usize,
+}
+
+impl Publication {
+    /// The version `document` publishes to `package`, its tarball checked against its integrity.
+    pub fn read(package: &str, document: &[u8]) -> Result<Self, InvalidPublication> {
+        let document: Document =
+            serde_json::from_slice(document).map_err(|_| InvalidPublication::NotADocument)?;
+        if document.name != package {
+            return Err(InvalidPublication::AnotherPackage(document.name));
+        }
+        let [(version, metadata)] =
+            one(document.versions).ok_or(InvalidPublication::NotOneVersion)?;
+        let [(_, attachment)] =
+            one(document.attachments).ok_or(InvalidPublication::NotOneTarball)?;
+        let tarball = tarball(attachment)?;
+        let integrity: Integrity = metadata["dist"]["integrity"]
+            .as_str()
+            .unwrap_or_default()
+            .parse()?;
+        if !integrity.is_of(&tarball) {
+            return Err(InvalidPublication::IntegrityMismatch(
+                integrity.as_str().to_owned(),
+            ));
+        }
+        Ok(Self {
+            package: document.name,
+            version,
+            metadata,
+            integrity,
+            tarball,
+        })
+    }
+}
+
+fn one(entries: Map<String, Value>) -> Option<[(String, Value); 1]> {
+    let entries: Vec<_> = entries.into_iter().collect();
+    entries.try_into().ok()
+}
+
+fn tarball(attachment: Value) -> Result<Vec<u8>, InvalidPublication> {
+    let attachment: Attachment =
+        serde_json::from_value(attachment).map_err(|_| InvalidPublication::NotADocument)?;
+    let tarball = STANDARD
+        .decode(attachment.data)
+        .map_err(|_| InvalidPublication::NotADocument)?;
+    match tarball.len() == attachment.length {
+        true => Ok(tarball),
+        false => Err(InvalidPublication::LengthMismatch),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    const HELLO_INTEGRITY: &str = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+
+    /// What `npm publish` sends for `left-pad@1.0.0`, whose tarball is `hello`.
+    fn published() -> Value {
+        json!({
+            "_id": "left-pad",
+            "name": "left-pad",
+            "dist-tags": { "latest": "1.0.0" },
+            "versions": {
+                "1.0.0": {
+                    "name": "left-pad",
+                    "version": "1.0.0",
+                    "dist": {
+                        "integrity": HELLO_INTEGRITY,
+                        "shasum": "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d",
+                        "tarball": "http://localhost/npm/team/js/left-pad/-/left-pad-1.0.0.tgz"
+                    }
+                }
+            },
+            "_attachments": {
+                "left-pad-1.0.0.tgz": {
+                    "content_type": "application/octet-stream",
+                    "data": "aGVsbG8=",
+                    "length": 5
+                }
+            }
+        })
+    }
+
+    fn read(document: Value) -> Result<Publication, InvalidPublication> {
+        Publication::read("left-pad", &serde_json::to_vec(&document).unwrap())
+    }
+
+    #[test]
+    fn reads_the_version_its_metadata_integrity_and_tarball() {
+        let publication = read(published()).unwrap();
+
+        assert_eq!(
+            (
+                publication.package.as_str(),
+                publication.version.as_str(),
+                publication.integrity.as_str(),
+                publication.tarball.as_slice(),
+                &publication.metadata,
+            ),
+            (
+                "left-pad",
+                "1.0.0",
+                HELLO_INTEGRITY,
+                b"hello".as_slice(),
+                &published()["versions"]["1.0.0"],
+            )
+        );
+    }
+
+    #[test]
+    fn refuses_a_tarball_that_does_not_match_its_integrity() {
+        let mut document = published();
+        document["_attachments"]["left-pad-1.0.0.tgz"]["data"] = json!("aGVsbG8hIQ==");
+        document["_attachments"]["left-pad-1.0.0.tgz"]["length"] = json!(7);
+
+        assert_eq!(
+            read(document),
+            Err(InvalidPublication::IntegrityMismatch(
+                HELLO_INTEGRITY.to_owned()
+            ))
+        );
+    }
+
+    #[test]
+    fn refuses_a_version_without_a_sha512_integrity() {
+        let mut document = published();
+        document["versions"]["1.0.0"]["dist"]["integrity"] =
+            json!("sha1-qvTGHdzF6KLavt4PO0gs2a6pQ00=");
+
+        assert!(matches!(
+            read(document),
+            Err(InvalidPublication::Integrity(_))
+        ));
+    }
+
+    #[test]
+    fn refuses_a_publication_naming_another_package() {
+        let mut document = published();
+        document["name"] = json!("right-pad");
+
+        assert_eq!(
+            read(document),
+            Err(InvalidPublication::AnotherPackage("right-pad".to_owned()))
+        );
+    }
+
+    #[test]
+    fn refuses_a_publication_of_more_than_one_version() {
+        let mut document = published();
+        document["versions"]["1.0.1"] = document["versions"]["1.0.0"].clone();
+
+        assert_eq!(read(document), Err(InvalidPublication::NotOneVersion));
+    }
+
+    #[test]
+    fn refuses_a_publication_without_its_tarball() {
+        let mut document = published();
+        document["_attachments"] = json!({});
+
+        assert_eq!(read(document), Err(InvalidPublication::NotOneTarball));
+    }
+
+    #[test]
+    fn refuses_a_tarball_shorter_or_longer_than_declared() {
+        let mut document = published();
+        document["_attachments"]["left-pad-1.0.0.tgz"]["length"] = json!(6);
+
+        assert_eq!(read(document), Err(InvalidPublication::LengthMismatch));
+    }
+
+    #[test]
+    fn refuses_what_is_no_package_document() {
+        assert_eq!(
+            Publication::read("left-pad", b"not json"),
+            Err(InvalidPublication::NotADocument)
+        );
+    }
+}

@@ -17,20 +17,22 @@ use tower::ServiceExt;
 use vauban_identity_contract::{Action, Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy_contract::{Enforcement, PromotionDecision, PromotionGate};
 use vauban_public_origin::PublicOrigin;
+use vauban_registry::application::port::PackageVersions;
 use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
 };
 use vauban_registry::application::{
-    PulledManifests, ReferrerAttachment, apply_retention, declare_repositories, flush_pulls,
-    keep_flushing,
+    PackagePublication, PublishRefused, PulledManifests, ReferrerAttachment, apply_retention,
+    declare_repositories, flush_pulls, keep_flushing,
 };
 use vauban_registry::domain::{
-    Repository, RepositoryDeclaration, RepositoryId, RepositoryName, Upstream,
+    KeptVersion, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId, RepositoryName,
+    Upstream,
 };
 use vauban_registry::infrastructure::http::{Oci, Promotions, promotions_router, router};
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresManifests, PostgresPlacements, PostgresPullLog,
-    PostgresRepositories,
+    PostgresArtefactHoldings, PostgresManifests, PostgresPackageVersions, PostgresPlacements,
+    PostgresPullLog, PostgresRepositories,
 };
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::contract::{BlobStore, Digest};
@@ -1012,6 +1014,19 @@ impl Registry {
         (digest, content)
     }
 
+    /// `content`, kept by this registry's store and by nothing else.
+    pub async fn stored_blob_of(&self, content: &[u8]) {
+        let hex: String = Sha256::digest(content)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let digest = format!("sha256:{hex}");
+        self.store
+            .put(&digest.parse().expect("a valid digest"), content)
+            .await
+            .expect("the blob is stored");
+    }
+
     /// A blob pushed into this registry's repository in one request, as a client uploads it.
     pub async fn uploaded_blob(&self, size: usize) -> (String, Vec<u8>) {
         let (digest, content) = blob(size);
@@ -1175,6 +1190,55 @@ impl Registry {
     /// The manifests port over the registry's database.
     pub fn holdings(&self) -> PostgresArtefactHoldings {
         PostgresArtefactHoldings::new(self.pool.clone())
+    }
+
+    /// Publishes `published` into this registry's repository, as the holder of `bearer` or
+    /// anonymously without one.
+    pub async fn published(
+        &self,
+        bearer: Option<&str>,
+        published: PublishedVersion,
+    ) -> Result<(), PublishRefused> {
+        self.published_into(&self.repository(), bearer, published)
+            .await
+    }
+
+    /// The same, into `repository`.
+    pub async fn published_into(
+        &self,
+        repository: &RepositoryName,
+        bearer: Option<&str>,
+        published: PublishedVersion,
+    ) -> Result<(), PublishRefused> {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
+            panic!("the bearer names a holder");
+        };
+        PackagePublication {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            store: self.store.clone(),
+            versions: PostgresPackageVersions::new(self.pool.clone()),
+        }
+        .publish(&caller, repository, published)
+        .await
+    }
+
+    /// What this registry's repository keeps of `package` at `version`.
+    pub async fn kept_version(&self, package: &str, version: &str) -> Option<KeptVersion> {
+        PostgresPackageVersions::new(self.pool.clone())
+            .kept(&self.repository(), package, version)
+            .await
+            .expect("the package versions answer")
+    }
+
+    /// The tarball this registry's store holds under `digest`.
+    pub async fn stored(&self, digest: &Digest) -> Option<Vec<u8>> {
+        let mut blob = self.store.get(digest).await.expect("the store answers")?;
+        let mut content = Vec::new();
+        tokio::io::AsyncReadExt::read_to_end(&mut blob.content, &mut content)
+            .await
+            .expect("the blob reads");
+        Some(content)
     }
 
     pub fn manifests(&self) -> PostgresManifests {
