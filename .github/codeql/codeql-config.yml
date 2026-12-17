@@ -1,0 +1,3 @@
+# The default query suite, as the default setup ran it, over everything but the test trees.
+paths-ignore:
+  - "**/tests/**"
