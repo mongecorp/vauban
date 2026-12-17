@@ -3,7 +3,7 @@ use std::future::Future;
 use time::OffsetDateTime;
 pub use vauban_composition_contract::{ReadModelError, UndeterminedCompositions};
 
-use super::{CompositionQuality, Occurrence};
+use super::{Component, CompositionQuality, Occurrence};
 
 /// What composition has recorded about an artefact, by manifest digest.
 pub trait ArtefactCompositions: Send + Sync {
@@ -61,6 +61,28 @@ pub trait PackageOccurrences: Send + Sync {
         &self,
         packages: &[PackageName],
     ) -> impl Future<Output = Result<Vec<ArtefactOccurrence>, ReadModelError>> + Send;
+}
+
+/// The view where each component occurs in each artefact (`component_id`, `artefact_digest`, `path`,
+/// `purl`), joined by the handles [`ComponentsNamed`] gives. A migration that reshapes the tables
+/// behind it replaces it, with the same columns, in the same migration.
+pub const ARTEFACT_OCCURRENCE_VIEW: &str = "artefact_occurrence";
+
+/// The component versions of named packages recorded in any artefact, each once: what a full
+/// re-match decides containment for before fanning out through [`ARTEFACT_OCCURRENCE_VIEW`].
+pub trait ComponentsNamed: Send + Sync {
+    fn components_named(
+        &self,
+        packages: &[PackageName],
+    ) -> impl Future<Output = Result<Vec<NamedComponent>, ReadModelError>> + Send;
+}
+
+/// A component version, and the handle [`ARTEFACT_OCCURRENCE_VIEW`] joins it by: valid for the
+/// read that gave it, never kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedComponent {
+    pub handle: i64,
+    pub component: Component,
 }
 
 /// A package as purls name it. Without a namespace, any namespace answers; a distribution's

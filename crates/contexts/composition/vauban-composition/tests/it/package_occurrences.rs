@@ -3,19 +3,25 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_composition::application::port::CompositionRecords;
-use vauban_composition::contract::{CompositionQuality, Licence, PackageName, PackageOccurrences};
+use vauban_composition::contract::{
+    ARTEFACT_OCCURRENCE_VIEW, ComponentsNamed, CompositionQuality, Licence, PackageName,
+    PackageOccurrences,
+};
 use vauban_composition::domain::{Component, Composition, Occurrence, PackageType};
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_storage::contract::Digest;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
-async fn records() -> PostgresCompositionRecords {
+async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
-    let pool = PgPool::connect(&url)
+    PgPool::connect(&url)
         .await
-        .expect("the migrated database `just up` starts");
-    PostgresCompositionRecords::new(pool)
+        .expect("the migrated database `just up` starts")
+}
+
+async fn records() -> PostgresCompositionRecords {
+    PostgresCompositionRecords::new(pool().await)
 }
 
 fn digest() -> Digest {
@@ -186,4 +192,98 @@ async fn answers_the_occurrence_with_its_component_and_path() {
             "/var/lib/dpkg/status"
         )
     );
+}
+
+/// Each component version `named` names, by purl, and where `named` says it occurs.
+async fn occurrences_of(
+    records: &PostgresCompositionRecords,
+    named: PackageName,
+) -> Vec<(String, String, String)> {
+    let mut found: Vec<_> = records
+        .named(&[named])
+        .await
+        .expect("the read model is readable")
+        .into_iter()
+        .map(|found| {
+            (
+                found.artefact_digest,
+                found.occurrence.path,
+                found.occurrence.component.purl,
+            )
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// Where each component version `components_named` names occurs, as the published view says.
+async fn published_occurrences_of(
+    records: &PostgresCompositionRecords,
+    named: PackageName,
+) -> Vec<(String, String, String)> {
+    let handles: Vec<i64> = records
+        .components_named(&[named])
+        .await
+        .expect("the read model is readable")
+        .into_iter()
+        .map(|component| component.handle)
+        .collect();
+    let mut found: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT artefact_digest, path, purl FROM artefact_occurrence WHERE component_id = ANY($1)",
+    )
+    .bind(&handles)
+    .fetch_all(&pool().await)
+    .await
+    .expect("the view is readable");
+    found.sort();
+    found
+}
+
+#[tokio::test]
+async fn names_a_distribution_binary_by_its_source_package_as_its_occurrences_are_found() {
+    let records = records().await;
+    let source = unique("openssl");
+    recorded_with(
+        &records,
+        component(
+            PackageType::Deb,
+            Some("debian"),
+            &unique("libssl3"),
+            Some(&source),
+        ),
+    )
+    .await;
+
+    assert_eq!(
+        published_occurrences_of(&records, package("deb", None, &source)).await,
+        occurrences_of(&records, package("deb", None, &source)).await
+    );
+}
+
+#[tokio::test]
+async fn names_a_package_of_any_namespace_when_none_is_asked_as_its_occurrences_are_found() {
+    let records = records().await;
+    let name = unique("core");
+    recorded_with(
+        &records,
+        component(PackageType::Npm, Some("@angular"), &name, None),
+    )
+    .await;
+    recorded_with(&records, component(PackageType::Npm, None, &name, None)).await;
+
+    assert_eq!(
+        published_occurrences_of(&records, package("npm", None, &name)).await,
+        occurrences_of(&records, package("npm", None, &name)).await
+    );
+}
+
+#[tokio::test]
+async fn publishes_where_components_occur_under_the_name_its_contract_gives() {
+    let is_published: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
+        .bind(ARTEFACT_OCCURRENCE_VIEW)
+        .fetch_one(&pool().await)
+        .await
+        .expect("the catalogue is readable");
+
+    assert!(is_published);
 }

@@ -1,9 +1,13 @@
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use vauban_composition::contract::PackageOccurrences;
+use vauban_composition::contract::{ComponentsNamed, PackageName};
 
-use super::port::{FindingsRebuilds, MatchingError, MatchingTurns, PackageKey, RangesInOrder};
-use super::rematch_advisories::matched;
+use super::port::{
+    AffectedVersion, FiledRange, FindingsRebuilds, MatchingError, MatchingTurns, PackageKey,
+    RangesInOrder,
+};
+use crate::domain::{Candidate, package_named};
 
 /// How many packages' ranges are matched against the corpus at a time.
 const PACKAGES_AT_A_TIME: i64 = 1_000;
@@ -27,7 +31,7 @@ pub struct Phase {
 pub async fn rebuild_findings(
     rebuilds: &impl FindingsRebuilds,
     ranges: &impl RangesInOrder,
-    occurrences: &impl PackageOccurrences,
+    components: &impl ComponentsNamed,
     turns: &impl MatchingTurns,
 ) -> Result<Option<Rebuilt>, MatchingError> {
     let Some(request) = rebuilds.requested().await? else {
@@ -48,11 +52,10 @@ pub async fn rebuild_findings(
             ecosystem: last.range.ecosystem.clone(),
             package: last.range.package.clone(),
         });
-        let found = matched(occurrences, &batch).await?;
+        let affected = affected_versions(components, &batch).await?;
         matching += started.elapsed();
-        findings += found.len();
         let started = Instant::now();
-        rebuilds.keep(&found).await?;
+        findings += rebuilds.keep(&affected).await?;
         writing += started.elapsed();
     }
     let started = Instant::now();
@@ -72,4 +75,48 @@ pub async fn rebuild_findings(
         },
     ];
     Ok(Some(Rebuilt { findings, phases }))
+}
+
+/// Each component version `ranges` affect, decided once however many artefacts hold it.
+async fn affected_versions(
+    components: &impl ComponentsNamed,
+    ranges: &[FiledRange],
+) -> Result<Vec<AffectedVersion>, MatchingError> {
+    let mut packages: Vec<PackageName> = ranges
+        .iter()
+        .filter_map(|filed| package_named(&filed.range.ecosystem, &filed.range.package))
+        .collect();
+    packages.sort();
+    packages.dedup();
+    let mut filed_under: HashMap<(&str, &str), Vec<&FiledRange>> = HashMap::new();
+    for filed in ranges {
+        filed_under
+            .entry((&filed.range.ecosystem, &filed.range.package))
+            .or_default()
+            .push(filed);
+    }
+    let mut affected = Vec::new();
+    for named in components.components_named(&packages).await? {
+        let candidate = Candidate::from(&named.component);
+        let Some((ecosystem, package)) = candidate.advisory_key() else {
+            continue;
+        };
+        for filed in filed_under
+            .get(&(ecosystem.as_str(), package.as_str()))
+            .into_iter()
+            .flatten()
+            .filter(|filed| filed.range.affects(&candidate))
+        {
+            affected.push(AffectedVersion {
+                component: named.handle,
+                feed: filed.feed.clone(),
+                advisory_id: filed.advisory_id.clone(),
+                severity: filed.severity.clone(),
+                fixed_version: filed.range.upper.fixed_version().map(str::to_owned),
+            });
+        }
+    }
+    affected.sort();
+    affected.dedup();
+    Ok(affected)
 }
