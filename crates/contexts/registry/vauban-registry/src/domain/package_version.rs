@@ -14,6 +14,8 @@ pub struct PublishedVersion {
     /// The tarball's integrity, exactly as the client wrote it.
     pub integrity: String,
     pub metadata: Value,
+    /// The tags the publication points at this version, `latest` for a plain npm publish.
+    pub tags: Vec<String>,
 }
 
 /// A published version as a repository holds it, its tarball by digest.
@@ -26,6 +28,7 @@ pub struct HeldVersion {
     pub integrity: String,
     pub metadata: Value,
     pub published_by: PrincipalId,
+    pub tags: Vec<String>,
 }
 
 /// What a repository keeps of a version it holds.

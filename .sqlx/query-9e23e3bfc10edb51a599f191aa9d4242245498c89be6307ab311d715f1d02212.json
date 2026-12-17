@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO package_tag (repository_id, package, tag, version)\n         SELECT package_version.repository_id, package_version.package, $3, package_version.version\n         FROM package_version\n         JOIN repository ON repository.id = package_version.repository_id\n         WHERE repository.name = $1 AND package_version.package = $2\n           AND package_version.version = $4\n         ON CONFLICT (repository_id, package, tag)\n         DO UPDATE SET version = EXCLUDED.version, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9e23e3bfc10edb51a599f191aa9d4242245498c89be6307ab311d715f1d02212"
+}

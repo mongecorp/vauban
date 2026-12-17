@@ -56,6 +56,30 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
 }
 
 impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
+    async fn package_tag_set(&self, actor: &Caller, repository: &Repository, tarball: &Digest) {
+        self.account(
+            actor.principal(),
+            actor.token(),
+            Action::Write,
+            repository,
+            AuditCode::PackageTagSet,
+            Some(tarball),
+        )
+        .await;
+    }
+
+    async fn package_tag_removed(&self, actor: &Caller, repository: &Repository, tarball: &Digest) {
+        self.account(
+            actor.principal(),
+            actor.token(),
+            Action::Write,
+            repository,
+            AuditCode::PackageTagRemoved,
+            Some(tarball),
+        )
+        .await;
+    }
+
     async fn tag_move_refused(&self, actor: &Caller, repository: &Repository, digest: &Digest) {
         self.account(
             actor.principal(),

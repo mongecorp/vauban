@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH removed AS (\n               DELETE FROM package_tag\n               USING repository\n               WHERE repository.id = package_tag.repository_id AND repository.name = $1\n                 AND package_tag.package = $2 AND package_tag.tag = $3\n               RETURNING package_tag.repository_id, package_tag.package, package_tag.version\n             )\n             SELECT artefact.digest FROM removed\n             JOIN package_version USING (repository_id, package, version)\n             JOIN artefact ON artefact.id = package_version.artefact_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9ced2b9ffddd1c65d0da7769e785ed5317cb12e076af0c2994bfbcdad578349e"
+}

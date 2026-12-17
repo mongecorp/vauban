@@ -67,6 +67,7 @@ fn left_pad() -> PublishedVersion {
         tarball: format!("left-pad {}", uuid::Uuid::now_v7()).into_bytes(),
         integrity: "sha512-of-left-pad".to_owned(),
         metadata: json!({ "name": "left-pad", "version": "1.0.0" }),
+        tags: Vec::new(),
     }
 }
 
