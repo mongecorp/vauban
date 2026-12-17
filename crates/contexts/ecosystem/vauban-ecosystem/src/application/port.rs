@@ -27,8 +27,8 @@ pub struct NpmRepositoriesUnavailable(#[source] pub Box<dyn std::error::Error + 
 
 /// Where a published npm version is kept, in the repository it was published to.
 pub trait NpmPackages: Send + Sync {
-    /// Keeps `publication` on `caller`'s account; publishing a version already kept with the
-    /// same tarball is published already.
+    /// Keeps `publication` on `caller`'s account; a version already kept is refused, whatever its
+    /// tarball, as npm refuses it.
     fn publish(
         &self,
         caller: &Caller,
@@ -43,7 +43,7 @@ pub enum PublishRefused {
     NotPermitted,
     #[error("the repository is retired")]
     Retired,
-    #[error("the version is already published, with another tarball")]
+    #[error("the version is already published")]
     VersionTaken,
     #[error("the version would take the repository past its quota")]
     QuotaExceeded,
