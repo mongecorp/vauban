@@ -196,18 +196,61 @@ async fn refuses_a_publication_larger_than_it_accepts() {
     assert!(answer.body["error"].is_string());
 }
 
-#[tokio::test]
-async fn does_not_publish_a_scoped_package_yet() {
-    let packages = Packages::answering(Answering::Kept);
+/// What `npm publish` sends for `@team/left-pad@1.0.0`, whose tarball is `hello`.
+fn scoped_left_pad() -> Value {
+    let mut document = left_pad();
+    document["_id"] = json!("@team/left-pad");
+    document["name"] = json!("@team/left-pad");
+    document["versions"]["1.0.0"]["name"] = json!("@team/left-pad");
+    document["_attachments"] = json!({
+        "@team/left-pad-1.0.0.tgz": document["_attachments"]["left-pad-1.0.0.tgz"].clone()
+    });
+    document
+}
 
+async fn published_at(path: &str, document: Value) -> (Answer, Packages) {
+    let packages = Packages::answering(Answering::Kept);
     let answer = put(
         &packages,
-        "/npm/team/js/@scope%2fleft-pad",
+        path,
         Some(TOKEN),
-        serde_json::to_vec(&left_pad()).unwrap(),
+        serde_json::to_vec(&document).unwrap(),
     )
     .await;
+    (answer, packages)
+}
 
-    assert_eq!(answer.status, StatusCode::NOT_FOUND);
+fn kept_packages(packages: &Packages) -> Vec<String> {
+    packages
+        .kept()
+        .into_iter()
+        .map(|(_, publication)| publication.package)
+        .collect()
+}
+
+#[tokio::test]
+async fn publishes_a_scoped_package_named_with_its_scope_encoded() {
+    let (answer, packages) = published_at("/npm/team/js/@team%2fleft-pad", scoped_left_pad()).await;
+
+    assert_eq!(answer.status, StatusCode::CREATED);
+    assert_eq!(kept_packages(&packages), ["@team/left-pad"]);
+}
+
+#[tokio::test]
+async fn publishes_a_scoped_package_named_with_its_scope_raw() {
+    let (answer, packages) = published_at("/npm/team/js/@team/left-pad", scoped_left_pad()).await;
+
+    assert_eq!(answer.status, StatusCode::CREATED);
+    assert_eq!(kept_packages(&packages), ["@team/left-pad"]);
+}
+
+#[tokio::test]
+async fn refuses_to_publish_a_name_npm_no_longer_allows_for_a_new_package() {
+    let mut document = left_pad();
+    document["name"] = json!("JSONStream");
+
+    let (answer, packages) = published_at("/npm/team/js/JSONStream", document).await;
+
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
     assert!(packages.kept().is_empty());
 }

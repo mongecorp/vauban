@@ -4,6 +4,8 @@ use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+use super::PackageName;
+
 /// A version a repository keeps, as the packument serves it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NpmVersion {
@@ -37,7 +39,7 @@ const ABBREVIATED_FIELDS: [&str; 17] = [
 
 /// The full packument of `package`, its tarballs under `tarballs`; none without a version.
 /// `versions` come in the order they were published.
-pub fn packument(package: &str, versions: &[NpmVersion], tarballs: &str) -> Option<Value> {
+pub fn packument(package: &PackageName, versions: &[NpmVersion], tarballs: &str) -> Option<Value> {
     let (first, latest) = (versions.first()?, versions.last()?);
     let mut time = Map::new();
     time.insert("created".to_owned(), json!(written(first.published_at)));
@@ -50,7 +52,7 @@ pub fn packument(package: &str, versions: &[NpmVersion], tarballs: &str) -> Opti
         .map(|kept| (kept.version.clone(), served(package, kept, tarballs)))
         .collect::<Map<_, _>>();
     Some(json!({
-        "name": package,
+        "name": package.to_string(),
         "dist-tags": { "latest": latest.version },
         "versions": served,
         "time": time,
@@ -59,7 +61,7 @@ pub fn packument(package: &str, versions: &[NpmVersion], tarballs: &str) -> Opti
 
 /// The abbreviated packument `npm install` asks for, from the same versions.
 pub fn abbreviated_packument(
-    package: &str,
+    package: &PackageName,
     versions: &[NpmVersion],
     tarballs: &str,
 ) -> Option<Value> {
@@ -76,7 +78,7 @@ pub fn abbreviated_packument(
         })
         .collect::<Map<_, _>>();
     Some(json!({
-        "name": package,
+        "name": package.to_string(),
         "modified": written(latest.published_at),
         "dist-tags": { "latest": latest.version },
         "versions": abbreviated,
@@ -84,9 +86,13 @@ pub fn abbreviated_packument(
 }
 
 /// The version's metadata as published, its tarball at Vauban and its integrity as kept.
-fn served(package: &str, kept: &NpmVersion, tarballs: &str) -> Value {
+fn served(package: &PackageName, kept: &NpmVersion, tarballs: &str) -> Value {
     let mut served = kept.metadata.clone();
-    let tarball = format!("{tarballs}/{package}/-/{package}-{}.tgz", kept.version);
+    let tarball = format!(
+        "{tarballs}/{package}/-/{}-{}.tgz",
+        package.name(),
+        kept.version
+    );
     served["dist"]["tarball"] = json!(tarball);
     served["dist"]["integrity"] = json!(kept.integrity);
     served
@@ -105,6 +111,10 @@ mod tests {
     use super::*;
 
     const TARBALLS: &str = "https://vauban.example/npm/team/js";
+
+    fn left_pad_named() -> PackageName {
+        "left-pad".parse().unwrap()
+    }
 
     fn left_pad(version: &str, published_at: OffsetDateTime) -> NpmVersion {
         NpmVersion {
@@ -135,7 +145,7 @@ mod tests {
 
     #[test]
     fn points_each_version_s_tarball_at_vauban() {
-        let packument = packument("left-pad", &kept(), TARBALLS).unwrap();
+        let packument = packument(&left_pad_named(), &kept(), TARBALLS).unwrap();
 
         assert_eq!(
             packument["versions"]["1.0.0"]["dist"]["tarball"],
@@ -144,8 +154,18 @@ mod tests {
     }
 
     #[test]
+    fn points_a_scoped_version_s_tarball_under_its_scope_named_without_it() {
+        let packument = packument(&"@team/left-pad".parse().unwrap(), &kept(), TARBALLS).unwrap();
+
+        assert_eq!(
+            packument["versions"]["1.0.0"]["dist"]["tarball"],
+            "https://vauban.example/npm/team/js/@team/left-pad/-/left-pad-1.0.0.tgz"
+        );
+    }
+
+    #[test]
     fn keeps_each_version_s_integrity_exactly_as_published() {
-        let packument = packument("left-pad", &kept(), TARBALLS).unwrap();
+        let packument = packument(&left_pad_named(), &kept(), TARBALLS).unwrap();
 
         assert_eq!(
             packument["versions"]["1.1.0"]["dist"]["integrity"],
@@ -155,7 +175,7 @@ mod tests {
 
     #[test]
     fn serves_each_version_s_metadata_as_published_but_for_its_tarball() {
-        let packument = packument("left-pad", &kept(), TARBALLS).unwrap();
+        let packument = packument(&left_pad_named(), &kept(), TARBALLS).unwrap();
 
         let mut served = packument["versions"]["1.0.0"].clone();
         let mut published = kept()[0].metadata.clone();
@@ -166,7 +186,7 @@ mod tests {
 
     #[test]
     fn names_the_package_its_latest_version_and_when_each_was_published() {
-        let packument = packument("left-pad", &kept(), TARBALLS).unwrap();
+        let packument = packument(&left_pad_named(), &kept(), TARBALLS).unwrap();
 
         assert_eq!(
             (
@@ -189,12 +209,12 @@ mod tests {
 
     #[test]
     fn serves_no_packument_for_a_package_without_a_version() {
-        assert_eq!(packument("left-pad", &[], TARBALLS), None);
+        assert_eq!(packument(&left_pad_named(), &[], TARBALLS), None);
     }
 
     #[test]
     fn abbreviates_each_version_to_what_installing_it_needs() {
-        let abbreviated = abbreviated_packument("left-pad", &kept(), TARBALLS).unwrap();
+        let abbreviated = abbreviated_packument(&left_pad_named(), &kept(), TARBALLS).unwrap();
 
         assert_eq!(
             abbreviated,
@@ -230,6 +250,9 @@ mod tests {
 
     #[test]
     fn serves_no_abbreviated_packument_for_a_package_without_a_version() {
-        assert_eq!(abbreviated_packument("left-pad", &[], TARBALLS), None);
+        assert_eq!(
+            abbreviated_packument(&left_pad_named(), &[], TARBALLS),
+            None
+        );
     }
 }

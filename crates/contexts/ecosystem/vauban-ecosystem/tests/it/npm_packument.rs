@@ -172,3 +172,59 @@ async fn the_packument_is_unavailable_while_the_packages_are() {
 
     assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
 }
+
+/// `@team/left-pad@1.0.0` and the legacy `JSONStream@1.0.0`, kept in `team/js`.
+fn holding_scoped_and_legacy() -> Packages {
+    let packages = Packages::answering(Answering::Kept);
+    for package in ["@team/left-pad", "JSONStream"] {
+        let document = json!({
+            "name": package,
+            "versions": { "1.0.0": {
+                "name": package,
+                "version": "1.0.0",
+                "dist": { "integrity": HELLO_INTEGRITY }
+            }},
+            "_attachments": { "tarball.tgz": { "data": "aGVsbG8=", "length": 5 } }
+        });
+        let publication = Publication::read(package, &serde_json::to_vec(&document).unwrap())
+            .expect("a valid publication");
+        packages
+            .kept
+            .lock()
+            .unwrap()
+            .push(("team/js".to_owned(), publication));
+    }
+    packages
+}
+
+#[tokio::test]
+async fn serves_a_scoped_package_s_packument_named_encoded_or_raw() {
+    for path in [
+        "/npm/team/js/@team%2fleft-pad",
+        "/npm/team/js/@team/left-pad",
+    ] {
+        let answer = get(npm(holding_scoped_and_legacy()), path, "application/json").await;
+
+        assert_eq!(
+            (answer.status, answer.body["name"].clone()),
+            (StatusCode::OK, json!("@team/left-pad")),
+            "{path}"
+        );
+        assert_eq!(
+            answer.body["versions"]["1.0.0"]["dist"]["tarball"],
+            "http://vauban.example/npm/team/js/@team/left-pad/-/left-pad-1.0.0.tgz"
+        );
+    }
+}
+
+#[tokio::test]
+async fn serves_a_legacy_name_npm_still_serves() {
+    let answer = get(
+        npm(holding_scoped_and_legacy()),
+        "/npm/team/js/JSONStream",
+        "application/json",
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+}
