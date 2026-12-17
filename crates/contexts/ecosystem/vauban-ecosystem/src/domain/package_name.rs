@@ -4,8 +4,8 @@ use std::str::FromStr;
 /// Names npm keeps from every new package.
 const RESERVED: [&str; 2] = ["node_modules", "favicon.ico"];
 
-/// Node's core modules reachable without the `node:` prefix: npm keeps their names from a new
-/// unscoped package.
+/// Node 22 LTS's `builtinModules` reachable without the `node:` prefix: npm keeps their names
+/// from a new unscoped package.
 const CORE_MODULES: [&str; 42] = [
     "assert",
     "async_hooks",

@@ -56,6 +56,23 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
 }
 
 impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
+    async fn package_republish_refused(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        tarball: &Digest,
+    ) {
+        self.account(
+            actor.principal(),
+            actor.token(),
+            Action::Write,
+            repository,
+            AuditCode::PackageRepublishRefused,
+            Some(tarball),
+        )
+        .await;
+    }
+
     async fn package_tag_set(&self, actor: &Caller, repository: &Repository, tarball: &Digest) {
         self.account(
             actor.principal(),

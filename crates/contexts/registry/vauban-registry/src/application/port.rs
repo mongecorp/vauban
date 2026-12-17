@@ -275,6 +275,14 @@ pub trait AuditTrail: Send + Sync {
         is_retired: bool,
     ) -> impl Future<Output = ()> + Send;
 
+    /// `actor` tried to publish again a version already kept, whose tarball is `tarball`.
+    fn package_republish_refused(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        tarball: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
     /// `actor` pointed one of a package's tags at the version whose tarball is `tarball`.
     fn package_tag_set(
         &self,

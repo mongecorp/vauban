@@ -277,6 +277,10 @@ pub enum Accounted {
         repository: String,
         tarball: String,
     },
+    PackageRepublishRefused {
+        repository: String,
+        tarball: String,
+    },
 }
 
 impl RecordingTrail {
@@ -305,6 +309,22 @@ impl RecordingTrail {
 }
 
 impl AuditTrail for RecordingTrail {
+    async fn package_republish_refused(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        tarball: &Digest,
+    ) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
+        self.keep(Accounted::PackageRepublishRefused {
+            repository: repository.name().to_string(),
+            tarball: tarball.to_string(),
+        });
+    }
+
     async fn package_tag_set(&self, actor: &Caller, repository: &Repository, tarball: &Digest) {
         self.1
             .lock()

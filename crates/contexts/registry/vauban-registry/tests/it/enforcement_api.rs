@@ -216,6 +216,7 @@ impl Trail {
 impl AuditTrail for Trail {
     async fn tag_move_refused(&self, _: &Caller, _: &Repository, _: &Digest) {}
     async fn package_tag_set(&self, _: &Caller, _: &Repository, _: &Digest) {}
+    async fn package_republish_refused(&self, _: &Caller, _: &Repository, _: &Digest) {}
     async fn package_tag_removed(&self, _: &Caller, _: &Repository, _: &Digest) {}
     async fn manifest_deleted(&self, _: &Caller, _: &Repository, _: &Digest) {}
     async fn manifest_expired(&self, _: &Repository, _: &Digest) {}

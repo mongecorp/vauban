@@ -1,6 +1,6 @@
 //! A package version published into the repository that holds it, its tarball by digest.
 
-use crate::oci::Registry;
+use crate::oci::{Accounted, Registry};
 
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
@@ -223,4 +223,43 @@ async fn refuses_to_hold_a_tarball_being_collected_and_keeps_nothing() {
         "{refused:?}"
     );
     assert_eq!(registry.kept_version("left-pad", "1.0.0").await, None);
+}
+
+#[tokio::test]
+async fn refuses_a_version_published_again_without_storing_its_tarball() {
+    let registry = npm_registry().await;
+    registry
+        .published(None, left_pad("1.0.0", b"hello"))
+        .await
+        .unwrap();
+    let other = uuid::Uuid::now_v7().to_string();
+
+    let refused = registry
+        .published(None, left_pad("1.0.0", other.as_bytes()))
+        .await;
+
+    assert!(matches!(refused, Err(PublishRefused::VersionTaken { .. })));
+    assert_eq!(registry.stored(&digest_of(other.as_bytes())).await, None);
+}
+
+#[tokio::test]
+async fn accounts_for_a_version_published_again_against_its_publisher() {
+    let registry = npm_registry().await;
+    let kept = uuid::Uuid::now_v7().to_string();
+    registry
+        .published(None, left_pad("1.0.0", kept.as_bytes()))
+        .await
+        .unwrap();
+
+    let _ = registry
+        .published(None, left_pad("1.0.0", b"another tarball"))
+        .await;
+
+    assert_eq!(
+        registry.accounted(),
+        [Accounted::PackageRepublishRefused {
+            repository: registry.name.clone(),
+            tarball: digest_of(kept.as_bytes()).to_string(),
+        }]
+    );
 }
