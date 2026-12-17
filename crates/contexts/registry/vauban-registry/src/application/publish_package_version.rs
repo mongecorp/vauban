@@ -74,7 +74,7 @@ where
             .map_err(unavailable)?;
         if let Some(already) = already {
             self.trail
-                .package_republish_refused(caller, &kept, &already.tarball)
+                .package_republish_refused(caller, &kept, &published.package, &already.tarball)
                 .await;
             return Err(PublishRefused::VersionTaken {
                 package: published.package,
@@ -107,9 +107,9 @@ where
                 PackageVersionsError::QuotaExceeded => PublishRefused::QuotaExceeded,
                 other => unavailable(other),
             })?;
-        for _ in &held.tags {
+        for tag in &held.tags {
             self.trail
-                .package_tag_set(caller, &kept, &held.tarball)
+                .package_tag_set(caller, &kept, &held.package, tag, &held.tarball)
                 .await;
         }
         Ok(())

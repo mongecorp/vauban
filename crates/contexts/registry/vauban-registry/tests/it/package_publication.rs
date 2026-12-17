@@ -259,6 +259,7 @@ async fn accounts_for_a_version_published_again_against_its_publisher() {
         registry.accounted(),
         [Accounted::PackageRepublishRefused {
             repository: registry.name.clone(),
+            package: "left-pad".to_owned(),
             tarball: digest_of(kept.as_bytes()).to_string(),
         }]
     );

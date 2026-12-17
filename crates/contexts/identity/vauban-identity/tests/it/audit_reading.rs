@@ -236,6 +236,8 @@ impl Install {
                     principal: None,
                     waiver: None,
                     token,
+                    package: None,
+                    tag: None,
                 },
             )
             .await
@@ -252,6 +254,8 @@ impl Install {
                     principal: None,
                     waiver: None,
                     token: None,
+                    package: None,
+                    tag: None,
                 },
             )
             .await

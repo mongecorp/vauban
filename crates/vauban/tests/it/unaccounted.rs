@@ -8,10 +8,10 @@ use vauban_storage::contract::Digest;
 pub struct Unaccounted;
 
 impl AuditTrail for Unaccounted {
-    async fn tag_move_refused(&self, _: &Caller, _: &Repository, _: &Digest) {}
-    async fn package_tag_set(&self, _: &Caller, _: &Repository, _: &Digest) {}
-    async fn package_republish_refused(&self, _: &Caller, _: &Repository, _: &Digest) {}
-    async fn package_tag_removed(&self, _: &Caller, _: &Repository, _: &Digest) {}
+    async fn tag_move_refused(&self, _: &Caller, _: &Repository, _: &Digest, _: &str) {}
+    async fn package_tag_set(&self, _: &Caller, _: &Repository, _: &str, _: &str, _: &Digest) {}
+    async fn package_republish_refused(&self, _: &Caller, _: &Repository, _: &str, _: &Digest) {}
+    async fn package_tag_removed(&self, _: &Caller, _: &Repository, _: &str, _: &str, _: &Digest) {}
 
     async fn manifest_deleted(&self, _: &Caller, _: &Repository, _: &Digest) {}
 

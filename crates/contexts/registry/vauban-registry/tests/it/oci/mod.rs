@@ -236,6 +236,7 @@ pub enum Accounted {
     TagMoveRefused {
         repository: String,
         digest: String,
+        tag: String,
     },
     ManifestDeleted {
         repository: String,
@@ -271,14 +272,19 @@ pub enum Accounted {
     },
     PackageTagSet {
         repository: String,
+        package: String,
+        tag: String,
         tarball: String,
     },
     PackageTagRemoved {
         repository: String,
+        package: String,
+        tag: String,
         tarball: String,
     },
     PackageRepublishRefused {
         repository: String,
+        package: String,
         tarball: String,
     },
 }
@@ -313,6 +319,7 @@ impl AuditTrail for RecordingTrail {
         &self,
         actor: &Caller,
         repository: &Repository,
+        package: &str,
         tarball: &Digest,
     ) {
         self.1
@@ -321,33 +328,58 @@ impl AuditTrail for RecordingTrail {
             .push(actor.clone());
         self.keep(Accounted::PackageRepublishRefused {
             repository: repository.name().to_string(),
+            package: package.to_owned(),
             tarball: tarball.to_string(),
         });
     }
 
-    async fn package_tag_set(&self, actor: &Caller, repository: &Repository, tarball: &Digest) {
+    async fn package_tag_set(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        tag: &str,
+        tarball: &Digest,
+    ) {
         self.1
             .lock()
             .expect("an unpoisoned trail")
             .push(actor.clone());
         self.keep(Accounted::PackageTagSet {
             repository: repository.name().to_string(),
+            package: package.to_owned(),
+            tag: tag.to_owned(),
             tarball: tarball.to_string(),
         });
     }
 
-    async fn package_tag_removed(&self, actor: &Caller, repository: &Repository, tarball: &Digest) {
+    async fn package_tag_removed(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        tag: &str,
+        tarball: &Digest,
+    ) {
         self.1
             .lock()
             .expect("an unpoisoned trail")
             .push(actor.clone());
         self.keep(Accounted::PackageTagRemoved {
             repository: repository.name().to_string(),
+            package: package.to_owned(),
+            tag: tag.to_owned(),
             tarball: tarball.to_string(),
         });
     }
 
-    async fn tag_move_refused(&self, actor: &Caller, repository: &Repository, digest: &Digest) {
+    async fn tag_move_refused(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        digest: &Digest,
+        tag: &str,
+    ) {
         self.1
             .lock()
             .expect("an unpoisoned trail")
@@ -355,6 +387,7 @@ impl AuditTrail for RecordingTrail {
         self.keep(Accounted::TagMoveRefused {
             repository: repository.name().to_string(),
             digest: digest.to_string(),
+            tag: tag.to_owned(),
         });
     }
 
