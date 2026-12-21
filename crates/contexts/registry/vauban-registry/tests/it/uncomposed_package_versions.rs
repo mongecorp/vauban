@@ -58,6 +58,20 @@ async fn holding(versions: &[&str]) -> (Registry, Vec<String>) {
     (registry, tarballs)
 }
 
+/// The same, each version published two hours ago, when the normal path had long had its turn.
+async fn holding_long_ago(versions: &[&str]) -> (Registry, Vec<String>) {
+    let (registry, tarballs) = holding(versions).await;
+    sqlx::query(
+        "UPDATE package_version SET published_at = published_at - interval '2 hours'
+         WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
+    )
+    .bind(&registry.name)
+    .execute(&registry.pool())
+    .await
+    .expect("the versions are aged");
+    (registry, tarballs)
+}
+
 async fn ingested_again(registry: &Registry, uncomposed: &[String], limit: usize) -> usize {
     ingest_uncomposed_package_versions(
         &PostgresPackageVersions::new(registry.pool()),
@@ -70,7 +84,7 @@ async fn ingested_again(registry: &Registry, uncomposed: &[String], limit: usize
 
 #[tokio::test]
 async fn ingests_again_a_version_whose_tarball_has_no_composition() {
-    let (registry, tarballs) = holding(&["1.0.0"]).await;
+    let (registry, tarballs) = holding_long_ago(&["1.0.0"]).await;
 
     ingested_again(&registry, &tarballs, 500).await;
 
@@ -79,7 +93,7 @@ async fn ingests_again_a_version_whose_tarball_has_no_composition() {
 
 #[tokio::test]
 async fn ingests_again_no_version_whose_tarball_is_composed() {
-    let (registry, tarballs) = holding(&["1.0.0"]).await;
+    let (registry, tarballs) = holding_long_ago(&["1.0.0"]).await;
 
     ingested_again(&registry, &[], 500).await;
 
@@ -88,7 +102,7 @@ async fn ingests_again_no_version_whose_tarball_is_composed() {
 
 #[tokio::test]
 async fn ingests_again_no_more_versions_a_run_than_its_limit_oldest_first() {
-    let (registry, tarballs) = holding(&["1.0.0", "1.1.0"]).await;
+    let (registry, tarballs) = holding_long_ago(&["1.0.0", "1.1.0"]).await;
 
     let ingested = ingested_again(&registry, &tarballs, 1).await;
 
@@ -100,4 +114,23 @@ async fn ingests_again_no_more_versions_a_run_than_its_limit_oldest_first() {
         ),
         (1, 2, 1)
     );
+}
+
+#[tokio::test]
+async fn ingests_again_no_version_published_too_recently_for_its_own_ingestion_to_have_run() {
+    let (registry, tarballs) = holding(&["1.0.0"]).await;
+
+    ingested_again(&registry, &tarballs, 500).await;
+
+    assert_eq!(registry.ingested(&tarballs[0]).await.len(), 1);
+}
+
+#[tokio::test]
+async fn ingests_again_a_version_that_never_composes_at_most_once() {
+    let (registry, tarballs) = holding_long_ago(&["1.0.0"]).await;
+
+    ingested_again(&registry, &tarballs, 500).await;
+    ingested_again(&registry, &tarballs, 500).await;
+
+    assert_eq!(registry.ingested(&tarballs[0]).await.len(), 2);
 }

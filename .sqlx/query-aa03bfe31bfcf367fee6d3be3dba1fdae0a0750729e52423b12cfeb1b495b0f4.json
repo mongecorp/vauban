@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT repository.name, artefact.digest, package_version.published_by\n             FROM package_version\n             JOIN repository ON repository.id = package_version.repository_id\n             JOIN artefact ON artefact.id = package_version.artefact_id\n             ORDER BY package_version.published_at, package_version.repository_id,\n                      package_version.package, package_version.version\n             OFFSET $1 LIMIT $2",
+  "query": "SELECT repository.name, artefact.digest, package_version.published_by\n             FROM package_version\n             JOIN repository ON repository.id = package_version.repository_id\n             JOIN artefact ON artefact.id = package_version.artefact_id\n             WHERE package_version.ingested_again_at IS NULL\n               AND package_version.published_at < $3\n             ORDER BY package_version.published_at, package_version.repository_id,\n                      package_version.package, package_version.version\n             OFFSET $1 LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -40,7 +40,8 @@
     "parameters": {
       "Left": [
         "Int8",
-        "Int8"
+        "Int8",
+        "Timestamptz"
       ]
     },
     "nullable": [
@@ -49,5 +50,5 @@
       false
     ]
   },
-  "hash": "05a6052be8e3603f2ee609b597d035058d076ba0ad707a48f6726badd828ff0e"
+  "hash": "aa03bfe31bfcf367fee6d3be3dba1fdae0a0750729e52423b12cfeb1b495b0f4"
 }

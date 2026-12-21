@@ -555,15 +555,17 @@ pub trait PackageVersions: Send + Sync {
         message: Option<&str>,
     ) -> impl Future<Output = Result<Option<Digest>, PackageVersionsError>> + Send;
 
-    /// The held versions' tarballs as their holding ingested them, oldest first: `limit` of them
-    /// after the first `skipped`.
-    fn ingested_tarballs(
+    /// The tarballs of the versions published before `published_before` and never ingested
+    /// again, as their holding ingested them, oldest first: `limit` of them after the first
+    /// `skipped`.
+    fn tarballs_never_ingested_again(
         &self,
+        published_before: OffsetDateTime,
         skipped: u64,
         limit: u64,
     ) -> impl Future<Output = Result<Vec<ArtefactIngested>, PackageVersionsError>> + Send;
 
-    /// Ingests a held version's tarball again, as holding it did.
+    /// Ingests a held version's tarball again, as holding it did, and keeps that it was.
     fn ingest_again(
         &self,
         ingested: &ArtefactIngested,

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
 use super::usage::{quota_held, usage_of};
@@ -158,8 +159,9 @@ impl PackageVersions for PostgresPackageVersions {
             .transpose()
     }
 
-    async fn ingested_tarballs(
+    async fn tarballs_never_ingested_again(
         &self,
+        published_before: OffsetDateTime,
         skipped: u64,
         limit: u64,
     ) -> Result<Vec<ArtefactIngested>, PackageVersionsError> {
@@ -168,11 +170,14 @@ impl PackageVersions for PostgresPackageVersions {
              FROM package_version
              JOIN repository ON repository.id = package_version.repository_id
              JOIN artefact ON artefact.id = package_version.artefact_id
+             WHERE package_version.ingested_again_at IS NULL
+               AND package_version.published_at < $3
              ORDER BY package_version.published_at, package_version.repository_id,
                       package_version.package, package_version.version
              OFFSET $1 LIMIT $2",
             i64::try_from(skipped).map_err(unavailable)?,
             i64::try_from(limit).map_err(unavailable)?,
+            published_before,
         )
         .fetch_all(&self.pool)
         .await
@@ -184,10 +189,22 @@ impl PackageVersions for PostgresPackageVersions {
     }
 
     async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {
-        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
-        vauban_outbox::enqueue(&mut connection, ARTEFACT_INGESTED, ingested)
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query!(
+            "UPDATE package_version SET ingested_again_at = now()
+             FROM repository, artefact
+             WHERE repository.id = package_version.repository_id AND repository.name = $1
+               AND artefact.id = package_version.artefact_id AND artefact.digest = $2",
+            ingested.repository,
+            ingested.digest,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        vauban_outbox::enqueue(&mut transaction, ARTEFACT_INGESTED, ingested)
             .await
-            .map_err(unavailable)
+            .map_err(unavailable)?;
+        transaction.commit().await.map_err(unavailable)
     }
 
     async fn remove_tag(

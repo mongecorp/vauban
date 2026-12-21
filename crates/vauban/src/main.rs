@@ -2008,7 +2008,6 @@ async fn apply_repository_retention(
 /// How long the hourly counts of unevaluated pulls are kept: longer than the overview reads.
 const UNEVALUATED_PULLS_KEPT: time::Duration = time::Duration::days(7);
 
-/// Forgets the hourly counts of unevaluated pulls older than [`UNEVALUATED_PULLS_KEPT`].
 /// How many held npm versions one maintain run ingests again, so a backlog drains over runs.
 const UNCOMPOSED_PER_RUN: usize = 500;
 
@@ -2028,6 +2027,7 @@ async fn compose_uncomposed_package_versions(
     Ok(())
 }
 
+/// Forgets the hourly counts of unevaluated pulls older than [`UNEVALUATED_PULLS_KEPT`].
 async fn forget_old_unevaluated_pulls(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {

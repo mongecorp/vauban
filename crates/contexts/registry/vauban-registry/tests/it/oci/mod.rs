@@ -1836,12 +1836,15 @@ impl PackageVersions for OvertakenVersions {
         self.kept.remove_tag(repository, package, tag).await
     }
 
-    async fn ingested_tarballs(
+    async fn tarballs_never_ingested_again(
         &self,
+        published_before: time::OffsetDateTime,
         skipped: u64,
         limit: u64,
     ) -> Result<Vec<ArtefactIngested>, PackageVersionsError> {
-        self.kept.ingested_tarballs(skipped, limit).await
+        self.kept
+            .tarballs_never_ingested_again(published_before, skipped, limit)
+            .await
     }
 
     async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {
