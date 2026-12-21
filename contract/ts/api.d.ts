@@ -1712,10 +1712,12 @@ export interface components {
             waive?: components["schemas"]["WaiveAffordance"] | null;
         };
         /**
-         * @description Whether the refusal still stands, or the artefact's verdict has since changed.
+         * @description Whether the refusal still stands, refused alike under its current verdict, or the outcome has
+         *     since changed.
          *     `unknown`: no verdict is cached for the artefact now.
          */
         DenialStandingView: {
+            current: components["schemas"]["DenialCurrentVerdictView"];
             /** @enum {string} */
             state: "stands";
         } | {
