@@ -17,9 +17,11 @@ pub enum AuditCode {
     ManifestDeleted,
     ManifestExpired,
     MembersChanged,
+    PackageDeprecated,
     PackageRepublishRefused,
     PackageTagRemoved,
     PackageTagSet,
+    PackageUndeprecated,
     PasskeyEnrolled,
     PasskeyRemoved,
     PasskeyRenamed,
@@ -65,9 +67,11 @@ impl AuditCode {
             Self::ManifestDeleted => "manifest_deleted",
             Self::ManifestExpired => "manifest_expired",
             Self::MembersChanged => "members_changed",
+            Self::PackageDeprecated => "package_deprecated",
             Self::PackageRepublishRefused => "package_republish_refused",
             Self::PackageTagRemoved => "package_tag_removed",
             Self::PackageTagSet => "package_tag_set",
+            Self::PackageUndeprecated => "package_undeprecated",
             Self::PasskeyEnrolled => "passkey_enrolled",
             Self::PasskeyRemoved => "passkey_removed",
             Self::PasskeyRenamed => "passkey_renamed",
@@ -118,6 +122,8 @@ pub struct AuditEvent {
     pub package: Option<String>,
     /// The tag acted on, for an event about one.
     pub tag: Option<String>,
+    /// The version of `package` acted on, for an event about one.
+    pub version: Option<String>,
 }
 
 /// The append-only record of who did what, on whose authority, and how it ended.

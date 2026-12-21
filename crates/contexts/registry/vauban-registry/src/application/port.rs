@@ -305,6 +305,26 @@ pub trait AuditTrail: Send + Sync {
         tarball: &Digest,
     ) -> impl Future<Output = ()> + Send;
 
+    /// `actor` deprecated `package` at `version`, whose tarball is `tarball`.
+    fn package_deprecated(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        version: &str,
+        tarball: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
+    /// `actor` deprecated `package` at `version` no more.
+    fn package_undeprecated(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        version: &str,
+        tarball: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
     /// `repository`'s declaration pointed it at another upstream.
     fn upstream_declared(
         &self,
@@ -524,6 +544,16 @@ pub trait PackageVersions: Send + Sync {
         tag: &str,
         version: &str,
     ) -> impl Future<Output = Result<(), PackageVersionsError>> + Send;
+
+    /// Deprecates `version` with `message`, or no more without one; answers its tarball when
+    /// that changed its deprecation, none when it did not or the repository does not keep it.
+    fn deprecate(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        version: &str,
+        message: Option<&str>,
+    ) -> impl Future<Output = Result<Option<Digest>, PackageVersionsError>> + Send;
 
     /// Removes `tag`; answers the tarball of the version it pointed at, none when there was no
     /// such tag.

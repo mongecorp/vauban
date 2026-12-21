@@ -202,6 +202,39 @@ async fn a_refused_republish_names_the_package_and_no_tag() {
 }
 
 #[tokio::test]
+async fn a_deprecation_names_the_package_and_the_version() {
+    let pool = audit_writer().await;
+    let grants = grants().await;
+    let repository = released();
+    let deprecator = writer(&grants, &repository).await;
+
+    trail(grants, &pool)
+        .package_deprecated(
+            &Caller::unscoped(deprecator),
+            &repository,
+            "@acme/left-pad",
+            "1.0.0",
+            &digest(),
+        )
+        .await;
+
+    let named: (String, Option<String>, Option<String>) =
+        sqlx::query_as("SELECT code, package, version FROM audit_record WHERE repository = $1")
+            .bind(repository.id().as_uuid())
+            .fetch_one(&pool)
+            .await
+            .expect("the audit writer reads the record");
+    assert_eq!(
+        named,
+        (
+            "package_deprecated".to_owned(),
+            Some("@acme/left-pad".to_owned()),
+            Some("1.0.0".to_owned())
+        )
+    );
+}
+
+#[tokio::test]
 async fn a_deleted_manifest_names_neither_package_nor_tag() {
     let pool = audit_writer().await;
     let grants = grants().await;

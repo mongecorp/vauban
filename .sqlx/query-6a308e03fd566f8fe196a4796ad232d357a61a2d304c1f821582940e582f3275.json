@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT package_version.version, artefact.digest, package_version.integrity,\n                    package_version.metadata, package_version.published_at\n             FROM package_version\n             JOIN artefact ON artefact.id = package_version.artefact_id\n             JOIN repository ON repository.id = package_version.repository_id\n             WHERE repository.name = $1 AND package_version.package = $2\n             ORDER BY package_version.published_at, package_version.version",
+  "query": "SELECT package_version.version, artefact.digest, package_version.integrity,\n                    package_version.metadata, package_version.published_at,\n                    package_version.deprecated\n             FROM package_version\n             JOIN artefact ON artefact.id = package_version.artefact_id\n             JOIN repository ON repository.id = package_version.repository_id\n             WHERE repository.name = $1 AND package_version.package = $2\n             ORDER BY package_version.published_at, package_version.version",
   "describe": {
     "columns": [
       {
@@ -57,6 +57,17 @@
             "name": "published_at"
           }
         }
+      },
+      {
+        "ordinal": 5,
+        "name": "deprecated",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "package_version",
+            "name": "deprecated"
+          }
+        }
       }
     ],
     "parameters": {
@@ -70,8 +81,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "f090b11aa627798a3c3e66a1c61f232a079261855d2b2868302e2bb371d7bba4"
+  "hash": "6a308e03fd566f8fe196a4796ad232d357a61a2d304c1f821582940e582f3275"
 }

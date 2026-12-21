@@ -39,4 +39,6 @@ pub struct KeptVersion {
     pub integrity: String,
     pub metadata: Value,
     pub published_at: OffsetDateTime,
+    /// The message the version is deprecated with; none while it is not.
+    pub deprecated: Option<String>,
 }

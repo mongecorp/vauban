@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE package_version SET deprecated = $4\n             FROM repository, artefact\n             WHERE repository.id = package_version.repository_id AND repository.name = $1\n               AND package_version.package = $2 AND package_version.version = $3\n               AND package_version.deprecated IS DISTINCT FROM $4\n               AND artefact.id = package_version.artefact_id\n             RETURNING artefact.digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b49550bb015ddef3e3d407293531fabb0193dc6a01fdbc419ce6290b93af4f56"
+}

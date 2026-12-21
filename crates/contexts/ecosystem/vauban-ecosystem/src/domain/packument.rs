@@ -16,6 +16,8 @@ pub struct NpmVersion {
     pub metadata: Value,
     pub integrity: String,
     pub published_at: OffsetDateTime,
+    /// The message the version is deprecated with; none while it is not.
+    pub deprecated: Option<String>,
 }
 
 /// The fields of a version npm's abbreviated form keeps, as npm documents them.
@@ -103,7 +105,8 @@ fn dist_tags(tags: &BTreeMap<String, String>, latest: &NpmVersion) -> Value {
     }
 }
 
-/// The version's metadata as published, its tarball at Vauban and its integrity as kept.
+/// The version's metadata as published, its tarball at Vauban, and its integrity and deprecation
+/// as kept.
 fn served(package: &PackageName, kept: &NpmVersion, tarballs: &str) -> Value {
     let mut served = kept.metadata.clone();
     let tarball = format!(
@@ -113,6 +116,12 @@ fn served(package: &PackageName, kept: &NpmVersion, tarballs: &str) -> Value {
     );
     served["dist"]["tarball"] = json!(tarball);
     served["dist"]["integrity"] = json!(kept.integrity);
+    if let Value::Object(fields) = &mut served {
+        match &kept.deprecated {
+            Some(message) => fields.insert("deprecated".to_owned(), json!(message)),
+            None => fields.remove("deprecated"),
+        };
+    }
     served
 }
 
@@ -156,6 +165,36 @@ mod tests {
         assert_eq!(packument["dist-tags"], json!({ "latest": "1.1.0" }));
     }
 
+    #[test]
+    fn serves_a_deprecated_version_s_message_in_both_forms() {
+        let deprecated = vec![NpmVersion {
+            deprecated: Some("use right-pad".to_owned()),
+            ..left_pad("1.0.0", datetime!(2026-12-01 10:00 UTC))
+        }];
+
+        let full = packument(&left_pad_named(), &deprecated, &no_tags(), TARBALLS).unwrap();
+        let abbreviated =
+            abbreviated_packument(&left_pad_named(), &deprecated, &no_tags(), TARBALLS).unwrap();
+
+        assert_eq!(
+            (
+                &full["versions"]["1.0.0"]["deprecated"],
+                &abbreviated["versions"]["1.0.0"]["deprecated"]
+            ),
+            (&json!("use right-pad"), &json!("use right-pad"))
+        );
+    }
+
+    #[test]
+    fn serves_no_deprecation_for_a_version_not_deprecated_whatever_it_was_published_with() {
+        let mut published = left_pad("1.0.0", datetime!(2026-12-01 10:00 UTC));
+        published.metadata["deprecated"] = json!("published deprecated");
+
+        let full = packument(&left_pad_named(), &[published], &no_tags(), TARBALLS).unwrap();
+
+        assert_eq!(full["versions"]["1.0.0"].get("deprecated"), None);
+    }
+
     fn left_pad_named() -> PackageName {
         "left-pad".parse().unwrap()
     }
@@ -177,6 +216,7 @@ mod tests {
             }),
             integrity: format!("sha512-of/{version}+=="),
             published_at,
+            deprecated: None,
         }
     }
 

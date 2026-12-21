@@ -6948,6 +6948,14 @@
               }
             ]
           },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version of the package the event is about.",
+            "example": "1.0.0"
+          },
           "waiver": {
             "type": [
               "string",

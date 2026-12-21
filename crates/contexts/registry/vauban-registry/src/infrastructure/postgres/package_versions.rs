@@ -32,7 +32,8 @@ impl PackageVersions for PostgresPackageVersions {
     ) -> Result<Option<KeptVersion>, PackageVersionsError> {
         let Some(row) = sqlx::query!(
             "SELECT package_version.version, artefact.digest, package_version.integrity,
-                    package_version.metadata, package_version.published_at
+                    package_version.metadata, package_version.published_at,
+                    package_version.deprecated
              FROM package_version
              JOIN artefact ON artefact.id = package_version.artefact_id
              JOIN repository ON repository.id = package_version.repository_id
@@ -54,6 +55,7 @@ impl PackageVersions for PostgresPackageVersions {
             integrity: row.integrity,
             metadata: row.metadata,
             published_at: row.published_at,
+            deprecated: row.deprecated,
         }))
     }
 
@@ -64,7 +66,8 @@ impl PackageVersions for PostgresPackageVersions {
     ) -> Result<Vec<KeptVersion>, PackageVersionsError> {
         let rows = sqlx::query!(
             "SELECT package_version.version, artefact.digest, package_version.integrity,
-                    package_version.metadata, package_version.published_at
+                    package_version.metadata, package_version.published_at,
+                    package_version.deprecated
              FROM package_version
              JOIN artefact ON artefact.id = package_version.artefact_id
              JOIN repository ON repository.id = package_version.repository_id
@@ -84,6 +87,7 @@ impl PackageVersions for PostgresPackageVersions {
                     integrity: row.integrity,
                     metadata: row.metadata,
                     published_at: row.published_at,
+                    deprecated: row.deprecated,
                 })
             })
             .collect()
@@ -123,6 +127,34 @@ impl PackageVersions for PostgresPackageVersions {
             version,
         )
         .await
+    }
+
+    async fn deprecate(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        version: &str,
+        message: Option<&str>,
+    ) -> Result<Option<Digest>, PackageVersionsError> {
+        let tarball = sqlx::query_scalar!(
+            "UPDATE package_version SET deprecated = $4
+             FROM repository, artefact
+             WHERE repository.id = package_version.repository_id AND repository.name = $1
+               AND package_version.package = $2 AND package_version.version = $3
+               AND package_version.deprecated IS DISTINCT FROM $4
+               AND artefact.id = package_version.artefact_id
+             RETURNING artefact.digest",
+            repository.to_string(),
+            package,
+            version,
+            message,
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        tarball
+            .map(|tarball| tarball.parse().map_err(unavailable))
+            .transpose()
     }
 
     async fn remove_tag(

@@ -18,10 +18,12 @@ use vauban_public_origin::PublicOrigin;
 
 use crate::application::addressed;
 use crate::application::port::{
-    NpmPackages, NpmRepositories, NpmRepository, NpmTarball, PublishRefused, TagRefused,
+    DeprecateRefused, NpmPackages, NpmRepositories, NpmRepository, NpmTarball, PublishRefused,
+    TagRefused,
 };
 use crate::domain::{
-    PackageName, Publication, TagName, abbreviated_packument, packument, tarball_version,
+    Deprecation, InvalidPublication, PackageName, Publication, TagName, abbreviated_packument,
+    packument, tarball_version,
 };
 
 pub const PREFIX: &str = "/npm";
@@ -180,10 +182,6 @@ async fn publish(
     package: PackageName,
     body: Body,
 ) -> Response {
-    let package = match package.for_publication() {
-        Ok(package) => package,
-        Err(invalid) => return error(StatusCode::BAD_REQUEST, &invalid.to_string()),
-    };
     let Ok(document) = to_bytes(body, MAX_PUBLICATION_BYTES).await else {
         return error(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -192,8 +190,14 @@ async fn publish(
     };
     let publication = match Publication::read(&package.to_string(), &document) {
         Ok(publication) => publication,
+        Err(InvalidPublication::Deprecation) => {
+            return deprecate(packages, caller, repository, &package, &document).await;
+        }
         Err(invalid) => return error(StatusCode::BAD_REQUEST, &invalid.to_string()),
     };
+    if let Err(invalid) = package.for_publication() {
+        return error(StatusCode::BAD_REQUEST, &invalid.to_string());
+    }
     let version = publication.version.clone();
     match packages.publish(caller, repository, publication).await {
         Ok(()) => (StatusCode::CREATED, Json(json!({}))).into_response(),
@@ -357,6 +361,29 @@ async fn download(
             tracing::error!(%error, "the npm packages failed a download");
             unavailable()
         }
+    }
+}
+
+/// Deprecates the versions `document` sends with their messages, as `npm deprecate` asks.
+async fn deprecate(
+    packages: &impl NpmPackages,
+    caller: &Caller,
+    repository: &NpmRepository,
+    package: &PackageName,
+    document: &[u8],
+) -> Response {
+    let deprecation = match Deprecation::read(&package.to_string(), document) {
+        Ok(deprecation) => deprecation,
+        Err(invalid) => return error(StatusCode::BAD_REQUEST, &invalid.to_string()),
+    };
+    match packages.deprecate(caller, repository, &deprecation).await {
+        Ok(()) => Json(json!({})).into_response(),
+        Err(DeprecateRefused::NotPermitted) if is_anonymous(caller) => unauthorized(),
+        Err(DeprecateRefused::Unavailable(error)) => {
+            tracing::error!(%error, "the npm packages failed a deprecation");
+            unavailable()
+        }
+        Err(refused) => error(StatusCode::FORBIDDEN, &refused.to_string()),
     }
 }
 

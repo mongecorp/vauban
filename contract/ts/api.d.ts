@@ -1571,6 +1571,11 @@ export interface components {
              */
             tag?: string | null;
             token?: components["schemas"]["AuditRecordReference"] | null;
+            /**
+             * @description The version of the package the event is about.
+             * @example 1.0.0
+             */
+            version?: string | null;
             /** Format: uuid */
             waiver?: string | null;
         };

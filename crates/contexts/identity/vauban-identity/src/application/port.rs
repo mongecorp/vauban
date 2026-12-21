@@ -781,6 +781,7 @@ pub struct KeptRecord {
     pub decision_reference: Option<String>,
     pub package: Option<String>,
     pub tag: Option<String>,
+    pub version: Option<String>,
 }
 
 /// Where a page of the record ends: its last record's moment, then its id.
