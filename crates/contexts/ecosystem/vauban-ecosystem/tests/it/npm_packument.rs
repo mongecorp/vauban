@@ -35,7 +35,7 @@ fn holding_left_pad() -> Packages {
 }
 
 async fn get(
-    npm: Npm<Tokens, crate::support::Declared, Packages>,
+    npm: Npm<Tokens, Tokens, crate::support::Declared, Packages>,
     path: &str,
     accept: &str,
 ) -> Answer {
@@ -48,8 +48,8 @@ async fn get(
     answered(router(npm), request).await
 }
 
-fn npm(packages: Packages) -> Npm<Tokens, crate::support::Declared, Packages> {
-    Npm::new(Tokens, declared(), packages)
+fn npm(packages: Packages) -> Npm<Tokens, Tokens, crate::support::Declared, Packages> {
+    Npm::new(Tokens, Tokens, declared(), packages)
 }
 
 #[tokio::test]

@@ -4,7 +4,9 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use serde_json::json;
 
-use crate::support::{Answer, Answering, Packages, TOKEN, Unreachable, declared, send};
+use crate::support::{
+    Answer, Answering, FORGOTTEN_TOKEN, Packages, TOKEN, Unreachable, declared, send,
+};
 
 async fn get(path: &str, token: Option<&str>) -> Answer {
     answer(declared(), path, token).await
@@ -108,4 +110,24 @@ async fn the_protocol_is_unavailable_while_the_repositories_are() {
     let answer = answer(Unreachable, "/npm/open/js/left-pad", None).await;
 
     assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn answers_whoami_with_the_name_of_the_token_s_owner() {
+    for path in ["/npm/-/whoami", "/npm/team/js/-/whoami"] {
+        let answer = get(path, Some(TOKEN)).await;
+
+        assert_eq!(
+            (answer.status, answer.body),
+            (StatusCode::OK, json!({ "username": "sam" })),
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn asks_whoami_to_authenticate_for_an_owner_nobody_is_named_after_any_more() {
+    let answer = get("/npm/-/whoami", Some(FORGOTTEN_TOKEN)).await;
+
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
 }

@@ -20,7 +20,9 @@ use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
     PostgresPrincipals, PostgresSignInThrottle, PostgresTokens,
 };
-use vauban_identity::infrastructure::registry_token::{SigningKeys, TokenIdentity};
+use vauban_identity::infrastructure::registry_token::{
+    SecretBearerIdentity, SigningKeys, TokenIdentity,
+};
 use vauban_identity_contract::{Action, Identity, PrincipalId, Resource};
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -60,6 +62,17 @@ fn identity(install: &Install, signing: &str) -> TokenIdentity<PostgresTokens> {
     TokenIdentity::new(
         PostgresTokens::new(install.pool.clone()),
         keys(signing),
+        Duration::ZERO,
+    )
+}
+
+/// The identity npm resolves through: a Vauban token's secret as the bearer, or a bearer token.
+fn secret_identity(
+    install: &Install,
+) -> SecretBearerIdentity<TokenIdentity<PostgresTokens>, PostgresTokens> {
+    SecretBearerIdentity::new(
+        identity(install, KEYS),
+        PostgresTokens::new(install.pool.clone()),
         Duration::ZERO,
     )
 }
@@ -400,6 +413,88 @@ async fn a_bearer_token_whose_principal_is_not_its_token_s_owner_names_nobody() 
 
     assert_eq!(
         identity(&install, KEYS).resolve(&forged).await.unwrap(),
+        None
+    );
+}
+
+#[tokio::test]
+async fn a_token_s_secret_as_the_bearer_names_its_owner_through_that_token() {
+    let install = install().await;
+    let (_, principal, secret, id) = holder(&install, TokenScope::Everything).await;
+
+    let caller = secret_identity(&install)
+        .resolve(&secret)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!((caller.principal(), caller.token()), (principal, Some(id)));
+}
+
+#[tokio::test]
+async fn a_scoped_token_s_secret_reaches_no_further_than_its_scope() {
+    let install = install().await;
+    let team = Resource::repository(uuid::Uuid::now_v7());
+    let (_, _, secret, _) = holder(&install, TokenScope::Only(vec![(team, Action::Read)])).await;
+
+    let caller = secret_identity(&install)
+        .resolve(&secret)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert!(caller.reaches(Action::Read, team));
+    assert!(!caller.reaches(Action::Write, team));
+}
+
+#[tokio::test]
+async fn a_revoked_token_s_secret_names_nobody() {
+    let install = install().await;
+    let (_, principal, secret, id) = holder(&install, TokenScope::Everything).await;
+    revoke_token(&PostgresTokens::new(install.pool.clone()), principal, id)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        secret_identity(&install).resolve(&secret).await.unwrap(),
+        None
+    );
+}
+
+#[tokio::test]
+async fn a_secret_no_token_holds_names_nobody() {
+    let install = install().await;
+
+    let resolved = secret_identity(&install)
+        .resolve(&TokenSecret::generate().to_text())
+        .await
+        .unwrap();
+
+    assert_eq!(resolved, None);
+}
+
+#[tokio::test]
+async fn the_secret_identity_still_resolves_a_bearer_token() {
+    let install = install().await;
+    let (name, principal, secret, _) = holder(&install, TokenScope::Everything).await;
+    let answer = exchange(&install, Some((&name, &secret)), a_client_of_its_own()).await;
+
+    let caller = secret_identity(&install)
+        .resolve(answer.body["token"].as_str().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(caller.principal(), principal);
+}
+
+#[tokio::test]
+async fn the_bearer_token_identity_alone_never_takes_a_token_s_secret() {
+    let install = install().await;
+    let (_, _, secret, _) = holder(&install, TokenScope::Everything).await;
+
+    assert_eq!(
+        identity(&install, KEYS).resolve(&secret).await.unwrap(),
         None
     );
 }
