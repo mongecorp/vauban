@@ -66,6 +66,7 @@ pub enum PromotionDecision {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unevaluable {
     CompositionUnknown,
+    CompositionNotRecorded,
     CompositionPartial,
     ProvenanceUnverifiable,
     PolicyInputsUnavailable,

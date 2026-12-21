@@ -111,7 +111,7 @@ where
         else {
             let unknown = Verdict::Unevaluable {
                 key,
-                reason: UnevaluableReason::CompositionUnknown,
+                reason: UnevaluableReason::CompositionNotRecorded,
             };
             return Ok(Reached {
                 verdict: unknown,
@@ -355,7 +355,9 @@ where
         for holding in holdings {
             let artefact = holding.digest.to_string();
             let Some(composition) = qualities.get(&artefact) else {
-                decided.push(Decision::Unevaluable(UnevaluableReason::CompositionUnknown));
+                decided.push(Decision::Unevaluable(
+                    UnevaluableReason::CompositionNotRecorded,
+                ));
                 continue;
             };
             let evidence = self.provenance.of(&holding.digest).await.map_err(failed)?;
@@ -460,6 +462,7 @@ fn promotion_decision(judged: Result<Verdict, JudgingError>) -> PromotionDecisio
 fn unevaluable(reason: UnevaluableReason) -> Unevaluable {
     match reason {
         UnevaluableReason::CompositionUnknown => Unevaluable::CompositionUnknown,
+        UnevaluableReason::CompositionNotRecorded => Unevaluable::CompositionNotRecorded,
         UnevaluableReason::CompositionPartial => Unevaluable::CompositionPartial,
         UnevaluableReason::ProvenanceUnverifiable => Unevaluable::ProvenanceUnverifiable,
         UnevaluableReason::PolicyInputsUnavailable => Unevaluable::PolicyInputsUnavailable,

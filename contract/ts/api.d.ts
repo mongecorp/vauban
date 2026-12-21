@@ -2385,7 +2385,8 @@ export interface components {
             to: string;
             /**
              * @description Why it would be refused when it cannot be judged yet: `composition-unknown`,
-             *     `composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`.
+             *     `composition-not-recorded`, `composition-partial`, `provenance-unverifiable` or
+             *     `policy-inputs-unavailable`.
              */
             unevaluable?: string | null;
         };
@@ -2555,7 +2556,8 @@ export interface components {
             repository: string;
             /**
              * @description Why it could not be judged, when unevaluable: `composition-unknown`,
-             *     `composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`.
+             *     `composition-not-recorded`, `composition-partial`, `provenance-unverifiable` or
+             *     `policy-inputs-unavailable`.
              */
             unevaluable?: string | null;
             /**

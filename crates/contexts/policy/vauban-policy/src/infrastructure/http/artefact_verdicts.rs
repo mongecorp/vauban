@@ -115,7 +115,8 @@ pub(super) struct RepositoryVerdictView {
     #[serde(skip_serializing_if = "Option::is_none")]
     refusal: Option<VerdictRefusalView>,
     /// Why it could not be judged, when unevaluable: `composition-unknown`,
-    /// `composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`.
+    /// `composition-not-recorded`, `composition-partial`, `provenance-unverifiable` or
+    /// `policy-inputs-unavailable`.
     #[serde(skip_serializing_if = "Option::is_none")]
     unevaluable: Option<&'static str>,
     /// The findings it was judged on, waived ones included.
@@ -146,6 +147,7 @@ pub struct ArtefactVerdictsView {
 fn reason(reason: UnevaluableReason) -> &'static str {
     match reason {
         UnevaluableReason::CompositionUnknown => "composition-unknown",
+        UnevaluableReason::CompositionNotRecorded => "composition-not-recorded",
         UnevaluableReason::CompositionPartial => "composition-partial",
         UnevaluableReason::ProvenanceUnverifiable => "provenance-unverifiable",
         UnevaluableReason::PolicyInputsUnavailable => "policy-inputs-unavailable",

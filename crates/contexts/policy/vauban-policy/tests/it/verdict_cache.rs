@@ -108,6 +108,18 @@ async fn found_after_keeping(reason: UnevaluableReason) -> Option<Verdict> {
 }
 
 #[tokio::test]
+async fn keeps_a_composition_not_recorded_yet_as_the_reason() {
+    let found = found_after_keeping(UnevaluableReason::CompositionNotRecorded).await;
+    assert!(matches!(
+        found,
+        Some(Verdict::Unevaluable {
+            reason: UnevaluableReason::CompositionNotRecorded,
+            ..
+        })
+    ));
+}
+
+#[tokio::test]
 async fn keeps_a_partial_composition_as_the_reason() {
     let found = found_after_keeping(UnevaluableReason::CompositionPartial).await;
     assert!(matches!(

@@ -225,6 +225,7 @@ fn reason(verdict: &Verdict) -> Option<UnevaluableReason> {
 fn reason_text(reason: UnevaluableReason) -> &'static str {
     match reason {
         UnevaluableReason::CompositionUnknown => "composition_unknown",
+        UnevaluableReason::CompositionNotRecorded => "composition_not_recorded",
         UnevaluableReason::CompositionPartial => "composition_partial",
         UnevaluableReason::ProvenanceUnverifiable => "provenance_unverifiable",
         UnevaluableReason::PolicyInputsUnavailable => "policy_inputs_unavailable",
@@ -234,6 +235,7 @@ fn reason_text(reason: UnevaluableReason) -> &'static str {
 fn reason_of(text: &str) -> Result<UnevaluableReason, VerdictCacheError> {
     match text {
         "composition_unknown" => Ok(UnevaluableReason::CompositionUnknown),
+        "composition_not_recorded" => Ok(UnevaluableReason::CompositionNotRecorded),
         "composition_partial" => Ok(UnevaluableReason::CompositionPartial),
         "provenance_unverifiable" => Ok(UnevaluableReason::ProvenanceUnverifiable),
         "policy_inputs_unavailable" => Ok(UnevaluableReason::PolicyInputsUnavailable),

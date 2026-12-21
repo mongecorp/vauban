@@ -349,7 +349,7 @@ async fn an_artefact_composition_has_not_recorded_is_unevaluable() {
         judged(&judging).await,
         Verdict::Unevaluable {
             key: key(),
-            reason: UnevaluableReason::CompositionUnknown
+            reason: UnevaluableReason::CompositionNotRecorded
         }
     );
 }
@@ -568,7 +568,7 @@ async fn refuses_to_promote_an_artefact_composition_has_not_recorded() {
     };
     assert_eq!(
         promotion(&judging).await,
-        PromotionDecision::RefuseUnevaluable(Unevaluable::CompositionUnknown)
+        PromotionDecision::RefuseUnevaluable(Unevaluable::CompositionNotRecorded)
     );
 }
 
