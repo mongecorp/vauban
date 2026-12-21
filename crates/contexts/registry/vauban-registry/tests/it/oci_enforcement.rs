@@ -91,6 +91,27 @@ async fn a_pull_being_evaluated_is_refused_as_unavailable_with_a_retry() {
 }
 
 #[tokio::test]
+async fn a_pull_whose_composition_is_not_recorded_yet_is_refused_as_being_evaluated_saying_so() {
+    let registry = Registry::start().await;
+    registry.pushed_manifest("v1").await;
+    let registry = registry
+        .enforced_by(Deciding::always(PullDecision::RefuseCompositionNotRecorded))
+        .await;
+    let response = pull(&registry, Method::GET).await;
+    let message = response.json()["errors"][0]["message"].clone();
+    assert_eq!(
+        (response.status, response.header("retry-after"), message),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Some("5"),
+            serde_json::json!(
+                "Being evaluated: its composition is not recorded yet. Retry shortly."
+            )
+        )
+    );
+}
+
+#[tokio::test]
 async fn a_pull_policy_cannot_be_asked_about_is_refused_as_unavailable_with_a_retry() {
     let registry = Registry::start().await;
     registry.pushed_manifest("v1").await;

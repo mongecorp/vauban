@@ -257,6 +257,20 @@ describe('Artefact', () => {
     expect(heldIn(fixture, 'team/app')).not.toContain('Non-compliant');
   });
 
+  it('says an artefact whose composition is not recorded yet is pending, never as not evaluated', async () => {
+    const fixture = await judged([
+      {
+        repository: 'team/app',
+        verdict: 'pending',
+        asOf: AS_OF,
+        unevaluable: 'composition-not-recorded',
+      },
+    ]);
+
+    expect(heldIn(fixture, 'team/app')).toContain('Pending: its composition is not recorded yet.');
+    expect(heldIn(fixture, 'team/app')).not.toContain('Not evaluated');
+  });
+
   const COMPOSITION = { method: 'GET', href: `${READ}/composition` };
   const OPENSSL = {
     name: 'openssl',

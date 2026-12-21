@@ -432,8 +432,7 @@ async fn answers_an_unevaluable_verdict_as_its_own_state_with_why_never_as_a_ref
 }
 
 #[tokio::test]
-async fn answers_an_artefact_whose_composition_is_not_recorded_yet_as_unevaluable_for_that_reason()
-{
+async fn answers_an_artefact_whose_composition_is_not_recorded_yet_as_pending_for_that_reason() {
     let (_, verdicts) = get(
         vec![placement("released/app")],
         vec![(
@@ -452,7 +451,7 @@ async fn answers_an_artefact_whose_composition_is_not_recorded_yet_as_unevaluabl
             &verdicts["verdicts"][0]["verdict"],
             &verdicts["verdicts"][0]["unevaluable"]
         ),
-        (&json!("unevaluable"), &json!("composition-not-recorded"))
+        (&json!("pending"), &json!("composition-not-recorded"))
     );
 }
 

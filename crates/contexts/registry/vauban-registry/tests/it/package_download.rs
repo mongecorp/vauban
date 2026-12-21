@@ -192,6 +192,24 @@ async fn leaves_undecided_a_tarball_policy_cannot_be_asked_about_in_a_repository
 }
 
 #[tokio::test]
+async fn leaves_undecided_a_tarball_whose_composition_is_not_recorded_yet_in_a_repository_that_enforces_it()
+ {
+    let (registry, _) = holding_left_pad().await;
+    registry.enforcing_policy().await;
+
+    let downloaded = registry
+        .downloaded(
+            None,
+            "left-pad",
+            "1.0.0",
+            Deciding::always(PullDecision::RefuseCompositionNotRecorded),
+        )
+        .await;
+
+    assert!(matches!(downloaded, Downloaded::Undecided));
+}
+
+#[tokio::test]
 async fn asks_no_policy_of_a_repository_that_does_not_enforce_it() {
     let (registry, tarball) = holding_left_pad().await;
     let policy = Deciding::always(refused());

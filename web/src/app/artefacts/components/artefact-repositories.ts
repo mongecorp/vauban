@@ -55,7 +55,7 @@ export interface Holding {
                   <p>{{ refusedBy(refusal) }}</p>
                 }
                 @if (verdict.unevaluable; as reason) {
-                  <p>{{ notEvaluated(reason) }}</p>
+                  <p>{{ whyUnjudged(verdict.verdict, reason) }}</p>
                 }
                 <p class="text-muted-foreground text-xs" i18n>
                   As of
@@ -81,8 +81,12 @@ export class ArtefactRepositories {
     return verdictSaid(verdict.verdict);
   }
 
-  protected notEvaluated(reason: string): string {
-    return $localize`Not evaluated because ${unevaluableBecause(reason)}:reason:. This is not a policy refusal.`;
+  protected whyUnjudged(verdict: string, reason: string): string {
+    const because = unevaluableBecause(reason);
+    if (verdict === 'pending') {
+      return $localize`Pending: ${because}:reason:.`;
+    }
+    return $localize`Not evaluated because ${because}:reason:. This is not a policy refusal.`;
   }
 
   /** The rule that refused, and the finding behind it, as one sentence. */

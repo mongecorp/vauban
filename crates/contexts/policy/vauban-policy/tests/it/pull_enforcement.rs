@@ -540,7 +540,7 @@ async fn refuses_a_pull_as_being_evaluated_while_its_composition_is_not_recorded
     });
     assert_eq!(
         pull(Keys::Resolved, &cache).await,
-        PullDecision::RefuseUnjudged
+        PullDecision::RefuseCompositionNotRecorded
     );
 }
 
@@ -553,7 +553,7 @@ async fn refuses_a_pull_as_being_evaluated_when_judged_there_and_then_before_its
     }));
     assert_eq!(
         pull_judged_by(Keys::Resolved, &Cache::default(), &judge).await,
-        PullDecision::RefuseUnjudged
+        PullDecision::RefuseCompositionNotRecorded
     );
 }
 
@@ -596,7 +596,10 @@ async fn a_pull_retried_once_its_composition_is_recorded_is_decided_by_its_verdi
 
     assert_eq!(
         (first, retried),
-        (PullDecision::RefuseUnjudged, PullDecision::Serve)
+        (
+            PullDecision::RefuseCompositionNotRecorded,
+            PullDecision::Serve
+        )
     );
 }
 
@@ -609,5 +612,21 @@ async fn serves_a_pull_unevaluated_when_its_recorded_composition_is_unknown() {
     assert_eq!(
         pull(Keys::Resolved, &cache).await,
         PullDecision::ServeUnevaluated
+    );
+}
+
+#[tokio::test]
+async fn every_pull_refused_until_its_composition_is_recorded_is_counted_as_being_evaluated() {
+    let cache = Cache::holding(Verdict::Unevaluable {
+        key: key(),
+        reason: UnevaluableReason::CompositionNotRecorded,
+    });
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Judge::unused(), TIMEOUT);
+    enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    assert_eq!(
+        counted(&enforcement, "vauban_pulls_refused_unjudged_total"),
+        Some(1.0)
     );
 }

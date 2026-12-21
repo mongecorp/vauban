@@ -74,7 +74,9 @@ where
                 PullDecision::ServeUnevaluated => {
                     tracing::warn!(%repository, digest = %version.tarball, "download served unevaluated");
                 }
-                PullDecision::RefuseUnjudged | PullDecision::RefuseUnavailable => {
+                PullDecision::RefuseUnjudged
+                | PullDecision::RefuseCompositionNotRecorded
+                | PullDecision::RefuseUnavailable => {
                     tracing::warn!(%repository, digest = %version.tarball, "download refused while policy decides it");
                     return Ok(Downloaded::Undecided);
                 }

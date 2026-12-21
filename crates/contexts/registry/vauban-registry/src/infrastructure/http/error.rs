@@ -36,6 +36,8 @@ pub(super) enum OciError {
     /// A repository that enforces policy has no verdict on the artefact yet: a retry passes once
     /// it is judged.
     BeingEvaluated,
+    /// A repository that enforces policy holds an artefact whose composition is not recorded yet.
+    CompositionNotRecorded,
     /// A repository that enforces policy could not ask it.
     PolicyUnavailable,
 }
@@ -148,6 +150,11 @@ impl OciError {
                 "UNKNOWN",
                 "the image is being evaluated by policy; retry shortly",
             ),
+            Self::CompositionNotRecorded => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "UNKNOWN",
+                "Being evaluated: its composition is not recorded yet. Retry shortly.",
+            ),
             Self::PolicyUnavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "UNKNOWN",
@@ -182,7 +189,7 @@ impl IntoResponse for OciError {
         }
         let retry_after = match &self {
             Self::TooManyRequests(retry_after) => retry_after.as_deref(),
-            Self::BeingEvaluated => Some(EVALUATED_WITHIN),
+            Self::BeingEvaluated | Self::CompositionNotRecorded => Some(EVALUATED_WITHIN),
             Self::PolicyUnavailable => Some(POLICY_BACK_WITHIN),
             _ => None,
         };

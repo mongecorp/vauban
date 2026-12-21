@@ -2561,7 +2561,7 @@ export interface components {
              */
             unevaluable?: string | null;
             /**
-             * @description `compliant`, `non-compliant` or `unevaluable`.
+             * @description `compliant`, `non-compliant`, `unevaluable`, or `pending` while its composition is not recorded.
              * @example non-compliant
              */
             verdict: string;

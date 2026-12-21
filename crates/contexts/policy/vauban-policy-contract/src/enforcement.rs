@@ -80,6 +80,8 @@ pub enum PullDecision {
     ServeUnevaluated,
     /// Refused because no verdict could be reached in time: it is being judged, so a retry passes.
     RefuseUnjudged,
+    /// Refused because its composition is not recorded yet: a retry passes once it is.
+    RefuseCompositionNotRecorded,
     /// Refused because policy could not be asked.
     RefuseUnavailable,
 }

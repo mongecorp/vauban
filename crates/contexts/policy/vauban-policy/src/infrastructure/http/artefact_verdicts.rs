@@ -107,7 +107,7 @@ pub struct VerdictRefusalView {
 pub(super) struct RepositoryVerdictView {
     #[schema(example = "released/app")]
     repository: String,
-    /// `compliant`, `non-compliant` or `unevaluable`.
+    /// `compliant`, `non-compliant`, `unevaluable`, or `pending` while its composition is not recorded.
     #[schema(example = "non-compliant")]
     verdict: &'static str,
     as_of: VerdictAsOfView,
@@ -179,6 +179,9 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                 }),
                 None,
             ),
+            PullDecision::RefuseCompositionNotRecorded => {
+                ("pending", None, unevaluable_reason(&judged.verdict))
+            }
             PullDecision::ServeUnevaluated
             | PullDecision::RefuseUnjudged
             | PullDecision::RefuseUnavailable => {
