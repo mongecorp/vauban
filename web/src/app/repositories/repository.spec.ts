@@ -130,6 +130,26 @@ describe('Repository', () => {
     expect(setting(fixture, 'Quota')).toBe('2.0 GiB of 10.0 GiB held');
   });
 
+  it('says a quota under a gibibyte in mebibytes, both numbers in the same unit', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ quota: { limitBytes: 10_485_760, usedBytes: 9_961_472 } }),
+    );
+
+    expect(setting(fixture, 'Quota')).toBe(
+      '⚠ 9.5 MiB of 10.0 MiB held — pushes are refused at the limit',
+    );
+  });
+
+  it('says a quota of a few kibibytes in kibibytes', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ quota: { limitBytes: 4_096, usedBytes: 1_024 } }),
+    );
+
+    expect(setting(fixture, 'Quota')).toBe('1.0 KiB of 4.0 KiB held');
+  });
+
   it('names the kind and the ecosystem in words', async () => {
     const { fixture } = await opened('released/app', settings());
 
