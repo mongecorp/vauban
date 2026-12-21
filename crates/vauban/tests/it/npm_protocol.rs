@@ -421,6 +421,73 @@ async fn refuses_npm_unpublish_and_keeps_serving_the_version() {
 }
 
 #[tokio::test]
+async fn deprecates_a_version_through_serve_and_deprecates_it_no_more_with_an_empty_message() {
+    let (publisher, bearer) = token_holder().await;
+    let repository = kept_for(
+        "npm",
+        &[
+            (Action::Read, Holder::Named(publisher.clone())),
+            (Action::Write, Holder::Named(publisher)),
+        ],
+    )
+    .await;
+    let integrity = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+    let version = serde_json::json!({
+        "name": "left-pad",
+        "version": "1.0.0",
+        "dist": { "integrity": integrity }
+    });
+    let publication = serde_json::json!({
+        "name": "left-pad",
+        "versions": { "1.0.0": version },
+        "_attachments": { "left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let deprecating = |message: &str| {
+        let mut deprecated = version.clone();
+        deprecated["deprecated"] = serde_json::json!(message);
+        serde_json::json!({ "name": "left-pad", "versions": { "1.0.0": deprecated } }).to_string()
+    };
+    let serving = serving();
+    let packument = format!("/npm/{repository}/left-pad");
+    exchange(
+        &serving.address,
+        "PUT",
+        &packument,
+        &bearer,
+        &publication.to_string(),
+    );
+
+    let deprecated = exchange(
+        &serving.address,
+        "PUT",
+        &packument,
+        &bearer,
+        &deprecating("use right-pad"),
+    );
+    let read = exchange(&serving.address, "GET", &packument, &bearer, "");
+    let installed = exchange(
+        &serving.address,
+        "GET",
+        &format!("/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz"),
+        &bearer,
+        "",
+    );
+    exchange(
+        &serving.address,
+        "PUT",
+        &packument,
+        &bearer,
+        &deprecating(""),
+    );
+    let cleared = exchange(&serving.address, "GET", &packument, &bearer, "");
+
+    assert!(deprecated.starts_with("HTTP/1.1 200"), "{deprecated}");
+    assert!(read.contains(r#""deprecated":"use right-pad""#), "{read}");
+    assert!(installed.ends_with("\r\n\r\nhello"), "{installed}");
+    assert!(!cleared.contains("deprecated"), "{cleared}");
+}
+
+#[tokio::test]
 async fn keeps_a_scoped_package_with_its_scope_and_serves_it_encoded_or_raw() {
     let (publisher, bearer) = token_holder().await;
     let repository = kept_for(

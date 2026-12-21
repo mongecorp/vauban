@@ -63,6 +63,9 @@ type AuditRecordView = components['schemas']['AuditRecordView'];
               @if (record.tag; as tag) {
                 <div class="break-all" i18n>tag {{ tag }}</div>
               }
+              @if (record.version; as version) {
+                <div class="break-all" i18n>version {{ version }}</div>
+              }
               @if (record.artefact; as artefact) {
                 <div>
                   <a

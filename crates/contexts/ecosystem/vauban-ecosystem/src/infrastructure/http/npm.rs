@@ -18,10 +18,12 @@ use vauban_public_origin::PublicOrigin;
 
 use crate::application::addressed;
 use crate::application::port::{
-    NpmPackages, NpmRepositories, NpmRepository, NpmTarball, PublishRefused, TagRefused,
+    DeprecateRefused, NpmPackages, NpmRepositories, NpmRepository, NpmTarball, PublishRefused,
+    TagRefused,
 };
 use crate::domain::{
-    PackageName, Publication, TagName, abbreviated_packument, packument, tarball_version,
+    Deprecation, InvalidPublication, PackageName, Publication, TagName, abbreviated_packument,
+    packument, tarball_version,
 };
 
 pub const PREFIX: &str = "/npm";
@@ -45,7 +47,8 @@ const LATEST: &str = "latest";
 /// The largest dist-tag request body accepted: a version, as a JSON string.
 const MAX_TAG_BYTES: usize = 1024;
 
-/// Where `npm unpublish` writes a package's revision: removing it, a version or a tarball.
+/// Where npm writes a package's revision: `npm unpublish` removing it, a version or a tarball, and
+/// `npm owner` changing its maintainers.
 const REVISION: &str = "/-rev/";
 
 /// What the protocol answers from: who a token names, the npm repositories they may read, and
@@ -124,10 +127,11 @@ async fn answer<I: Identity, N: PrincipalNames, R: NpmRepositories, P: NpmPackag
             false => not_found(),
         };
     };
-    if is_unpublish(&method, addressed.request) {
+    if is_revision_write(&method, addressed.request) {
         return error(
             StatusCode::METHOD_NOT_ALLOWED,
-            "versions in this registry cannot be removed: a published version is immutable",
+            "this registry changes no published package through a revision: a published version \
+             is immutable, and access is granted by declaration, not by npm owner",
         );
     }
     if method == Method::GET
@@ -182,10 +186,6 @@ async fn publish(
     package: PackageName,
     body: Body,
 ) -> Response {
-    let package = match package.for_publication() {
-        Ok(package) => package,
-        Err(invalid) => return error(StatusCode::BAD_REQUEST, &invalid.to_string()),
-    };
     let Ok(document) = to_bytes(body, MAX_PUBLICATION_BYTES).await else {
         return error(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -194,8 +194,14 @@ async fn publish(
     };
     let publication = match Publication::read(&package.to_string(), &document) {
         Ok(publication) => publication,
+        Err(InvalidPublication::Deprecation) => {
+            return deprecate(packages, caller, repository, &package, &document).await;
+        }
         Err(invalid) => return error(StatusCode::BAD_REQUEST, &invalid.to_string()),
     };
+    if let Err(invalid) = package.for_publication() {
+        return error(StatusCode::BAD_REQUEST, &invalid.to_string());
+    }
     let version = publication.version.clone();
     match packages.publish(caller, repository, publication).await {
         Ok(()) => (StatusCode::CREATED, Json(json!({}))).into_response(),
@@ -362,6 +368,29 @@ async fn download(
     }
 }
 
+/// Deprecates the versions `document` sends with their messages, as `npm deprecate` asks.
+async fn deprecate(
+    packages: &impl NpmPackages,
+    caller: &Caller,
+    repository: &NpmRepository,
+    package: &PackageName,
+    document: &[u8],
+) -> Response {
+    let deprecation = match Deprecation::read(&package.to_string(), document) {
+        Ok(deprecation) => deprecation,
+        Err(invalid) => return error(StatusCode::BAD_REQUEST, &invalid.to_string()),
+    };
+    match packages.deprecate(caller, repository, &deprecation).await {
+        Ok(()) => Json(json!({})).into_response(),
+        Err(DeprecateRefused::NotPermitted) if is_anonymous(caller) => unauthorized(),
+        Err(DeprecateRefused::Unavailable(error)) => {
+            tracing::error!(%error, "the npm packages failed a deprecation");
+            unavailable()
+        }
+        Err(refused) => error(StatusCode::FORBIDDEN, &refused.to_string()),
+    }
+}
+
 /// What a client asked of a package's packument.
 struct Asked<'a> {
     caller: &'a Caller,
@@ -455,7 +484,7 @@ fn is_asking(path: &str, endpoint: &str) -> bool {
     path == endpoint || path.ends_with(&format!("/{endpoint}"))
 }
 
-fn is_unpublish(method: &Method, request: &str) -> bool {
+fn is_revision_write(method: &Method, request: &str) -> bool {
     (method == Method::DELETE || method == Method::PUT) && request.contains(REVISION)
 }
 

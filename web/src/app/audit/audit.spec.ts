@@ -62,6 +62,14 @@ const TAGGED = {
   tag: 'next',
 };
 
+const DEPRECATED = {
+  ...TAGGED,
+  id: '0190c8f0-0000-7000-8000-0000000000a5',
+  event: 'package_deprecated',
+  tag: null,
+  version: '1.0.0',
+};
+
 const EXPORT = { method: 'GET', href: '/api/audit/export' };
 const NEXT = { method: 'GET', href: '/api/audit?after=eyJh' };
 
@@ -194,6 +202,12 @@ describe('Audit', () => {
     await opened(page({ records: [TAGGED] }));
 
     expect(rows()[0]).toMatch(/npm-local\s*package @acme\/left-pad\s*tag next/);
+  });
+
+  it('names the package and the version a deprecation was about, after its repository', async () => {
+    await opened(page({ records: [DEPRECATED] }));
+
+    expect(rows()[0]).toMatch(/npm-local\s*package @acme\/left-pad\s*version 1\.0\.0/);
   });
 
   it('names neither package nor tag for a record about neither', async () => {

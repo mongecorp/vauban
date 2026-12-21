@@ -9,10 +9,10 @@ use axum::http::{Request, StatusCode};
 use serde_json::Value;
 use tower::ServiceExt;
 use vauban_ecosystem::application::port::{
-    NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepositoriesUnavailable,
-    NpmRepository, NpmTarball, PublishRefused, TagRefused,
+    DeprecateRefused, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
+    NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
-use vauban_ecosystem::domain::{NpmVersion, Publication, TagName};
+use vauban_ecosystem::domain::{Deprecation, NpmVersion, Publication, TagName};
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, PrincipalNames};
 
@@ -111,6 +111,7 @@ pub struct Packages {
     answering: Answering,
     pub kept: Arc<Mutex<Vec<(String, Publication)>>>,
     pub tags: Arc<Mutex<BTreeMap<String, String>>>,
+    pub deprecations: Arc<Mutex<Vec<(String, Deprecation)>>>,
 }
 
 impl Packages {
@@ -119,11 +120,16 @@ impl Packages {
             answering,
             kept: Arc::default(),
             tags: Arc::default(),
+            deprecations: Arc::default(),
         }
     }
 
     pub fn kept(&self) -> Vec<(String, Publication)> {
         self.kept.lock().expect("the kept publications").clone()
+    }
+
+    pub fn deprecations(&self) -> Vec<(String, Deprecation)> {
+        self.deprecations.lock().expect("the deprecations").clone()
     }
 }
 
@@ -157,6 +163,31 @@ impl NpmPackages for Packages {
         Err(refusal)
     }
 
+    async fn deprecate(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        deprecation: &Deprecation,
+    ) -> Result<(), DeprecateRefused> {
+        match self.answering {
+            Answering::Kept if caller.principal() == PrincipalId::ANONYMOUS => {
+                Err(DeprecateRefused::NotPermitted)
+            }
+            Answering::NotPermitted => Err(DeprecateRefused::NotPermitted),
+            Answering::Retired => Err(DeprecateRefused::Retired),
+            Answering::Unavailable => {
+                Err(DeprecateRefused::Unavailable("the store is down".into()))
+            }
+            _ => {
+                self.deprecations
+                    .lock()
+                    .expect("the deprecations")
+                    .push((repository.name.clone(), deprecation.clone()));
+                Ok(())
+            }
+        }
+    }
+
     async fn versions(
         &self,
         _: &Caller,
@@ -178,6 +209,7 @@ impl NpmPackages for Packages {
                 metadata: publication.metadata,
                 integrity: publication.integrity.as_str().to_owned(),
                 published_at: time::OffsetDateTime::UNIX_EPOCH + time::Duration::days(order as i64),
+                deprecated: None,
             })
             .collect())
     }

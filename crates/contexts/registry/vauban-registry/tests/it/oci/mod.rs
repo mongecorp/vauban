@@ -22,9 +22,9 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::application::port::{PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
-    Downloaded, PackageDownload, PackagePublication, PackageReading, PackageTagging,
-    PublishRefused, PulledManifests, ReferrerAttachment, apply_retention, declare_repositories,
-    flush_pulls, keep_flushing,
+    Downloaded, PackageDeprecation, PackageDownload, PackagePublication, PackageReading,
+    PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment, apply_retention,
+    declare_repositories, flush_pulls, keep_flushing,
 };
 use vauban_registry::domain::{
     HeldVersion, KeptVersion, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId,
@@ -287,6 +287,18 @@ pub enum Accounted {
         package: String,
         tarball: String,
     },
+    PackageDeprecated {
+        repository: String,
+        package: String,
+        version: String,
+        tarball: String,
+    },
+    PackageUndeprecated {
+        repository: String,
+        package: String,
+        version: String,
+        tarball: String,
+    },
 }
 
 impl RecordingTrail {
@@ -369,6 +381,46 @@ impl AuditTrail for RecordingTrail {
             repository: repository.name().to_string(),
             package: package.to_owned(),
             tag: tag.to_owned(),
+            tarball: tarball.to_string(),
+        });
+    }
+
+    async fn package_deprecated(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        version: &str,
+        tarball: &Digest,
+    ) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
+        self.keep(Accounted::PackageDeprecated {
+            repository: repository.name().to_string(),
+            package: package.to_owned(),
+            version: version.to_owned(),
+            tarball: tarball.to_string(),
+        });
+    }
+
+    async fn package_undeprecated(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        version: &str,
+        tarball: &Digest,
+    ) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
+        self.keep(Accounted::PackageUndeprecated {
+            repository: repository.name().to_string(),
+            package: package.to_owned(),
+            version: version.to_owned(),
             tarball: tarball.to_string(),
         });
     }
@@ -1389,6 +1441,22 @@ impl Registry {
         }
     }
 
+    pub fn deprecation(
+        &self,
+    ) -> PackageDeprecation<
+        PostgresRepositories,
+        DecidedAccess,
+        PostgresPackageVersions,
+        RecordingTrail,
+    > {
+        PackageDeprecation {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            versions: PostgresPackageVersions::new(self.pool.clone()),
+            trail: self.trail.clone(),
+        }
+    }
+
     /// Who the holder of `bearer` is, anonymous without one.
     pub async fn caller(&self, bearer: Option<&str>) -> Caller {
         let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
@@ -1739,6 +1807,18 @@ impl PackageVersions for OvertakenVersions {
         version: &str,
     ) -> Result<(), PackageVersionsError> {
         self.kept.set_tag(repository, package, tag, version).await
+    }
+
+    async fn deprecate(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        version: &str,
+        message: Option<&str>,
+    ) -> Result<Option<Digest>, PackageVersionsError> {
+        self.kept
+            .deprecate(repository, package, version, message)
+            .await
     }
 
     async fn remove_tag(
