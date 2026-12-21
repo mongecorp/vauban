@@ -78,6 +78,13 @@ fn error_of(download: &Download) -> String {
         .to_owned()
 }
 
+fn retry_after(download: &Download) -> Option<&str> {
+    download
+        .headers
+        .get(header::RETRY_AFTER)
+        .map(|value| value.to_str().expect("a header"))
+}
+
 #[tokio::test]
 async fn serves_the_tarball_s_bytes() {
     let download = download(npm(holding_left_pad(Answering::Kept)), TARBALL, Some(TOKEN)).await;
@@ -118,6 +125,56 @@ async fn refuses_a_tarball_policy_refuses_naming_the_rule_and_the_denial() {
         (
             StatusCode::FORBIDDEN,
             "the download is refused by policy: rule `no-critical`, denial dn_0000".to_owned()
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_tarball_policy_refuses_without_asking_for_a_retry() {
+    let download = download(
+        npm(holding_left_pad(Answering::RefusedByPolicy)),
+        TARBALL,
+        Some(TOKEN),
+    )
+    .await;
+
+    assert_eq!(download.headers.get(header::RETRY_AFTER), None);
+}
+
+#[tokio::test]
+async fn answers_a_tarball_being_evaluated_with_when_to_ask_again() {
+    let download = download(
+        npm(holding_left_pad(Answering::BeingEvaluated)),
+        TARBALL,
+        Some(TOKEN),
+    )
+    .await;
+
+    assert_eq!(
+        (download.status, retry_after(&download), error_of(&download)),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Some("7"),
+            "the version is being evaluated by policy; retry shortly".to_owned()
+        )
+    );
+}
+
+#[tokio::test]
+async fn answers_a_tarball_policy_cannot_be_asked_about_with_when_to_ask_again() {
+    let download = download(
+        npm(holding_left_pad(Answering::PolicyUnavailable)),
+        TARBALL,
+        Some(TOKEN),
+    )
+    .await;
+
+    assert_eq!(
+        (download.status, retry_after(&download), error_of(&download)),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Some("31"),
+            "policy cannot be asked right now; retry later".to_owned()
         )
     );
 }

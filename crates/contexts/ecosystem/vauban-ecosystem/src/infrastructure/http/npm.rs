@@ -2,6 +2,7 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use axum::extract::rejection::ExtensionRejection;
@@ -326,6 +327,13 @@ async fn download(
                 &format!("the download is refused by policy: rule `{rule}`, denial {denial}"),
             )
         }
+        Ok(NpmTarball::BeingEvaluated { retry_after }) => undecided(
+            "the version is being evaluated by policy; retry shortly",
+            retry_after,
+        ),
+        Ok(NpmTarball::PolicyUnavailable { retry_after }) => {
+            undecided("policy cannot be asked right now; retry later", retry_after)
+        }
         Ok(NpmTarball::NotKept) if is_anonymous(asked.caller) => unauthorized(),
         Ok(NpmTarball::NotKept) => not_found(),
         Err(error) => {
@@ -425,6 +433,16 @@ fn unauthorized() -> Response {
     response.headers_mut().insert(
         header::WWW_AUTHENTICATE,
         header::HeaderValue::from_static("Bearer"),
+    );
+    response
+}
+
+/// Unavailable until policy decides, asked again after `retry_after`.
+fn undecided(message: &str, retry_after: Duration) -> Response {
+    let mut response = error(StatusCode::SERVICE_UNAVAILABLE, message);
+    response.headers_mut().insert(
+        header::RETRY_AFTER,
+        header::HeaderValue::from(retry_after.as_secs()),
     );
     response
 }

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use vauban_identity_contract::Caller;
-use vauban_policy_contract::{Enforcement, PullDecision, Refusal};
+use vauban_policy_contract::{Enforcement, PullDecision, Refusal, Undecided};
 use vauban_storage::contract::{Blob, BlobStore};
 
 use super::port::{PackageVersions, Repositories, RepositoryAccess};
@@ -22,8 +22,8 @@ pub struct PackageDownload<R, G, V, S, E> {
 pub enum Downloaded {
     Served(Blob),
     Refused(Box<Refusal>),
-    /// Policy has not decided it yet, judging it or unable to be asked; a retry may pass.
-    Undecided,
+    /// Policy has not decided it yet; a retry may pass.
+    Undecided(Undecided),
     /// Alike for a repository nobody declared, one the caller may not read and a version it
     /// does not hold.
     NotKept,
@@ -68,15 +68,19 @@ where
                     &version.published_at,
                 )
                 .await;
+            if let Some(undecided) = decision.undecided() {
+                if undecided == Undecided::PolicyUnavailable {
+                    tracing::warn!(%repository, digest = %version.tarball, "download refused as policy cannot be asked");
+                }
+                return Ok(Downloaded::Undecided(undecided));
+            }
             match decision {
-                PullDecision::Serve => {}
+                PullDecision::Serve
+                | PullDecision::RefuseUnjudged
+                | PullDecision::RefuseUnavailable => {}
                 PullDecision::Refuse(refusal) => return Ok(Downloaded::Refused(Box::new(refusal))),
                 PullDecision::ServeUnevaluated => {
                     tracing::warn!(%repository, digest = %version.tarball, "download served unevaluated");
-                }
-                PullDecision::RefuseUnjudged | PullDecision::RefuseUnavailable => {
-                    tracing::warn!(%repository, digest = %version.tarball, "download refused while policy decides it");
-                    return Ok(Downloaded::Undecided);
                 }
             }
         }
