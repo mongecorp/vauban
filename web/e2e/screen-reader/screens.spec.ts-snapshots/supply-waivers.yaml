@@ -1,0 +1,94 @@
+- banner:
+  - link "Vauban":
+    - /url: /supply
+  - 'button "Application: Supply"': Supply
+  - navigation "Breadcrumb":
+    - list:
+      - listitem:
+        - link "Supply":
+          - /url: /supply
+      - listitem: Waivers
+  - button "Jump to"
+  - button "Signed in as operator": operator
+- navigation "Supply":
+  - text: Supply
+  - list:
+    - listitem:
+      - link "Get started <n> of <n> steps done":
+        - /url: /supply/start
+  - list:
+    - listitem:
+      - link "Overview":
+        - /url: /supply
+    - listitem:
+      - link "Artefacts":
+        - /url: /supply/artefacts
+    - listitem:
+      - link "Find affected":
+        - /url: /supply/affected
+  - list:
+    - listitem:
+      - link "Findings <n> advisories found":
+        - /url: /supply/findings
+    - listitem:
+      - link "Policies":
+        - /url: /supply/policies
+    - listitem:
+      - link "Waivers <n> expiring soon":
+        - /url: /supply/waivers
+    - listitem:
+      - link "Repositories":
+        - /url: /supply/repositories
+    - listitem:
+      - link "Audit":
+        - /url: /supply/audit
+    - listitem:
+      - link "Settings":
+        - /url: /supply/settings
+- paragraph: Standalone · advisory set <n>
+- main:
+  - heading "Waivers" [level=1]
+  - paragraph: The exceptions in force, those about to expire, and those that have ended.
+  - region "Expiring within <n> days":
+    - heading "Expiring within <n> days" [level=2]
+    - list:
+      - listitem: None expires within <n> days.
+  - region "In force":
+    - heading "In force" [level=2]
+    - list:
+      - listitem: No other waiver is in force.
+  - region "Grant a waiver":
+    - heading "Grant a waiver" [level=2]
+    - group:
+      - text: Repository (required)
+      - combobox "Repository (required)":
+        - option "journeys/jordan"
+        - option "journeys/waivers"
+    - group:
+      - text: Advisory (required)
+      - textbox "Advisory (required)" [required]
+    - group:
+      - text: Artefact digest (required)
+      - textbox "Artefact digest (required)" [required]
+    - group "What it waives":
+      - text: What it waives
+      - radio "This finding only" [checked]
+      - text: This finding only
+      - radio "Every finding of this advisory in the artefact"
+      - text: Every finding of this advisory in the artefact
+    - group:
+      - text: Component purl (required)
+      - textbox "Component purl (required)" [required]
+    - group:
+      - text: Justification (required)
+      - textbox "Justification (required)" [required]
+      - paragraph: Recorded in the audit trail and shown to whoever is refused.
+    - group:
+      - text: Expires on (required)
+      - textbox "Expires on (required)" [required]: <moment>
+      - paragraph: "A waiver always ends: it lapses at <n>:<n> UTC that day, and the refusal returns if the finding is still there."
+    - button "Review"
+  - region "Ended":
+    - heading "Ended" [level=2]
+    - list:
+      - listitem: No waiver has ended.
