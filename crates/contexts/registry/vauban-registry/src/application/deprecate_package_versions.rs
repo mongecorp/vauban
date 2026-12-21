@@ -43,7 +43,15 @@ where
         versions: &BTreeMap<String, Option<String>>,
     ) -> Result<(), DeprecationRefused> {
         let kept = self.writable(caller, repository).await?;
-        for (version, message) in versions {
+        let held = self
+            .versions
+            .of(repository, package)
+            .await
+            .map_err(unavailable)?;
+        let asked = held
+            .iter()
+            .filter_map(|held| Some((&held.version, versions.get(&held.version)?)));
+        for (version, message) in asked {
             let changed = self
                 .versions
                 .deprecate(repository, package, version, message.as_deref())
