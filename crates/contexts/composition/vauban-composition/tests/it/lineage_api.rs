@@ -124,7 +124,12 @@ impl Install {
                 .collect(),
         };
         PostgresCompositionRecords::new(self.pool.clone())
-            .record("library/app", &artefact, &composition)
+            .record(
+                "library/app",
+                crate::support::IMAGE_MANIFEST,
+                &artefact,
+                &composition,
+            )
             .await
             .expect("the composition is recorded");
         let holdings = repositories

@@ -34,6 +34,9 @@ pub struct EnforcementEnabled {
     pub repository: String,
 }
 
+/// The media type an npm version's tarball is ingested as: npm registers none of its own.
+pub const NPM_TARBALL: &str = "application/vnd.vauban.npm.tarball+gzip";
+
 /// The outbox topic of [`ArtefactIngested`].
 pub const ARTEFACT_INGESTED: &str = "artefact.ingested";
 
