@@ -9,7 +9,7 @@ use vauban_ecosystem::application::port::{
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_ecosystem::domain::{NpmVersion, Publication, TagName};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
-use vauban_policy_contract::Enforcement;
+use vauban_policy_contract::{Enforcement, Undecided};
 use vauban_registry::application::port::{
     AuditTrail, PackageVersions, Repositories, RepositoryAccess, RepositoryReading,
 };
@@ -160,11 +160,7 @@ where
                 denial: refusal.reference.as_str().to_owned(),
             },
             Downloaded::NotKept => NpmTarball::NotKept,
-            Downloaded::Undecided => {
-                return Err(NpmPackagesUnavailable(
-                    "policy has not decided the download yet".into(),
-                ));
-            }
+            Downloaded::Undecided(undecided) => undecided_tarball(undecided),
         })
     }
 
@@ -234,6 +230,18 @@ fn unavailable(
     error: impl std::error::Error + Send + Sync + 'static,
 ) -> NpmRepositoriesUnavailable {
     NpmRepositoriesUnavailable(Box::new(error))
+}
+
+/// The tarball npm is answered while policy has not decided it, asked again when policy says.
+fn undecided_tarball(undecided: Undecided) -> NpmTarball {
+    match undecided {
+        Undecided::BeingEvaluated => NpmTarball::BeingEvaluated {
+            retry_after: undecided.retry_after(),
+        },
+        Undecided::PolicyUnavailable => NpmTarball::PolicyUnavailable {
+            retry_after: undecided.retry_after(),
+        },
+    }
 }
 
 #[cfg(test)]
@@ -321,5 +329,21 @@ mod tests {
             ),
             (None, None, None)
         );
+    }
+
+    #[test]
+    fn maps_being_evaluated_to_a_tarball_being_evaluated_with_its_retry_after() {
+        assert!(matches!(
+            undecided_tarball(Undecided::BeingEvaluated),
+            NpmTarball::BeingEvaluated { retry_after } if retry_after == std::time::Duration::from_secs(5)
+        ));
+    }
+
+    #[test]
+    fn maps_policy_unavailable_to_a_tarball_policy_unavailable_with_its_retry_after() {
+        assert!(matches!(
+            undecided_tarball(Undecided::PolicyUnavailable),
+            NpmTarball::PolicyUnavailable { retry_after } if retry_after == std::time::Duration::from_secs(30)
+        ));
     }
 }

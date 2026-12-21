@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::time::Duration;
 
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -83,6 +84,34 @@ pub enum PullDecision {
     RefuseUnavailable,
 }
 
+impl PullDecision {
+    /// Why policy has not decided the pull yet; none once it has.
+    pub fn undecided(&self) -> Option<Undecided> {
+        match self {
+            Self::RefuseUnjudged => Some(Undecided::BeingEvaluated),
+            Self::RefuseUnavailable => Some(Undecided::PolicyUnavailable),
+            Self::Serve | Self::Refuse(_) | Self::ServeUnevaluated => None,
+        }
+    }
+}
+
+/// Why policy has not decided a pull yet: a retry may pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Undecided {
+    BeingEvaluated,
+    PolicyUnavailable,
+}
+
+impl Undecided {
+    /// How long a client waits before asking again.
+    pub fn retry_after(self) -> Duration {
+        match self {
+            Self::BeingEvaluated => Duration::from_secs(5),
+            Self::PolicyUnavailable => Duration::from_secs(30),
+        }
+    }
+}
+
 /// Why an artefact may not pass, in the shape every refusal takes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
@@ -132,5 +161,58 @@ impl<E: Enforcement> Enforcement for std::sync::Arc<E> {
         (**self)
             .on_pull(repository, authority, digest, pushed)
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pull_being_evaluated_is_undecided_and_retried_shortly() {
+        let undecided = PullDecision::RefuseUnjudged.undecided();
+
+        assert_eq!(
+            undecided.map(|undecided| (undecided, undecided.retry_after())),
+            Some((Undecided::BeingEvaluated, Duration::from_secs(5)))
+        );
+    }
+
+    #[test]
+    fn a_pull_policy_cannot_be_asked_about_is_undecided_and_retried_later() {
+        let undecided = PullDecision::RefuseUnavailable.undecided();
+
+        assert_eq!(
+            undecided.map(|undecided| (undecided, undecided.retry_after())),
+            Some((Undecided::PolicyUnavailable, Duration::from_secs(30)))
+        );
+    }
+
+    #[test]
+    fn a_pull_policy_refused_is_decided() {
+        let refused = PullDecision::Refuse(Refusal {
+            kind: RefusalKind::NonCompliant,
+            reference: DenialReference::new("dn_1".to_owned()),
+            rule: "no-critical".to_owned(),
+            rule_author: "sam".to_owned(),
+            rule_author_name: None,
+            rule_modified_at: OffsetDateTime::UNIX_EPOCH,
+            advisory: None,
+            component: None,
+            path: None,
+        });
+
+        assert_eq!(refused.undecided(), None);
+    }
+
+    #[test]
+    fn a_pull_served_is_decided() {
+        assert_eq!(
+            (
+                PullDecision::Serve.undecided(),
+                PullDecision::ServeUnevaluated.undecided()
+            ),
+            (None, None)
+        );
     }
 }
