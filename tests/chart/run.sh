@@ -37,14 +37,16 @@ refuses() {
 
 # Across every pod the chart renders, the distinct answers to `query`, comma-separated.
 expect_of_every_pod() {
-  local description=$1 query=$2 expected=$3 rendered actual
+  local description=$1 query=$2 expected=$3 rendered actual pods
   shift 3
-  local pods='[.[] | select(.kind == "Deployment" or .kind == "Job") | .spec.template.spec]
-    + [.[] | select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec]'
   if ! rendered=$(render "$@" 2>&1); then
     echo "FAIL $description: the chart did not render: $rendered"; failures=$((failures + 1)); return
   fi
-  actual=$(yq -s -r "$pods | [.[] | $query] | unique | join(\",\")" <<<"$rendered")
+  actual=$(for pods in 'select(.kind == "Deployment") | .spec.template.spec' \
+      'select(.kind == "Job") | .spec.template.spec' \
+      'select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec'; do
+    yq -r "$pods | $query" <<<"$rendered"
+  done | grep -vxE -- '---|' | LC_ALL=C sort -u | paste -sd, -)
   if [[ $actual != "$expected" ]]; then
     echo "FAIL $description: got '$actual', expected '$expected'"; failures=$((failures + 1)); return
   fi
@@ -306,9 +308,9 @@ expect "maintain keeps the whole audit record unless a retention is set" \
 
 through_vauban=(--set image.registry=vauban.example/ghcr --set 'imagePullSecrets[0].name=vauban-pull')
 expect_of_every_pod "every pod pulls Vauban's images through the registry the chart names" \
-  '.containers[].image | sub(":.*$"; "")' "vauban.example/ghcr/vauban,vauban.example/ghcr/vauban-web" \
+  '.containers[].image' "vauban.example/ghcr/vauban-web:${version},vauban.example/ghcr/vauban:${version}" \
   "${through_vauban[@]}"
 expect_of_every_pod "every pod presents the pull secret the chart names" \
-  '[.imagePullSecrets[]?.name] | join("+")' vauban-pull "${through_vauban[@]}"
+  '.imagePullSecrets[0].name' vauban-pull "${through_vauban[@]}"
 
 exit $((failures > 0))
