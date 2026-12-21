@@ -114,6 +114,46 @@ async fn held_by_a_repository_of_its_own(
     (repository, digest)
 }
 
+/// `left-pad@1.0.0` published into an npm repository of its own: answers the repository's name and
+/// the tarball's digest.
+async fn npm_version_held_by_a_repository_of_its_own(
+    pool: &PgPool,
+    is_immutable: bool,
+    is_enforcement_enabled: bool,
+) -> (String, String) {
+    let repository = last_in_every_page_order();
+    let digest = format!("sha256:{:0>64}", Uuid::now_v7().simple().to_string());
+    let (repository_id, artefact_id) = (Uuid::now_v7(), Uuid::now_v7());
+    sqlx::query(
+        "INSERT INTO repository (id, name, kind, ecosystem, is_immutable, is_enforcement_enabled)
+         VALUES ($1, $2, 'local', 'npm', $3, $4)",
+    )
+    .bind(repository_id)
+    .bind(&repository)
+    .bind(is_immutable)
+    .bind(is_enforcement_enabled)
+    .execute(pool)
+    .await
+    .expect("the repository is kept");
+    sqlx::query("INSERT INTO artefact (id, digest) VALUES ($1, $2)")
+        .bind(artefact_id)
+        .bind(&digest)
+        .execute(pool)
+        .await
+        .expect("the artefact is kept");
+    sqlx::query(
+        "INSERT INTO package_version (repository_id, package, version, artefact_id, integrity,
+                                      metadata, published_by)
+         VALUES ($1, 'left-pad', '1.0.0', $2, 'sha512-of-1.0.0', '{}', $1)",
+    )
+    .bind(repository_id)
+    .bind(artefact_id)
+    .execute(pool)
+    .await
+    .expect("the version is published");
+    (repository, digest)
+}
+
 /// The page of a waiver change that starts at `repository`, due before any other test's event;
 /// answers the event's id.
 async fn waivers_changed_from(pool: &PgPool, repository: &str) -> Uuid {
@@ -636,5 +676,65 @@ async fn findings_rebuilt_delivered_twice_leaves_the_verdicts_as_they_were() {
         verdicts_once_judged(&pool, &repository, &digest)
             .await
             .contains(&first)
+    );
+}
+
+#[tokio::test]
+async fn work_judges_the_npm_versions_a_repository_already_holds_once_it_enforces_policy() {
+    let pool = pool().await;
+    let (repository, digest) =
+        npm_version_held_by_a_repository_of_its_own(&pool, false, true).await;
+    let enabled = enforcement_enabled_on(&pool, &repository).await;
+    let _work = start_work();
+
+    assert!(
+        is_delivered(&pool, enabled).await,
+        "work delivered enabled within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty(),
+        "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
+    );
+}
+
+#[tokio::test]
+async fn work_judges_an_npm_version_where_policy_is_enforced_once_its_findings_change() {
+    let pool = pool().await;
+    let (repository, digest) =
+        npm_version_held_by_a_repository_of_its_own(&pool, false, true).await;
+    let changed = findings_changed_of(&pool, &digest).await;
+    let _work = start_work();
+
+    assert!(
+        is_delivered(&pool, changed).await,
+        "work delivered changed within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty(),
+        "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
+    );
+}
+
+#[tokio::test]
+async fn work_judges_a_released_npm_version_once_its_findings_change() {
+    let pool = pool().await;
+    let (repository, digest) =
+        npm_version_held_by_a_repository_of_its_own(&pool, true, false).await;
+    let changed = findings_changed_of(&pool, &digest).await;
+    let _work = start_work();
+
+    assert!(
+        is_delivered(&pool, changed).await,
+        "work delivered changed within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty(),
+        "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
     );
 }

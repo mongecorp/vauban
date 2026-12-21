@@ -238,10 +238,10 @@ impl EnforcedHoldings for PostgresArtefactHoldings {
         });
         let rows = sqlx::query!(
             r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
-                    m.pushed_at
+                    m.pushed_at AS "pushed_at!"
                FROM repository declared
                JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
-               JOIN manifest m ON m.repository_id = r.id
+               JOIN holding m ON m.repository_id = r.id
                JOIN artefact a ON a.id = m.artefact_id
               WHERE declared.declared_by IS NULL AND declared.is_enforcement_enabled
                 AND ($1::text IS NULL OR (r.name, a.digest) > ($1, $2))
@@ -281,10 +281,10 @@ impl EnforcedHoldings for PostgresArtefactHoldings {
         });
         let rows = sqlx::query!(
             r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
-                    m.pushed_at
+                    m.pushed_at AS "pushed_at!"
                FROM repository declared
                JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
-               JOIN manifest m ON m.repository_id = r.id
+               JOIN holding m ON m.repository_id = r.id
                JOIN artefact a ON a.id = m.artefact_id
               WHERE declared.name = $1 AND declared.declared_by IS NULL
                 AND declared.is_enforcement_enabled
@@ -315,10 +315,10 @@ impl EnforcedHoldings for PostgresArtefactHoldings {
     async fn enforced_holding(&self, digest: &str) -> Result<Vec<Holding>, HoldingsError> {
         let rows = sqlx::query!(
             r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
-                    m.pushed_at
+                    m.pushed_at AS "pushed_at!"
                FROM repository declared
                JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
-               JOIN manifest m ON m.repository_id = r.id
+               JOIN holding m ON m.repository_id = r.id
                JOIN artefact a ON a.id = m.artefact_id
               WHERE declared.declared_by IS NULL AND declared.is_enforcement_enabled
                 AND a.digest = $1
@@ -355,10 +355,10 @@ impl ReleasedHoldings for PostgresArtefactHoldings {
             )
         });
         let rows = sqlx::query!(
-            r#"SELECT a.digest, r.name AS repository, declared.id AS authority, m.pushed_at
+            r#"SELECT a.digest, r.name AS repository, declared.id AS authority, m.pushed_at AS "pushed_at!"
                FROM repository declared
                JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
-               JOIN manifest m ON m.repository_id = r.id
+               JOIN holding m ON m.repository_id = r.id
                JOIN artefact a ON a.id = m.artefact_id
               WHERE declared.declared_by IS NULL AND r.is_immutable
                 AND ($1::text IS NULL OR (r.name, a.digest) > ($1, $2))
