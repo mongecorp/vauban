@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { expect, Page, test } from '@playwright/test';
 import { Pulled, pulledManifest, pushedImage } from '../fixtures/registry';
 import { heardThrough } from './heard';
@@ -24,7 +25,24 @@ async function heardAsRecorded(page: Page, step: string, container = 'main'): Pr
   expect((await heardThrough(page, container)).join('\n')).toMatchSnapshot(`${step}.txt`);
 }
 
-/** Pushes the vulnerable package into `repository`, and waits until its finding is known. */
+/** Waits until work has delivered everything published so far, so no judgement is still to come. */
+async function untilWorkHasCaughtUp(): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        execFileSync('psql', [
+          process.env['DATABASE_URL'] ?? '',
+          '-tAc',
+          'SELECT count(*) FROM outbox WHERE available_at <= now()',
+        ])
+          .toString()
+          .trim(),
+      { timeout: 60_000 },
+    )
+    .toBe('0');
+}
+
+/** Pushes the vulnerable package into `repository`, and waits until it is matched and judged. */
 async function pushedAndMatched(page: Page, repository: string, tag: string): Promise<string> {
   const digest = await pushedImage(page.request, PRINCIPAL, repository, tag, [VULNERABLE]);
   await expect
@@ -37,6 +55,7 @@ async function pushedAndMatched(page: Page, repository: string, tag: string): Pr
       { timeout: 120_000 },
     )
     .toContain(digest);
+  await untilWorkHasCaughtUp();
   return digest;
 }
 
