@@ -14,7 +14,7 @@ use vauban_provenance::contract::ProvenanceClaims;
 use vauban_provenance::infrastructure::{
     ArtefactIngestedHandler, PostgresProvenance, StoredAttestations,
 };
-use vauban_registry::contract::ArtefactIngested;
+use vauban_registry::contract::{ArtefactIngested, NPM_TARBALL};
 use vauban_storage::contract::Digest;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -104,10 +104,14 @@ fn attested_by(bundle_about: fn(&Digest) -> Vec<u8>) -> Attested {
 }
 
 async fn deliver(attested: &Attested, pool: &PgPool, digest: &Digest) {
+    deliver_as(attested, pool, digest, IMAGE_MANIFEST).await;
+}
+
+async fn deliver_as(attested: &Attested, pool: &PgPool, digest: &Digest, media_type: &str) {
     let ingested = serde_json::to_value(ArtefactIngested {
         repository: "library/app".to_owned(),
         digest: digest.to_string(),
-        media_type: IMAGE_MANIFEST.to_owned(),
+        media_type: media_type.to_owned(),
         pushed_by: None,
     })
     .expect("a serialisable event");
@@ -232,4 +236,15 @@ async fn a_replayed_provenance_changes_nothing() {
         ),
         kept
     );
+}
+
+#[tokio::test]
+async fn an_npm_tarball_ingested_keeps_no_provenance() {
+    let pool = pool().await;
+    let attested = attested();
+    let tarball = attested.store.hold(b"not a manifest at all".to_vec());
+
+    deliver_as(&attested, &pool, &tarball, NPM_TARBALL).await;
+
+    assert_eq!(revision(&pool, &tarball).await, 0);
 }

@@ -5,6 +5,7 @@ use vauban_storage::contract::Digest;
 
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{PackageVersions, PackageVersionsError};
+use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, NPM_TARBALL};
 use crate::domain::{HeldVersion, KeptVersion, RepositoryName};
 
 pub struct PostgresPackageVersions {
@@ -257,7 +258,23 @@ async fn hold(
         )
         .await?;
     }
-    Ok(())
+    ingest(transaction, version).await
+}
+
+/// The version's tarball, ingested so analysis may begin, in the same transaction it is held in.
+async fn ingest(
+    transaction: &mut PgConnection,
+    version: &HeldVersion,
+) -> Result<(), PackageVersionsError> {
+    let ingested = ArtefactIngested {
+        repository: version.repository.to_string(),
+        digest: version.tarball.to_string(),
+        media_type: NPM_TARBALL.to_owned(),
+        pushed_by: Some(version.published_by.as_uuid().to_string()),
+    };
+    vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
+        .await
+        .map_err(unavailable)
 }
 
 /// Points `tag` at `version`, which must be held.
