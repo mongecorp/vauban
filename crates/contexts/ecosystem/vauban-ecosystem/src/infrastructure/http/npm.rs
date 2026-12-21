@@ -51,6 +51,14 @@ const MAX_TAG_BYTES: usize = 1024;
 /// `npm owner` changing its maintainers.
 const REVISION: &str = "/-rev/";
 
+/// Where `npm owner` looks up the user it adds or removes, before it writes a revision.
+const USER: &str = "-/user/org.couchdb.user:";
+
+/// Why npm changes no published package here, whether by a revision or by its owners.
+const IMMUTABLE: &str = "this registry changes no published package through a revision: a \
+                         published version is immutable, and access is granted by declaration, \
+                         not by npm owner";
+
 /// What the protocol answers from: who a token names, the npm repositories they may read, and
 /// where what they publish is kept.
 pub struct Npm<I, N, R, P> {
@@ -103,6 +111,9 @@ async fn answer<I: Identity, N: PrincipalNames, R: NpmRepositories, P: NpmPackag
     if method == Method::GET && is_asking(&path, PING) {
         return Json(json!({})).into_response();
     }
+    if method == Method::GET && is_user_lookup(&path) {
+        return error(StatusCode::METHOD_NOT_ALLOWED, IMMUTABLE);
+    }
     let caller = match caller(&npm.identity, &headers).await {
         Ok(Some(caller)) => caller,
         Ok(None) => return unauthorized(),
@@ -128,11 +139,7 @@ async fn answer<I: Identity, N: PrincipalNames, R: NpmRepositories, P: NpmPackag
         };
     };
     if is_revision_write(&method, addressed.request) {
-        return error(
-            StatusCode::METHOD_NOT_ALLOWED,
-            "this registry changes no published package through a revision: a published version \
-             is immutable, and access is granted by declaration, not by npm owner",
-        );
+        return error(StatusCode::METHOD_NOT_ALLOWED, IMMUTABLE);
     }
     if method == Method::GET
         && let Some((package, version)) = tarball_request(addressed.request)
@@ -482,6 +489,11 @@ async fn whoami(names: &impl PrincipalNames, caller: &Caller) -> Response {
 /// Whether `path` asks `endpoint` of the registry, under a repository or not.
 fn is_asking(path: &str, endpoint: &str) -> bool {
     path == endpoint || path.ends_with(&format!("/{endpoint}"))
+}
+
+/// Whether `path` looks a user up, as `npm owner` does first, under a repository or not.
+fn is_user_lookup(path: &str) -> bool {
+    path.starts_with(USER) || path.contains(&format!("/{USER}"))
 }
 
 fn is_revision_write(method: &Method, request: &str) -> bool {
