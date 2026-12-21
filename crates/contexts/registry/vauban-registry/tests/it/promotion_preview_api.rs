@@ -19,7 +19,9 @@ use vauban_registry::application::PromotionPreviews;
 use vauban_registry::application::port::{
     Promoting, ReadingError, Repositories, RepositoriesError,
 };
-use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError, PromotionTargets};
+use vauban_registry::contract::{
+    ArtefactPlacements, NPM_TARBALL, Placement, PlacementsError, PromotionTargets,
+};
 use vauban_registry::domain::Upstream;
 use vauban_registry::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, UpstreamOutcome,
@@ -45,6 +47,13 @@ fn placement(repository: &str) -> Placement {
         tags: vec!["1.4.2".to_owned()],
         is_released: false,
         pushed_at: PUSHED_AT,
+    }
+}
+
+fn npm_tarball(repository: &str) -> Placement {
+    Placement {
+        media_type: NPM_TARBALL.to_owned(),
+        ..placement(repository)
     }
 }
 
@@ -519,10 +528,34 @@ async fn foresees_nothing_when_policy_could_not_be_asked() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
 }
 
+#[tokio::test]
+async fn answers_the_promotion_targets_of_an_npm_tarball_as_those_of_an_unknown_artefact() {
+    let foreseen = Foreseen::deciding(PromotionDecision::Promote);
+
+    let (status, _) = get(
+        vec![npm_tarball("team/app")],
+        &foreseen,
+        &targets_of(DIGEST, "team/app"),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
 /// Whether the caller may promote the artefact, read in `source`, anywhere, among `declared`.
 async fn has_target(declared: Vec<Repository>, may_promote: Vec<Uuid>, source: &str) -> bool {
+    has_target_of(placement("team/app"), declared, may_promote, source).await
+}
+
+/// As [`has_target`], for the artefact `held` as it is.
+async fn has_target_of(
+    held: Placement,
+    declared: Vec<Repository>,
+    may_promote: Vec<Uuid>,
+    source: &str,
+) -> bool {
     PromotionPreviews {
-        placements: Readable(vec![placement("team/app")]),
+        placements: Readable(vec![held]),
         repositories: Declared(declared),
         promoting: MayPromote(may_promote),
         preview: Foreseen::deciding(PromotionDecision::Promote),
@@ -559,4 +592,17 @@ async fn has_no_target_where_no_released_repository_is_declared() {
 #[tokio::test]
 async fn has_no_target_from_a_repository_the_caller_does_not_read_it_in() {
     assert!(!has_target(install(), vec![authority(2)], "releases/other").await);
+}
+
+#[tokio::test]
+async fn has_no_target_for_an_npm_tarball() {
+    assert!(
+        !has_target_of(
+            npm_tarball("team/app"),
+            install(),
+            vec![authority(2)],
+            "team/app"
+        )
+        .await
+    );
 }
