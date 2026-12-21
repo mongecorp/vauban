@@ -286,4 +286,23 @@ describe('GetStarted', () => {
 
     expect(frame.followGettingStarted).toHaveBeenCalledWith({ done: 2, of: 5 });
   });
+
+  it('says get started cannot be read for now when the home cannot be read', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+    const unreading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await unreading;
+    const fixture = TestBed.createComponent(GetStarted);
+    fixture.detectChanges();
+    await new Promise((answered) => setTimeout(answered));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect([
+      document.querySelector('[role="alert"]')?.textContent?.trim(),
+      ((fixture.nativeElement as HTMLElement).textContent ?? '').includes(
+        'There is nothing for you to set up.',
+      ),
+    ]).toEqual(['Get started is unavailable for now. Try again in a moment.', false]);
+  });
 });

@@ -499,4 +499,17 @@ describe('Policies', () => {
       expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull();
     });
   });
+
+  it('says the policy cannot be read for now when the home cannot be read', async () => {
+    const unreading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await unreading;
+    const fixture = TestBed.createComponent(Policies);
+    fixture.detectChanges();
+    await settled(fixture);
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'The policy is unavailable for now. Try again in a moment.',
+    );
+  });
 });

@@ -28,10 +28,14 @@ export class InstallConnections {
 
   readonly isOffered = computed(() => {
     const offered = this.home.affordances();
-    return !!(offered.advisoryFeeds || offered.outboundDestinations);
+    return !!(offered.advisoryFeeds || offered.outboundDestinations) || this.home.isUnreadable();
   });
 
   async load(): Promise<void> {
+    if (this.home.isUnreadable()) {
+      this.refusal.set(UNAVAILABLE);
+      return;
+    }
     const offered = this.home.affordances();
     await Promise.all([
       this.read(offered.advisoryFeeds, this.feeds),

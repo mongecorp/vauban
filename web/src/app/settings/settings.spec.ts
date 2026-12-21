@@ -57,4 +57,23 @@ describe('Settings', () => {
 
     expect(element.textContent).toContain('There is nothing here for you to set.');
   });
+
+  it('says the settings cannot be read for now when the home cannot be read', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+    const server = TestBed.inject(HttpTestingController);
+    const unreading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await unreading;
+    const fixture = TestBed.createComponent(Settings);
+    fixture.detectChanges();
+
+    expect([
+      document.querySelector('[role="alert"]')?.textContent?.trim(),
+      ((fixture.nativeElement as HTMLElement).textContent ?? '').includes(
+        'There is nothing here for you to set.',
+      ),
+    ]).toEqual(['Settings cannot be read for now. Try again in a moment.', false]);
+  });
 });

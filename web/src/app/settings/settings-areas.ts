@@ -1,5 +1,14 @@
 import { computed, inject, Injectable } from '@angular/core';
+import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
+
+type Problem = components['schemas']['Problem'];
+
+const UNAVAILABLE: Problem = {
+  type: 'about:blank',
+  detail: $localize`Settings cannot be read for now. Try again in a moment.`,
+  status: 503,
+};
 
 /** A Settings area, and what it is for. */
 export interface SettingsArea {
@@ -12,6 +21,9 @@ export interface SettingsArea {
 @Injectable()
 export class SettingsAreas {
   private readonly home = inject(ApiHome);
+
+  /** Why the areas cannot be told: the home could not be read. */
+  readonly refusal = computed(() => (this.home.isUnreadable() ? UNAVAILABLE : undefined));
 
   readonly areas = computed<SettingsArea[]>(() => {
     const offered = this.home.affordances();

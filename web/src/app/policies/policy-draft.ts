@@ -45,6 +45,9 @@ export class PolicyDraft implements OnDestroy {
   async load(): Promise<void> {
     const offered = this.home.affordances().policy;
     if (!offered) {
+      if (this.home.isUnreadable()) {
+        this.refusal.set(UNAVAILABLE);
+      }
       return;
     }
     try {

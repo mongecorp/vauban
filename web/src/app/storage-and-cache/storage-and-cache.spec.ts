@@ -100,4 +100,21 @@ describe('StorageAndCache', () => {
 
     expect(text(fixture)).toContain('This install offers no storage or cache signals to read.');
   });
+
+  it('says storage and cache cannot be read for now when the home cannot be read', async () => {
+    await served({});
+    const unreading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await unreading;
+    const fixture = TestBed.createComponent(StorageAndCache);
+    fixture.detectChanges();
+    await settled(fixture);
+
+    expect([
+      document.querySelector('[role="alert"]')?.textContent?.trim(),
+      ((fixture.nativeElement as HTMLElement).textContent ?? '').includes(
+        'This install offers no storage or cache signals to read.',
+      ),
+    ]).toEqual(['This is unavailable for now. Try again in a moment.', false]);
+  });
 });
