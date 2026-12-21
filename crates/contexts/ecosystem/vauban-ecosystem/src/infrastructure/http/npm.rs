@@ -45,7 +45,8 @@ const LATEST: &str = "latest";
 /// The largest dist-tag request body accepted: a version, as a JSON string.
 const MAX_TAG_BYTES: usize = 1024;
 
-/// Where `npm unpublish` writes a package's revision: removing it, a version or a tarball.
+/// Where npm writes a package's revision: `npm unpublish` removing it, a version or a tarball, and
+/// `npm owner` changing its maintainers.
 const REVISION: &str = "/-rev/";
 
 /// What the protocol answers from: who a token names, the npm repositories they may read, and
@@ -120,10 +121,11 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
             false => not_found(),
         };
     };
-    if is_unpublish(&method, addressed.request) {
+    if is_revision_write(&method, addressed.request) {
         return error(
             StatusCode::METHOD_NOT_ALLOWED,
-            "versions in this registry cannot be removed: a published version is immutable",
+            "this registry changes no published package through a revision: a published version \
+             is immutable, and access is granted by declaration, not by npm owner",
         );
     }
     if method == Method::GET
@@ -432,7 +434,7 @@ fn is_asking(path: &str, endpoint: &str) -> bool {
     path == endpoint || path.ends_with(&format!("/{endpoint}"))
 }
 
-fn is_unpublish(method: &Method, request: &str) -> bool {
+fn is_revision_write(method: &Method, request: &str) -> bool {
     (method == Method::DELETE || method == Method::PUT) && request.contains(REVISION)
 }
 
