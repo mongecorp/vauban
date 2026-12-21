@@ -13,7 +13,7 @@ use axum::routing::any;
 use axum::{Json, Router};
 use serde_json::json;
 use tokio_util::io::ReaderStream;
-use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
+use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, PrincipalNames};
 use vauban_public_origin::PublicOrigin;
 
 use crate::application::addressed;
@@ -47,18 +47,21 @@ const MAX_TAG_BYTES: usize = 1024;
 
 /// What the protocol answers from: who a token names, the npm repositories they may read, and
 /// where what they publish is kept.
-pub struct Npm<I, R, P> {
+pub struct Npm<I, N, R, P> {
     identity: I,
+    /// What each principal is called now, as `npm whoami` answers it.
+    names: N,
     repositories: R,
     packages: P,
     /// Where a client reached this install, as the tarballs it is pointed at are addressed.
     origin: PublicOrigin,
 }
 
-impl<I, R, P> Npm<I, R, P> {
-    pub fn new(identity: I, repositories: R, packages: P) -> Self {
+impl<I, N, R, P> Npm<I, N, R, P> {
+    pub fn new(identity: I, names: N, repositories: R, packages: P) -> Self {
         Self {
             identity,
+            names,
             repositories,
             packages,
             origin: PublicOrigin::default(),
@@ -71,19 +74,20 @@ impl<I, R, P> Npm<I, R, P> {
     }
 }
 
-pub fn router<I, R, P>(npm: Npm<I, R, P>) -> Router
+pub fn router<I, N, R, P>(npm: Npm<I, N, R, P>) -> Router
 where
     I: Identity + 'static,
+    N: PrincipalNames + 'static,
     R: NpmRepositories + 'static,
     P: NpmPackages + 'static,
 {
     Router::new()
-        .route("/npm/{*path}", any(answer::<I, R, P>))
+        .route("/npm/{*path}", any(answer::<I, N, R, P>))
         .with_state(Arc::new(npm))
 }
 
-async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
-    State(npm): State<Arc<Npm<I, R, P>>>,
+async fn answer<I: Identity, N: PrincipalNames, R: NpmRepositories, P: NpmPackages>(
+    State(npm): State<Arc<Npm<I, N, R, P>>>,
     peer: Result<ConnectInfo<SocketAddr>, ExtensionRejection>,
     method: Method,
     headers: HeaderMap,
@@ -101,8 +105,8 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
             return unavailable();
         }
     };
-    if is_asking(&path, WHOAMI) && is_anonymous(&caller) {
-        return unauthorized();
+    if is_asking(&path, WHOAMI) {
+        return whoami(&npm.names, &caller).await;
     }
     let addressed = match addressed(&npm.repositories, &caller, &path).await {
         Ok(addressed) => addressed,
@@ -415,6 +419,25 @@ async fn caller(
     match bearer(headers) {
         Some(bearer) => identity.resolve(bearer).await,
         None => Ok(Some(Caller::anonymous())),
+    }
+}
+
+/// The name of the caller's principal now, as `npm whoami` prints it; an anonymous caller, or one
+/// nobody is named after any more, is asked to authenticate.
+async fn whoami(names: &impl PrincipalNames, caller: &Caller) -> Response {
+    if is_anonymous(caller) {
+        return unauthorized();
+    }
+    let principal = caller.principal();
+    match names.names(&[principal]).await {
+        Ok(mut named) => match named.remove(&principal) {
+            Some(name) => Json(json!({ "username": name })).into_response(),
+            None => unauthorized(),
+        },
+        Err(error) => {
+            tracing::error!(%error, "the principal names failed npm whoami");
+            unavailable()
+        }
     }
 }
 
