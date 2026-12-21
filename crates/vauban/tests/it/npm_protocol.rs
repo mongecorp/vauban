@@ -141,8 +141,8 @@ async fn kept_for(ecosystem: &str, grants: &[(Action, Holder)]) -> String {
 }
 
 #[tokio::test]
-async fn an_npm_repository_answers_npm_s_ping() {
-    let repository = readable_by_anyone("npm").await;
+async fn answers_npm_s_ping_without_credentials_even_where_nobody_may_read() {
+    let repository = kept_for("npm", &[]).await;
     let serving = serving();
 
     let answer = get(&serving.address, &format!("/npm/{repository}/-/ping"));
@@ -156,7 +156,7 @@ async fn an_oci_repository_is_no_npm_repository() {
     let repository = readable_by_anyone("oci").await;
     let serving = serving();
 
-    let answer = get(&serving.address, &format!("/npm/{repository}/-/ping"));
+    let answer = get(&serving.address, &format!("/npm/{repository}/left-pad"));
 
     assert!(!answer.starts_with("HTTP/1.1 200"), "{answer}");
 }
