@@ -27,7 +27,7 @@ use crate::application::port::{ArtefactQuery, ListCursor};
 use crate::application::port::{Placements, Repositories, RepositoryReading};
 use crate::application::{ArtefactsPage, JudgedPlacement, Narrowing, ReadablePlacements};
 use crate::contract::ArtefactTags;
-use crate::contract::{ArtefactPlacements, Placement};
+use crate::contract::{ArtefactPlacements, HeldPackage, Placement};
 
 pub const ARTEFACTS: &str = "/api/artefacts";
 pub const RESOLVE: &str = "/api/artefacts/resolve";
@@ -75,6 +75,9 @@ type Shared<P, R, A, V, C, S> = State<Arc<ArtefactsApi<P, R, A, V, C, S>>>;
 pub struct ArtefactPlacementView {
     #[schema(example = "released/app")]
     repository: String,
+    /// The package version it is held as; absent for an image.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    package: Option<HeldPackageView>,
     tags: Vec<String>,
     /// Held by a repository declared immutable.
     is_released: bool,
@@ -86,8 +89,28 @@ pub struct ArtefactPlacementView {
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtefactPlacementLinks {
-    /// The released repositories the caller may promote it into from here.
-    promotion_targets: Affordance,
+    /// The released repositories the caller may promote it into from here; absent for what no
+    /// promotion moves.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    promotion_targets: Option<Affordance>,
+}
+
+/// A package's version, as its ecosystem names it.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HeldPackageView {
+    #[schema(example = "left-pad")]
+    name: String,
+    #[schema(example = "1.0.0")]
+    version: String,
+}
+
+impl From<HeldPackage> for HeldPackageView {
+    fn from(package: HeldPackage) -> Self {
+        Self {
+            name: package.name,
+            version: package.version,
+        }
+    }
 }
 
 /// What may be read about the artefact; each other link is offered by the context that answers it.
@@ -140,14 +163,15 @@ impl ArtefactView {
                 .into_iter()
                 .map(|placement| ArtefactPlacementView {
                     links: ArtefactPlacementLinks {
-                        promotion_targets: Affordance {
+                        promotion_targets: placement.is_manifest().then(|| Affordance {
                             method: "GET",
                             href: format!(
                                 "{ARTEFACTS}/{digest}/promotion-targets?from={}",
                                 placement.repository
                             ),
-                        },
+                        }),
                     },
+                    package: placement.package.map(HeldPackageView::from),
                     repository: placement.repository,
                     tags: placement.tags,
                     is_released: placement.is_released,
@@ -187,11 +211,11 @@ impl ArtefactView {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ListQuery {
-    /// Part of a repository's name, a tag or a digest, in any case.
+    /// Part of a repository's name, a tag, a digest or a package's `name@version`, in any case.
     q: Option<String>,
     /// A repository's whole name.
     repository: Option<String>,
-    /// `oci`.
+    /// `oci` or `npm`.
     ecosystem: Option<String>,
     /// `compliant`, `non-compliant`, `unevaluable`, or `pending` for one not judged under the
     /// inputs as they are now. A list narrowed so reads a bounded number of placements per
@@ -216,6 +240,9 @@ pub struct ListedArtefactView {
     ecosystem: &'static str,
     #[schema(example = "application/vnd.oci.image.manifest.v1+json")]
     media_type: String,
+    /// The package version it is held as; absent for an image.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    package: Option<HeldPackageView>,
     tags: Vec<String>,
     /// Held by a repository declared immutable.
     is_released: bool,
@@ -258,6 +285,7 @@ impl ListedArtefactView {
             repository: listed.placement.repository,
             ecosystem: ecosystem_text(listed.ecosystem),
             media_type: listed.placement.media_type,
+            package: listed.placement.package.map(HeldPackageView::from),
             tags: listed.placement.tags,
             is_released: listed.placement.is_released,
             verdict: verdict_text(judged.verdict),
