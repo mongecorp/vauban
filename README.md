@@ -215,7 +215,7 @@ kubectl -n vauban create secret generic vauban-otlp \
 
 ### Routing
 
-One edge sends `serve.pathPrefixes` (`/api`, `/v2`) to `serve` and every other path to the SPA:
+One edge sends `serve.pathPrefixes` (`/api`, `/v2`, `/npm`) to `serve` and every other path to the SPA:
 the Ingress (`ingress.*`) or, in its place, the Gateway API (`gateway.*`). With `gateway.className`
 the chart brings its own Gateway, terminating TLS with `gateway.tlsSecret`; with
 `gateway.parentRef` it attaches an HTTPRoute to an existing Gateway instead, a shared
@@ -344,7 +344,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously |
 | `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, a day by default; `maintain.gcGraceSeconds` in the chart |
-| `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. Not set by the chart |
+| `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. Not set by the chart |
 | `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is |
 | `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |

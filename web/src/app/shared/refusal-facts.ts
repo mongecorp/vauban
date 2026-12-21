@@ -1,11 +1,13 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { authorSaid } from './author-said';
 import { severitySaid } from './severity';
 
 /** What a refusal names, as a denial and a refused promotion both carry it. */
 export interface RefusalFields {
   readonly rule: string;
   readonly ruleAuthor: string;
+  readonly ruleAuthorName?: string | null;
   readonly ruleModifiedAt: string;
   readonly advisory?: string | null;
   readonly severity?: string | null;
@@ -23,7 +25,7 @@ export interface RefusalFields {
     <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
       <dt class="text-muted-foreground" i18n>Rule</dt>
       <dd i18n>
-        {{ given.rule }}, set by {{ given.ruleAuthor }} on
+        {{ given.rule }}, set by {{ authorSaid(given.ruleAuthorName) }} on
         {{ given.ruleModifiedAt | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC
       </dd>
       @if (given.advisory) {
@@ -47,4 +49,5 @@ export class RefusalFacts {
   public readonly refusal = input.required<RefusalFields>();
 
   protected readonly severitySaid = severitySaid;
+  protected readonly authorSaid = authorSaid;
 }

@@ -97,6 +97,10 @@ describe('Audit', () => {
     fixture.detectChanges();
   }
 
+  function rowCount(fixture: ComponentFixture<Audit>) {
+    return (fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr').length;
+  }
+
   function text(fixture: ComponentFixture<Audit>) {
     return (fixture.nativeElement as HTMLElement).textContent?.replace(/\s+/g, ' ') ?? '';
   }
@@ -343,6 +347,42 @@ describe('Audit', () => {
       'Only an install administrator may read the audit record.',
     );
     expect(document.querySelector('table')).toBeNull();
+  });
+
+  it('reads the record through the home already read, reading it no more', async () => {
+    const homeLoaded = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({ affordances: { audit: AUDIT } }, OK);
+    await homeLoaded;
+    const fixture = TestBed.createComponent(Audit);
+    fixture.detectChanges();
+    await settled(fixture);
+
+    server.expectNone('/api');
+    server.expectOne({ method: 'GET', url: AUDIT.href }).flush(page(), OK);
+    await settled(fixture);
+    expect(rowCount(fixture)).toBe(1);
+  });
+
+  it('reads the home again when it could not be read before, and reads the record', async () => {
+    const homeLoaded = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await homeLoaded;
+
+    const fixture = await opened();
+
+    expect(rowCount(fixture)).toBe(1);
+  });
+
+  it('says the audit record cannot be read for now when the home cannot be read', async () => {
+    const fixture = TestBed.createComponent(Audit);
+    fixture.detectChanges();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+
+    expect([
+      document.querySelector('[role="alert"]')?.textContent?.trim(),
+      text(fixture).includes('This install serves no audit record.'),
+    ]).toEqual(['The audit record is unavailable for now. Try again in a moment.', false]);
   });
 
   it('says the install keeps no audit record here when the home offers none', async () => {

@@ -1,7 +1,7 @@
 //! `/api/artefacts/{digest}/verdicts`: the artefact's verdict in each repository the caller may
 //! read, as a pull there would meet it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
@@ -12,10 +12,16 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy::application::JudgingError;
-use vauban_policy::application::port::ForeseeVerdict;
-use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
+use vauban_policy::application::port::{
+    ForeseeJudgement, Judgement, WaiverAccess, WaiverAccessError,
+};
+use vauban_policy::domain::{
+    Denial, Finding, JudgedFinding, Severity, UnevaluableReason, Verdict, VerdictKey,
+};
 use vauban_policy::infrastructure::http::{ArtefactVerdictsApi, artefact_verdicts_router};
-use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
+use vauban_registry::contract::{
+    ArtefactPlacements, Placement, PlacementsError, PromotionTargets, PromotionTargetsError,
+};
 use vauban_storage::contract::Digest;
 
 const SESSION: &str = "vauban_session=a-live-session";
@@ -61,22 +67,83 @@ impl ArtefactPlacements for Readable {
     }
 }
 
-/// Each repository's verdict as the test says.
-struct Foresee(HashMap<String, Verdict>);
+/// Each repository's verdict as the test says, judged on the findings it says, and kept or not as
+/// it says.
+struct Foresee(HashMap<String, Verdict>, Vec<JudgedFinding>, bool);
 
-impl ForeseeVerdict for Foresee {
-    async fn foresee(
+impl ForeseeJudgement for Foresee {
+    async fn foresee_judgement(
         &self,
         repository: &str,
         _: Uuid,
         _: &Digest,
         _: OffsetDateTime,
         _: OffsetDateTime,
-    ) -> Result<Verdict, JudgingError> {
-        self.0
+    ) -> Result<Judgement, JudgingError> {
+        let verdict = self
+            .0
             .get(repository)
             .cloned()
-            .ok_or_else(|| JudgingError("an input could not be read".into()))
+            .ok_or_else(|| JudgingError("an input could not be read".into()))?;
+        Ok(Judgement {
+            verdict,
+            findings: self.1.clone(),
+            is_kept: self.2,
+        })
+    }
+}
+
+/// Whether the caller may waive, wherever it is asked; `None` while it cannot be told.
+struct Waiving(Option<bool>);
+
+impl WaiverAccess for Waiving {
+    async fn may_read(&self, _: &Caller, _: Uuid) -> Result<bool, WaiverAccessError> {
+        Ok(true)
+    }
+
+    async fn may_waive(&self, _: &Caller, _: Uuid) -> Result<bool, WaiverAccessError> {
+        self.0
+            .ok_or_else(|| WaiverAccessError("identity is down".into()))
+    }
+
+    async fn waivable(&self, _: &Caller) -> Result<Vec<Uuid>, WaiverAccessError> {
+        Ok(Vec::new())
+    }
+
+    async fn readable_among(
+        &self,
+        _: &Caller,
+        authorities: &[Uuid],
+    ) -> Result<HashSet<Uuid>, WaiverAccessError> {
+        Ok(authorities.iter().copied().collect())
+    }
+
+    async fn waivable_among(
+        &self,
+        _: &Caller,
+        authorities: &[Uuid],
+    ) -> Result<HashSet<Uuid>, WaiverAccessError> {
+        Ok(if self.0 == Some(true) {
+            authorities.iter().copied().collect()
+        } else {
+            HashSet::new()
+        })
+    }
+}
+
+/// Whether the caller may promote the artefact into some target, wherever it is asked; `None`
+/// while it cannot be told.
+struct Promotable(Option<bool>);
+
+impl PromotionTargets for Promotable {
+    async fn has_target(
+        &self,
+        _: &Caller,
+        _: &Digest,
+        _: &str,
+    ) -> Result<bool, PromotionTargetsError> {
+        self.0
+            .ok_or_else(|| PromotionTargetsError("the registry is down".into()))
     }
 }
 
@@ -94,6 +161,70 @@ async fn get(
     verdicts: Vec<(&str, Verdict)>,
     digest: &str,
 ) -> (StatusCode, Value) {
+    get_finding(Vec::new(), readable, verdicts, digest).await
+}
+
+async fn get_finding(
+    findings: Vec<JudgedFinding>,
+    readable: Vec<Placement>,
+    verdicts: Vec<(&str, Verdict)>,
+    digest: &str,
+) -> (StatusCode, Value) {
+    asked(findings, false, readable, verdicts, digest).await
+}
+
+async fn asked_by(may_waive: bool, verdicts: Vec<(&str, Verdict)>) -> (StatusCode, Value) {
+    answered(
+        Vec::new(),
+        false,
+        (Some(may_waive), Some(false)),
+        vec![placement("released/app")],
+        verdicts,
+        DIGEST,
+    )
+    .await
+}
+
+/// The verdict `verdict` in `released/app`, as a caller who may promote it somewhere or not asks.
+async fn promotable_by(may_promote: bool, verdict: Verdict) -> Value {
+    let (_, verdicts) = answered(
+        Vec::new(),
+        false,
+        (Some(false), Some(may_promote)),
+        vec![placement("released/app")],
+        vec![("released/app", verdict)],
+        DIGEST,
+    )
+    .await;
+    verdicts["verdicts"][0]["affordances"].clone()
+}
+
+async fn asked(
+    findings: Vec<JudgedFinding>,
+    is_kept: bool,
+    readable: Vec<Placement>,
+    verdicts: Vec<(&str, Verdict)>,
+    digest: &str,
+) -> (StatusCode, Value) {
+    answered(
+        findings,
+        is_kept,
+        (Some(false), Some(false)),
+        readable,
+        verdicts,
+        digest,
+    )
+    .await
+}
+
+async fn answered(
+    findings: Vec<JudgedFinding>,
+    is_kept: bool,
+    (may_waive, may_promote): (Option<bool>, Option<bool>),
+    readable: Vec<Placement>,
+    verdicts: Vec<(&str, Verdict)>,
+    digest: &str,
+) -> (StatusCode, Value) {
     let router = artefact_verdicts_router(ArtefactVerdictsApi::new(
         Readable(readable),
         Foresee(
@@ -101,7 +232,11 @@ async fn get(
                 .into_iter()
                 .map(|(repository, verdict)| (repository.to_owned(), verdict))
                 .collect(),
+            findings,
+            is_kept,
         ),
+        Waiving(may_waive),
+        Promotable(may_promote),
         Session,
     ));
     let request = Request::get(format!("/api/artefacts/{digest}/verdicts"))
@@ -139,10 +274,65 @@ async fn answers_the_verdict_in_each_repository_the_caller_may_read_with_what_it
                     "repository": "released/app",
                     "verdict": "compliant",
                     "asOf": { "policyVersion": 7, "advisorySet": 42, "waiverSet": 3 },
+                    "findings": [],
+                    "affordances": {},
                 }]
             })
         )
     );
+}
+
+fn high_finding(waived_by: Option<Uuid>) -> JudgedFinding {
+    JudgedFinding {
+        finding: Finding {
+            advisory: "CVE-2026-1234".to_owned(),
+            component: "pkg:deb/debian/openssl@3.0.9-1".to_owned(),
+            path: "/var/lib/dpkg/status".to_owned(),
+            severity: Severity::High,
+            score: None,
+            fixed_version: Some("3.0.9-2".to_owned()),
+        },
+        waived_by,
+    }
+}
+
+async fn judged_on(finding: JudgedFinding) -> Value {
+    let (_, verdicts) = get_finding(
+        vec![finding],
+        vec![placement("released/app")],
+        vec![(
+            "released/app",
+            Verdict::Compliant {
+                key: key("released/app"),
+            },
+        )],
+        DIGEST,
+    )
+    .await;
+    verdicts["verdicts"][0]["findings"].clone()
+}
+
+#[tokio::test]
+async fn carries_the_findings_it_was_judged_on() {
+    let findings = judged_on(high_finding(None)).await;
+
+    assert_eq!(
+        findings,
+        json!([{
+            "advisory": "CVE-2026-1234",
+            "component": "pkg:deb/debian/openssl@3.0.9-1",
+            "severity": "high",
+        }])
+    );
+}
+
+#[tokio::test]
+async fn marks_a_finding_a_waiver_covered_with_that_waiver() {
+    let waiver = Uuid::from_u128(9);
+
+    let findings = judged_on(high_finding(Some(waiver))).await;
+
+    assert_eq!(findings[0]["waivedBy"], json!(waiver.to_string()));
 }
 
 #[tokio::test]
@@ -176,6 +366,44 @@ async fn names_the_rule_and_finding_a_refusal_would_give() {
         })
     );
     assert_eq!(verdicts["verdicts"][0]["verdict"], "non-compliant");
+}
+
+/// The refusal of a non-compliant verdict, kept or not as `is_kept` says, and its denial.
+async fn refusal_of(is_kept: bool) -> (Value, Denial) {
+    let denial = Denial::mint(
+        "no-critical".to_owned(),
+        "bob".to_owned(),
+        datetime!(2026-12-01 09:00 UTC),
+    );
+    let (_, verdicts) = asked(
+        Vec::new(),
+        is_kept,
+        vec![placement("released/app")],
+        vec![(
+            "released/app",
+            Verdict::NonCompliant {
+                key: key("released/app"),
+                denial: Box::new(denial.clone()),
+            },
+        )],
+        DIGEST,
+    )
+    .await;
+    (verdicts["verdicts"][0]["refusal"].clone(), denial)
+}
+
+#[tokio::test]
+async fn names_the_denial_a_kept_refusal_resolves_at() {
+    let (refusal, denial) = refusal_of(true).await;
+
+    assert_eq!(refusal["reference"], json!(denial.reference.as_str()));
+}
+
+#[tokio::test]
+async fn names_no_denial_for_a_refusal_foreseen_but_not_yet_met() {
+    let (refusal, _) = refusal_of(false).await;
+
+    assert_eq!(refusal.get("reference"), None);
 }
 
 #[tokio::test]
@@ -255,4 +483,156 @@ async fn answers_a_caller_who_reads_none_of_its_repositories_as_for_an_unknown_d
         (StatusCode::NOT_FOUND, unknown_problem)
     );
     assert_eq!(unknown, StatusCode::NOT_FOUND);
+}
+
+/// A refusal of the artefact in `released/app` over a finding a waiver could name.
+fn refused() -> Verdict {
+    let mut denial = Denial::mint(
+        "no-critical".to_owned(),
+        "bob".to_owned(),
+        datetime!(2026-12-01 09:00 UTC),
+    );
+    denial.advisory = Some("CVE-2026-1234".to_owned());
+    denial.component = Some("pkg:deb/debian/openssl@3.0.9-1".to_owned());
+    Verdict::NonCompliant {
+        key: key("released/app"),
+        denial: Box::new(denial),
+    }
+}
+
+#[tokio::test]
+async fn offers_whoever_may_waive_there_a_waiver_of_the_refusal_s_finding_prefilled() {
+    let (_, verdicts) = asked_by(true, vec![("released/app", refused())]).await;
+
+    assert_eq!(
+        verdicts["verdicts"][0]["affordances"],
+        json!({
+            "waive": {
+                "method": "POST",
+                "href": "/api/waivers",
+                "prefill": {
+                    "advisory": "CVE-2026-1234",
+                    "scope": {
+                        "kind": "finding",
+                        "artefact": DIGEST,
+                        "component": "pkg:deb/debian/openssl@3.0.9-1",
+                    },
+                    "repository": "released/app",
+                },
+            },
+            "consequence": { "method": "POST", "href": "/api/waiver-consequences" },
+        })
+    );
+}
+
+#[tokio::test]
+async fn offers_no_waiver_to_whoever_may_not_waive_there() {
+    let (_, verdicts) = asked_by(false, vec![("released/app", refused())]).await;
+
+    assert_eq!(verdicts["verdicts"][0]["affordances"], json!({}));
+}
+
+#[tokio::test]
+async fn offers_no_waiver_of_a_verdict_that_refuses_nothing() {
+    let (_, verdicts) = asked_by(
+        true,
+        vec![(
+            "released/app",
+            Verdict::Compliant {
+                key: key("released/app"),
+            },
+        )],
+    )
+    .await;
+
+    assert_eq!(verdicts["verdicts"][0]["affordances"], json!({}));
+}
+
+#[tokio::test]
+async fn offers_no_waiver_of_a_refusal_that_names_no_advisory() {
+    let licence_only = Verdict::NonCompliant {
+        key: key("released/app"),
+        denial: Box::new(Denial::mint(
+            "no-gpl".to_owned(),
+            "bob".to_owned(),
+            datetime!(2026-12-01 09:00 UTC),
+        )),
+    };
+
+    let (_, verdicts) = asked_by(true, vec![("released/app", licence_only)]).await;
+
+    assert_eq!(verdicts["verdicts"][0]["affordances"], json!({}));
+}
+
+#[tokio::test]
+async fn offers_choosing_where_to_promote_it_to_whoever_may_promote_it_somewhere() {
+    let affordances = promotable_by(
+        true,
+        Verdict::Compliant {
+            key: key("released/app"),
+        },
+    )
+    .await;
+
+    assert_eq!(
+        affordances["promote"],
+        json!({
+            "method": "GET",
+            "href": format!("/api/artefacts/{DIGEST}/promotion-targets?from=released/app"),
+        })
+    );
+}
+
+#[tokio::test]
+async fn offers_no_promoting_to_whoever_may_promote_it_nowhere() {
+    let affordances = promotable_by(
+        false,
+        Verdict::Compliant {
+            key: key("released/app"),
+        },
+    )
+    .await;
+
+    assert_eq!(affordances.get("promote"), None);
+}
+
+#[tokio::test]
+async fn offers_promoting_a_refused_artefact_since_its_target_judges_it_under_its_own_policy() {
+    let affordances = promotable_by(true, refused()).await;
+
+    assert!(affordances.get("promote").is_some(), "{affordances}");
+}
+
+/// A refused verdict, as asked while who may waive or promote can be told, or not.
+async fn told(may_waive: Option<bool>, may_promote: Option<bool>) -> (StatusCode, Value) {
+    let (status, verdicts) = answered(
+        Vec::new(),
+        false,
+        (may_waive, may_promote),
+        vec![placement("released/app")],
+        vec![("released/app", refused())],
+        DIGEST,
+    )
+    .await;
+    (status, verdicts["verdicts"][0]["affordances"].clone())
+}
+
+#[tokio::test]
+async fn answers_the_verdict_offering_no_waiver_while_who_may_waive_cannot_be_told() {
+    let answer = told(None, Some(true)).await;
+
+    assert_eq!(
+        (answer.0, answer.1.get("waive").is_some()),
+        (StatusCode::OK, false)
+    );
+}
+
+#[tokio::test]
+async fn answers_the_verdict_offering_no_promotion_while_where_it_may_go_cannot_be_told() {
+    let answer = told(Some(true), None).await;
+
+    assert_eq!(
+        (answer.0, answer.1.get("promote").is_some()),
+        (StatusCode::OK, false)
+    );
 }

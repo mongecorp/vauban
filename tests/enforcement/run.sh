@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # A refused pull as docker and crane meet it: a pull a repository's policy refuses answers DENIED with the
-# rule and the denial, and with policy's inputs unreadable the same pull is served and counted, so a
-# client can tell a refusal from an outage. The enforcing flag and the verdict are fixtures.
+# rule and the denial, and with policy's inputs unreadable the same pull is refused as unavailable,
+# 503 with a retry, and counted, so a client can tell a refusal from an outage. The enforcing flag
+# and the verdict are fixtures.
 
 set -euo pipefail
 
@@ -75,12 +76,20 @@ fi
 grep -q "DENIED" "${WORK}/crane.out" && grep -q "dn_sha256" "${WORK}/crane.out" \
   || { cat "${WORK}/crane.out" >&2; echo "crane did not report the refusal" >&2; exit 1; }
 
-echo "→ with policy's inputs unreadable, the same pull is served and counted"
+echo "→ with policy's inputs unreadable, the same pull is refused as unavailable and counted"
 psql_as "${VAUBAN_MIGRATION_DATABASE_URL}" -c "REVOKE SELECT ON verdict FROM vauban_app"
-docker pull -q "${IMAGE}" >/dev/null
-crane manifest "${IMAGE}" >/dev/null
-counted="$(curl -sf "${BASE}/metrics" | sed -n 's/^vauban_pulls_unevaluated_total //p')"
+status="$(curl -s -o /dev/null -w '%{http_code}' \
+  -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+  "${BASE}/v2/${REPOSITORY}/manifests/${digest}")"
+[[ "${status}" == 503 ]] \
+  || { echo "a pull policy cannot be asked about answered ${status}" >&2; exit 1; }
+if crane manifest "${IMAGE}" > "${WORK}/crane.out" 2>&1; then
+  echo "crane read a manifest policy could not be asked about" >&2; exit 1
+fi
+grep -q "policy cannot be asked" "${WORK}/crane.out" \
+  || { cat "${WORK}/crane.out" >&2; echo "crane did not report the outage" >&2; exit 1; }
+counted="$(curl -sf "${BASE}/metrics" | sed -n 's/^vauban_pulls_refused_unavailable_total //p')"
 [[ "${counted%.*}" -ge 2 ]] \
-  || { echo "unevaluated pulls counted: ${counted:-none}" >&2; exit 1; }
+  || { echo "pulls refused as unavailable counted: ${counted:-none}" >&2; exit 1; }
 
 echo "enforcement: pass in $(( $(date +%s) - started )) s"

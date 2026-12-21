@@ -14,14 +14,14 @@
 Walk every check in each of these, reached as the spec named reaches it, or by hand where none
 does yet.
 
-| State                                | What the screen shows                                                 | Reached by                                                                           |
-| ------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Refused                              | the server's words, or "Your second factors are unavailable for now…" | not seeded yet                                                                       |
-| None enrolled                        | "No authenticator app enrolled." / "No passkey enrolled."             | `a11y/routes.spec.ts` › /supply/settings/second-factors (opened, state not asserted) |
-| A passkey added                      | the passkey listed by its name                                        | `scenarios/passkey-sign-in.spec.ts`                                                  |
-| Proof asked                          | "Prove it is you"                                                     | not seeded yet                                                                       |
-| Enrolment, rename or removal refused | the server's words, or "The passkey did not answer. Try again."       | not seeded yet                                                                       |
-| New recovery codes shown once        | "New recovery codes issued — shown once, here, now"                   | not seeded yet                                                                       |
+| State                                | What the screen shows                                                 | Reached by                                                                                                       |
+| ------------------------------------ | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Refused                              | the server's words, or "Your second factors are unavailable for now…" | `scenarios/second-factor-states.spec.ts` › "second factors that cannot be read…"                                 |
+| None enrolled                        | "No authenticator app enrolled." / "No passkey enrolled."             | `a11y/routes.spec.ts` › /supply/settings/second-factors (opened, state not asserted)                             |
+| A passkey added                      | the passkey listed by its name                                        | `scenarios/passkey-sign-in.spec.ts`                                                                              |
+| Proof asked                          | "Prove it is you"                                                     | `scenarios/second-factor-states.spec.ts` › "issuing new recovery codes more than five minutes after signing in…" |
+| Enrolment, rename or removal refused | the server's words, or "The passkey did not answer. Try again."       | `scenarios/second-factor-states.spec.ts` › "a passkey the person declines to create…"                            |
+| New recovery codes shown once        | "New recovery codes issued — shown once, here, now"                   | `scenarios/second-factor-states.spec.ts` › "new recovery codes are shown once…"                                  |
 
 ## Checks
 

@@ -48,6 +48,8 @@ pub struct RegisterPage {
     /// When the least recently refreshed feed was last refreshed; none before the first sync.
     pub refreshed_at: Option<OffsetDateTime>,
     pub advisories: Vec<RegisteredAdvisory>,
+    /// Read across the install, the caller administering it.
+    pub is_install_wide: bool,
     /// Where the next page starts; none after the last.
     pub next: Option<RegisterCursor>,
 }
@@ -87,6 +89,7 @@ pub async fn findings_register(
         advisory_set,
         refreshed_at,
         advisories,
+        is_install_wide: matches!(scope, RegisterScope::Install),
         next,
     })
 }

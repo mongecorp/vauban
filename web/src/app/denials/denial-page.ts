@@ -58,6 +58,9 @@ export class DenialPage {
   async load(reference: string): Promise<void> {
     const template = this.home.affordances().denial;
     if (!template) {
+      if (this.home.isUnreadable()) {
+        this.refusal.set(UNAVAILABLE);
+      }
       return;
     }
     try {
@@ -78,7 +81,11 @@ export class DenialPage {
     this.isReviewing.set(true);
     try {
       const counted = await firstValueFrom(this.server.consider(offered, waiver));
-      this.consequence.set({ waiver, suppressedFindings: counted.suppressedFindings });
+      this.consequence.set({
+        waiver,
+        covers: counted.covers,
+        suppressedFindings: counted.suppressedFindings,
+      });
     } catch (refusal) {
       this.waiverRefusal.set(problemOf(refusal));
     }

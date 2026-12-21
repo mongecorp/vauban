@@ -36,6 +36,18 @@ fn the_home_offers_the_template_a_denial_s_address_is_expanded_from() {
 }
 
 #[test]
+fn the_home_offers_the_template_a_verdict_is_read_by_reference_from() {
+    let serving = serving(Some(AUDIT));
+
+    let home = json_at(&serving, "/api");
+
+    assert_eq!(
+        home["affordances"]["verdict"],
+        json!({ "method": "GET", "href": "/api/verdict{?repository,reference}" })
+    );
+}
+
+#[test]
 fn the_home_offers_no_denial_template_when_policy_is_not_served() {
     let serving = serving(None);
 
@@ -45,15 +57,12 @@ fn the_home_offers_no_denial_template_when_policy_is_not_served() {
 }
 
 #[test]
-fn the_home_offers_previewing_a_draft_policy_when_policy_is_served() {
+fn the_home_offers_a_signed_out_visitor_no_draft_policy_preview() {
     let serving = serving(Some(AUDIT));
 
     let home = json_at(&serving, "/api");
 
-    assert_eq!(
-        home["affordances"]["policyPreviews"],
-        json!({ "method": "POST", "href": "/api/policy-previews" })
-    );
+    assert_eq!(home["affordances"].get("policyPreviews"), None);
 }
 
 #[test]
@@ -66,15 +75,12 @@ fn the_home_offers_no_draft_policy_preview_when_policy_is_not_served() {
 }
 
 #[test]
-fn the_home_leads_to_the_policy_in_force_when_policy_is_served() {
+fn the_home_offers_a_signed_out_visitor_no_policy() {
     let serving = serving(Some(AUDIT));
 
     let home = json_at(&serving, "/api");
 
-    assert_eq!(
-        home["affordances"]["policy"],
-        json!({ "method": "GET", "href": "/api/policy" })
-    );
+    assert_eq!(home["affordances"].get("policy"), None);
 }
 
 #[test]

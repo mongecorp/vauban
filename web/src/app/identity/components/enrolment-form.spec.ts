@@ -124,6 +124,13 @@ describe('EnrolmentForm', () => {
     await settled(fixture);
   }
 
+  async function continued(fixture: ComponentFixture<EnrolmentForm>) {
+    button(fixture, 'Continue')!.click();
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: '/api' }).flush({ affordances: {} });
+    await settled(fixture);
+  }
+
   function shownCodes(fixture: ComponentFixture<EnrolmentForm>) {
     return Array.from(element(fixture).querySelectorAll('li')).map((item) =>
       item.textContent?.trim(),
@@ -189,8 +196,7 @@ describe('EnrolmentForm', () => {
     const fixture = await opened('/supply/policies');
     await shownTheRecoveryCodes(fixture);
 
-    button(fixture, 'Continue')!.click();
-    await settled(fixture);
+    await continued(fixture);
 
     expect(TestBed.inject(Session).state()).toEqual({ status: 'authenticated', view: SIGNED_IN });
     expect(TestBed.inject(Router).url).toBe('/supply/policies');
@@ -200,8 +206,7 @@ describe('EnrolmentForm', () => {
     const fixture = await opened();
     await shownTheRecoveryCodes(fixture);
 
-    button(fixture, 'Continue')!.click();
-    await settled(fixture);
+    await continued(fixture);
 
     expect(element(fixture).textContent).not.toContain(RECOVERY_CODES[0]);
   });
@@ -211,8 +216,7 @@ describe('EnrolmentForm', () => {
     const fixture = await opened();
     await shownTheRecoveryCodes(fixture);
 
-    button(fixture, 'Continue')!.click();
-    await settled(fixture);
+    await continued(fixture);
 
     expect(stored).not.toHaveBeenCalled();
   });
@@ -221,8 +225,7 @@ describe('EnrolmentForm', () => {
     const fixture = await opened('//evil.example/supply');
     await shownTheRecoveryCodes(fixture);
 
-    button(fixture, 'Continue')!.click();
-    await settled(fixture);
+    await continued(fixture);
 
     expect(TestBed.inject(Router).url).toBe('/supply');
   });

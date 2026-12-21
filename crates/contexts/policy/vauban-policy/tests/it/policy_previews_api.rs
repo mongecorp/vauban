@@ -1,7 +1,7 @@
 //! `/api/policy-previews`: a draft policy, sent as text, starts a preview of what it would refuse
 //! across every declared repository; the preview's own address answers what is counted so far.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
 use axum::Router;
@@ -11,7 +11,7 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 use tower::ServiceExt;
 use uuid::Uuid;
-use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_identity_contract::{Caller, IdentityError, PrincipalId, PrincipalNames, Sessions};
 use vauban_policy::application::port::PreviewDraft;
 use vauban_policy::application::{DraftImpact, DraftPreviewError, PreviewCount, PreviewProgress};
 use vauban_policy::domain::{AuthoredRule, InvalidPolicy, Rule};
@@ -53,7 +53,7 @@ fn impact() -> DraftImpact {
         },
         rules: vec![AuthoredRule {
             id: "worst-findings".to_owned(),
-            author: "alice".to_owned(),
+            author: alice().as_uuid().to_string(),
             modified_at: datetime!(2026-12-02 09:00 UTC),
             disabled_for: vec![],
             rule: Rule::SignatureRequired,
@@ -140,8 +140,24 @@ fn previews(answer: Answer) -> &'static Previews {
     Box::leak(Box::new(answering(answer)))
 }
 
+/// The principals the install holds: alice alone.
+struct Directory;
+
+impl PrincipalNames for Directory {
+    async fn names(
+        &self,
+        principals: &[PrincipalId],
+    ) -> Result<HashMap<PrincipalId, String>, IdentityError> {
+        Ok(principals
+            .iter()
+            .filter(|principal| **principal == alice())
+            .map(|principal| (*principal, "alice".to_owned()))
+            .collect())
+    }
+}
+
 fn router(previews: &'static Previews) -> Router {
-    policy_previews_router(PolicyPreviewsApi::new(previews, Session))
+    policy_previews_router(PolicyPreviewsApi::new(previews, Session, Directory))
 }
 
 fn posted(cookie: &str, draft: impl Into<Body>) -> Request<Body> {
@@ -207,7 +223,7 @@ fn representation() -> serde_json::Value {
             "id": "worst-findings",
             "kind": "signature_required",
             "parameters": [],
-            "author": "alice",
+            "authorName": "alice",
             "modifiedAt": "2026-12-02T09:00:00Z",
             "disabledFor": [],
         }],
