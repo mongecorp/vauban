@@ -120,8 +120,7 @@ where
                 package,
                 version,
             )
-            .await
-            .map_err(unavailable)?;
+            .await?;
         if pulled == PulledThrough::Unlisted {
             return Ok(None);
         }

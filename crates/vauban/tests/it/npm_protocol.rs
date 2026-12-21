@@ -628,15 +628,25 @@ async fn an_npm_upstream() -> String {
     let packument = serde_json::json!({
         "name": "left-pad",
         "dist-tags": { "latest": "1.0.0" },
-        "versions": { "1.0.0": {
-            "name": "left-pad",
-            "version": "1.0.0",
-            "readme": "a long readme an install never reads",
-            "dist": {
-                "tarball": format!("{origin}/left-pad/-/left-pad-1.0.0.tgz"),
-                "integrity": HELLO_INTEGRITY
+        "versions": {
+            "1.0.0": {
+                "name": "left-pad",
+                "version": "1.0.0",
+                "readme": "a long readme an install never reads",
+                "dist": {
+                    "tarball": format!("{origin}/left-pad/-/left-pad-1.0.0.tgz"),
+                    "integrity": HELLO_INTEGRITY
+                }
+            },
+            "1.1.0": {
+                "name": "left-pad",
+                "version": "1.1.0",
+                "dist": {
+                    "tarball": format!("{origin}/left-pad/-/left-pad-1.1.0.tgz"),
+                    "integrity": "sha512-AAAA"
+                }
             }
-        }},
+        },
         "time": { "1.0.0": "2016-03-23T19:20:17.000Z" }
     });
     let router = axum::Router::new()
@@ -646,6 +656,10 @@ async fn an_npm_upstream() -> String {
         )
         .route(
             "/left-pad/-/left-pad-1.0.0.tgz",
+            axum::routing::get(|| async { "hello" }),
+        )
+        .route(
+            "/left-pad/-/left-pad-1.1.0.tgz",
             axum::routing::get(|| async { "hello" }),
         );
     tokio::spawn(async move { axum::serve(listener, router).await });
@@ -770,4 +784,28 @@ async fn refuses_npm_publish_into_a_remote_as_npm_refuses_a_method_a_registry_do
     );
 
     assert!(answer.starts_with("HTTP/1.1 405"), "{answer}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn answers_bad_gateway_when_a_remote_s_upstream_cannot_be_reached() {
+    let repository = a_remote_of("http://127.0.0.1:1", &[(Action::Read, Holder::Anyone)]).await;
+    let serving = serving();
+
+    let answer = get(&serving.address, &format!("/npm/{repository}/left-pad"));
+
+    assert!(answer.starts_with("HTTP/1.1 502"), "{answer}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn answers_bad_gateway_when_a_remote_s_upstream_serves_a_tarball_its_integrity_contradicts() {
+    let upstream = an_npm_upstream().await;
+    let repository = a_remote_of(&upstream, &[(Action::Read, Holder::Anyone)]).await;
+    let serving = serving();
+
+    let answer = get(
+        &serving.address,
+        &format!("/npm/{repository}/left-pad/-/left-pad-1.1.0.tgz"),
+    );
+
+    assert!(answer.starts_with("HTTP/1.1 502"), "{answer}");
 }

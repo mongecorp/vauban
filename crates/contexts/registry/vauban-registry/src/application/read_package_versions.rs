@@ -2,11 +2,11 @@ use std::collections::BTreeMap;
 
 use vauban_identity_contract::{Action, Caller};
 
-use super::PackagePullThrough;
 use super::port::{
     Access, KeptPackument, PackageUpstream, PackageVersions, Repositories, RepositoryAccess,
     UpstreamPackuments,
 };
+use super::{PackagePullThrough, PullThroughFailed};
 use crate::domain::{KeptVersion, ListedVersion, Repository, RepositoryName};
 
 /// Reads the package versions the repositories hold, and those a remote's upstream lists, as far
@@ -19,8 +19,22 @@ pub struct PackageReading<R, G, V, U, K> {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the package versions are unavailable: {0}")]
-pub struct PackageReadingUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+pub enum PackageReadingUnavailable {
+    #[error("the package versions are unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// The upstream a remote repository pulls through from failed it.
+    #[error("the upstream failed: {0}")]
+    UpstreamFailed(#[source] PullThroughFailed),
+}
+
+impl From<PullThroughFailed> for PackageReadingUnavailable {
+    fn from(failed: PullThroughFailed) -> Self {
+        match failed {
+            PullThroughFailed::Kept(error) => Self::Unavailable(error),
+            upstream => Self::UpstreamFailed(upstream),
+        }
+    }
+}
 
 impl<R, G, V, U, K> PackageReading<R, G, V, U, K>
 where
@@ -52,8 +66,7 @@ where
         let upstream = self
             .pull_through
             .packument(&self.repositories, &readable, package)
-            .await
-            .map_err(unavailable)?;
+            .await?;
         Ok(match upstream {
             Some(upstream) => listed_upstream(&upstream, held),
             None => held.into_iter().map(ListedVersion::from).collect(),
@@ -84,8 +97,7 @@ where
         let upstream = self
             .pull_through
             .packument(&self.repositories, &readable, package)
-            .await
-            .map_err(unavailable)?;
+            .await?;
         match upstream {
             Some(upstream) => Ok(upstream.packument.dist_tags().into_iter().collect()),
             None => self
@@ -143,5 +155,5 @@ pub(super) async fn readable(
 pub(super) fn unavailable(
     error: impl std::error::Error + Send + Sync + 'static,
 ) -> PackageReadingUnavailable {
-    PackageReadingUnavailable(Box::new(error))
+    PackageReadingUnavailable::Unavailable(Box::new(error))
 }

@@ -16,7 +16,8 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::application::{
     DeprecationRefused, Downloaded, PackageDeprecation, PackageDownload, PackagePublication,
-    PackageReading, PackageTagging, PublishRefused as Refused, TaggingRefused,
+    PackageReading, PackageReadingUnavailable, PackageTagging, PublishRefused as Refused,
+    TaggingRefused,
 };
 use vauban_registry::domain::PublishedVersion;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
@@ -122,12 +123,12 @@ where
         let repository = repository
             .name
             .parse()
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+            .map_err(|error| NpmPackagesUnavailable::Unavailable(Box::new(error)))?;
         let kept = self
             .reading
             .versions(caller, &repository, package)
             .await
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+            .map_err(npm_unavailable)?;
         Ok(kept
             .into_iter()
             .map(|kept| NpmVersion {
@@ -150,12 +151,12 @@ where
         let repository = repository
             .name
             .parse()
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+            .map_err(|error| NpmPackagesUnavailable::Unavailable(Box::new(error)))?;
         let downloaded = self
             .download
             .tarball(caller, &repository, package, version)
             .await
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+            .map_err(npm_unavailable)?;
         Ok(match downloaded {
             Downloaded::Served(blob) => NpmTarball::Served {
                 size: blob.size,
@@ -179,11 +180,11 @@ where
         let repository = repository
             .name
             .parse()
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+            .map_err(|error| NpmPackagesUnavailable::Unavailable(Box::new(error)))?;
         self.reading
             .tags(caller, &repository, package)
             .await
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))
+            .map_err(npm_unavailable)
     }
 
     async fn deprecate(
@@ -240,6 +241,16 @@ where
             .remove(caller, &repository, package, tag.as_str())
             .await
             .map_err(tag_refused)
+    }
+}
+
+/// The registry's reading failure as npm answers it: an upstream's apart from Vauban's own.
+fn npm_unavailable(failed: PackageReadingUnavailable) -> NpmPackagesUnavailable {
+    match failed {
+        PackageReadingUnavailable::UpstreamFailed(upstream) => {
+            NpmPackagesUnavailable::UpstreamFailed(Box::new(upstream))
+        }
+        unavailable => NpmPackagesUnavailable::Unavailable(Box::new(unavailable)),
     }
 }
 
