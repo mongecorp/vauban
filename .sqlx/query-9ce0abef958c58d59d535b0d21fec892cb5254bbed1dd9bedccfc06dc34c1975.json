@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH page AS (\n                   SELECT m.repository_id, m.artefact_id, m.pushed_at\n                     FROM manifest m\n                    WHERE m.repository_id = (SELECT id FROM repository WHERE name = $1)\n                      AND ($2::text IS NULL\n                           OR m.artefact_id > (SELECT id FROM artefact WHERE digest = $2))\n                    ORDER BY m.artefact_id\n                    LIMIT $3)\n               SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,\n                      page.pushed_at\n                 FROM page\n                 JOIN repository r ON r.id = page.repository_id\n                 JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)\n                 JOIN artefact a ON a.id = page.artefact_id\n                ORDER BY page.artefact_id",
+  "query": "WITH page AS (\n                   SELECT m.repository_id, m.artefact_id, m.pushed_at\n                     FROM holding m\n                    WHERE m.repository_id = (SELECT id FROM repository WHERE name = $1)\n                      AND m.artefact_id > (SELECT id FROM artefact WHERE digest = $2)\n                    ORDER BY m.artefact_id\n                    LIMIT $3)\n               SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,\n                      page.pushed_at AS \"pushed_at!\"\n                 FROM page\n                 JOIN repository r ON r.id = page.repository_id\n                 JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)\n                 JOIN artefact a ON a.id = page.artefact_id\n                WHERE declared.declared_by IS NULL\n                ORDER BY page.artefact_id",
   "describe": {
     "columns": [
       {
@@ -49,11 +49,11 @@
       },
       {
         "ordinal": 4,
-        "name": "pushed_at",
+        "name": "pushed_at!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "manifest",
+            "table": "holding",
             "name": "pushed_at"
           }
         }
@@ -71,8 +71,8 @@
       false,
       false,
       false,
-      false
+      true
     ]
   },
-  "hash": "fea75021cd8ca60780dbaa4703910c20ea8caa0ccef710b9ac13b89bccf2d29b"
+  "hash": "9ce0abef958c58d59d535b0d21fec892cb5254bbed1dd9bedccfc06dc34c1975"
 }

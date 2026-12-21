@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(DISTINCT artefact_id) AS \"held!\" FROM manifest",
+  "query": "SELECT count(DISTINCT artefact_id) AS \"held!\" FROM holding",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       null
     ]
   },
-  "hash": "4a5f3863029599017a93fd3bc9e6283ade499dacbe1521535f2f8f26604c3fc6"
+  "hash": "20e5fb9fa16f0f89d3bde2d3d69931882d8efefb0335ce00b3ea520cf6af8c26"
 }
