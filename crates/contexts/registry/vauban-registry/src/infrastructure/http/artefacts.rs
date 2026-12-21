@@ -271,13 +271,11 @@ impl ListedArtefactView {
 }
 
 fn ecosystem_text(ecosystem: Ecosystem) -> &'static str {
-    match ecosystem {
-        Ecosystem::Oci => "oci",
-    }
+    ecosystem.as_str()
 }
 
 fn ecosystem_from(text: &str) -> Option<Ecosystem> {
-    (text == "oci").then_some(Ecosystem::Oci)
+    text.parse().ok()
 }
 
 fn artefacts_view(query: &ListQuery, page: ArtefactsPage) -> ArtefactsView {

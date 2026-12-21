@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use clap::Parser;
+use npm_repositories::{RegistryNpmPackages, RegistryNpmRepositories};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
@@ -21,6 +22,7 @@ use vauban_composition::infrastructure::{
     PostgresCompositionRecords, PostgresLineage, StoredImageManifests, StoredLayerTraversal,
     TemporaryRpmSqlite,
 };
+use vauban_ecosystem::infrastructure::http::npm::{self, Npm};
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
     appoint_install_administrator, bootstrap_principal, close_ended_passkey_ceremonies,
@@ -108,10 +110,12 @@ use vauban_policy_contract::{
     VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
+use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
-    PromotionPreviews, PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention,
-    declare_repositories, keep_flushing, retire_undeclared_repositories,
+    PackageDownload, PackagePublication, PackageReading, PackageTagging, PromotionPreviews,
+    PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
+    keep_flushing, retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
@@ -123,8 +127,8 @@ use vauban_registry::infrastructure::http::{
     self as oci, Oci, Promotions, RepositoriesApi, repositories_openapi, repositories_router,
 };
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresDeclarationTurns, PostgresManifests, PostgresPlacements,
-    PostgresPullLog, PostgresRepositories,
+    PostgresArtefactHoldings, PostgresDeclarationTurns, PostgresManifests, PostgresPackageVersions,
+    PostgresPlacements, PostgresPullLog, PostgresRepositories,
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
@@ -197,6 +201,7 @@ const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
 mod frame;
 mod home;
 mod migration_timings;
+mod npm_repositories;
 mod outbound;
 mod overview;
 
@@ -306,6 +311,10 @@ struct RegistrySettings {
         default_value = "/var/cache/vauban"
     )]
     cache_directory: PathBuf,
+    /// Milliseconds a pull with no verdict waits for it to be judged before it is refused as
+    /// being evaluated.
+    #[arg(long, env = "VAUBAN_PULL_JUDGING_TIMEOUT_MS", default_value_t = 300)]
+    pull_judging_timeout_ms: u64,
 }
 
 /// The web session at `/api/session`, served when `DATABASE_URL` is set.
@@ -1037,7 +1046,13 @@ async fn oci_registry(
         )
     };
     let promotion_access = access();
+    let publication_access = access();
+    let reading_access = access();
+    let download_access = access();
+    let tagging_access = access();
     let access = access();
+    let npm_identity = TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME);
+    let origin = PublicOrigin::new(public_url.as_deref(), proxies.clone());
     let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
         tokens,
         PostgresSignInThrottle::new(pool.clone()),
@@ -1070,9 +1085,46 @@ async fn oci_registry(
                 PostgresWaivers::new(pool.clone()),
             ),
             PostgresVerdictCache::new(pool.clone()),
+            Arc::new(artefact_judging(pool.clone())),
+            Duration::from_millis(settings.pull_judging_timeout_ms),
         )
         .counting_hours_in(unevaluated),
     );
+    let npm = Npm::new(
+        npm_identity,
+        RegistryNpmRepositories::new(
+            PostgresRepositories::new(pool.clone()),
+            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+        ),
+        RegistryNpmPackages {
+            publication: PackagePublication {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: publication_access,
+                store: cache.clone(),
+                versions: PostgresPackageVersions::new(pool.clone()),
+                trail: trail(),
+            },
+            reading: PackageReading {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: reading_access,
+                versions: PostgresPackageVersions::new(pool.clone()),
+            },
+            download: PackageDownload {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: download_access,
+                versions: PostgresPackageVersions::new(pool.clone()),
+                store: cache.clone(),
+                enforcement: enforcement.clone(),
+            },
+            tagging: PackageTagging {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: tagging_access,
+                versions: PostgresPackageVersions::new(pool.clone()),
+                trail: trail(),
+            },
+        },
+    );
+    let npm = npm::router(npm.reached_through(origin.clone()));
     let promotions = oci::promotions_router(
         Promotions {
             repositories: PostgresRepositories::new(pool.clone()),
@@ -1099,17 +1151,27 @@ async fn oci_registry(
         }
     });
     let oci = Oci::new(repositories, manifests, cache, upstream, trail, access)
-        .recording_pulls_in(pulled);
+        .recording_pulls_in(pulled)
+        .reached_through(origin);
     let oci = match public_url {
         Some(public_url) => oci.addressing_denials_at(&public_url),
         None => oci,
     };
-    let router = oci::router(oci.enforcing(enforcement))
-        .merge(token_endpoint)
-        .merge(promotions)
-        .merge(vauban_api::metrics(move || {
-            [observed.statistics().samples(), counted.samples()].concat()
-        }));
+    let router = vauban_api::protocols(vec![
+        vauban_api::ProtocolRoutes {
+            prefix: oci::PREFIX,
+            router: oci::router(oci.enforcing(enforcement)),
+        },
+        vauban_api::ProtocolRoutes {
+            prefix: npm::PREFIX,
+            router: npm,
+        },
+    ])?
+    .merge(token_endpoint)
+    .merge(promotions)
+    .merge(vauban_api::metrics(move || {
+        [observed.statistics().samples(), counted.samples()].concat()
+    }));
     Ok((router, signals))
 }
 
