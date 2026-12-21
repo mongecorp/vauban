@@ -22,6 +22,7 @@ vauban-api.workspace = true
 vauban-composition.workspace = true
 vauban-ecosystem.workspace = true
 vauban-intel.workspace = true
+vauban-provenance.workspace = true
 vauban-openapi.workspace = true
 vauban-outbox.workspace = true
 vauban-policy.workspace = true

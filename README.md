@@ -400,7 +400,7 @@ does not answer to one of those two readings does not belong.
 
 ```
 crates/
-├─ contexts/             registry · storage · composition · intel · policy · ecosystem · identity
+├─ contexts/             registry · storage · composition · provenance · intel · policy · ecosystem · identity
 │  └─ <ctx>/vauban-<ctx>/src/
 │     ├─ contract/       all another context may import — types and events, and nothing else
 │     ├─ domain/         entities, value objects, domain services. No I/O, no framework

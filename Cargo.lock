@@ -5098,6 +5098,7 @@ dependencies = [
  "vauban-policy",
  "vauban-policy-contract",
  "vauban-preflight",
+ "vauban-provenance",
  "vauban-public-origin",
  "vauban-registry",
  "vauban-storage",
@@ -5355,6 +5356,22 @@ dependencies = [
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "vauban-provenance"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+ "vauban-outbox",
+ "vauban-registry",
+ "vauban-storage",
 ]
 
 [[package]]
