@@ -9,3 +9,21 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+axum.workspace = true
+base64 = "0.22"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+thiserror.workspace = true
+time = { version = "0.3", features = ["formatting"] }
+tokio = { workspace = true, features = ["io-util", "macros"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tracing.workspace = true
+vauban-identity-contract.workspace = true
+vauban-public-origin.workspace = true
+
+[dev-dependencies]
+time = { version = "0.3", features = ["macros"] }
+tokio = { workspace = true }
+tower = { version = "0.5.2", features = ["util"] }
+uuid.workspace = true

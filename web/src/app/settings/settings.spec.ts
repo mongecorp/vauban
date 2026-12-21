@@ -55,6 +55,6 @@ describe('Settings', () => {
   it('says so when the home offers nothing to set', async () => {
     const element = await opened({});
 
-    expect(element.textContent).toContain('This install offers nothing to set here.');
+    expect(element.textContent).toContain('There is nothing here for you to set.');
   });
 });

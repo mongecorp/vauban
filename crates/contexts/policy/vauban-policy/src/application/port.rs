@@ -18,7 +18,8 @@ use super::{
     WaiverError,
 };
 use crate::domain::{
-    Decision, Denial, DenialRef, Policy, Provenance, RegisteredWaiver, Verdict, VerdictKey, Waiver,
+    Decision, Denial, DenialRef, JudgedFinding, Policy, Provenance, RegisteredWaiver, Verdict,
+    VerdictKey, Waiver,
 };
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
@@ -339,6 +340,43 @@ pub trait JudgeArtefact: Send + Sync {
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Verdict, JudgingError>> + Send;
+}
+
+impl<J: JudgeArtefact> JudgeArtefact for std::sync::Arc<J> {
+    async fn judge(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        (**self)
+            .judge(repository, authority, digest, pushed_at, now)
+            .await
+    }
+}
+
+/// A verdict, the findings it was judged on, and whether it is kept: only a kept refusal's denial
+/// resolves at its reference.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Judgement {
+    pub verdict: Verdict,
+    pub findings: Vec<JudgedFinding>,
+    pub is_kept: bool,
+}
+
+/// A verdict judged now, kept nowhere, with the findings it was judged on: what a read of a
+/// verdict asks.
+pub trait ForeseeJudgement: Send + Sync {
+    fn foresee_judgement(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Judgement, JudgingError>> + Send;
 }
 
 /// A verdict as judging would give it now, kept nowhere: what a preview asks.

@@ -1,0 +1,184 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Page, request as requests } from '@playwright/test';
+import { bearerFor, pulledManifest } from '../fixtures/registry';
+import { signInAsOperator } from '../principal';
+import { applyDeclaration, expect, test } from './scenario';
+
+const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
+const REPOSITORY = 'scenarios/npm-js';
+const VAUBAN = process.env['VAUBAN_URL'] ?? '';
+/** Where npm reaches the repository: the npm protocol under its own prefix. */
+const REGISTRY = `${VAUBAN}/npm/${REPOSITORY}/`;
+
+/** What the real npm CLI said, as a person at a terminal would read it. */
+interface Said {
+  readonly status: number | null;
+  /** What it printed for a program to read. */
+  readonly printed: string;
+  /** Everything it said, errors included. */
+  readonly out: string;
+}
+
+async function signedIn(page: Page): Promise<void> {
+  await page.goto('/login');
+  await signInAsOperator(page);
+  await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
+  applyDeclaration(`${REPOSITORY};ecosystem=npm;read=${OPERATOR};write=${OPERATOR}`);
+}
+
+/** A developer's npm, its user configuration pointing at the repository with the operator's credential. */
+async function developersNpm(page: Page): Promise<(args: string[], cwd: string) => Said> {
+  const registry = await requests.newContext({ baseURL: process.env['VAUBAN_REGISTRY_URL'] });
+  const credential = await bearerFor(page.request, registry, OPERATOR, REPOSITORY);
+  const npmrc = join(mkdtempSync(join(tmpdir(), 'scenarios-npmrc-')), '.npmrc');
+  writeFileSync(
+    npmrc,
+    `registry=${REGISTRY}\n${REGISTRY.replace(/^https?:/, '')}:_authToken=${credential}\n`,
+  );
+  return (args, cwd) => {
+    const ran = spawnSync('npm', args, {
+      cwd,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        npm_config_userconfig: npmrc,
+        npm_config_cache: mkdtempSync(join(tmpdir(), 'scenarios-npm-cache-')),
+        npm_config_noproxy: '*',
+        HTTPS_PROXY: '',
+        HTTP_PROXY: '',
+        https_proxy: '',
+        http_proxy: '',
+      },
+    });
+    return { status: ran.status, printed: ran.stdout, out: `${ran.stdout}\n${ran.stderr}` };
+  };
+}
+
+/** A package a developer has written, ready to publish: `name`@`version`, with `content`. */
+function written(name: string, version: string, content = 'module.exports = 1;\n'): string {
+  const directory = mkdtempSync(join(tmpdir(), 'scenarios-package-'));
+  writeFileSync(
+    join(directory, 'package.json'),
+    JSON.stringify({ name, version, main: 'index.js' }),
+  );
+  writeFileSync(join(directory, 'index.js'), content);
+  return directory;
+}
+
+/** A name no earlier run published. */
+function newPackageName(): string {
+  return `scenarios-npm-${Date.now()}`;
+}
+
+test('an administrator declares an npm repository, and npm answers from it', async ({ page }) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+
+  const read = await page.request.get(`/api/repositories/${REPOSITORY}`);
+  const pinged = npm(['ping'], tmpdir());
+
+  expect(((await read.json()) as { ecosystem: string }).ecosystem).toBe('npm');
+  expect(pinged.status, pinged.out).toBe(0);
+});
+
+test('an npm repository is out of an OCI client’s reach', async ({ page }) => {
+  await signedIn(page);
+
+  const pulled = await pulledManifest(page.request, OPERATOR, REPOSITORY, 'latest');
+
+  expect(pulled.status).toBe(404);
+});
+
+test('a developer publishes a version, and npm reads back the integrity it published', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+  const name = newPackageName();
+  const directory = written(name, '1.0.0');
+  const packed = JSON.parse(npm(['pack', '--dry-run', '--json'], directory).printed) as {
+    integrity: string;
+  }[];
+
+  const published = npm(['publish'], directory);
+  const viewed = npm(['view', `${name}@1.0.0`, 'dist.integrity'], tmpdir());
+
+  expect(published.status, published.out).toBe(0);
+  expect(viewed.printed.trim()).toBe(packed[0]?.integrity);
+});
+
+test('publishing a version already published is refused', async ({ page }) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+  const directory = written(newPackageName(), '1.0.0');
+  expect(npm(['publish'], directory).status).toBe(0);
+
+  const again = npm(['publish'], directory);
+
+  expect(again.status).not.toBe(0);
+  expect(again.out).toContain('cannot publish over the previously published versions');
+});
+
+test('another tarball under a version already published is refused', async ({ page }) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+  const name = newPackageName();
+  expect(npm(['publish'], written(name, '1.0.0')).status).toBe(0);
+
+  const other = npm(['publish'], written(name, '1.0.0', 'module.exports = 2;\n'));
+
+  expect(other.status).not.toBe(0);
+  expect(other.out).toContain('cannot publish over the previously published versions');
+});
+
+test('a publication whose tarball does not match its integrity is refused', async ({ page }) => {
+  await signedIn(page);
+  const registry = await requests.newContext({ baseURL: process.env['VAUBAN_REGISTRY_URL'] });
+  const credential = await bearerFor(page.request, registry, OPERATOR, REPOSITORY);
+  const name = newPackageName();
+  const tarball = Buffer.from('not the tarball the integrity names');
+
+  const published = await page.request.put(`/npm/${REPOSITORY}/${name}`, {
+    headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json' },
+    data: {
+      name,
+      'dist-tags': { latest: '1.0.0' },
+      versions: {
+        '1.0.0': {
+          name,
+          version: '1.0.0',
+          dist: { integrity: `sha512-${Buffer.alloc(64).toString('base64')}` },
+        },
+      },
+      _attachments: {
+        [`${name}-1.0.0.tgz`]: {
+          content_type: 'application/octet-stream',
+          data: tarball.toString('base64'),
+          length: tarball.length,
+        },
+      },
+    },
+  });
+
+  expect(published.status()).toBe(400);
+});
+
+test('a developer installs a published version by its name and version', async ({ page }) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+  const name = newPackageName();
+  expect(npm(['publish'], written(name, '1.0.0')).status).toBe(0);
+  const project = mkdtempSync(join(tmpdir(), 'scenarios-project-'));
+  writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'project', private: true }));
+
+  const installed = npm(['install', `${name}@1.0.0`], project);
+
+  expect(installed.status, installed.out).toBe(0);
+  const kept = JSON.parse(
+    readFileSync(join(project, 'node_modules', name, 'package.json'), 'utf8'),
+  ) as { version: string };
+  expect(kept.version).toBe('1.0.0');
+});

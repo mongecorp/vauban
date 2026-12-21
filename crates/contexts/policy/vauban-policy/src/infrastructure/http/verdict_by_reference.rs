@@ -4,20 +4,20 @@
 use std::sync::Arc;
 
 use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Deserialize;
 use time::OffsetDateTime;
 use utoipa::{IntoParams, OpenApi};
-use vauban_identity_contract::Sessions;
-use vauban_registry::contract::{ArtefactPlacements, ArtefactTags};
+use vauban_identity_contract::{Identity, Sessions};
+use vauban_registry::contract::{ArtefactPlacements, ArtefactTags, PromotionTargets};
 
 use super::artefact_verdicts::{RepositoryVerdictView, unknown};
 use super::denials::{Problem, caller, problem};
-use crate::application::port::ForeseeVerdict;
-use crate::application::verdict_by_reference;
+use crate::application::port::{ForeseeJudgement, WaiverAccess};
+use crate::application::{VerdictReading, verdict_by_reference};
 
 pub const VERDICT: &str = "/api/verdict";
 
@@ -25,23 +25,29 @@ pub const VERDICT: &str = "/api/verdict";
 pub const VERDICT_BY_REFERENCE: &str = "/api/verdict{?repository,reference}";
 
 /// What the verdict route answers from.
-pub struct VerdictByReferenceApi<P, J, S> {
+pub struct VerdictByReferenceApi<P, J, W, T, S, I> {
     placements: P,
     judging: J,
+    waivers: W,
+    targets: T,
     sessions: S,
+    bearers: I,
 }
 
-impl<P, J, S> VerdictByReferenceApi<P, J, S> {
-    pub fn new(placements: P, judging: J, sessions: S) -> Self {
+impl<P, J, W, T, S, I> VerdictByReferenceApi<P, J, W, T, S, I> {
+    pub fn new(placements: P, judging: J, waivers: W, targets: T, sessions: S, bearers: I) -> Self {
         Self {
             placements,
             judging,
+            waivers,
+            targets,
             sessions,
+            bearers,
         }
     }
 }
 
-type Shared<P, J, S> = State<Arc<VerdictByReferenceApi<P, J, S>>>;
+type Shared<P, J, W, T, S, I> = State<Arc<VerdictByReferenceApi<P, J, W, T, S, I>>>;
 
 #[derive(Debug, Deserialize, IntoParams)]
 pub(super) struct ReferenceQuery {
@@ -49,6 +55,22 @@ pub(super) struct ReferenceQuery {
     repository: String,
     /// A tag, or a digest with `sha256:` and all.
     reference: String,
+}
+
+/// The token a client presented as `Authorization: Bearer`, if it presented one.
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+}
+
+fn token_invalid() -> Response {
+    problem(
+        StatusCode::UNAUTHORIZED,
+        "urn:vauban:problem:token-invalid",
+        "The bearer token names nobody: it expired, was revoked, or is not this install's.",
+    )
 }
 
 fn unavailable() -> Response {
@@ -67,26 +89,45 @@ fn unavailable() -> Response {
     params(ReferenceQuery),
     responses(
         (status = 200, description = "The verdict a pull of the reference from the repository would meet", body = RepositoryVerdictView),
+        (status = 401, description = "A bearer token that names nobody", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "The repository holds nothing the caller may read under this reference", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "The verdict cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, J, S>(
-    State(api): Shared<P, J, S>,
+pub async fn read<P, J, W, T, S, I>(
+    State(api): Shared<P, J, W, T, S, I>,
     Query(query): Query<ReferenceQuery>,
     headers: HeaderMap,
 ) -> Response
 where
     P: ArtefactPlacements + ArtefactTags,
-    J: ForeseeVerdict,
+    J: ForeseeJudgement,
+    W: WaiverAccess,
+    T: PromotionTargets,
     S: Sessions,
+    I: Identity,
 {
-    let Ok(caller) = caller(&api.sessions, &headers).await else {
-        return unavailable();
+    let caller = match bearer(&headers) {
+        Some(token) => match api.bearers.resolve(token).await {
+            Ok(Some(caller)) => caller,
+            Ok(None) => return token_invalid(),
+            Err(error) => {
+                tracing::error!(%error, "who a bearer token names could not be told");
+                return unavailable();
+            }
+        },
+        None => match caller(&api.sessions, &headers).await {
+            Ok(caller) => caller,
+            Err(()) => return unavailable(),
+        },
     };
     let judged = verdict_by_reference(
         &api.placements,
-        &api.judging,
+        &VerdictReading {
+            judging: &api.judging,
+            access: &api.waivers,
+            targets: &api.targets,
+        },
         &caller,
         &query.repository,
         &query.reference,
@@ -103,14 +144,19 @@ where
     }
 }
 
-pub fn verdict_by_reference_router<P, J, S>(api: VerdictByReferenceApi<P, J, S>) -> Router
+pub fn verdict_by_reference_router<P, J, W, T, S, I>(
+    api: VerdictByReferenceApi<P, J, W, T, S, I>,
+) -> Router
 where
     P: ArtefactPlacements + ArtefactTags + 'static,
-    J: ForeseeVerdict + 'static,
+    J: ForeseeJudgement + 'static,
+    W: WaiverAccess + 'static,
+    T: PromotionTargets + 'static,
     S: Sessions + 'static,
+    I: Identity + 'static,
 {
     Router::new()
-        .route(VERDICT, get(read::<P, J, S>))
+        .route(VERDICT, get(read::<P, J, W, T, S, I>))
         .with_state(Arc::new(api))
 }
 
