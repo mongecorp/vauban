@@ -164,7 +164,7 @@ fn unreachable(error: UpstreamError) -> OciError {
     tracing::warn!(%error, "the upstream could not answer");
     match error {
         UpstreamError::RateLimited { retry_after } => OciError::TooManyRequests(retry_after),
-        _ => OciError::Unavailable,
+        _ => OciError::UpstreamUnreachable,
     }
 }
 
