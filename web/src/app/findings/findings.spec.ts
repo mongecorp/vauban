@@ -114,6 +114,12 @@ describe('Findings', () => {
     expect([rows()[0][1], rows()[0][4]]).toEqual(['Not stated', 'None published']);
   });
 
+  it('says in UTC since when every feed was refreshed, whatever offset the instant is sent at', async () => {
+    const fixture = await opened(page({ refreshedAt: '2026-12-16T02:46:00+02:00' }));
+
+    expect(text(fixture)).toContain('every feed refreshed since 2026-12-16 00:46 UTC');
+  });
+
   it('says which advisory set it is as of, and since when every feed was refreshed', async () => {
     const fixture = await opened();
 

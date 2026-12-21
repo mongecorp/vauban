@@ -182,6 +182,7 @@ export class Findings implements OnInit {
 
   /** An RFC 3339 instant, to the minute, in UTC. */
   protected utc(at: string): string {
-    return $localize`${at.slice(0, 16).replace('T', ' ')}:moment: UTC`;
+    const moment = new Date(at).toISOString().slice(0, 16).replace('T', ' ');
+    return $localize`${moment}:moment: UTC`;
   }
 }
