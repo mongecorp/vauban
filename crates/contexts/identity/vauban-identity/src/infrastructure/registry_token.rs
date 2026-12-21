@@ -16,7 +16,7 @@ use tokio::time::Instant;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
 
 use crate::application::{LiveToken, Tokens};
-use crate::domain::TokenScope;
+use crate::domain::{TokenScope, TokenSecret};
 
 /// How long a bearer token is good for; revocation binds sooner, through the token it names.
 pub const BEARER_LIFETIME: Duration = Duration::from_secs(300);
@@ -209,11 +209,77 @@ impl<K: Tokens> Identity for TokenIdentity<K> {
         if live.owner != principal {
             return Ok(None);
         }
-        let caller = match live.scope {
-            TokenScope::Everything => Caller::unscoped(principal),
-            TokenScope::Only(pairs) => Caller::scoped(principal, pairs),
-        };
-        Ok(Some(caller.through(token)))
+        Ok(Some(caller_through(live)))
+    }
+}
+
+/// The caller a live token names: its owner, as far as its scope reaches, through it.
+fn caller_through(live: LiveToken) -> Caller {
+    let caller = match live.scope {
+        TokenScope::Everything => Caller::unscoped(live.owner),
+        TokenScope::Only(pairs) => Caller::scoped(live.owner, pairs),
+    };
+    caller.through(live.id)
+}
+
+/// Resolves a Vauban token's secret sent as the bearer itself, as npm sends `_authToken`, and
+/// any other bearer as `bearer_tokens` does. Each secret's answer, found or not, is kept for
+/// `lifetime`, so a revocation reaches it within that.
+pub struct SecretBearerIdentity<I, K> {
+    bearer_tokens: I,
+    tokens: K,
+    lifetime: Duration,
+    looked_up: Mutex<HashMap<[u8; 32], LookedUp>>,
+}
+
+/// What a secret named when it was looked up, and until when that holds.
+type LookedUp = (Option<Caller>, Instant);
+
+impl<I, K> SecretBearerIdentity<I, K> {
+    pub fn new(bearer_tokens: I, tokens: K, lifetime: Duration) -> Self {
+        Self {
+            bearer_tokens,
+            tokens,
+            lifetime: lifetime.min(crate::infrastructure::decision_cache::LONGEST_LIFETIME),
+            looked_up: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
+impl<I: Identity, K: Tokens> SecretBearerIdentity<I, K> {
+    async fn caller_of(&self, secret: &TokenSecret) -> Result<Option<Caller>, IdentityError> {
+        let hash = secret.hash();
+        let now = Instant::now();
+        let kept = self
+            .looked_up
+            .lock()
+            .expect("no lookup panics holding the cache")
+            .get(&hash.0)
+            .filter(|(_, expires)| now < *expires)
+            .map(|(caller, _)| caller.clone());
+        if let Some(caller) = kept {
+            return Ok(caller);
+        }
+        let caller = self
+            .tokens
+            .live_by_secret(&hash)
+            .await
+            .map_err(|error| IdentityError::Unavailable(Box::new(error)))?
+            .map(caller_through);
+        self.looked_up
+            .lock()
+            .expect("no lookup panics holding the cache")
+            .insert(hash.0, (caller.clone(), now + self.lifetime));
+        Ok(caller)
+    }
+}
+
+impl<I: Identity, K: Tokens> Identity for SecretBearerIdentity<I, K> {
+    async fn resolve(&self, bearer: &str) -> Result<Option<Caller>, IdentityError> {
+        match TokenSecret::from_text(bearer) {
+            Some(secret) => self.caller_of(&secret).await,
+            None => self.bearer_tokens.resolve(bearer).await,
+        }
     }
 }
 
