@@ -110,6 +110,9 @@ use vauban_policy_contract::{
     VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
+use vauban_provenance::infrastructure::{
+    ArtefactIngestedHandler as ProvenanceRecordingHandler, PostgresProvenance, StoredAttestations,
+};
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
@@ -151,6 +154,7 @@ const DELIVERY_LEASE: Duration = Duration::from_secs(15 * 60);
 const COMPOSITION: &str = "composition";
 const INTEL: &str = "intel";
 const POLICY: &str = "policy";
+const PROVENANCE: &str = "provenance";
 
 /// Each outbox subscriber `work` delivers to, with its topics, as `Worker::subscribers` lists them:
 /// what serve reads the outbox age of.
@@ -174,6 +178,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 COMPOSITION_RECORDED.to_owned(),
             ],
         ),
+        (PROVENANCE, vec![ARTEFACT_INGESTED.to_owned()]),
         (
             POLICY,
             vec![
@@ -800,6 +805,14 @@ async fn work(
             ARTEFACT_INGESTED,
             COMPOSITION,
             ArtefactIngestedHandler::new(composer),
+        )
+        .subscribe(
+            ARTEFACT_INGESTED,
+            PROVENANCE,
+            ProvenanceRecordingHandler::new(
+                StoredAttestations::new(custody.clone()),
+                PostgresProvenance::new(pool.clone()),
+            ),
         )
         .subscribe(
             COMPONENTS_EXTRACTED,

@@ -2,6 +2,7 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use axum::extract::rejection::ExtensionRejection;
@@ -30,6 +31,9 @@ pub const MAX_PUBLICATION_BYTES: usize = 64 * 1024 * 1024 / 3 * 4 + 1024 * 1024;
 
 const PING: &str = "-/ping";
 
+/// What `npm whoami` asks.
+const WHOAMI: &str = "-/whoami";
+
 /// The packument npm's installers ask for: only what installing a version needs.
 const ABBREVIATED: &str = "application/vnd.npm.install-v1+json";
 
@@ -40,6 +44,9 @@ const LATEST: &str = "latest";
 
 /// The largest dist-tag request body accepted: a version, as a JSON string.
 const MAX_TAG_BYTES: usize = 1024;
+
+/// Where `npm unpublish` writes a package's revision: removing it, a version or a tarball.
+const REVISION: &str = "/-rev/";
 
 /// What the protocol answers from: who a token names, the npm repositories they may read, and
 /// where what they publish is kept.
@@ -86,6 +93,9 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
     Path(path): Path<String>,
     body: Body,
 ) -> Response {
+    if method == Method::GET && is_asking(&path, PING) {
+        return Json(json!({})).into_response();
+    }
     let caller = match caller(&npm.identity, &headers).await {
         Ok(Some(caller)) => caller,
         Ok(None) => return unauthorized(),
@@ -94,6 +104,9 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
             return unavailable();
         }
     };
+    if is_asking(&path, WHOAMI) && is_anonymous(&caller) {
+        return unauthorized();
+    }
     let addressed = match addressed(&npm.repositories, &caller, &path).await {
         Ok(addressed) => addressed,
         Err(error) => {
@@ -107,8 +120,11 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
             false => not_found(),
         };
     };
-    if method == Method::GET && addressed.request == PING {
-        return Json(json!({})).into_response();
+    if is_unpublish(&method, addressed.request) {
+        return error(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "versions in this registry cannot be removed: a published version is immutable",
+        );
     }
     if method == Method::GET
         && let Some((package, version)) = tarball_request(addressed.request)
@@ -326,6 +342,13 @@ async fn download(
                 &format!("the download is refused by policy: rule `{rule}`, denial {denial}"),
             )
         }
+        Ok(NpmTarball::BeingEvaluated { retry_after }) => undecided(
+            "the version is being evaluated by policy; retry shortly",
+            retry_after,
+        ),
+        Ok(NpmTarball::PolicyUnavailable { retry_after }) => {
+            undecided("policy cannot be asked right now; retry later", retry_after)
+        }
         Ok(NpmTarball::NotKept) if is_anonymous(asked.caller) => unauthorized(),
         Ok(NpmTarball::NotKept) => not_found(),
         Err(error) => {
@@ -404,6 +427,15 @@ async fn caller(
     }
 }
 
+/// Whether `path` asks `endpoint` of the registry, under a repository or not.
+fn is_asking(path: &str, endpoint: &str) -> bool {
+    path == endpoint || path.ends_with(&format!("/{endpoint}"))
+}
+
+fn is_unpublish(method: &Method, request: &str) -> bool {
+    (method == Method::DELETE || method == Method::PUT) && request.contains(REVISION)
+}
+
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)?
@@ -425,6 +457,16 @@ fn unauthorized() -> Response {
     response.headers_mut().insert(
         header::WWW_AUTHENTICATE,
         header::HeaderValue::from_static("Bearer"),
+    );
+    response
+}
+
+/// Unavailable until policy decides, asked again after `retry_after`.
+fn undecided(message: &str, retry_after: Duration) -> Response {
+    let mut response = error(StatusCode::SERVICE_UNAVAILABLE, message);
+    response.headers_mut().insert(
+        header::RETRY_AFTER,
+        header::HeaderValue::from(retry_after.as_secs()),
     );
     response
 }

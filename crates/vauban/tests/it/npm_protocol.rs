@@ -141,8 +141,8 @@ async fn kept_for(ecosystem: &str, grants: &[(Action, Holder)]) -> String {
 }
 
 #[tokio::test]
-async fn an_npm_repository_answers_npm_s_ping() {
-    let repository = readable_by_anyone("npm").await;
+async fn answers_npm_s_ping_without_credentials_even_where_nobody_may_read() {
+    let repository = kept_for("npm", &[]).await;
     let serving = serving();
 
     let answer = get(&serving.address, &format!("/npm/{repository}/-/ping"));
@@ -156,7 +156,7 @@ async fn an_oci_repository_is_no_npm_repository() {
     let repository = readable_by_anyone("oci").await;
     let serving = serving();
 
-    let answer = get(&serving.address, &format!("/npm/{repository}/-/ping"));
+    let answer = get(&serving.address, &format!("/npm/{repository}/left-pad"));
 
     assert!(!answer.starts_with("HTTP/1.1 200"), "{answer}");
 }
@@ -295,6 +295,55 @@ async fn serves_a_published_tarball_s_bytes_to_npm_install() {
 
     assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
     assert!(answer.ends_with("\r\n\r\nhello"), "{answer}");
+}
+
+#[tokio::test]
+async fn refuses_npm_unpublish_and_keeps_serving_the_version() {
+    let (publisher, bearer) = token_holder().await;
+    let repository = kept_for(
+        "npm",
+        &[
+            (Action::Read, Holder::Named(publisher.clone())),
+            (Action::Write, Holder::Named(publisher)),
+        ],
+    )
+    .await;
+    let integrity = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+    let publication = serde_json::json!({
+        "name": "left-pad",
+        "versions": { "1.0.0": {
+            "name": "left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let serving = serving();
+    exchange(
+        &serving.address,
+        "PUT",
+        &format!("/npm/{repository}/left-pad"),
+        &bearer,
+        &publication.to_string(),
+    );
+
+    let refused = exchange(
+        &serving.address,
+        "DELETE",
+        &format!("/npm/{repository}/left-pad/-rev/1-abc"),
+        &bearer,
+        "",
+    );
+    let installed = exchange(
+        &serving.address,
+        "GET",
+        &format!("/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz"),
+        &bearer,
+        "",
+    );
+
+    assert!(refused.starts_with("HTTP/1.1 405"), "{refused}");
+    assert!(installed.ends_with("\r\n\r\nhello"), "{installed}");
 }
 
 #[tokio::test]

@@ -1556,10 +1556,20 @@ export interface components {
             id: string;
             /** @example permitted */
             outcome: string;
+            /**
+             * @description The package the event is about, as its ecosystem names it.
+             * @example @acme/left-pad
+             */
+            package?: string | null;
             principal?: components["schemas"]["AuditRecordReference"] | null;
             /** @description RFC 3339. */
             recordedAt: string;
             repository?: components["schemas"]["AuditRecordReference"] | null;
+            /**
+             * @description The tag the event is about.
+             * @example latest
+             */
+            tag?: string | null;
             token?: components["schemas"]["AuditRecordReference"] | null;
             /** Format: uuid */
             waiver?: string | null;

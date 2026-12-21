@@ -13,10 +13,14 @@ base64 = "0.22"
 serde.workspace = true
 serde_json.workspace = true
 sigstore = { version = "0.15.1", default-features = false, features = ["verify", "sigstore-trust-root", "rustls-tls"] }
+sqlx.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util"] }
+vauban-outbox.workspace = true
+vauban-registry.workspace = true
 vauban-storage.workspace = true
 x509-cert = { version = "0.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 tokio = { workspace = true }
-
+uuid.workspace = true
