@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import { signInAsOperator } from '../principal';
 import {
   applyDeclaration,
   expect,
+  expectAccessible,
   syncAdvisory,
   test,
   untilVerdictInputChangesAreJudged,
@@ -529,5 +530,35 @@ test('a version bundling a dependency an advisory affects is refused by npm inst
 
     expect(refused.out).toContain('E403');
     expect(refused.out).toMatch(/\/supply\/denials\/\S+/);
+  });
+});
+
+test('the denial an npm install is refused with opens, and the tarball’s verdict reads', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await signedIn(page);
+  const credential = await vaubanToken(page);
+  const npm = await developersNpm(page, { credential, repository: ENFORCED });
+  const name = newPackageName();
+  expect(npm(['publish'], written(name, '1.0.0')).status).toBe(0);
+  const tarball = await page.request.get(`/npm/${ENFORCED}/${name}/-/${name}-1.0.0.tgz`, {
+    headers: { authorization: `Bearer ${credential}` },
+  });
+  const digest = `sha256:${createHash('sha256')
+    .update(await tarball.body())
+    .digest('hex')}`;
+
+  await whileCriticalIsRefused(page, async () => {
+    advisedAgainst(name);
+    const refused = await refusedInstall(npm, `${name}@1.0.0`);
+    const verdict = await page.request.get(
+      `/api/verdict?repository=${encodeURIComponent(ENFORCED)}&reference=${encodeURIComponent(digest)}`,
+    );
+    await page.goto(refused.out.match(/\/supply\/denials\/[\w-]+/)?.[0] ?? '');
+
+    expect(verdict.status(), await verdict.text()).toBe(200);
+    await expect(page.getByText('This refusal still stands.')).toBeVisible();
+    await expectAccessible(page, 'Denial, npm install refused');
   });
 });
