@@ -226,9 +226,58 @@ test('the audit record names the package and the tag a dist-tag change moved', a
 
   await page.goto('/supply/audit');
 
-  const record = page
-    .getByRole('row')
-    .filter({ hasText: `package ${name}` })
-    .first();
-  await expect(record).toContainText('tag next');
+  await expect(
+    page
+      .getByRole('row')
+      .filter({ hasText: `package ${name}` })
+      .filter({ hasText: 'tag next' }),
+  ).toBeVisible();
+});
+
+test('npm ping is answered without a credential', async () => {
+  const pinged = spawnSync('npm', ['ping', '--registry', REGISTRY], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      npm_config_userconfig: join(mkdtempSync(join(tmpdir(), 'scenarios-npmrc-')), '.npmrc'),
+      npm_config_noproxy: '*',
+      HTTPS_PROXY: '',
+      HTTP_PROXY: '',
+      https_proxy: '',
+      http_proxy: '',
+    },
+  });
+
+  expect(pinged.status, `${pinged.stdout}\n${pinged.stderr}`).toBe(0);
+});
+
+test('a deprecated version stays installable, and npm warns it is deprecated', async ({ page }) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+  const name = newPackageName();
+  expect(npm(['publish'], written(name, '1.0.0')).status).toBe(0);
+  const project = mkdtempSync(join(tmpdir(), 'scenarios-project-'));
+  writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'project', private: true }));
+
+  const deprecated = npm(['deprecate', `${name}@1.0.0`, 'Use 2.0.0 instead.'], tmpdir());
+  const installed = npm(['install', `${name}@1.0.0`], project);
+
+  expect(deprecated.status, deprecated.out).toBe(0);
+  expect(installed.status, installed.out).toBe(0);
+  expect(installed.out).toContain('Use 2.0.0 instead.');
+});
+
+test('unpublishing a version is refused, and the version stays installable', async ({ page }) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+  const name = newPackageName();
+  expect(npm(['publish'], written(name, '1.0.0')).status).toBe(0);
+
+  const unpublished = npm(['unpublish', `${name}@1.0.0`, '--force'], tmpdir());
+
+  expect(unpublished.status).not.toBe(0);
+  expect(unpublished.out).toContain(
+    'this registry changes no published package through a revision',
+  );
+  expect(npm(['view', `${name}@1.0.0`, 'version'], tmpdir()).printed.trim()).toBe('1.0.0');
 });
