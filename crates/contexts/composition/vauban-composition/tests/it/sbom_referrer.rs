@@ -15,7 +15,9 @@ use vauban_composition::infrastructure::{
     StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
 };
 use vauban_outbox::Handler;
-use vauban_registry::contract::{ArtefactIngested, AttachError, AttachReferrer, ReferrerDocument};
+use vauban_registry::contract::{
+    ArtefactIngested, AttachError, AttachReferrer, NPM_TARBALL, ReferrerDocument,
+};
 use vauban_storage::contract::Digest;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -94,6 +96,37 @@ async fn composed(pool: &PgPool, layers: &[Vec<u8>]) -> String {
     digest
 }
 
+/// Composes an npm tarball as the registry's `artefact.ingested` would have it, and answers its
+/// digest.
+async fn composed_tarball(pool: &PgPool) -> String {
+    let store = MemoryStore::default();
+    let digest = store
+        .hold_manifest(layer(&[Entry::File(
+            "package/package.json",
+            br#"{"name":"left-pad","version":"1.0.0"}"#,
+        )]))
+        .to_string();
+    let store = Arc::new(store);
+    let traversal = StoredLayerTraversal::new(store.clone(), TraversalLimits::default());
+    let composer = Composer::new(
+        StoredImageManifests::new(store),
+        Extractor::new(traversal, TemporaryRpmSqlite::default()),
+        PostgresCompositionRecords::new(pool.clone()),
+    );
+    let ingested = serde_json::to_value(ArtefactIngested {
+        repository: "npm/js".to_owned(),
+        digest: digest.clone(),
+        media_type: NPM_TARBALL.to_owned(),
+        pushed_by: None,
+    })
+    .expect("a serialisable event");
+    ArtefactIngestedHandler::new(composer)
+        .handle(&ingested)
+        .await
+        .expect("the tarball is composed");
+    digest
+}
+
 async fn published(pool: &PgPool, topic: &str, digest: &str) -> Value {
     sqlx::query_scalar("SELECT payload FROM outbox WHERE topic = $1 AND payload->>'digest' = $2")
         .bind(topic)
@@ -141,6 +174,38 @@ async fn attaches_the_canonical_sbom_to_the_artefact_in_its_repository() {
             content: canonical_sbom_of(&pool, &digest).await,
         }]
     );
+}
+
+#[tokio::test]
+async fn an_npm_tarball_s_composition_attaches_nothing_and_its_delivery_succeeds() {
+    let pool = pool().await;
+    let digest = composed_tarball(&pool).await;
+    let attachment = RecordingAttachment::default();
+    let recorded = published(&pool, COMPOSITION_RECORDED, &digest).await;
+
+    let handled = handler(&pool, attachment.clone()).handle(&recorded).await;
+
+    assert!(handled.is_ok(), "{handled:?}");
+    assert_eq!(attachment.attached(), []);
+}
+
+#[tokio::test]
+async fn a_composition_recorded_before_it_named_its_media_type_still_attaches() {
+    let pool = pool().await;
+    let digest = composed(&pool, &[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]).await;
+    let attachment = RecordingAttachment::default();
+    let mut recorded = published(&pool, COMPOSITION_RECORDED, &digest).await;
+    recorded
+        .as_object_mut()
+        .expect("an event object")
+        .remove("media_type");
+
+    handler(&pool, attachment.clone())
+        .handle(&recorded)
+        .await
+        .expect("the delivery is handled");
+
+    assert_eq!(attachment.attached().len(), 1);
 }
 
 #[tokio::test]

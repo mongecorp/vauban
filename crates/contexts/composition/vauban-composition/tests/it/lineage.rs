@@ -65,7 +65,12 @@ async fn artefact(pool: &PgPool, placed: &[(&Component, &str)]) -> Digest {
             .collect(),
     };
     PostgresCompositionRecords::new(pool.clone())
-        .record("library/app", &artefact, &composition)
+        .record(
+            "library/app",
+            crate::support::IMAGE_MANIFEST,
+            &artefact,
+            &composition,
+        )
         .await
         .expect("the composition is recorded");
     artefact

@@ -55,6 +55,7 @@ async fn recorded(
     records
         .record(
             "team/app",
+            crate::support::IMAGE_MANIFEST,
             &artefact,
             &Composition {
                 quality,

@@ -6,6 +6,7 @@ use serde_json::json;
 use sha2::{Digest as _, Sha256};
 use vauban_identity_contract::Action;
 use vauban_registry::application::PublishRefused;
+use vauban_registry::contract::NPM_TARBALL;
 use vauban_registry::domain::PublishedVersion;
 use vauban_storage::contract::Digest;
 
@@ -286,5 +287,49 @@ async fn accounts_for_a_version_another_publisher_held_first_with_the_tarball_it
             package: "left-pad".to_owned(),
             tarball: digest_of(kept.as_bytes()).to_string(),
         }]
+    );
+}
+
+#[tokio::test]
+async fn ingests_a_published_version_s_tarball_as_an_npm_tarball() {
+    let registry = npm_registry().await;
+    let tarball = uuid::Uuid::now_v7().to_string();
+
+    registry
+        .published(None, left_pad("1.0.0", tarball.as_bytes()))
+        .await
+        .unwrap();
+
+    let ingested = registry
+        .ingested(&digest_of(tarball.as_bytes()).to_string())
+        .await;
+    assert_eq!(
+        ingested
+            .iter()
+            .map(|event| (event["repository"].clone(), event["media_type"].clone()))
+            .collect::<Vec<_>>(),
+        [(json!(registry.name), json!(NPM_TARBALL))]
+    );
+}
+
+#[tokio::test]
+async fn ingests_nothing_more_for_a_version_published_again() {
+    let registry = npm_registry().await;
+    let tarball = uuid::Uuid::now_v7().to_string();
+    registry
+        .published(None, left_pad("1.0.0", tarball.as_bytes()))
+        .await
+        .unwrap();
+
+    let _ = registry
+        .published(None, left_pad("1.0.0", tarball.as_bytes()))
+        .await;
+
+    assert_eq!(
+        registry
+            .ingested(&digest_of(tarball.as_bytes()).to_string())
+            .await
+            .len(),
+        1
     );
 }

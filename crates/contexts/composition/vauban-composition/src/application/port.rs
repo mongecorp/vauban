@@ -5,7 +5,7 @@ use vauban_identity_contract::Caller;
 use vauban_registry::contract::{ArtefactIngested, AttachError};
 use vauban_storage::contract::{Digest, DigestError};
 
-use crate::contract::{Limit, ReadModelError};
+use crate::contract::{CompositionRecorded, Limit, ReadModelError};
 use crate::domain::{Composition, PackageDatabases, SuppliedClaims};
 
 /// Composes an ingested artefact and records the outcome, once however often it is delivered.
@@ -45,8 +45,7 @@ impl CompositionFailure {
 pub trait AttachSbom: Send + Sync {
     fn attach(
         &self,
-        repository: &str,
-        digest: &str,
+        recorded: &CompositionRecorded,
     ) -> impl Future<Output = Result<(), SbomFailure>> + Send;
 }
 
@@ -116,6 +115,7 @@ pub trait CompositionRecords: Send + Sync {
     fn record(
         &self,
         repository: &str,
+        media_type: &str,
         digest: &Digest,
         composition: &Composition,
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;

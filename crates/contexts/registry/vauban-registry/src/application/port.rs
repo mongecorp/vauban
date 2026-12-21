@@ -6,7 +6,7 @@ use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Action, Caller};
 use vauban_storage::contract::Digest;
 
-use crate::contract::{Placement, PlacementsError};
+use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
     HeldManifest, HeldVersion, KeptManifest, KeptVersion, PushedManifest, Referrer, Repository,
     RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Upstream, UpstreamOutcome,
@@ -554,6 +554,22 @@ pub trait PackageVersions: Send + Sync {
         version: &str,
         message: Option<&str>,
     ) -> impl Future<Output = Result<Option<Digest>, PackageVersionsError>> + Send;
+
+    /// The tarballs of the versions published before `published_before` and never ingested
+    /// again, as their holding ingested them, oldest first: `limit` of them after the first
+    /// `skipped`.
+    fn tarballs_never_ingested_again(
+        &self,
+        published_before: OffsetDateTime,
+        skipped: u64,
+        limit: u64,
+    ) -> impl Future<Output = Result<Vec<ArtefactIngested>, PackageVersionsError>> + Send;
+
+    /// Ingests a held version's tarball again, as holding it did, and keeps that it was.
+    fn ingest_again(
+        &self,
+        ingested: &ArtefactIngested,
+    ) -> impl Future<Output = Result<(), PackageVersionsError>> + Send;
 
     /// Removes `tag`; answers the tarball of the version it pointed at, none when there was no
     /// such tag.

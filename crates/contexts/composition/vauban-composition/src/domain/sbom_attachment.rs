@@ -4,8 +4,8 @@ use vauban_registry::contract::{AttachReferrer, ReferrerDocument};
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{AttachSbom, SbomFailure};
-use crate::contract::ArtefactCompositions;
-use crate::domain::Sbom;
+use crate::contract::{ArtefactCompositions, CompositionRecorded};
+use crate::domain::{IMAGE_MANIFESTS, Sbom};
 
 pub struct SbomAttachment<C, A> {
     compositions: C,
@@ -22,7 +22,11 @@ impl<C, A> SbomAttachment<C, A> {
 }
 
 impl<C: ArtefactCompositions, A: AttachReferrer> AttachSbom for SbomAttachment<C, A> {
-    async fn attach(&self, repository: &str, digest: &str) -> Result<(), SbomFailure> {
+    async fn attach(&self, recorded: &CompositionRecorded) -> Result<(), SbomFailure> {
+        if !has_referrers(&recorded.media_type) {
+            return Ok(());
+        }
+        let (repository, digest) = (recorded.repository.as_str(), recorded.digest.as_str());
         let subject: Digest = digest.parse()?;
         let quality = self
             .compositions
@@ -42,4 +46,10 @@ impl<C: ArtefactCompositions, A: AttachReferrer> AttachSbom for SbomAttachment<C
         self.attachment.attach(&document).await?;
         Ok(())
     }
+}
+
+/// Whether an artefact ingested as `media_type` can have a referrer attached: an image, or one
+/// recorded before its media type was named, as only images were then.
+fn has_referrers(media_type: &str) -> bool {
+    media_type.is_empty() || IMAGE_MANIFESTS.contains(&media_type)
 }

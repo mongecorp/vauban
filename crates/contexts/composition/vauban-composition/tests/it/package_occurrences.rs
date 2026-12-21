@@ -65,7 +65,12 @@ async fn recorded_with(records: &PostgresCompositionRecords, component: Componen
         }],
     };
     records
-        .record("team/app", &artefact, &composition)
+        .record(
+            "team/app",
+            crate::support::IMAGE_MANIFEST,
+            &artefact,
+            &composition,
+        )
         .await
         .expect("the composition is recorded");
     artefact

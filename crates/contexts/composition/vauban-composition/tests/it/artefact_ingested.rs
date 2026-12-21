@@ -25,7 +25,7 @@ use vauban_composition::infrastructure::{
     StoredLayerTraversal, TemporaryRpmSqlite,
 };
 use vauban_outbox::Handler;
-use vauban_registry::contract::ArtefactIngested;
+use vauban_registry::contract::{ArtefactIngested, NPM_TARBALL};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const ONE_PACKAGE: &[u8] =
@@ -48,6 +48,24 @@ fn pushed_image(layers: &[Vec<u8>]) -> Pushed {
     let (store, layer_digests) = MemoryStore::of(layers);
     let digest = store.hold_manifest(image_manifest(&layer_digests));
     ingested(store, digest.to_string(), IMAGE_MANIFEST)
+}
+
+/// An npm tarball of `left-pad@1.0.0` bundling `pad-core@1.2.0`, as npm packs it.
+fn published_tarball() -> Pushed {
+    let tarball = layer(&[
+        Entry::File(
+            "package/package.json",
+            br#"{"name":"left-pad","version":"1.0.0","bundleDependencies":["pad-core"]}"#,
+        ),
+        Entry::File(
+            "package/node_modules/pad-core/package.json",
+            br#"{"name":"pad-core","version":"1.2.0"}"#,
+        ),
+        Entry::File("package/index.js", b"module.exports = pad;"),
+    ]);
+    let store = MemoryStore::default();
+    let digest = store.hold_manifest(tarball);
+    ingested(store, digest.to_string(), NPM_TARBALL)
 }
 
 fn ingested(store: MemoryStore, digest: String, media_type: &str) -> Pushed {
@@ -302,6 +320,7 @@ async fn a_complete_composition_publishes_composition_recorded() {
             "repository": "library/debian",
             "digest": pushed.digest,
             "facts_version": 1,
+            "media_type": IMAGE_MANIFEST,
         })]
     );
 }
@@ -388,7 +407,12 @@ async fn two_deliveries_that_race_record_the_composition_once() {
     let records = compositions(&pool);
     for _ in 0..2 {
         records
-            .record("library/debian", &digest, &composition)
+            .record(
+                "library/debian",
+                crate::support::IMAGE_MANIFEST,
+                &digest,
+                &composition,
+            )
             .await
             .expect("the records are writable");
     }
@@ -585,5 +609,49 @@ async fn an_ingested_artefact_whose_layer_is_gone_is_parked_and_later_events_are
             Some(vauban_outbox::Delivered::Parked),
             Some(vauban_outbox::Delivered::Handled)
         ]
+    );
+}
+
+#[tokio::test]
+async fn an_ingested_npm_tarball_has_its_package_and_its_bundled_dependencies_recorded() {
+    let pool = pool().await;
+    let pushed = published_tarball();
+
+    deliver(&pushed, &pool).await;
+
+    let occurrences = compositions(&pool)
+        .occurrences(&pushed.digest)
+        .await
+        .expect("the read model is readable");
+    let mut found: Vec<(&str, &str)> = occurrences
+        .iter()
+        .map(|occurrence| (occurrence.component.purl.as_str(), occurrence.path.as_str()))
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            ("pkg:npm/left-pad@1.0.0", "package/package.json"),
+            (
+                "pkg:npm/pad-core@1.2.0",
+                "package/node_modules/pad-core/package.json"
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_ingested_npm_tarball_read_whole_is_recorded_complete() {
+    let pool = pool().await;
+    let pushed = published_tarball();
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        compositions(&pool)
+            .quality(&pushed.digest)
+            .await
+            .expect("readable"),
+        Some(CompositionQuality::Complete)
     );
 }

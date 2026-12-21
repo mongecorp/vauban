@@ -4,6 +4,7 @@ mod declare_repositories;
 mod deprecate_package_versions;
 mod download_package_version;
 mod enforce_policy;
+mod ingest_uncomposed_package_versions;
 pub mod port;
 mod preview_promotion;
 mod promote_artefact;
@@ -23,6 +24,7 @@ pub use download_package_version::{Downloaded, PackageDownload};
 pub use enforce_policy::{
     EnforcePolicyError, Enforcing, disable_enforcement, enable_enforcement, enforcement_impact,
 };
+pub use ingest_uncomposed_package_versions::{BackfillError, ingest_uncomposed_package_versions};
 pub use preview_promotion::{PromotionPreviewError, PromotionPreviews};
 pub use promote_artefact::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
 pub use publish_package_version::{PackagePublication, PublishRefused};

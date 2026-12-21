@@ -1,7 +1,7 @@
 //! From `artefact.ingested` to a recorded composition: the analysis ingest never waits for.
 
 use vauban_identity_contract::PrincipalId;
-use vauban_registry::contract::ArtefactIngested;
+use vauban_registry::contract::{ArtefactIngested, NPM_TARBALL};
 use vauban_storage::contract::Digest;
 
 use super::SuppliedClaims;
@@ -44,12 +44,21 @@ where
         if self.records.is_recorded(&digest).await? {
             return Ok(());
         }
-        let Some(layers) = self.manifests.layers(&digest, &ingested.media_type).await? else {
-            return Ok(());
+        let layers = match ingested.media_type == NPM_TARBALL {
+            true => vec![digest.clone()],
+            false => match self.manifests.layers(&digest, &ingested.media_type).await? {
+                Some(layers) => layers,
+                None => return Ok(()),
+            },
         };
         let composition = self.extractor.extract(&layers).await?;
         self.records
-            .record(&ingested.repository, &digest, &composition)
+            .record(
+                &ingested.repository,
+                &ingested.media_type,
+                &digest,
+                &composition,
+            )
             .await?;
         Ok(())
     }

@@ -34,4 +34,7 @@ pub struct CompositionRecorded {
     pub repository: String,
     pub digest: String,
     pub facts_version: i64,
+    /// The media type the artefact was ingested as; empty in an event recorded before it was named.
+    #[serde(default)]
+    pub media_type: String,
 }
