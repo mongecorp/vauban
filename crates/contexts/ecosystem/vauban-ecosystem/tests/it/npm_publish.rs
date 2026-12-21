@@ -406,3 +406,15 @@ async fn refuses_the_user_lookup_alike_for_an_anonymous_caller() {
 
     assert_eq!(answer.status, StatusCode::METHOD_NOT_ALLOWED);
 }
+
+#[tokio::test]
+async fn answers_npm_login_s_put_to_the_user_path_with_no_owner_refusal() {
+    let (answer, _) = after_publishing(unpublishing(
+        "PUT",
+        "/npm/-/user/org.couchdb.user:someone",
+        Body::from(r#"{"name":"someone","password":"x"}"#),
+    ))
+    .await;
+
+    assert_ne!(answer.status, StatusCode::METHOD_NOT_ALLOWED);
+}

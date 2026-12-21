@@ -107,7 +107,7 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
     if method == Method::GET && is_asking(&path, PING) {
         return Json(json!({})).into_response();
     }
-    if is_user_lookup(&path) {
+    if method == Method::GET && is_user_lookup(&path) {
         return error(StatusCode::METHOD_NOT_ALLOWED, IMMUTABLE);
     }
     let caller = match caller(&npm.identity, &headers).await {
