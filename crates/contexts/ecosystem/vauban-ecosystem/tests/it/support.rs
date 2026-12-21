@@ -1,0 +1,282 @@
+//! The fakes and the client the npm protocol's specifications run against.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode};
+use serde_json::Value;
+use tower::ServiceExt;
+use vauban_ecosystem::application::port::{
+    NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepositoriesUnavailable,
+    NpmRepository, NpmTarball, PublishRefused, TagRefused,
+};
+use vauban_ecosystem::domain::{NpmVersion, Publication, TagName};
+use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
+use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
+
+/// A reader's token: it may write `writable` too, and nothing else.
+pub const TOKEN: &str = "a-reader-s-token";
+
+/// One token, naming a reader.
+pub struct Tokens;
+
+impl Identity for Tokens {
+    async fn resolve(&self, bearer: &str) -> Result<Option<Caller>, IdentityError> {
+        Ok((bearer == TOKEN).then(reader))
+    }
+}
+
+pub fn reader() -> Caller {
+    Caller::unscoped(PrincipalId::from_uuid(uuid::Uuid::from_u128(1)))
+}
+
+/// The npm repositories each caller may read: `anonymous` by anyone, `readers` by a token only.
+pub struct Declared {
+    pub anonymous: &'static [&'static str],
+    pub readers: &'static [&'static str],
+}
+
+impl NpmRepositories for Declared {
+    async fn find(
+        &self,
+        caller: &Caller,
+        name: &str,
+    ) -> Result<Option<NpmRepository>, NpmRepositoriesUnavailable> {
+        let is_readable = self.anonymous.contains(&name)
+            || (caller.principal() != PrincipalId::ANONYMOUS && self.readers.contains(&name));
+        Ok(is_readable.then(|| NpmRepository {
+            name: name.to_owned(),
+        }))
+    }
+}
+
+/// Repositories that cannot be read.
+pub struct Unreachable;
+
+impl NpmRepositories for Unreachable {
+    async fn find(
+        &self,
+        _: &Caller,
+        _: &str,
+    ) -> Result<Option<NpmRepository>, NpmRepositoriesUnavailable> {
+        Err(NpmRepositoriesUnavailable("the database is down".into()))
+    }
+}
+
+/// How the packages answer a publication.
+#[derive(Clone, Copy)]
+pub enum Answering {
+    /// Kept, unless the caller is anonymous.
+    Kept,
+    NotPermitted,
+    Retired,
+    VersionTaken,
+    QuotaExceeded,
+    Unavailable,
+    /// Kept, and every tarball refused by policy.
+    RefusedByPolicy,
+}
+
+/// The publications kept, by repository, and the dist-tags set by hand.
+#[derive(Clone)]
+pub struct Packages {
+    answering: Answering,
+    pub kept: Arc<Mutex<Vec<(String, Publication)>>>,
+    pub tags: Arc<Mutex<BTreeMap<String, String>>>,
+}
+
+impl Packages {
+    pub fn answering(answering: Answering) -> Self {
+        Self {
+            answering,
+            kept: Arc::default(),
+            tags: Arc::default(),
+        }
+    }
+
+    pub fn kept(&self) -> Vec<(String, Publication)> {
+        self.kept.lock().expect("the kept publications").clone()
+    }
+}
+
+impl NpmPackages for Packages {
+    async fn publish(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        publication: Publication,
+    ) -> Result<(), PublishRefused> {
+        let refusal = match self.answering {
+            Answering::Kept if caller.principal() == PrincipalId::ANONYMOUS => {
+                PublishRefused::NotPermitted
+            }
+            Answering::Kept => {
+                self.kept
+                    .lock()
+                    .expect("the kept publications")
+                    .push((repository.name.clone(), publication));
+                return Ok(());
+            }
+            Answering::NotPermitted => PublishRefused::NotPermitted,
+            Answering::Retired => PublishRefused::Retired,
+            Answering::VersionTaken => PublishRefused::VersionTaken,
+            Answering::QuotaExceeded => PublishRefused::QuotaExceeded,
+            Answering::Unavailable => PublishRefused::Unavailable("the store is down".into()),
+            Answering::RefusedByPolicy => PublishRefused::NotPermitted,
+        };
+        Err(refusal)
+    }
+
+    async fn versions(
+        &self,
+        _: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+    ) -> Result<Vec<NpmVersion>, NpmPackagesUnavailable> {
+        if let Answering::Unavailable = self.answering {
+            return Err(NpmPackagesUnavailable("the database is down".into()));
+        }
+        Ok(self
+            .kept()
+            .into_iter()
+            .filter(|(kept_in, publication)| {
+                *kept_in == repository.name && publication.package == package
+            })
+            .enumerate()
+            .map(|(order, (_, publication))| NpmVersion {
+                version: publication.version,
+                metadata: publication.metadata,
+                integrity: publication.integrity.as_str().to_owned(),
+                published_at: time::OffsetDateTime::UNIX_EPOCH + time::Duration::days(order as i64),
+            })
+            .collect())
+    }
+
+    async fn tarball(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+        version: &str,
+    ) -> Result<NpmTarball, NpmPackagesUnavailable> {
+        let kept = self.versions(caller, repository, package).await?;
+        if !kept.iter().any(|kept| kept.version == version) {
+            return Ok(NpmTarball::NotKept);
+        }
+        if let Answering::RefusedByPolicy = self.answering {
+            return Ok(NpmTarball::Refused {
+                rule: "no-critical".to_owned(),
+                denial: "dn_0000".to_owned(),
+            });
+        }
+        let tarball = self
+            .kept()
+            .into_iter()
+            .find(|(_, publication)| {
+                publication.package == package && publication.version == version
+            })
+            .map(|(_, publication)| publication.tarball)
+            .expect("a kept version has its tarball");
+        Ok(NpmTarball::Served {
+            size: tarball.len() as u64,
+            content: Box::pin(std::io::Cursor::new(tarball)),
+        })
+    }
+
+    async fn tags(
+        &self,
+        _: &Caller,
+        _: &NpmRepository,
+        _: &str,
+    ) -> Result<BTreeMap<String, String>, NpmPackagesUnavailable> {
+        if let Answering::Unavailable = self.answering {
+            return Err(NpmPackagesUnavailable("the database is down".into()));
+        }
+        Ok(self.tags.lock().expect("the tags").clone())
+    }
+
+    async fn set_tag(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+        tag: &TagName,
+        version: &str,
+    ) -> Result<(), TagRefused> {
+        if caller.principal() == PrincipalId::ANONYMOUS {
+            return Err(TagRefused::NotPermitted);
+        }
+        let kept = self
+            .versions(caller, repository, package)
+            .await
+            .map_err(|error| TagRefused::Unavailable(Box::new(error)))?;
+        if !kept.iter().any(|kept| kept.version == version) {
+            return Err(TagRefused::VersionNotKept);
+        }
+        self.tags
+            .lock()
+            .expect("the tags")
+            .insert(tag.to_string(), version.to_owned());
+        Ok(())
+    }
+
+    async fn remove_tag(
+        &self,
+        caller: &Caller,
+        _: &NpmRepository,
+        _: &str,
+        tag: &TagName,
+    ) -> Result<(), TagRefused> {
+        if caller.principal() == PrincipalId::ANONYMOUS {
+            return Err(TagRefused::NotPermitted);
+        }
+        match self.tags.lock().expect("the tags").remove(tag.as_str()) {
+            Some(_) => Ok(()),
+            None => Err(TagRefused::TagNotKept),
+        }
+    }
+}
+
+pub fn declared() -> Declared {
+    Declared {
+        anonymous: &["open/js"],
+        readers: &["team/js"],
+    }
+}
+
+pub struct Answer {
+    pub status: StatusCode,
+    pub headers: axum::http::HeaderMap,
+    pub authenticate: Option<String>,
+    pub body: Value,
+}
+
+/// The protocol over `repositories` and `packages`, answering `request`.
+pub async fn send(
+    repositories: impl NpmRepositories + 'static,
+    packages: Packages,
+    request: Request<Body>,
+) -> Answer {
+    answered(router(Npm::new(Tokens, repositories, packages)), request).await
+}
+
+/// `router` answering `request`.
+pub async fn answered(router: axum::Router, request: Request<Body>) -> Answer {
+    let response = router.oneshot(request).await.expect("the router answers");
+    let status = response.status();
+    let headers = response.headers().clone();
+    let authenticate = response
+        .headers()
+        .get("www-authenticate")
+        .map(|value| value.to_str().expect("a header").to_owned());
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    Answer {
+        status,
+        headers,
+        authenticate,
+        body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+    }
+}

@@ -6,8 +6,8 @@ use crate::THE_ADVISORY_SET;
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_composition::contract::{
-    ArtefactCompositions, ArtefactOccurrence, Component, CompositionQuality, Licence, Occurrence,
-    PackageName, PackageOccurrences, ReadModelError,
+    ArtefactCompositions, ArtefactOccurrence, Component, ComponentsNamed, CompositionQuality,
+    Licence, NamedComponent, Occurrence, PackageName, ReadModelError,
 };
 use vauban_intel::application::port::{AdvisorySets, Findings, MatchArtefact};
 use vauban_intel::application::{ArtefactMatching, Rebuilt, rebuild_findings};
@@ -43,20 +43,10 @@ fn digest() -> String {
     format!("sha256:{:0>64}", Uuid::now_v7().simple().to_string())
 }
 
-/// Composition's record of the corpus: every occurrence it holds answers any package named.
-struct Corpus(Vec<ArtefactOccurrence>);
-
-impl PackageOccurrences for Corpus {
-    async fn named(&self, _: &[PackageName]) -> Result<Vec<ArtefactOccurrence>, ReadModelError> {
-        Ok(self.0.clone())
-    }
-}
-
-/// An artefact holding the npm package `package` at 1.0.0, as composition records it.
-fn holding(package: &str) -> (String, Corpus) {
-    let artefact = digest();
-    let occurrence = ArtefactOccurrence {
-        artefact_digest: artefact.clone(),
+/// An occurrence of the npm package `package` at 1.0.0 in an artefact of its own, not recorded.
+fn occurrence_of(package: &str) -> ArtefactOccurrence {
+    ArtefactOccurrence {
+        artefact_digest: digest(),
         occurrence: Occurrence {
             component: Component {
                 purl: format!("pkg:npm/{package}@1.0.0"),
@@ -70,8 +60,82 @@ fn holding(package: &str) -> (String, Corpus) {
             path: format!("/app/node_modules/{package}/package.json"),
             layer: digest(),
         },
-    };
-    (artefact, Corpus(vec![occurrence]))
+    }
+}
+
+/// Composition's component versions, as the rows the tests record answer for the packages named.
+struct RecordedComponents(PgPool);
+
+impl ComponentsNamed for RecordedComponents {
+    async fn components_named(
+        &self,
+        packages: &[PackageName],
+    ) -> Result<Vec<NamedComponent>, ReadModelError> {
+        let names: Vec<&str> = packages.iter().map(|p| p.name.as_str()).collect();
+        let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
+            "SELECT DISTINCT c.id, c.purl, c.name, c.version
+               FROM component c JOIN artefact_component o ON o.component_id = c.id
+              WHERE c.purl_type = 'npm' AND c.name = ANY($1)",
+        )
+        .bind(&names)
+        .fetch_all(&self.0)
+        .await
+        .expect("the components are readable");
+        Ok(rows
+            .into_iter()
+            .map(|(handle, purl, name, version)| NamedComponent {
+                handle,
+                component: Component {
+                    purl,
+                    purl_type: "npm".to_owned(),
+                    namespace: None,
+                    name,
+                    version,
+                    licence: Licence::Undetermined,
+                    source: None,
+                },
+            })
+            .collect())
+    }
+}
+
+/// An artefact of its own, recorded by composition holding the npm package `package` at 1.0.0
+/// at `path`; answers its digest.
+async fn recorded_at(pool: &PgPool, package: &str, path: &str) -> String {
+    let artefact = digest();
+    let component: i64 = sqlx::query_scalar(
+        "INSERT INTO component (purl, purl_type, name, version, licence)
+         VALUES ($1, 'npm', $2, '1.0.0', '{\"state\": \"undetermined\"}')
+         ON CONFLICT (purl) DO UPDATE SET purl = EXCLUDED.purl
+         RETURNING id",
+    )
+    .bind(format!("pkg:npm/{package}@1.0.0"))
+    .bind(package)
+    .fetch_one(pool)
+    .await
+    .expect("the component is recorded");
+    sqlx::query(
+        "INSERT INTO artefact_component (artefact_digest, component_id, path, layer_digest)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(&artefact)
+    .bind(component)
+    .bind(path)
+    .bind(digest())
+    .execute(pool)
+    .await
+    .expect("the occurrence is recorded");
+    artefact
+}
+
+/// An artefact of its own, recorded by composition holding the npm package `package` at 1.0.0.
+async fn recorded(pool: &PgPool, package: &str) -> String {
+    recorded_at(
+        pool,
+        package,
+        &format!("/app/node_modules/{package}/package.json"),
+    )
+    .await
 }
 
 /// Commits `id` of a feed of its own on `package`, affecting every version before 1.0.1.
@@ -128,11 +192,11 @@ async fn none_requested(migration: &PgPool) {
         .expect("every request is answered");
 }
 
-async fn rebuilt(app: &PgPool, migration: &PgPool, corpus: &Corpus) -> Option<Rebuilt> {
+async fn rebuilt(app: &PgPool, migration: &PgPool) -> Option<Rebuilt> {
     rebuild_findings(
         &PostgresFindingsRebuilds::new(migration.clone()),
         &PostgresAdvisoryRanges::new(app.clone()),
-        corpus,
+        &RecordedComponents(app.clone()),
         &PostgresMatchingTurns::new(app.clone()),
     )
     .await
@@ -154,12 +218,12 @@ async fn a_rebuild_finds_what_every_kept_advisory_finds_and_nothing_else() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
     let package = unique("pkg");
-    let (artefact, corpus) = holding(&package);
+    let artefact = recorded(&app, &package).await;
     kept_affecting(&app, "GHSA-1", &package).await;
     stale_finding_of(&app, &artefact).await;
     requested(&migration).await;
 
-    rebuilt(&app, &migration, &corpus).await;
+    rebuilt(&app, &migration).await;
 
     assert_eq!(findings_of(&app, &artefact).await, vec!["GHSA-1"]);
 }
@@ -169,12 +233,12 @@ async fn a_rebuild_leaves_the_summary_as_the_rebuilt_findings_count_it() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
     let (package, advisory) = (unique("pkg"), unique("GHSA"));
-    let (artefact, corpus) = holding(&package);
+    let artefact = recorded(&app, &package).await;
     kept_affecting(&app, &advisory, &package).await;
     stale_finding_of(&app, &artefact).await;
     requested(&migration).await;
 
-    rebuilt(&app, &migration, &corpus).await;
+    rebuilt(&app, &migration).await;
 
     assert_eq!(
         summarised(&app, &[&advisory, "GHSA-GONE"]).await,
@@ -198,13 +262,13 @@ async fn a_rebuild_asks_for_what_every_advisory_reaches_to_be_counted_again() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
     let package = unique("pkg");
-    let (artefact, corpus) = holding(&package);
+    let artefact = recorded(&app, &package).await;
     kept_affecting(&app, &unique("GHSA"), &package).await;
     stale_finding_of(&app, &artefact).await;
     requested(&migration).await;
     let before = exposure_rebuilds_asked(&app).await;
 
-    rebuilt(&app, &migration, &corpus).await;
+    rebuilt(&app, &migration).await;
 
     assert_eq!(exposure_rebuilds_asked(&app).await, before + 1);
 }
@@ -230,11 +294,11 @@ async fn summarised(pool: &PgPool, advisories: &[&str]) -> Vec<Option<i64>> {
 async fn nothing_is_rebuilt_without_a_request() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
-    let (artefact, corpus) = holding(&unique("pkg"));
+    let artefact = recorded(&app, &unique("pkg")).await;
     none_requested(&migration).await;
     stale_finding_of(&app, &artefact).await;
 
-    let rebuild = rebuilt(&app, &migration, &corpus).await;
+    let rebuild = rebuilt(&app, &migration).await;
 
     assert_eq!(
         (rebuild, findings_of(&app, &artefact).await),
@@ -246,12 +310,12 @@ async fn nothing_is_rebuilt_without_a_request() {
 async fn a_request_is_answered_by_one_rebuild() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
-    let (_, corpus) = holding(&unique("pkg"));
+    recorded(&app, &unique("pkg")).await;
     requested(&migration).await;
     requested(&migration).await;
 
-    let first = rebuilt(&app, &migration, &corpus).await;
-    let second = rebuilt(&app, &migration, &corpus).await;
+    let first = rebuilt(&app, &migration).await;
+    let second = rebuilt(&app, &migration).await;
 
     assert_eq!((first.is_some(), second), (true, None));
 }
@@ -260,9 +324,9 @@ async fn a_request_is_answered_by_one_rebuild() {
 async fn the_app_still_replaces_and_reads_findings_after_a_rebuild() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
-    let (artefact, corpus) = holding(&unique("pkg"));
+    let artefact = recorded(&app, &unique("pkg")).await;
     requested(&migration).await;
-    rebuilt(&app, &migration, &corpus).await;
+    rebuilt(&app, &migration).await;
 
     stale_finding_of(&app, &artefact).await;
 
@@ -273,7 +337,7 @@ async fn the_app_still_replaces_and_reads_findings_after_a_rebuild() {
 async fn the_projection_keeps_its_indexes_after_a_rebuild() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
-    let (_, corpus) = holding(&unique("pkg"));
+    recorded(&app, &unique("pkg")).await;
     let indexes = || async {
         sqlx::query_scalar::<_, String>(
             "SELECT indexdef FROM pg_indexes
@@ -286,7 +350,7 @@ async fn the_projection_keeps_its_indexes_after_a_rebuild() {
     let before = indexes().await;
     requested(&migration).await;
 
-    rebuilt(&app, &migration, &corpus).await;
+    rebuilt(&app, &migration).await;
 
     assert_eq!(indexes().await, before);
 }
@@ -319,8 +383,7 @@ impl ArtefactCompositions for Recorded {
 }
 
 /// The corpus as a rebuild reads it while the artefact it holds is being recorded: the first
-/// read sets matching at ingest going and answers from before the artefact was there; later
-/// reads see it.
+/// read sets matching at ingest going, and every read answers from before the artefact was there.
 struct RecordedDuringTheRebuild {
     pool: PgPool,
     holding: ArtefactOccurrence,
@@ -337,10 +400,13 @@ impl RecordedDuringTheRebuild {
     }
 }
 
-impl PackageOccurrences for RecordedDuringTheRebuild {
-    async fn named(&self, _: &[PackageName]) -> Result<Vec<ArtefactOccurrence>, ReadModelError> {
+impl ComponentsNamed for RecordedDuringTheRebuild {
+    async fn components_named(
+        &self,
+        _: &[PackageName],
+    ) -> Result<Vec<NamedComponent>, ReadModelError> {
         if self.ingest.lock().expect("unpoisoned").is_some() {
-            return Ok(vec![self.holding.clone()]);
+            return Ok(Vec::new());
         }
         let matching = ArtefactMatching {
             compositions: Recorded(vec![self.holding.occurrence.clone()]),
@@ -381,12 +447,13 @@ async fn an_artefact_matched_at_ingest_during_a_rebuild_keeps_its_finding() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
     let package = unique("pkg");
-    let (artefact, corpus) = holding(&package);
+    let holding = occurrence_of(&package);
+    let artefact = holding.artefact_digest.clone();
     kept_affecting(&app, "GHSA-1", &package).await;
     requested(&migration).await;
     let corpus = RecordedDuringTheRebuild {
         pool: app.clone(),
-        holding: corpus.0[0].clone(),
+        holding,
         ingest: std::sync::Mutex::new(None),
     };
 
@@ -408,12 +475,11 @@ async fn a_rebuilt_finding_keeps_a_path_holding_a_comma_and_a_quote() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
     let package = unique("pkg");
-    let (artefact, mut corpus) = holding(&package);
-    corpus.0[0].occurrence.path = r#"/app/a "quoted", odd/package.json"#.to_owned();
+    let artefact = recorded_at(&app, &package, r#"/app/a "quoted", odd/package.json"#).await;
     kept_affecting(&app, "GHSA-1", &package).await;
     requested(&migration).await;
 
-    rebuilt(&app, &migration, &corpus).await;
+    rebuilt(&app, &migration).await;
 
     let paths: Vec<String> =
         sqlx::query_scalar("SELECT path FROM finding WHERE artefact_digest = $1")
@@ -456,13 +522,13 @@ async fn an_artefact_a_rebuild_finds_affected_is_judged_on_a_fresh_findings_revi
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
     let package = unique("pkg");
-    let (artefact, corpus) = holding(&package);
+    let artefact = recorded(&app, &package).await;
     kept_affecting(&app, &unique("GHSA"), &package).await;
     stale_finding_of(&app, &artefact).await;
     let judged_on = revision_of(&app, &artefact).await;
     requested(&migration).await;
 
-    rebuilt(&app, &migration, &corpus).await;
+    rebuilt(&app, &migration).await;
 
     assert_ne!(revision_of(&app, &artefact).await, judged_on);
 }
@@ -471,12 +537,12 @@ async fn an_artefact_a_rebuild_finds_affected_is_judged_on_a_fresh_findings_revi
 async fn an_artefact_a_rebuild_finds_no_longer_affected_is_judged_on_a_fresh_findings_revision() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
-    let (artefact, corpus) = holding(&unique("pkg"));
+    let artefact = recorded(&app, &unique("pkg")).await;
     stale_finding_of(&app, &artefact).await;
     let judged_on = revision_of(&app, &artefact).await;
     requested(&migration).await;
 
-    rebuilt(&app, &migration, &corpus).await;
+    rebuilt(&app, &migration).await;
 
     assert_ne!(revision_of(&app, &artefact).await, judged_on);
 }
@@ -486,12 +552,12 @@ async fn a_rebuild_says_the_findings_were_rebuilt() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
     let package = unique("pkg");
-    let (_, corpus) = holding(&package);
+    recorded(&app, &package).await;
     kept_affecting(&app, &unique("GHSA"), &package).await;
     requested(&migration).await;
     let before = database_now(&app).await;
 
-    rebuilt(&app, &migration, &corpus).await;
+    rebuilt(&app, &migration).await;
 
     assert_eq!(rebuilds_said_since(&app, before).await, 1);
 }
@@ -501,11 +567,11 @@ async fn a_rebuild_says_how_long_matching_writing_and_swapping_took() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
     let package = unique("pkg");
-    let (_, corpus) = holding(&package);
+    recorded(&app, &package).await;
     kept_affecting(&app, &unique("GHSA"), &package).await;
     requested(&migration).await;
 
-    let rebuilt = rebuilt(&app, &migration, &corpus)
+    let rebuilt = rebuilt(&app, &migration)
         .await
         .expect("the request is answered");
 

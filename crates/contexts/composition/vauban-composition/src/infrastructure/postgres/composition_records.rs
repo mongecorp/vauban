@@ -11,10 +11,10 @@ use crate::application::port::{CompositionRecords, RecordsError};
 use crate::contract::{
     ArtefactCompositions, ArtefactOccurrence, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED,
     COMPOSITION_UNDETERMINED, CompleteCompositions, Component, ComponentsExtracted,
-    CompositionActivity, CompositionProgress, CompositionQuality, CompositionRecorded,
-    CompositionSource, CompositionUndetermined, FactsVersions, IncompleteComposition, Licence,
-    Occurrence, PackageName, PackageOccurrences, ReadModelError, SuppliedSbom, SuppliedSboms,
-    UndeterminedCompositions,
+    ComponentsNamed, CompositionActivity, CompositionProgress, CompositionQuality,
+    CompositionRecorded, CompositionSource, CompositionUndetermined, FactsVersions,
+    IncompleteComposition, Licence, NamedComponent, Occurrence, PackageName, PackageOccurrences,
+    ReadModelError, SuppliedSbom, SuppliedSboms, UndeterminedCompositions,
 };
 use crate::domain::{self, Composition, SuppliedClaims};
 
@@ -348,6 +348,61 @@ impl PackageOccurrences for PostgresCompositionRecords {
                         },
                         path: row.path,
                         layer: row.layer_digest,
+                    },
+                })
+            })
+            .collect::<Result<_, serde_json::Error>>()
+            .map_err(unreadable)
+    }
+}
+
+impl ComponentsNamed for PostgresCompositionRecords {
+    async fn components_named(
+        &self,
+        packages: &[PackageName],
+    ) -> Result<Vec<NamedComponent>, ReadModelError> {
+        let purl_types: Vec<&str> = packages.iter().map(|p| p.purl_type.as_str()).collect();
+        let namespaces: Vec<Option<&str>> =
+            packages.iter().map(|p| p.namespace.as_deref()).collect();
+        let names: Vec<&str> = packages.iter().map(|p| p.name.as_str()).collect();
+        let rows = sqlx::query!(
+            "WITH named AS (
+               SELECT * FROM unnest($1::text[], $2::text[], $3::text[])
+                 AS named (purl_type, namespace, name)
+             ), matching AS (
+               SELECT c.id FROM named JOIN component c
+                 ON c.purl_type = named.purl_type AND c.name = named.name
+                AND (named.namespace IS NULL OR c.namespace = named.namespace)
+               UNION
+               SELECT c.id FROM named JOIN component c
+                 ON c.purl_type = named.purl_type AND c.source = named.name
+                AND (named.namespace IS NULL OR c.namespace = named.namespace)
+             )
+             SELECT c.id, c.purl, c.purl_type, c.namespace, c.name, c.version,
+                    c.licence, c.source
+             FROM matching JOIN component c ON c.id = matching.id
+             WHERE EXISTS (SELECT 1 FROM artefact_component ac WHERE ac.component_id = c.id)
+             ORDER BY c.id",
+            &purl_types as &[&str],
+            &namespaces as &[Option<&str>],
+            &names as &[&str],
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        rows.into_iter()
+            .map(|row| {
+                let licence: Licence = serde_json::from_value(row.licence)?;
+                Ok(NamedComponent {
+                    handle: row.id,
+                    component: Component {
+                        purl: row.purl,
+                        purl_type: row.purl_type,
+                        namespace: row.namespace,
+                        name: row.name,
+                        version: row.version,
+                        licence,
+                        source: row.source,
                     },
                 })
             })

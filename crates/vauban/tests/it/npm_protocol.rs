@@ -1,0 +1,428 @@
+//! The npm protocol `serve` answers at `/npm`, for the npm repositories the registry keeps.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::process::{Child, Command, Stdio};
+
+use sqlx::PgPool;
+use uuid::Uuid;
+use vauban_identity::application::{Holder, declare_repository_grants};
+use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
+use vauban_identity::infrastructure::registry_token::SigningKeys;
+use vauban_identity_contract::{Action, PrincipalId, Resource};
+
+const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+const SIGNING_KEYS: &str = "npm=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
+fn database_url() -> String {
+    std::env::var("DATABASE_URL").unwrap_or_else(|_| APP.to_owned())
+}
+
+struct Serving {
+    process: Child,
+    address: String,
+}
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+fn serving() -> Serving {
+    let mut process = Command::new(env!("CARGO_BIN_EXE_vauban"))
+        .args(["serve", "--listen", "127.0.0.1:0"])
+        .env("DATABASE_URL", database_url())
+        .env("VAUBAN_OCI_ENABLED", "true")
+        .env("VAUBAN_TOKEN_SIGNING_KEYS", SIGNING_KEYS)
+        .env_remove("VAUBAN_REPOSITORIES")
+        .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the vauban binary cargo built for this test runs");
+    let mut stdout = BufReader::new(process.stdout.take().expect("stdout is piped"));
+    let mut line = String::new();
+    while !line.contains("listening on") {
+        line.clear();
+        assert!(
+            stdout.read_line(&mut line).expect("stdout reads") > 0,
+            "serve exited"
+        );
+    }
+    let address = line
+        .trim()
+        .rsplit(' ')
+        .next()
+        .expect("an address")
+        .to_owned();
+    Serving { process, address }
+}
+
+fn get(address: &str, path: &str) -> String {
+    exchange(address, "GET", path, "", "")
+}
+
+fn exchange(address: &str, method: &str, path: &str, bearer: &str, body: &str) -> String {
+    let mut stream = TcpStream::connect(address).expect("serve accepts");
+    let authorization = match bearer {
+        "" => String::new(),
+        bearer => format!("Authorization: Bearer {bearer}\r\n"),
+    };
+    write!(
+        stream,
+        "{method} {path} HTTP/1.1\r\nHost: {address}\r\n{authorization}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .expect("the request is sent");
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).expect("serve answers");
+    answer
+}
+
+/// A repository of `ecosystem` that anyone may read, kept as a declaration would keep it.
+async fn readable_by_anyone(ecosystem: &str) -> String {
+    kept_for(ecosystem, &[(Action::Read, Holder::Anyone)]).await
+}
+
+/// A principal holding a live Vauban token, and the bearer token that presents it.
+async fn token_holder() -> (String, String) {
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database `just up` starts");
+    let (principal, token) = (Uuid::now_v7(), Uuid::now_v7());
+    let name = format!("publisher-{}", principal.simple());
+    sqlx::query("INSERT INTO principal (id, name) VALUES ($1, $2)")
+        .bind(principal)
+        .bind(&name)
+        .execute(&pool)
+        .await
+        .expect("a principal is insertable");
+    sqlx::query(
+        "INSERT INTO token (id, owner_id, name, kind, secret_hash, expires_at)
+         VALUES ($1, $2, 'npm', 'personal', $3, now() + interval '1 hour')",
+    )
+    .bind(token)
+    .bind(principal)
+    .bind(token.as_bytes().to_vec())
+    .execute(&pool)
+    .await
+    .expect("a token is insertable");
+    let keys: SigningKeys = SIGNING_KEYS.parse().expect("signing keys");
+    let bearer = keys.issue(PrincipalId::from_uuid(principal), Some(token));
+    (name, bearer)
+}
+
+/// A repository of `ecosystem` on which each holder may do its action.
+async fn kept_for(ecosystem: &str, grants: &[(Action, Holder)]) -> String {
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database `just up` starts");
+    let (id, name) = (Uuid::now_v7(), format!("npm/{}", Uuid::now_v7().simple()));
+    sqlx::query(
+        "INSERT INTO repository (id, name, kind, ecosystem, is_immutable)
+         VALUES ($1, $2, 'local', $3, false)",
+    )
+    .bind(id)
+    .bind(&name)
+    .bind(ecosystem)
+    .execute(&pool)
+    .await
+    .expect("a repository is insertable");
+    declare_repository_grants(
+        &PostgresPrincipals::new(pool.clone()),
+        &PostgresGrants::new(pool.clone()),
+        Resource::repository(id),
+        grants,
+    )
+    .await
+    .expect("the grants are declared");
+    name
+}
+
+#[tokio::test]
+async fn an_npm_repository_answers_npm_s_ping() {
+    let repository = readable_by_anyone("npm").await;
+    let serving = serving();
+
+    let answer = get(&serving.address, &format!("/npm/{repository}/-/ping"));
+
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(answer.ends_with("{}"), "{answer}");
+}
+
+#[tokio::test]
+async fn an_oci_repository_is_no_npm_repository() {
+    let repository = readable_by_anyone("oci").await;
+    let serving = serving();
+
+    let answer = get(&serving.address, &format!("/npm/{repository}/-/ping"));
+
+    assert!(!answer.starts_with("HTTP/1.1 200"), "{answer}");
+}
+
+#[tokio::test]
+async fn keeps_a_published_version_s_integrity_exactly_as_npm_sent_it() {
+    let (publisher, bearer) = token_holder().await;
+    let repository = kept_for(
+        "npm",
+        &[
+            (Action::Read, Holder::Named(publisher.clone())),
+            (Action::Write, Holder::Named(publisher)),
+        ],
+    )
+    .await;
+    let integrity = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+    let publication = serde_json::json!({
+        "name": "left-pad",
+        "versions": { "1.0.0": {
+            "name": "left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let serving = serving();
+
+    let answer = exchange(
+        &serving.address,
+        "PUT",
+        &format!("/npm/{repository}/left-pad"),
+        &bearer,
+        &publication.to_string(),
+    );
+
+    assert!(answer.starts_with("HTTP/1.1 201"), "{answer}");
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database `just up` starts");
+    let kept: String = sqlx::query_scalar(
+        "SELECT package_version.integrity FROM package_version
+         JOIN repository ON repository.id = package_version.repository_id
+         WHERE repository.name = $1 AND package = 'left-pad' AND version = '1.0.0'",
+    )
+    .bind(&repository)
+    .fetch_one(&pool)
+    .await
+    .expect("the version is kept");
+    assert_eq!(kept, integrity);
+}
+
+#[tokio::test]
+async fn serves_a_published_version_s_integrity_as_published_and_its_tarball_at_vauban() {
+    let (publisher, bearer) = token_holder().await;
+    let repository = kept_for(
+        "npm",
+        &[
+            (Action::Read, Holder::Named(publisher.clone())),
+            (Action::Write, Holder::Named(publisher)),
+        ],
+    )
+    .await;
+    let integrity = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+    let publication = serde_json::json!({
+        "name": "left-pad",
+        "versions": { "1.0.0": {
+            "name": "left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let serving = serving();
+    let path = format!("/npm/{repository}/left-pad");
+    exchange(
+        &serving.address,
+        "PUT",
+        &path,
+        &bearer,
+        &publication.to_string(),
+    );
+
+    let answer = exchange(&serving.address, "GET", &path, &bearer, "");
+
+    let (_, body) = answer.split_once("\r\n\r\n").expect("a body");
+    let packument: serde_json::Value = serde_json::from_str(body).expect("a packument");
+    assert_eq!(
+        packument["versions"]["1.0.0"]["dist"],
+        serde_json::json!({
+            "integrity": integrity,
+            "tarball": format!(
+                "http://{}/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz",
+                serving.address
+            )
+        })
+    );
+}
+
+#[tokio::test]
+async fn serves_a_published_tarball_s_bytes_to_npm_install() {
+    let (publisher, bearer) = token_holder().await;
+    let repository = kept_for(
+        "npm",
+        &[
+            (Action::Read, Holder::Named(publisher.clone())),
+            (Action::Write, Holder::Named(publisher)),
+        ],
+    )
+    .await;
+    let integrity = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+    let publication = serde_json::json!({
+        "name": "left-pad",
+        "versions": { "1.0.0": {
+            "name": "left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let serving = serving();
+    exchange(
+        &serving.address,
+        "PUT",
+        &format!("/npm/{repository}/left-pad"),
+        &bearer,
+        &publication.to_string(),
+    );
+
+    let answer = exchange(
+        &serving.address,
+        "GET",
+        &format!("/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz"),
+        &bearer,
+        "",
+    );
+
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(answer.ends_with("\r\n\r\nhello"), "{answer}");
+}
+
+#[tokio::test]
+async fn keeps_a_scoped_package_with_its_scope_and_serves_it_encoded_or_raw() {
+    let (publisher, bearer) = token_holder().await;
+    let repository = kept_for(
+        "npm",
+        &[
+            (Action::Read, Holder::Named(publisher.clone())),
+            (Action::Write, Holder::Named(publisher)),
+        ],
+    )
+    .await;
+    let integrity = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+    let publication = serde_json::json!({
+        "name": "@team/left-pad",
+        "versions": { "1.0.0": {
+            "name": "@team/left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity }
+        }},
+        "_attachments": { "@team/left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let serving = serving();
+
+    let published = exchange(
+        &serving.address,
+        "PUT",
+        &format!("/npm/{repository}/@team%2fleft-pad"),
+        &bearer,
+        &publication.to_string(),
+    );
+    let packument = exchange(
+        &serving.address,
+        "GET",
+        &format!("/npm/{repository}/@team/left-pad"),
+        &bearer,
+        "",
+    );
+    let tarball = exchange(
+        &serving.address,
+        "GET",
+        &format!("/npm/{repository}/@team/left-pad/-/left-pad-1.0.0.tgz"),
+        &bearer,
+        "",
+    );
+
+    assert!(published.starts_with("HTTP/1.1 201"), "{published}");
+    assert!(
+        packument.contains("\"name\":\"@team/left-pad\""),
+        "{packument}"
+    );
+    assert!(tarball.ends_with("\r\n\r\nhello"), "{tarball}");
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database `just up` starts");
+    let kept: String = sqlx::query_scalar(
+        "SELECT package_version.package FROM package_version
+         JOIN repository ON repository.id = package_version.repository_id
+         WHERE repository.name = $1",
+    )
+    .bind(&repository)
+    .fetch_one(&pool)
+    .await
+    .expect("the version is kept");
+    assert_eq!(kept, "@team/left-pad");
+}
+
+#[tokio::test]
+async fn sets_lists_and_removes_dist_tags_through_serve() {
+    let (publisher, bearer) = token_holder().await;
+    let repository = kept_for(
+        "npm",
+        &[
+            (Action::Read, Holder::Named(publisher.clone())),
+            (Action::Write, Holder::Named(publisher)),
+        ],
+    )
+    .await;
+    let integrity = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+    let publication = serde_json::json!({
+        "name": "left-pad",
+        "dist-tags": { "next": "1.0.0" },
+        "versions": { "1.0.0": {
+            "name": "left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let serving = serving();
+    let tags = format!("/npm/{repository}/-/package/left-pad/dist-tags");
+    let listed = |answer: String| -> serde_json::Value {
+        let (_, body) = answer.split_once("\r\n\r\n").expect("a body");
+        serde_json::from_str(body).expect("the tags")
+    };
+    exchange(
+        &serving.address,
+        "PUT",
+        &format!("/npm/{repository}/left-pad"),
+        &bearer,
+        &publication.to_string(),
+    );
+
+    let published = listed(exchange(&serving.address, "GET", &tags, &bearer, ""));
+    exchange(
+        &serving.address,
+        "PUT",
+        &format!("{tags}/latest"),
+        &bearer,
+        "\"1.0.0\"",
+    );
+    let added = listed(exchange(&serving.address, "GET", &tags, &bearer, ""));
+    exchange(
+        &serving.address,
+        "DELETE",
+        &format!("{tags}/next"),
+        &bearer,
+        "",
+    );
+    let removed = listed(exchange(&serving.address, "GET", &tags, &bearer, ""));
+
+    assert_eq!(
+        (published, added, removed),
+        (
+            serde_json::json!({ "next": "1.0.0" }),
+            serde_json::json!({ "latest": "1.0.0", "next": "1.0.0" }),
+            serde_json::json!({ "latest": "1.0.0" })
+        )
+    );
+}

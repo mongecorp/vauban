@@ -15,8 +15,8 @@ import {
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 /** A repository the operator may push to and waive in. */
 const REPOSITORY = 'scenarios/overview';
-/** The advisory tests/scenarios/advisories gives the scenarios. */
-const ADVISORY = 'SCENARIOS-POLICIES-1';
+/** The advisory tests/scenarios/advisories gives the scenarios that waive. */
+const ADVISORY = 'SCENARIOS-WAIVED-1';
 
 test.use({
   refusals: ['502 GET /api/overview', '502 GET /api/getting-started', '502 GET /api/frame'],

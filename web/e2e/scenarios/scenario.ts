@@ -20,6 +20,9 @@ interface Breaches {
  */
 type Refusal = string;
 
+/** Whether a scenario stopped serve, so the edge answers 502 to whatever the page reads. */
+let isServeStopped = false;
+
 /** Signed out, the shell asks for the session and is refused it. */
 const SIGNED_OUT: Refusal = '401 GET /api/session';
 
@@ -46,6 +49,9 @@ export const test = base.extend<{ page: Page; refusals: Refusal[] }>({
     page.on('response', (response) => {
       const answer = `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`;
       if ([...expected].some((refusal) => isAnswered(refusal, answer))) {
+        return;
+      }
+      if (response.status() === 502 && isServeStopped) {
         return;
       }
       if (response.status() >= 500) {
@@ -150,30 +156,32 @@ export async function signUpLeft(page: Page, state: 'open' | 'closed'): Promise<
 /** Runs `act` while serve is stopped, as an outage leaves the edge with nothing to answer. */
 export async function whileServeIsStopped(act: () => Promise<void>): Promise<void> {
   execFileSync('docker', ['stop', 'scenarios-serve']);
+  isServeStopped = true;
   try {
     await act();
   } finally {
     execFileSync('docker', ['start', 'scenarios-serve']);
     await untilServeAnswers();
+    isServeStopped = false;
   }
 }
 
 /**
- * Runs `act` against a serve started with no public address, as an operator who never named one
- * runs it, then gives the scenarios their serve back.
+ * Runs `act` against a serve started without the settings `left` matches, as an operator who
+ * never set them runs it, then gives the scenarios their serve back.
  */
-export async function whileServeNamesNoPublicAddress(act: () => Promise<void>): Promise<void> {
+export async function whileServeRunsWithout(left: RegExp, act: () => Promise<void>): Promise<void> {
   const inspected = (format: string) =>
     execFileSync('docker', ['inspect', '-f', format, 'scenarios-serve']).toString().trim();
   const settings = (JSON.parse(inspected('{{json .Config.Env}}')) as string[]).filter(
-    (setting) => !/^VAUBAN_(PUBLIC_URL|OIDC_[A-Z_]+)=/.test(setting),
+    (setting) => !left.test(setting),
   );
   await whileServeIsStopped(async () => {
     execFileSync('docker', [
       'run',
       '-d',
       '--name',
-      'scenarios-serve-unnamed',
+      'scenarios-serve-unset',
       '--network',
       'host',
       ...settings.flatMap((setting) => ['--env', setting]),
@@ -184,9 +192,14 @@ export async function whileServeNamesNoPublicAddress(act: () => Promise<void>): 
       await untilServeAnswers();
       await act();
     } finally {
-      execFileSync('docker', ['rm', '-f', 'scenarios-serve-unnamed']);
+      execFileSync('docker', ['rm', '-f', 'scenarios-serve-unset']);
     }
   });
+}
+
+/** Runs `act` against a serve that names no public address, nor the provider that needs one. */
+export async function whileServeNamesNoPublicAddress(act: () => Promise<void>): Promise<void> {
+  await whileServeRunsWithout(/^VAUBAN_(PUBLIC_URL|OIDC_[A-Z_]+)=/, act);
 }
 
 /** Waits until serve answers through the edge, signed out. */
@@ -309,4 +322,52 @@ export async function untilVerdictInputChangesAreJudged(): Promise<void> {
       { timeout: 60_000 },
     )
     .toBe('0');
+}
+
+/** The elements a screen reader speaks from without the person moving to them. */
+const LIVE_REGIONS = '[role="alert"], [role="status"], [aria-live]';
+
+/**
+ * Listens from now on for what the page's live regions say that a screen reader announces:
+ * whatever an alert says, and what a polite region says once it is already on the page.
+ */
+export function listenForAnnouncements(page: Page): Promise<void> {
+  return page.evaluate((regions) => {
+    const heard = window as unknown as { announced: string[] };
+    heard.announced = [];
+    document.querySelectorAll<HTMLElement>(regions).forEach((region) => {
+      region.dataset['heardBefore'] = '';
+    });
+    const announced = (region: HTMLElement | null | undefined) =>
+      region &&
+      (region.getAttribute('role') === 'alert' || region.dataset['heardBefore'] !== undefined) &&
+      region.textContent?.trim();
+    new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        const node = mutation.target;
+        const touched = [
+          (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(regions),
+        ];
+        for (const added of mutation.addedNodes) {
+          if (added instanceof HTMLElement) {
+            touched.push(
+              ...(added.matches(regions) ? [added] : []),
+              ...added.querySelectorAll<HTMLElement>(regions),
+            );
+          }
+        }
+        for (const region of touched) {
+          const said = announced(region);
+          if (said) {
+            heard.announced.push(said.replace(/\s+/g, ' '));
+          }
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }, LIVE_REGIONS);
+}
+
+/** What the page's live regions announced since the listening began. */
+export function announced(page: Page): Promise<string> {
+  return page.evaluate(() => (window as unknown as { announced: string[] }).announced.join(' '));
 }

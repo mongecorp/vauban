@@ -6,13 +6,27 @@ use vauban_storage_contract::Digest;
 
 /// Policy as the registry asks it, at the points where an artefact may be refused.
 pub trait Enforcement: Send + Sync {
-    /// What to do with a pull from a repository that enforces policy; never fails, since a pull
-    /// fails open.
+    /// What to do with a pull of `digest`, pushed when `pushed` says, from a repository that
+    /// enforces policy, governed by `authority`.
     fn on_pull(
         &self,
         repository: &str,
+        authority: Uuid,
         digest: &Digest,
+        pushed: &impl PushTime,
     ) -> impl Future<Output = PullDecision> + Send;
+}
+
+/// When the manifest pulled was pushed into the repository holding it, read only when asked; none
+/// when it cannot be read.
+pub trait PushTime: Send + Sync {
+    fn pushed_at(&self) -> impl Future<Output = Option<OffsetDateTime>> + Send;
+}
+
+impl PushTime for OffsetDateTime {
+    async fn pushed_at(&self) -> Option<OffsetDateTime> {
+        Some(*self)
+    }
 }
 
 /// Policy as the registry asks it before an artefact enters a repository, failing closed.
@@ -61,8 +75,12 @@ pub enum Unevaluable {
 pub enum PullDecision {
     Serve,
     Refuse(Refusal),
-    /// Served without a verdict to judge it by: recorded and counted, never refused.
+    /// Served under a verdict that could not judge it: recorded and counted, never refused.
     ServeUnevaluated,
+    /// Refused because no verdict could be reached in time: it is being judged, so a retry passes.
+    RefuseUnjudged,
+    /// Refused because policy could not be asked.
+    RefuseUnavailable,
 }
 
 /// Why an artefact may not pass, in the shape every refusal takes.
@@ -71,7 +89,11 @@ pub struct Refusal {
     pub kind: RefusalKind,
     pub reference: DenialReference,
     pub rule: String,
+    /// Who last changed the rule, as policy keeps them.
     pub rule_author: String,
+    /// The name that author signs in with now; absent when their principal was removed, when
+    /// the name could not be read, or where it was not asked for.
+    pub rule_author_name: Option<String>,
     pub rule_modified_at: OffsetDateTime,
     /// The finding behind the refusal, where its rule judged one: absent for a rule about the
     /// artefact as a whole, and `advisory` absent for a licence.
@@ -100,7 +122,15 @@ impl DenialReference {
 }
 
 impl<E: Enforcement> Enforcement for std::sync::Arc<E> {
-    async fn on_pull(&self, repository: &str, digest: &Digest) -> PullDecision {
-        (**self).on_pull(repository, digest).await
+    async fn on_pull(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed: &impl PushTime,
+    ) -> PullDecision {
+        (**self)
+            .on_pull(repository, authority, digest, pushed)
+            .await
     }
 }

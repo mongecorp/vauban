@@ -16,6 +16,7 @@ const ZSTD_MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
 /// One image's traversal: its limits span every layer, applied in order.
 pub struct Traversal {
     limits: TraversalLimits,
+    image_bytes_left: u64,
     started: Instant,
     entries: usize,
     databases: PackageDatabases,
@@ -24,6 +25,7 @@ pub struct Traversal {
 impl Traversal {
     pub fn new(limits: TraversalLimits) -> Self {
         Self {
+            image_bytes_left: limits.inflated_bytes_per_image,
             limits,
             started: Instant::now(),
             entries: 0,
@@ -36,16 +38,25 @@ impl Traversal {
     }
 
     pub fn apply(&mut self, layer: usize, compressed: impl Read) -> Result<(), TraversalError> {
+        let is_bound_by_the_image = self.image_bytes_left < self.limits.inflated_bytes_per_layer;
+        let budget = self
+            .image_bytes_left
+            .min(self.limits.inflated_bytes_per_layer);
         let mut inflated = Inflated {
             inner: decompress(compressed).map_err(|source| unreadable(layer, source))?,
-            remaining: self.limits.inflated_bytes_per_layer,
+            remaining: budget,
             is_exhausted: false,
         };
         let crossed = |limit| TraversalError::LimitCrossed { layer, limit };
         let result = self.apply_archive(layer, tar::Archive::new(&mut inflated));
+        self.image_bytes_left -= budget - inflated.remaining;
         match result {
             Err(TraversalError::UnreadableLayer { .. }) if inflated.is_exhausted => {
-                Err(crossed(Limit::InflatedBytesPerLayer))
+                Err(crossed(if is_bound_by_the_image {
+                    Limit::InflatedBytesPerImage
+                } else {
+                    Limit::InflatedBytesPerLayer
+                }))
             }
             other => other,
         }

@@ -33,7 +33,7 @@ serve:
     idleSeconds: ""
     absoluteSeconds: ""
   # The prefixes the ingress sends to the backend; every other path is the SPA's.
-  pathPrefixes: [/api, /v2]
+  pathPrefixes: [/api, /v2, /npm]
   # The application role's URL, `vauban_app`. Set, serve answers the web session at /api/session.
   # The role must exist, with search_path = vauban and USAGE on the schema (README, Installing).
   databaseSecret:
@@ -117,6 +117,9 @@ registry:
   # volume and serve's ephemeral-storage request and limit are sized from it, so the kubelet
   # never evicts a pod for a full cache.
   cacheDiskSize: 0
+  # Milliseconds a pull with no verdict, from a repository that enforces policy, waits for it to
+  # be judged before it is refused as being evaluated.
+  pullJudgingTimeoutMs: 300
 
 web:
   repository: vauban-web
