@@ -26,6 +26,7 @@ mod oci_realm;
 mod oci_referrers;
 mod oci_remote;
 mod oci_retirement;
+mod oci_upstream_redirects;
 mod oci_virtual;
 mod package_deprecation;
 mod package_download;
