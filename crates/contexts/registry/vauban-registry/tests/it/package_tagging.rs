@@ -96,6 +96,8 @@ async fn a_publication_accounts_for_each_tag_it_points() {
         registry.accounted(),
         [Accounted::PackageTagSet {
             repository: registry.name.clone(),
+            package: "left-pad".to_owned(),
+            tag: "latest".to_owned(),
             tarball: digest_of(&tarball),
         }]
     );
@@ -128,6 +130,8 @@ async fn points_a_tag_at_a_version_the_repository_holds_and_accounts_for_it() {
         registry.accounted(),
         [Accounted::PackageTagSet {
             repository: registry.name.clone(),
+            package: "left-pad".to_owned(),
+            tag: "stable".to_owned(),
             tarball: digest_of(&tarball),
         }]
     );
@@ -206,6 +210,8 @@ async fn removes_a_tag_and_accounts_for_the_version_it_pointed_at() {
         registry.accounted().last(),
         Some(&Accounted::PackageTagRemoved {
             repository: registry.name.clone(),
+            package: "left-pad".to_owned(),
+            tag: "next".to_owned(),
             tarball: digest_of(&tarball),
         })
     );

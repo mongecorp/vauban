@@ -114,6 +114,10 @@ pub struct AuditEvent {
     pub waiver: Option<uuid::Uuid>,
     /// The Vauban token the actor presented, for an action taken through one.
     pub token: Option<uuid::Uuid>,
+    /// The package acted on, as its ecosystem names it, for an event about one.
+    pub package: Option<String>,
+    /// The tag acted on, for an event about one.
+    pub tag: Option<String>,
 }
 
 /// The append-only record of who did what, on whose authority, and how it ended.
