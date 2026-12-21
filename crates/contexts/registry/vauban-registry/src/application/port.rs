@@ -635,3 +635,32 @@ pub enum PackageUpstreamError {
     #[error("the upstream names a tarball on another origin")]
     ElsewhereServed,
 }
+
+/// The package documents a remote repository keeps from its upstream.
+pub trait UpstreamPackuments: Send + Sync {
+    /// The document kept for `package`; none when its upstream was never read for it.
+    fn kept(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+    ) -> impl Future<Output = Result<Option<KeptPackument>, UpstreamPackumentsError>> + Send;
+
+    /// Keeps `packument` as the one read last for `package`.
+    fn keep(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        packument: &UpstreamPackument,
+    ) -> impl Future<Output = Result<(), UpstreamPackumentsError>> + Send;
+}
+
+/// A package's upstream document, and when it was read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptPackument {
+    pub packument: UpstreamPackument,
+    pub fetched_at: OffsetDateTime,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the upstream documents cannot be read: {0}")]
+pub struct UpstreamPackumentsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
