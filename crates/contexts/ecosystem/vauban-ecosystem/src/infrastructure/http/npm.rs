@@ -18,8 +18,8 @@ use vauban_public_origin::PublicOrigin;
 
 use crate::application::addressed;
 use crate::application::port::{
-    DeprecateRefused, NpmPackages, NpmRepositories, NpmRepository, NpmTarball, PublishRefused,
-    TagRefused,
+    DeprecateRefused, NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepository,
+    NpmTarball, PublishRefused, TagRefused,
 };
 use crate::domain::{
     Deprecation, InvalidPublication, PackageName, Publication, TagName, abbreviated_packument,
@@ -217,6 +217,9 @@ async fn publish(
             StatusCode::FORBIDDEN,
             &format!("You cannot publish over the previously published versions: {version}."),
         ),
+        Err(refused @ PublishRefused::PullsThrough) => {
+            error(StatusCode::METHOD_NOT_ALLOWED, &refused.to_string())
+        }
         Err(PublishRefused::Unavailable(error)) => {
             tracing::error!(%error, "the npm packages failed a publication");
             unavailable()
@@ -262,9 +265,9 @@ async fn dist_tags(
             .await
         {
             Ok(tags) => Json(tags).into_response(),
-            Err(error) => {
-                tracing::error!(%error, "the npm packages failed a dist-tag listing");
-                unavailable()
+            Err(failed) => {
+                tracing::error!(%failed, "the npm packages failed a dist-tag listing");
+                packages_failed(&failed)
             }
         };
     };
@@ -295,6 +298,9 @@ async fn dist_tags(
         Ok(status) => (status, Json(json!({}))).into_response(),
         Err(TagRefused::NotPermitted) if is_anonymous(asked.caller) => unauthorized(),
         Err(TagRefused::VersionNotKept | TagRefused::TagNotKept) => not_found(),
+        Err(refused @ TagRefused::PullsThrough) => {
+            error(StatusCode::METHOD_NOT_ALLOWED, &refused.to_string())
+        }
         Err(TagRefused::Unavailable(error)) => {
             tracing::error!(%error, "the npm packages failed a dist-tag change");
             unavailable()
@@ -368,9 +374,9 @@ async fn download(
         }
         Ok(NpmTarball::NotKept) if is_anonymous(asked.caller) => unauthorized(),
         Ok(NpmTarball::NotKept) => not_found(),
-        Err(error) => {
-            tracing::error!(%error, "the npm packages failed a download");
-            unavailable()
+        Err(failed) => {
+            tracing::error!(%failed, "the npm packages failed a download");
+            packages_failed(&failed)
         }
     }
 }
@@ -390,6 +396,9 @@ async fn deprecate(
     match packages.deprecate(caller, repository, &deprecation).await {
         Ok(()) => Json(json!({})).into_response(),
         Err(DeprecateRefused::NotPermitted) if is_anonymous(caller) => unauthorized(),
+        Err(refused @ DeprecateRefused::PullsThrough) => {
+            error(StatusCode::METHOD_NOT_ALLOWED, &refused.to_string())
+        }
         Err(DeprecateRefused::Unavailable(error)) => {
             tracing::error!(%error, "the npm packages failed a deprecation");
             unavailable()
@@ -419,9 +428,9 @@ async fn serve_packument(
     );
     let (versions, tags) = match read {
         Ok(read) => read,
-        Err(error) => {
-            tracing::error!(%error, "the npm packages failed a packument");
-            return unavailable();
+        Err(failed) => {
+            tracing::error!(%failed, "the npm packages failed a packument");
+            return packages_failed(&failed);
         }
     };
     let (served, content_type) = match asked.is_abbreviated {
@@ -537,4 +546,12 @@ fn undecided(message: &str, retry_after: Duration) -> Response {
 
 fn unavailable() -> Response {
     error(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable")
+}
+
+/// A bad gateway where a remote's upstream failed the read, unavailable where Vauban did.
+fn packages_failed(failed: &NpmPackagesUnavailable) -> Response {
+    match failed {
+        NpmPackagesUnavailable::UpstreamFailed(_) => error(StatusCode::BAD_GATEWAY, "Bad gateway"),
+        NpmPackagesUnavailable::Unavailable(_) => unavailable(),
+    }
 }

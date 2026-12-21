@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use vauban_identity_contract::{Action, Caller};
 
 use super::port::{Access, AuditTrail, PackageVersions, Repositories, RepositoryAccess};
-use crate::domain::{Repository, RepositoryName};
+use crate::domain::{Repository, RepositoryKind, RepositoryName};
 
 /// Deprecates a package's versions with a message, or no more, each change accounted for.
 pub struct PackageDeprecation<R, G, V, T> {
@@ -21,6 +21,8 @@ pub enum DeprecationRefused {
     NotPermitted(RepositoryName),
     #[error("`{0}` is retired")]
     Retired(RepositoryName),
+    #[error("`{0}` holds only what it pulls through from its upstream")]
+    PullsThrough(RepositoryName),
     #[error("deprecating is unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -96,9 +98,12 @@ where
             Access::Refused => return Err(DeprecationRefused::NotPermitted(repository.clone())),
             Access::Undecidable => return Err(unavailable(Undecidable)),
         }
-        match kept.is_retired() {
-            true => Err(DeprecationRefused::Retired(repository.clone())),
-            false => Ok(kept),
+        if kept.is_retired() {
+            return Err(DeprecationRefused::Retired(repository.clone()));
+        }
+        match kept.kind() {
+            RepositoryKind::Remote => Err(DeprecationRefused::PullsThrough(repository.clone())),
+            _ => Ok(kept),
         }
     }
 }

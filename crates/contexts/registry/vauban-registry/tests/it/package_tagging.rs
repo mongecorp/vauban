@@ -50,15 +50,7 @@ async fn npm_registry() -> Registry {
 }
 
 async fn tags_of(registry: &Registry) -> BTreeMap<String, String> {
-    registry
-        .tagging()
-        .tags(
-            &registry.caller(None).await,
-            &registry.repository(),
-            "left-pad",
-        )
-        .await
-        .expect("the tags are read")
+    registry.read_tags(None, "left-pad").await
 }
 
 #[tokio::test]
@@ -279,15 +271,7 @@ async fn lists_no_tags_to_a_caller_who_may_not_read_the_repository() {
         .unwrap();
     let stranger = registry.holder(&[], &[]).await;
 
-    let listed = registry
-        .tagging()
-        .tags(
-            &registry.caller(Some(&stranger)).await,
-            &registry.repository(),
-            "left-pad",
-        )
-        .await
-        .unwrap();
+    let listed = registry.read_tags(Some(&stranger), "left-pad").await;
 
     assert!(listed.is_empty());
 }

@@ -111,6 +111,12 @@ registry:
   upstreamCredentialsSecret:
     name: ""
     key: config.json
+  # The .npmrc whose `//host/:_authToken=` lines remote npm repositories send their upstreams,
+  # each token only to its host and only over HTTPS, from an existing Secret. Mounted read-only
+  # into serve. Empty, every npm upstream is read anonymously.
+  npmUpstreamCredentialsSecret:
+    name: ""
+    key: .npmrc
   # Bytes of memory the read cache keeps small blobs in; zero runs without it.
   cacheMemorySize: 0
   # Bytes of node disk the read cache claims at startup; zero runs without it. The cache

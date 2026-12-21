@@ -91,6 +91,10 @@ spec:
             - name: VAUBAN_UPSTREAM_CREDENTIALS
               value: /var/run/vauban/upstream/config.json
             {{- end }}
+            {{- if .npmUpstreamCredentialsSecret.name }}
+            - name: VAUBAN_NPM_UPSTREAM_CREDENTIALS
+              value: /var/run/vauban/npm-upstream/.npmrc
+            {{- end }}
             - name: VAUBAN_TOKEN_SIGNING_KEYS
               valueFrom:
                 secretKeyRef:
@@ -134,7 +138,8 @@ spec:
           resources:
             {{- toYaml $resources | nindent 12 }}
           {{- $upstream := and .Values.registry.enabled .Values.registry.upstreamCredentialsSecret.name }}
-          {{- if or $diskCache $upstream }}
+          {{- $npmUpstream := and .Values.registry.enabled .Values.registry.npmUpstreamCredentialsSecret.name }}
+          {{- if or $diskCache $upstream $npmUpstream }}
           volumeMounts:
             {{- if $diskCache }}
             - name: cache
@@ -143,6 +148,11 @@ spec:
             {{- if $upstream }}
             - name: upstream-credentials
               mountPath: /var/run/vauban/upstream
+              readOnly: true
+            {{- end }}
+            {{- if $npmUpstream }}
+            - name: npm-upstream-credentials
+              mountPath: /var/run/vauban/npm-upstream
               readOnly: true
             {{- end }}
       volumes:
@@ -158,5 +168,13 @@ spec:
             items:
               - key: {{ $.Values.registry.upstreamCredentialsSecret.key }}
                 path: config.json
+        {{- end }}
+        {{- with $npmUpstream }}
+        - name: npm-upstream-credentials
+          secret:
+            secretName: {{ . }}
+            items:
+              - key: {{ $.Values.registry.npmUpstreamCredentialsSecret.key }}
+                path: .npmrc
         {{- end }}
           {{- end }}

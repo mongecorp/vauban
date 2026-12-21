@@ -7,7 +7,7 @@ use vauban_storage::contract::{BlobStore, Digest};
 use super::port::{
     Access, AuditTrail, PackageVersions, PackageVersionsError, Repositories, RepositoryAccess,
 };
-use crate::domain::{HeldVersion, PublishedVersion, Repository, RepositoryName};
+use crate::domain::{HeldVersion, PublishedVersion, Repository, RepositoryKind, RepositoryName};
 
 /// Publishes package versions into the repositories that hold them.
 pub struct PackagePublication<R, G, S, V, T> {
@@ -26,6 +26,8 @@ pub enum PublishRefused {
     NotPermitted(RepositoryName),
     #[error("`{0}` is retired")]
     Retired(RepositoryName),
+    #[error("`{0}` holds only what it pulls through from its upstream")]
+    PullsThrough(RepositoryName),
     #[error("{package}@{version} is already published")]
     VersionTaken { package: String, version: String },
     #[error("the version would take its repository past its quota")]
@@ -67,6 +69,9 @@ where
         if kept.is_retired() {
             return Err(PublishRefused::Retired(repository.clone()));
         }
+        if kept.kind() == RepositoryKind::Remote {
+            return Err(PublishRefused::PullsThrough(repository.clone()));
+        }
         let already = self
             .versions
             .kept(repository, &published.package, &published.version)
@@ -95,6 +100,7 @@ where
             metadata: published.metadata,
             published_by: caller.principal(),
             tags: published.tags,
+            published_at: None,
         };
         match self.versions.hold(&held).await {
             Ok(()) => {}
@@ -140,7 +146,7 @@ where
 #[error("authorisation could not decide whether the caller may publish")]
 struct Undecidable;
 
-fn digest_of(content: &[u8]) -> Digest {
+pub(super) fn digest_of(content: &[u8]) -> Digest {
     let encoded: String = Sha256::digest(content)
         .iter()
         .map(|byte| format!("{byte:02x}"))

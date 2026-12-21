@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO upstream_packument (repository_id, package, document)\n             SELECT id, $2, $3 FROM repository WHERE name = $1\n             ON CONFLICT (repository_id, package)\n             DO UPDATE SET document = EXCLUDED.document, fetched_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b8e26418bf71e5bd6124d9e497bdc79dadfbab029a8ee0ed68f286327211c996"
+}

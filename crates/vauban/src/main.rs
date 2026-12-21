@@ -116,9 +116,9 @@ use vauban_provenance::infrastructure::{
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
-    PackageDeprecation, PackageDownload, PackagePublication, PackageReading, PackageTagging,
-    PromotionPreviews, PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention,
-    declare_repositories, ingest_uncomposed_package_versions, keep_flushing,
+    PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
+    PackageTagging, PromotionPreviews, PulledManifests, ReadablePlacements, ReferrerAttachment,
+    apply_retention, declare_repositories, ingest_uncomposed_package_versions, keep_flushing,
     retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
@@ -130,9 +130,10 @@ use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as Re
 use vauban_registry::infrastructure::http::{
     self as oci, Oci, Promotions, RepositoriesApi, repositories_openapi, repositories_router,
 };
+use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresDeclarationTurns, PostgresManifests, PostgresPackageVersions,
-    PostgresPlacements, PostgresPullLog, PostgresRepositories,
+    PostgresPlacements, PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
@@ -305,6 +306,9 @@ struct RegistrySettings {
     /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
     #[arg(long, env = "VAUBAN_UPSTREAM_CREDENTIALS")]
     upstream_credentials: Option<PathBuf>,
+    /// An `.npmrc` with the tokens remote npm repositories send their upstreams.
+    #[arg(long, env = "VAUBAN_NPM_UPSTREAM_CREDENTIALS")]
+    npm_upstream_credentials: Option<PathBuf>,
     /// Bytes of memory the read cache keeps small entries in; zero runs without the tier.
     #[arg(long, env = "VAUBAN_CACHE_MEMORY_SIZE", default_value_t = 0)]
     cache_memory_size: u64,
@@ -1095,6 +1099,14 @@ async fn oci_registry(
         Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
         None => HttpUpstream::new(),
     };
+    let npm_upstream = match &settings.npm_upstream_credentials {
+        Some(path) => HttpPackageUpstream::with_npmrc(&std::fs::read_to_string(path)?),
+        None => HttpPackageUpstream::new(),
+    };
+    let npm_pull_through = || PackagePullThrough {
+        upstream: npm_upstream.clone(),
+        packuments: PostgresUpstreamPackuments::new(pool.clone()),
+    };
     let enforcement = Arc::new(
         PullEnforcement::new(
             CurrentVerdictKeys::new(
@@ -1129,6 +1141,7 @@ async fn oci_registry(
                 repositories: PostgresRepositories::new(pool.clone()),
                 access: reading_access,
                 versions: PostgresPackageVersions::new(pool.clone()),
+                pull_through: npm_pull_through(),
             },
             download: PackageDownload {
                 repositories: PostgresRepositories::new(pool.clone()),
@@ -1136,6 +1149,7 @@ async fn oci_registry(
                 versions: PostgresPackageVersions::new(pool.clone()),
                 store: cache.clone(),
                 enforcement: enforcement.clone(),
+                pull_through: npm_pull_through(),
             },
             tagging: PackageTagging {
                 repositories: PostgresRepositories::new(pool.clone()),

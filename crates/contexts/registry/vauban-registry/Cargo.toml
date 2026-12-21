@@ -15,6 +15,7 @@ futures-util = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["stream"] }
 serde.workspace = true
 serde_json.workspace = true
+sha1 = "0.11"
 sha2 = "0.11"
 sqlx.workspace = true
 thiserror.workspace = true

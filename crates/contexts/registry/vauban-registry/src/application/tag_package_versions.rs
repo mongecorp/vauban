@@ -1,12 +1,9 @@
-use std::collections::BTreeMap;
-
 use vauban_identity_contract::{Action, Caller};
 
 use super::port::{
     Access, AuditTrail, PackageVersions, PackageVersionsError, Repositories, RepositoryAccess,
 };
-use super::read_package_versions::readable;
-use crate::domain::{Repository, RepositoryName};
+use crate::domain::{Repository, RepositoryKind, RepositoryName};
 
 /// Points a package's tags at its versions, lists and removes them, each change accounted for.
 pub struct PackageTagging<R, G, V, T> {
@@ -24,6 +21,8 @@ pub enum TaggingRefused {
     NotPermitted(RepositoryName),
     #[error("`{0}` is retired")]
     Retired(RepositoryName),
+    #[error("`{0}` holds only what it pulls through from its upstream")]
+    PullsThrough(RepositoryName),
     #[error("the repository holds no such version")]
     VersionNotKept,
     #[error("the package has no such tag")]
@@ -39,26 +38,6 @@ where
     V: PackageVersions,
     T: AuditTrail,
 {
-    /// The version each of `package`'s tags points at; none alike for a repository nobody
-    /// declared and one the caller may not read.
-    pub async fn tags(
-        &self,
-        caller: &Caller,
-        repository: &RepositoryName,
-        package: &str,
-    ) -> Result<BTreeMap<String, String>, TaggingRefused> {
-        let readable = readable(&self.repositories, &self.access, caller, repository)
-            .await
-            .map_err(|error| TaggingRefused::Unavailable(Box::new(error)))?;
-        if readable.is_none() {
-            return Ok(BTreeMap::new());
-        }
-        self.versions
-            .tags(repository, package)
-            .await
-            .map_err(unavailable)
-    }
-
     /// Points `tag` at `version`, on `caller`'s account.
     pub async fn set(
         &self,
@@ -132,9 +111,12 @@ where
             Access::Refused => return Err(TaggingRefused::NotPermitted(repository.clone())),
             Access::Undecidable => return Err(unavailable(Undecidable)),
         }
-        match kept.is_retired() {
-            true => Err(TaggingRefused::Retired(repository.clone())),
-            false => Ok(kept),
+        if kept.is_retired() {
+            return Err(TaggingRefused::Retired(repository.clone()));
+        }
+        match kept.kind() {
+            RepositoryKind::Remote => Err(TaggingRefused::PullsThrough(repository.clone())),
+            _ => Ok(kept),
         }
     }
 }

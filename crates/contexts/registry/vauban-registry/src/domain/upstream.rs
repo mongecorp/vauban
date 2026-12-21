@@ -18,6 +18,12 @@ impl Upstream {
         &self.registry
     }
 
+    /// Whether `url` is served by this upstream's own scheme, host and port.
+    pub fn is_origin_of(&self, url: &str) -> bool {
+        url.strip_prefix(&self.registry)
+            .is_some_and(|rest| rest.starts_with('/'))
+    }
+
     /// The upstream that covers what lies below this one at `path`.
     pub fn below(&self, path: &str) -> Self {
         Self {
@@ -164,5 +170,28 @@ mod tests {
         assert!("/library/nginx".parse::<Upstream>().is_err());
         assert!("ftp://host".parse::<Upstream>().is_err());
         assert!("host//nginx".parse::<Upstream>().is_err());
+    }
+
+    #[test]
+    fn serves_from_its_own_origin_what_lies_under_its_registry() {
+        let npm = upstream("registry.npmjs.org");
+
+        assert!(npm.is_origin_of("https://registry.npmjs.org/left-pad/-/left-pad-1.0.0.tgz"));
+    }
+
+    #[test]
+    fn does_not_serve_from_its_origin_what_another_host_port_or_scheme_serves() {
+        let npm = upstream("registry.npmjs.org");
+
+        assert_eq!(
+            [
+                "https://registry.npmjs.org.evil.example/left-pad.tgz",
+                "https://registry.npmjs.org:8443/left-pad.tgz",
+                "http://registry.npmjs.org/left-pad.tgz",
+                "https://169.254.169.254/latest/meta-data",
+            ]
+            .map(|url| npm.is_origin_of(url)),
+            [false; 4]
+        );
     }
 }
