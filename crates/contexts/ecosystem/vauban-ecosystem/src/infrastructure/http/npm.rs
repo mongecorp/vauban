@@ -31,6 +31,9 @@ pub const MAX_PUBLICATION_BYTES: usize = 64 * 1024 * 1024 / 3 * 4 + 1024 * 1024;
 
 const PING: &str = "-/ping";
 
+/// What `npm whoami` asks.
+const WHOAMI: &str = "-/whoami";
+
 /// The packument npm's installers ask for: only what installing a version needs.
 const ABBREVIATED: &str = "application/vnd.npm.install-v1+json";
 
@@ -90,6 +93,9 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
     Path(path): Path<String>,
     body: Body,
 ) -> Response {
+    if method == Method::GET && is_asking(&path, PING) {
+        return Json(json!({})).into_response();
+    }
     let caller = match caller(&npm.identity, &headers).await {
         Ok(Some(caller)) => caller,
         Ok(None) => return unauthorized(),
@@ -98,6 +104,9 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
             return unavailable();
         }
     };
+    if is_asking(&path, WHOAMI) && is_anonymous(&caller) {
+        return unauthorized();
+    }
     let addressed = match addressed(&npm.repositories, &caller, &path).await {
         Ok(addressed) => addressed,
         Err(error) => {
@@ -111,9 +120,6 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
             false => not_found(),
         };
     };
-    if method == Method::GET && addressed.request == PING {
-        return Json(json!({})).into_response();
-    }
     if is_unpublish(&method, addressed.request) {
         return error(
             StatusCode::METHOD_NOT_ALLOWED,
@@ -419,6 +425,11 @@ async fn caller(
         Some(bearer) => identity.resolve(bearer).await,
         None => Ok(Some(Caller::anonymous())),
     }
+}
+
+/// Whether `path` asks `endpoint` of the registry, under a repository or not.
+fn is_asking(path: &str, endpoint: &str) -> bool {
+    path == endpoint || path.ends_with(&format!("/{endpoint}"))
 }
 
 fn is_unpublish(method: &Method, request: &str) -> bool {
