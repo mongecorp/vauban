@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::time::Duration;
 
 use tokio::io::AsyncRead;
 use vauban_identity_contract::Caller;
@@ -131,6 +132,11 @@ pub enum NpmTarball {
     },
     /// Refused by policy, under `rule`; `denial` is the reference people look the refusal up by.
     Refused { rule: String, denial: String },
+    /// Not decided by policy yet, as it is still evaluating the version; asked again after
+    /// `retry_after`.
+    BeingEvaluated { retry_after: Duration },
+    /// Not decided by policy yet, as it cannot be asked; asked again after `retry_after`.
+    PolicyUnavailable { retry_after: Duration },
     /// Alike for a repository the caller may not read and a version it does not hold.
     NotKept,
 }

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
@@ -76,6 +77,10 @@ pub enum Answering {
     Unavailable,
     /// Kept, and every tarball refused by policy.
     RefusedByPolicy,
+    /// Kept, and every tarball still being evaluated by policy, to be asked again in 7 seconds.
+    BeingEvaluated,
+    /// Kept, and policy unable to be asked about any tarball, to be asked again in 31 seconds.
+    PolicyUnavailable,
 }
 
 /// The publications kept, by repository, and the dist-tags set by hand.
@@ -129,7 +134,9 @@ impl NpmPackages for Packages {
             Answering::VersionTaken => PublishRefused::VersionTaken,
             Answering::QuotaExceeded => PublishRefused::QuotaExceeded,
             Answering::Unavailable => PublishRefused::Unavailable("the store is down".into()),
-            Answering::RefusedByPolicy => PublishRefused::NotPermitted,
+            Answering::RefusedByPolicy
+            | Answering::BeingEvaluated
+            | Answering::PolicyUnavailable => PublishRefused::NotPermitted,
         };
         Err(refusal)
     }
@@ -196,11 +203,24 @@ impl NpmPackages for Packages {
         if !kept.iter().any(|kept| kept.version == version) {
             return Ok(NpmTarball::NotKept);
         }
-        if let Answering::RefusedByPolicy = self.answering {
-            return Ok(NpmTarball::Refused {
-                rule: "no-critical".to_owned(),
-                denial: "dn_0000".to_owned(),
-            });
+        match self.answering {
+            Answering::RefusedByPolicy => {
+                return Ok(NpmTarball::Refused {
+                    rule: "no-critical".to_owned(),
+                    denial: "dn_0000".to_owned(),
+                });
+            }
+            Answering::BeingEvaluated => {
+                return Ok(NpmTarball::BeingEvaluated {
+                    retry_after: Duration::from_secs(7),
+                });
+            }
+            Answering::PolicyUnavailable => {
+                return Ok(NpmTarball::PolicyUnavailable {
+                    retry_after: Duration::from_secs(31),
+                });
+            }
+            _ => {}
         }
         let tarball = self
             .kept()

@@ -10,9 +10,9 @@ CRANE_IMAGE := "gcr.io/go-containerregistry/crane@sha256:fc86bcad43a000c2a1ca926
 # What signs, describes and verifies a release, pinned by digest: cosign v3.0.2, syft v1.38.0,
 # oras v1.3.0, and the registry `release-verify` serves the copy from offline (distribution v3.0.0).
 export COSIGN_IMAGE := "ghcr.io/sigstore/cosign/cosign@sha256:b29487e48205d875c324c79583e2806d9d269c0fa299e0861bbec023d8430c8b"
-export SYFT_IMAGE := "anchore/syft@sha256:825cad3a952c87676a6d07e9a3bb05ac9c401d598360070e970aa46d54c1727e"
+export SYFT_IMAGE := "ghcr.io/anchore/syft@sha256:825cad3a952c87676a6d07e9a3bb05ac9c401d598360070e970aa46d54c1727e"
 export ORAS_IMAGE := "ghcr.io/oras-project/oras@sha256:6ce045ce069a89934d6666b8b49f9c4c0145201bd6de6dbe2aee267814c55468"
-export REGISTRY_IMAGE := "registry@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e"
+export REGISTRY_IMAGE := "ghcr.io/distribution/distribution@sha256:4ba3adf47f5c866e9a29288c758c5328ef03396cb8f5f6454463655fa8bc83e2"
 
 # Builds read the committed .sqlx metadata, so the binary that migrates compiles before the schema exists.
 export SQLX_OFFLINE := "true"
@@ -75,6 +75,10 @@ budget-scale artefacts="500000": down up
 
 e2e:
     ./tests/e2e/run.sh
+
+# What a screen reader is told on each routed screen and along three journeys, on a fresh install.
+screen-reader *args:
+    ./tests/screen-reader/run.sh {{ args }}
 
 # What a person does, against the images: the SPA's web server and serve behind the edge, work beside it.
 scenarios web_image backend_image *args:
@@ -304,7 +308,7 @@ s3-compat implementation:
 soak url seconds namespace="":
     ./tests/soak/run.sh {{ url }} {{ seconds }} {{ namespace }}
 
-# The SPA's server — cache rules and no shell for an unknown asset — in a vauban-web image.
+# The SPA's server — cache rules, no shell for an unknown asset, no other origin — in a vauban-web image.
 web-check image:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -462,14 +466,18 @@ promote tag chart_version: release-test (release-images tag) (web-check REGISTRY
     {{ just_executable() }} attest-provenance "$chart"
     {{ just_executable() }} release-verify "$chart"
 
-# Every gate, in three parts CI runs side by side on separate runners.
-ci: ci-static ci-test ci-system
+# Every gate, in three parts CI runs side by side on separate runners; here, the system gates on a
+# `just up` database made afresh, as each of CI's runners starts from one.
+ci: ci-static ci-test
+    {{ just_executable() }} down
+    {{ just_executable() }} up
+    {{ just_executable() }} ci-system
 
 ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test prune-test empty-outbox-test advisory-summary-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check crate-rules chart-check release-test check-sql api-check && (disk "after ci-static")
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 
-ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after ci-system")
+ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance enforcement airgap-test screen-reader && (disk "after ci-system")
 
 # The disk in use and the build output's share of it, for reading CI's peak from its log (#153).
 disk moment:
