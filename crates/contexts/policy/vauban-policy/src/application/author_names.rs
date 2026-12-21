@@ -15,6 +15,18 @@ const REMOVED_PRINCIPAL: &str = "a removed principal";
 pub struct AuthorNames(HashMap<String, Option<String>>);
 
 impl AuthorNames {
+    /// What `authors` are called when their names could not be read: no principal is named, and
+    /// an author that is no principal id reads as written.
+    pub fn unread<'a>(authors: impl IntoIterator<Item = &'a str>) -> Self {
+        Self(
+            authors
+                .into_iter()
+                .filter(|author| principal_of(author).is_some())
+                .map(|author| (author.to_owned(), None))
+                .collect(),
+        )
+    }
+
     /// The name `author` signs in with; an author that is no principal id, as written; none for
     /// a principal that was removed.
     pub fn of(&self, author: &str) -> Option<String> {
@@ -38,15 +50,17 @@ impl AuthorNames {
     }
 }
 
-/// What the authors of `rules` that are principals are called now.
-pub async fn author_names(
+/// Who last changed each of `rules`, as kept.
+pub fn authors_of(rules: &[AuthoredRule]) -> impl Iterator<Item = &str> {
+    rules.iter().map(|rule| rule.author.as_str())
+}
+
+/// What those of `authors` that are principals are called now.
+pub async fn author_names<'a>(
     names: &impl PrincipalNames,
-    rules: &[AuthoredRule],
+    authors: impl IntoIterator<Item = &'a str>,
 ) -> Result<AuthorNames, IdentityError> {
-    let principals: Vec<PrincipalId> = rules
-        .iter()
-        .filter_map(|rule| rule.author.parse().ok().map(PrincipalId::from_uuid))
-        .collect();
+    let principals: Vec<PrincipalId> = authors.into_iter().filter_map(principal_of).collect();
     let named = names.names(&principals).await?;
     Ok(AuthorNames(
         principals
@@ -57,4 +71,9 @@ pub async fn author_names(
             })
             .collect(),
     ))
+}
+
+/// The principal `author` is, when it is kept as a principal id.
+fn principal_of(author: &str) -> Option<PrincipalId> {
+    author.parse().ok().map(PrincipalId::from_uuid)
 }

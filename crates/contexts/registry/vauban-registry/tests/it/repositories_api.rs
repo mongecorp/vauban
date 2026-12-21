@@ -46,6 +46,18 @@ fn local(n: u128, text: &str) -> Repository {
     )
 }
 
+fn npm(n: u128, text: &str) -> Repository {
+    Repository::restore(
+        id(n),
+        name(text),
+        RepositoryKind::Local,
+        Ecosystem::Npm,
+        false,
+        None,
+        Vec::new(),
+    )
+}
+
 fn enforced(n: u128, text: &str) -> Repository {
     Repository::restore(
         id(n),
@@ -287,6 +299,34 @@ async fn the_list_is_filtered_by_ecosystem() {
     let (_, listed) = get(kept, &[1], "/api/repositories?ecosystem=oci", Some(SESSION)).await;
 
     assert_eq!(names(&listed), ["released/app"]);
+}
+
+#[tokio::test]
+async fn the_list_is_filtered_by_the_npm_ecosystem() {
+    let kept = vec![local(1, "released/app"), npm(2, "team/js")];
+
+    let (_, listed) = get(
+        kept,
+        &[1, 2],
+        "/api/repositories?ecosystem=npm",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(names(&listed), ["team/js"]);
+}
+
+#[tokio::test]
+async fn an_npm_repository_s_settings_name_its_ecosystem() {
+    let (_, repository) = get(
+        vec![npm(1, "team/js")],
+        &[1],
+        "/api/repositories/team/js",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(repository["ecosystem"], "npm");
 }
 
 #[tokio::test]

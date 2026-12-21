@@ -90,7 +90,9 @@ export class AuditRecords {
     }
     this.filters.set(filters);
     const filteredBefore = this.timesFiltered;
-    await this.home.load();
+    if (!this.home.isRead()) {
+      await this.home.load();
+    }
     if (this.timesFiltered !== filteredBefore) {
       return;
     }
@@ -99,6 +101,10 @@ export class AuditRecords {
 
   async filter(filters: AuditFilters): Promise<void> {
     const offered = this.home.affordances().audit;
+    if (!offered && this.home.isUnreadable()) {
+      this.refusal.set(UNAVAILABLE);
+      return;
+    }
     if (!offered) {
       this.isServed.set(false);
       return;

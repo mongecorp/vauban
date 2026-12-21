@@ -13,12 +13,12 @@
 Walk every check in each of these, reached as the spec named reaches it, or by hand where none
 does yet.
 
-| State         | What the screen shows                                             | Reached by                                                          |
-| ------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Not served    | "This install serves no audit record."                            | not seeded yet                                                      |
-| Refused       | the server's words, or "The audit record is unavailable for now…" | not seeded yet                                                      |
-| No match      | "No record matches these filters." and a button per filter        | `journeys/audit.spec.ts` › "a filter that matches nothing says so…" |
-| Older records | "Show older records"                                              | not seeded yet                                                      |
+| State         | What the screen shows                                             | Reached by                                                                                                           |
+| ------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Not served    | "This install serves no audit record."                            | `scenarios/administer-nothing.spec.ts` › "a person who administers nothing is told there is no audit record to read" |
+| Refused       | the server's words, or "The audit record is unavailable for now…" | `scenarios/audit-states.spec.ts` › "an audit record that cannot be read says so in the server’s words"               |
+| No match      | "No record matches these filters." and a button per filter        | `journeys/audit.spec.ts` › "a filter that matches nothing says so…"                                                  |
+| Older records | "Show older records"                                              | `scenarios/audit-states.spec.ts` › "an audit record longer than a page offers its older records"                     |
 
 ## Checks
 

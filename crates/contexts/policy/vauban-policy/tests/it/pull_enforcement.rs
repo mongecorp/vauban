@@ -1,16 +1,22 @@
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use time::OffsetDateTime;
 use time::macros::datetime;
-use vauban_policy::application::PullEnforcement;
+use uuid::Uuid;
 use vauban_policy::application::port::{
-    VerdictCache, VerdictCacheError, VerdictKeys, VerdictKeysError,
+    JudgeArtefact, VerdictCache, VerdictCacheError, VerdictKeys, VerdictKeysError,
 };
+use vauban_policy::application::{JudgingError, PullEnforcement};
 use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
-use vauban_policy_contract::{Enforcement, PullDecision, RefusalKind};
+use vauban_policy_contract::{Enforcement, PullDecision, PushTime, RefusalKind};
 use vauban_storage::contract::Digest;
 
 const REPOSITORY: &str = "team/app";
+const AUTHORITY: Uuid = Uuid::from_u128(7);
+const PUSHED_AT: OffsetDateTime = datetime!(2026-12-01 08:00 UTC);
+const TIMEOUT: Duration = Duration::from_millis(50);
 
 fn digest() -> Digest {
     format!("sha256:{}", "ab".repeat(32))
@@ -74,7 +80,13 @@ impl VerdictCache for Cache {
         if self.is_unavailable {
             return Err(VerdictCacheError::Unavailable("down".into()));
         }
-        Ok(self.verdict.clone())
+        let kept = self
+            .kept
+            .lock()
+            .expect("the cache is not poisoned")
+            .last()
+            .cloned();
+        Ok(kept.or_else(|| self.verdict.clone()))
     }
 
     async fn keep(
@@ -98,10 +110,101 @@ fn denial() -> Denial {
     )
 }
 
+/// Judges as told on a miss, keeps what it judged where told, and counts how often it was asked.
+enum Judgement {
+    Gives(Verdict),
+    TakesLongerThanTheTimeout,
+    CannotReadItsInputs,
+}
+
+struct Judge {
+    judgement: Judgement,
+    keeping_in: Option<Arc<Cache>>,
+    asked: AtomicUsize,
+}
+
+impl Judge {
+    fn new(judgement: Judgement) -> Arc<Self> {
+        Arc::new(Self {
+            judgement,
+            keeping_in: None,
+            asked: AtomicUsize::new(0),
+        })
+    }
+
+    fn keeping_in(cache: &Arc<Cache>, judgement: Judgement) -> Arc<Self> {
+        Arc::new(Self {
+            judgement,
+            keeping_in: Some(Arc::clone(cache)),
+            asked: AtomicUsize::new(0),
+        })
+    }
+
+    fn unused() -> Arc<Self> {
+        Self::new(Judgement::CannotReadItsInputs)
+    }
+
+    async fn kept(&self, verdict: Verdict) -> Result<Verdict, JudgingError> {
+        if let Some(cache) = &self.keeping_in {
+            cache
+                .keep(&verdict, None)
+                .await
+                .map_err(|error| JudgingError(Box::new(error)))?;
+        }
+        Ok(verdict)
+    }
+}
+
+impl JudgeArtefact for Judge {
+    async fn judge(
+        &self,
+        _: &str,
+        _: Uuid,
+        _: &Digest,
+        _: OffsetDateTime,
+        _: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        match &self.judgement {
+            Judgement::Gives(verdict) => self.kept(verdict.clone()).await,
+            Judgement::TakesLongerThanTheTimeout => {
+                tokio::time::sleep(TIMEOUT * 10).await;
+                self.kept(Verdict::Compliant { key: key() }).await
+            }
+            Judgement::CannotReadItsInputs => Err(JudgingError("down".into())),
+        }
+    }
+}
+
+/// When the manifest was pushed, counting how often it was asked.
+#[derive(Default)]
+struct PushedAt {
+    asked: AtomicUsize,
+}
+
+impl PushTime for PushedAt {
+    async fn pushed_at(&self) -> Option<OffsetDateTime> {
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        Some(PUSHED_AT)
+    }
+}
+
 async fn pull(keys: Keys, cache: &Cache) -> PullDecision {
-    PullEnforcement::new(keys, cache)
-        .on_pull(REPOSITORY, &digest())
+    pull_judged_by(keys, cache, &Judge::unused()).await
+}
+
+async fn pull_judged_by(keys: Keys, cache: &Cache, judge: &Arc<Judge>) -> PullDecision {
+    PullEnforcement::new(keys, cache, Arc::clone(judge), TIMEOUT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await
+}
+
+fn counted(enforcement: &PullEnforcement<Keys, &Cache, Arc<Judge>>, name: &str) -> Option<f64> {
+    enforcement
+        .samples()
+        .into_iter()
+        .find(|sample| sample.name == name)
+        .map(|sample| sample.value)
 }
 
 #[tokio::test]
@@ -150,10 +253,39 @@ async fn a_refusal_names_who_set_the_rule_and_when() {
 }
 
 #[tokio::test]
-async fn serves_a_pull_unevaluated_when_no_verdict_is_cached() {
+async fn serves_a_pull_without_a_verdict_once_judged_compliant_there_and_then() {
+    let judge = Judge::new(Judgement::Gives(Verdict::Compliant { key: key() }));
     assert_eq!(
-        pull(Keys::Resolved, &Cache::default()).await,
-        PullDecision::ServeUnevaluated
+        pull_judged_by(Keys::Resolved, &Cache::default(), &judge).await,
+        PullDecision::Serve
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_pull_without_a_verdict_once_judged_non_compliant_there_and_then() {
+    let judge = Judge::new(Judgement::Gives(Verdict::NonCompliant {
+        key: key(),
+        denial: Box::new(denial()),
+    }));
+    let decision = pull_judged_by(Keys::Resolved, &Cache::default(), &judge).await;
+    assert!(matches!(decision, PullDecision::Refuse(refusal) if refusal.rule == "no-critical"));
+}
+
+#[tokio::test]
+async fn refuses_a_pull_as_being_evaluated_when_judging_it_outlasts_the_timeout() {
+    let judge = Judge::new(Judgement::TakesLongerThanTheTimeout);
+    assert_eq!(
+        pull_judged_by(Keys::Resolved, &Cache::default(), &judge).await,
+        PullDecision::RefuseUnjudged
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_pull_as_unavailable_when_judging_it_cannot_read_its_inputs() {
+    let judge = Judge::new(Judgement::CannotReadItsInputs);
+    assert_eq!(
+        pull_judged_by(Keys::Resolved, &Cache::default(), &judge).await,
+        PullDecision::RefuseUnavailable
     );
 }
 
@@ -170,54 +302,105 @@ async fn serves_a_pull_unevaluated_when_the_cached_verdict_is_unevaluable() {
 }
 
 #[tokio::test]
-async fn serves_a_pull_unevaluated_when_the_verdict_cache_is_unavailable() {
+async fn refuses_a_pull_as_unavailable_when_the_verdict_cache_is_unavailable() {
     assert_eq!(
         pull(Keys::Resolved, &Cache::unavailable()).await,
-        PullDecision::ServeUnevaluated
+        PullDecision::RefuseUnavailable
     );
 }
 
 #[tokio::test]
-async fn serves_a_pull_unevaluated_when_the_verdict_key_cannot_be_read() {
+async fn refuses_a_pull_as_unavailable_when_the_verdict_key_cannot_be_read() {
     assert_eq!(
         pull(Keys::Unavailable, &Cache::default()).await,
-        PullDecision::ServeUnevaluated
+        PullDecision::RefuseUnavailable
     );
 }
 
 #[tokio::test]
-async fn a_pull_never_computes_a_verdict() {
-    let cache = Cache::default();
-    pull(Keys::Resolved, &cache).await;
-    assert!(
-        cache
-            .kept
-            .lock()
-            .expect("the cache is not poisoned")
-            .is_empty()
-    );
+async fn a_pull_with_a_cached_verdict_is_never_judged_again() {
+    let judge = Judge::unused();
+    let cache = Cache::holding(Verdict::Compliant { key: key() });
+    pull_judged_by(Keys::Resolved, &cache, &judge).await;
+    assert_eq!(judge.asked.load(Ordering::Relaxed), 0);
 }
 
 #[tokio::test]
 async fn every_unevaluated_pull_is_counted() {
+    let cache = Cache::holding(Verdict::Unevaluable {
+        key: key(),
+        reason: UnevaluableReason::CompositionUnknown,
+    });
+    let judge = Judge::unused();
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
+    enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    assert_eq!(
+        counted(&enforcement, "vauban_pulls_unevaluated_total"),
+        Some(2.0)
+    );
+}
+
+#[tokio::test]
+async fn every_pull_judged_there_and_then_is_counted() {
     let cache = Cache::default();
-    let enforcement = PullEnforcement::new(Keys::Resolved, &cache);
-    enforcement.on_pull(REPOSITORY, &digest()).await;
-    enforcement.on_pull(REPOSITORY, &digest()).await;
-    let counted = enforcement
-        .samples()
-        .into_iter()
-        .find(|sample| sample.name == "vauban_pulls_unevaluated_total")
-        .map(|sample| sample.value);
-    assert_eq!(counted, Some(2.0));
+    let judge = Judge::new(Judgement::Gives(Verdict::Compliant { key: key() }));
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
+    enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    assert_eq!(
+        counted(&enforcement, "vauban_pulls_judged_inline_total"),
+        Some(1.0)
+    );
+}
+
+#[tokio::test]
+async fn every_pull_refused_as_being_evaluated_is_counted() {
+    let cache = Cache::default();
+    let judge = Judge::new(Judgement::TakesLongerThanTheTimeout);
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
+    enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    assert_eq!(
+        counted(&enforcement, "vauban_pulls_refused_unjudged_total"),
+        Some(1.0)
+    );
+}
+
+#[tokio::test]
+async fn every_pull_refused_as_unavailable_is_counted() {
+    let cache = Cache::unavailable();
+    let judge = Judge::unused();
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
+    enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    assert_eq!(
+        counted(&enforcement, "vauban_pulls_refused_unavailable_total"),
+        Some(1.0)
+    );
 }
 
 #[tokio::test]
 async fn every_unevaluated_pull_is_counted_in_the_hour_it_was_served() {
-    let cache = Cache::default();
-    let enforcement = PullEnforcement::new(Keys::Resolved, &cache);
-    enforcement.on_pull(REPOSITORY, &digest()).await;
-    enforcement.on_pull(REPOSITORY, &digest()).await;
+    let cache = Cache::holding(Verdict::Unevaluable {
+        key: key(),
+        reason: UnevaluableReason::CompositionUnknown,
+    });
+    let judge = Judge::unused();
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
+    enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
 
     let held: u64 = enforcement
         .unevaluated_by_hour()
@@ -254,4 +437,94 @@ async fn a_refusal_names_the_finding_behind_it() {
             Some("/var/lib/dpkg/status")
         )
     );
+}
+
+#[tokio::test]
+async fn refuses_a_pull_as_being_evaluated_at_once_when_as_many_are_judged_there_and_then_as_it_allows()
+ {
+    let judge = Judge::new(Judgement::TakesLongerThanTheTimeout);
+    let cache = Cache::default();
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT)
+        .judging_at_most(1);
+
+    let pulled = digest();
+
+    let (_, second) = tokio::join!(
+        enforcement.on_pull(REPOSITORY, AUTHORITY, &pulled, &PUSHED_AT),
+        enforcement.on_pull(REPOSITORY, AUTHORITY, &pulled, &PUSHED_AT),
+    );
+
+    assert_eq!(
+        (second, judge.asked.load(Ordering::Relaxed)),
+        (PullDecision::RefuseUnjudged, 1)
+    );
+}
+
+#[tokio::test]
+async fn a_pull_retried_after_a_judging_that_outlasted_the_timeout_is_decided_by_what_it_judged() {
+    let cache = Arc::new(Cache::default());
+    let judge = Judge::keeping_in(&cache, Judgement::TakesLongerThanTheTimeout);
+    let enforcement =
+        PullEnforcement::new(Keys::Resolved, cache.as_ref(), Arc::clone(&judge), TIMEOUT);
+
+    let first = enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    tokio::time::sleep(TIMEOUT * 20).await;
+    let retried = enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+
+    assert_eq!(
+        (first, retried, judge.asked.load(Ordering::Relaxed)),
+        (PullDecision::RefuseUnjudged, PullDecision::Serve, 1)
+    );
+}
+
+#[tokio::test]
+async fn a_judging_that_outlasted_the_timeout_still_counts_among_those_judged_at_once() {
+    let judge = Judge::new(Judgement::TakesLongerThanTheTimeout);
+    let cache = Cache::default();
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT)
+        .judging_at_most(1);
+
+    enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    let second = enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+
+    assert_eq!(
+        (second, judge.asked.load(Ordering::Relaxed)),
+        (PullDecision::RefuseUnjudged, 1)
+    );
+}
+
+#[tokio::test]
+async fn a_pull_with_a_cached_verdict_never_asks_when_its_manifest_was_pushed() {
+    let cache = Cache::holding(Verdict::Compliant { key: key() });
+    let pushed = PushedAt::default();
+    PullEnforcement::new(Keys::Resolved, &cache, Judge::unused(), TIMEOUT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &pushed)
+        .await;
+    assert_eq!(pushed.asked.load(Ordering::Relaxed), 0);
+}
+
+#[tokio::test]
+async fn refuses_a_pull_without_a_verdict_as_unavailable_when_its_push_time_cannot_be_read() {
+    let judge = Judge::new(Judgement::Gives(Verdict::Compliant { key: key() }));
+    let decision = PullEnforcement::new(Keys::Resolved, &Cache::default(), judge, TIMEOUT)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &Unreadable)
+        .await;
+    assert_eq!(decision, PullDecision::RefuseUnavailable);
+}
+
+/// A push time that cannot be read.
+struct Unreadable;
+
+impl PushTime for Unreadable {
+    async fn pushed_at(&self) -> Option<OffsetDateTime> {
+        None
+    }
 }

@@ -1,17 +1,12 @@
-use serde_json::json;
-
 use super::{AUDIT, json_at, serving};
 
 #[test]
-fn the_home_leads_to_the_advisory_feeds_when_intel_is_served() {
+fn the_home_offers_a_signed_out_visitor_no_advisory_feeds() {
     let serving = serving(Some(AUDIT));
 
     let home = json_at(&serving, "/api");
 
-    assert_eq!(
-        home["affordances"]["advisoryFeeds"],
-        json!({ "method": "GET", "href": "/api/advisory-feeds" })
-    );
+    assert_eq!(home["affordances"].get("advisoryFeeds"), None);
 }
 
 #[test]
@@ -24,25 +19,19 @@ fn the_home_names_no_advisory_feeds_when_intel_is_not_served() {
 }
 
 #[test]
-fn the_home_leads_to_the_findings_register_when_intel_is_served() {
+fn the_home_offers_a_signed_out_visitor_no_findings_register() {
     let serving = serving(Some(AUDIT));
 
     let home = json_at(&serving, "/api");
 
-    assert_eq!(
-        home["affordances"]["findings"],
-        json!({ "method": "GET", "href": "/api/findings" })
-    );
+    assert_eq!(home["affordances"].get("findings"), None);
 }
 
 #[test]
-fn the_home_offers_the_template_what_an_advisory_affects_is_expanded_from() {
+fn the_home_offers_a_signed_out_visitor_no_template_for_what_an_advisory_affects() {
     let serving = serving(Some(AUDIT));
 
     let home = json_at(&serving, "/api");
 
-    assert_eq!(
-        home["affordances"]["affected"],
-        json!({ "method": "GET", "href": "/api/advisories/{id}/affected" })
-    );
+    assert_eq!(home["affordances"].get("affected"), None);
 }

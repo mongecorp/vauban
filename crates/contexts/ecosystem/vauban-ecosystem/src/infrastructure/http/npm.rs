@@ -1,0 +1,434 @@
+//! The npm registry protocol at `/npm/<repository>`, as the npm client speaks it.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::body::{Body, to_bytes};
+use axum::extract::rejection::ExtensionRejection;
+use axum::extract::{ConnectInfo, Path, State};
+use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::any;
+use axum::{Json, Router};
+use serde_json::json;
+use tokio_util::io::ReaderStream;
+use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
+use vauban_public_origin::PublicOrigin;
+
+use crate::application::addressed;
+use crate::application::port::{
+    NpmPackages, NpmRepositories, NpmRepository, NpmTarball, PublishRefused, TagRefused,
+};
+use crate::domain::{
+    PackageName, Publication, TagName, abbreviated_packument, packument, tarball_version,
+};
+
+pub const PREFIX: &str = "/npm";
+
+/// The largest publication accepted: a 64 MiB tarball in base64, with its metadata.
+pub const MAX_PUBLICATION_BYTES: usize = 64 * 1024 * 1024 / 3 * 4 + 1024 * 1024;
+
+const PING: &str = "-/ping";
+
+/// The packument npm's installers ask for: only what installing a version needs.
+const ABBREVIATED: &str = "application/vnd.npm.install-v1+json";
+
+const JSON: &str = "application/json";
+
+/// The tag every package has, which npm never lets be removed.
+const LATEST: &str = "latest";
+
+/// The largest dist-tag request body accepted: a version, as a JSON string.
+const MAX_TAG_BYTES: usize = 1024;
+
+/// What the protocol answers from: who a token names, the npm repositories they may read, and
+/// where what they publish is kept.
+pub struct Npm<I, R, P> {
+    identity: I,
+    repositories: R,
+    packages: P,
+    /// Where a client reached this install, as the tarballs it is pointed at are addressed.
+    origin: PublicOrigin,
+}
+
+impl<I, R, P> Npm<I, R, P> {
+    pub fn new(identity: I, repositories: R, packages: P) -> Self {
+        Self {
+            identity,
+            repositories,
+            packages,
+            origin: PublicOrigin::default(),
+        }
+    }
+
+    /// The same protocol, pointing tarballs where `origin` says the client reached it.
+    pub fn reached_through(self, origin: PublicOrigin) -> Self {
+        Self { origin, ..self }
+    }
+}
+
+pub fn router<I, R, P>(npm: Npm<I, R, P>) -> Router
+where
+    I: Identity + 'static,
+    R: NpmRepositories + 'static,
+    P: NpmPackages + 'static,
+{
+    Router::new()
+        .route("/npm/{*path}", any(answer::<I, R, P>))
+        .with_state(Arc::new(npm))
+}
+
+async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
+    State(npm): State<Arc<Npm<I, R, P>>>,
+    peer: Result<ConnectInfo<SocketAddr>, ExtensionRejection>,
+    method: Method,
+    headers: HeaderMap,
+    Path(path): Path<String>,
+    body: Body,
+) -> Response {
+    let caller = match caller(&npm.identity, &headers).await {
+        Ok(Some(caller)) => caller,
+        Ok(None) => return unauthorized(),
+        Err(error) => {
+            tracing::error!(%error, "identity failed an npm request");
+            return unavailable();
+        }
+    };
+    let addressed = match addressed(&npm.repositories, &caller, &path).await {
+        Ok(addressed) => addressed,
+        Err(error) => {
+            tracing::error!(%error, "the npm repositories failed a request");
+            return unavailable();
+        }
+    };
+    let Some(addressed) = addressed else {
+        return match is_anonymous(&caller) {
+            true => unauthorized(),
+            false => not_found(),
+        };
+    };
+    if method == Method::GET && addressed.request == PING {
+        return Json(json!({})).into_response();
+    }
+    if method == Method::GET
+        && let Some((package, version)) = tarball_request(addressed.request)
+    {
+        let asked = Download {
+            caller: &caller,
+            repository: &addressed.repository,
+            package: &package,
+            version,
+        };
+        return download(&npm.packages, asked, &npm.origin).await;
+    }
+    if let Some((package, tag)) = dist_tags_request(addressed.request) {
+        let asked = TagRequest {
+            caller: &caller,
+            repository: &addressed.repository,
+            package: &package,
+            tag,
+        };
+        return dist_tags(&npm.packages, asked, method, body).await;
+    }
+    let Ok(package) = addressed.request.parse::<PackageName>() else {
+        return not_found();
+    };
+    match method {
+        Method::PUT => publish(&npm.packages, &caller, &addressed.repository, package, body).await,
+        Method::GET => {
+            let peer = peer.ok().map(|ConnectInfo(peer)| peer.ip());
+            let tarballs = format!(
+                "{}{PREFIX}/{}",
+                npm.origin.reached_by(peer, &headers),
+                addressed.repository.name
+            );
+            let asked = Asked {
+                caller: &caller,
+                repository: &addressed.repository,
+                package: &package,
+                is_abbreviated: accepts_abbreviated(&headers),
+            };
+            serve_packument(&npm.packages, asked, &tarballs).await
+        }
+        _ => not_found(),
+    }
+}
+
+/// Keeps the version a publication carries, once its tarball matches its integrity.
+async fn publish(
+    packages: &impl NpmPackages,
+    caller: &Caller,
+    repository: &NpmRepository,
+    package: PackageName,
+    body: Body,
+) -> Response {
+    let package = match package.for_publication() {
+        Ok(package) => package,
+        Err(invalid) => return error(StatusCode::BAD_REQUEST, &invalid.to_string()),
+    };
+    let Ok(document) = to_bytes(body, MAX_PUBLICATION_BYTES).await else {
+        return error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "The publication is too large",
+        );
+    };
+    let publication = match Publication::read(&package.to_string(), &document) {
+        Ok(publication) => publication,
+        Err(invalid) => return error(StatusCode::BAD_REQUEST, &invalid.to_string()),
+    };
+    let version = publication.version.clone();
+    match packages.publish(caller, repository, publication).await {
+        Ok(()) => (StatusCode::CREATED, Json(json!({}))).into_response(),
+        Err(PublishRefused::NotPermitted) if is_anonymous(caller) => unauthorized(),
+        Err(PublishRefused::VersionTaken) => error(
+            StatusCode::FORBIDDEN,
+            &format!("You cannot publish over the previously published versions: {version}."),
+        ),
+        Err(PublishRefused::Unavailable(error)) => {
+            tracing::error!(%error, "the npm packages failed a publication");
+            unavailable()
+        }
+        Err(refused) => error(StatusCode::FORBIDDEN, &refused.to_string()),
+    }
+}
+
+/// A package's dist-tags a client asked about: all of them, or one.
+struct TagRequest<'a> {
+    caller: &'a Caller,
+    repository: &'a NpmRepository,
+    package: &'a PackageName,
+    tag: Option<&'a str>,
+}
+
+/// The package and tag a dist-tag request names: `-/package/<package>/dist-tags[/<tag>]`.
+fn dist_tags_request(request: &str) -> Option<(PackageName, Option<&str>)> {
+    let (package, rest) = request
+        .strip_prefix("-/package/")?
+        .split_once("/dist-tags")?;
+    let tag = match rest {
+        "" => None,
+        rest => Some(rest.strip_prefix('/')?),
+    };
+    Some((package.parse().ok()?, tag))
+}
+
+/// `npm dist-tag ls`, `add` and `rm`.
+async fn dist_tags(
+    packages: &impl NpmPackages,
+    asked: TagRequest<'_>,
+    method: Method,
+    body: Body,
+) -> Response {
+    let package = asked.package.to_string();
+    let Some(tag) = asked.tag else {
+        if method != Method::GET {
+            return not_found();
+        }
+        return match packages
+            .tags(asked.caller, asked.repository, &package)
+            .await
+        {
+            Ok(tags) => Json(tags).into_response(),
+            Err(error) => {
+                tracing::error!(%error, "the npm packages failed a dist-tag listing");
+                unavailable()
+            }
+        };
+    };
+    if method == Method::DELETE && tag == LATEST {
+        return error(StatusCode::BAD_REQUEST, "The latest tag cannot be removed");
+    }
+    let tag: TagName = match tag.parse() {
+        Ok(tag) => tag,
+        Err(invalid) => return error(StatusCode::BAD_REQUEST, &invalid.to_string()),
+    };
+    let changed = match method {
+        Method::PUT => {
+            let Some(version) = tagged_version(body).await else {
+                return error(StatusCode::BAD_REQUEST, "The tag names no version");
+            };
+            packages
+                .set_tag(asked.caller, asked.repository, &package, &tag, &version)
+                .await
+                .map(|()| StatusCode::CREATED)
+        }
+        Method::DELETE => packages
+            .remove_tag(asked.caller, asked.repository, &package, &tag)
+            .await
+            .map(|()| StatusCode::OK),
+        _ => return not_found(),
+    };
+    match changed {
+        Ok(status) => (status, Json(json!({}))).into_response(),
+        Err(TagRefused::NotPermitted) if is_anonymous(asked.caller) => unauthorized(),
+        Err(TagRefused::VersionNotKept | TagRefused::TagNotKept) => not_found(),
+        Err(TagRefused::Unavailable(error)) => {
+            tracing::error!(%error, "the npm packages failed a dist-tag change");
+            unavailable()
+        }
+        Err(refused) => error(StatusCode::FORBIDDEN, &refused.to_string()),
+    }
+}
+
+/// The version a dist-tag request's body names, as the JSON string npm sends.
+async fn tagged_version(body: Body) -> Option<String> {
+    let body = to_bytes(body, MAX_TAG_BYTES).await.ok()?;
+    serde_json::from_slice(&body).ok()
+}
+
+/// A tarball a client asked for.
+struct Download<'a> {
+    caller: &'a Caller,
+    repository: &'a NpmRepository,
+    package: &'a PackageName,
+    version: &'a str,
+}
+
+/// The package and version a tarball request names: `<package>/-/<name>-<version>.tgz`, the
+/// scope left out of the file name.
+fn tarball_request(request: &str) -> Option<(PackageName, &str)> {
+    let (package, file) = request.split_once("/-/")?;
+    let package: PackageName = package.parse().ok()?;
+    let version = tarball_version(&package, file)?;
+    Some((package, version))
+}
+
+/// The tarball's bytes, or why they may not pass.
+async fn download(
+    packages: &impl NpmPackages,
+    asked: Download<'_>,
+    origin: &PublicOrigin,
+) -> Response {
+    let tarball = packages
+        .tarball(
+            asked.caller,
+            asked.repository,
+            &asked.package.to_string(),
+            asked.version,
+        )
+        .await;
+    match tarball {
+        Ok(NpmTarball::Served { size, content }) => (
+            [
+                (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
+                (header::CONTENT_LENGTH, size.to_string()),
+            ],
+            Body::from_stream(ReaderStream::new(content)),
+        )
+            .into_response(),
+        Ok(NpmTarball::Refused { rule, denial }) => {
+            let denial = match origin.public_url() {
+                Some(public_url) => format!("{public_url}/supply/denials/{denial}"),
+                None => denial,
+            };
+            error(
+                StatusCode::FORBIDDEN,
+                &format!("the download is refused by policy: rule `{rule}`, denial {denial}"),
+            )
+        }
+        Ok(NpmTarball::NotKept) if is_anonymous(asked.caller) => unauthorized(),
+        Ok(NpmTarball::NotKept) => not_found(),
+        Err(error) => {
+            tracing::error!(%error, "the npm packages failed a download");
+            unavailable()
+        }
+    }
+}
+
+/// What a client asked of a package's packument.
+struct Asked<'a> {
+    caller: &'a Caller,
+    repository: &'a NpmRepository,
+    package: &'a PackageName,
+    is_abbreviated: bool,
+}
+
+/// The package's packument, in the form the client accepts.
+async fn serve_packument(
+    packages: &impl NpmPackages,
+    asked: Asked<'_>,
+    tarballs: &str,
+) -> Response {
+    let package = asked.package.to_string();
+    let read = tokio::try_join!(
+        packages.versions(asked.caller, asked.repository, &package),
+        packages.tags(asked.caller, asked.repository, &package),
+    );
+    let (versions, tags) = match read {
+        Ok(read) => read,
+        Err(error) => {
+            tracing::error!(%error, "the npm packages failed a packument");
+            return unavailable();
+        }
+    };
+    let (served, content_type) = match asked.is_abbreviated {
+        true => (
+            abbreviated_packument(asked.package, &versions, &tags, tarballs),
+            ABBREVIATED,
+        ),
+        false => (packument(asked.package, &versions, &tags, tarballs), JSON),
+    };
+    let Some(served) = served else {
+        return not_found();
+    };
+    (
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::VARY, "Accept"),
+        ],
+        served.to_string(),
+    )
+        .into_response()
+}
+
+fn accepts_abbreviated(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|accept| accept.contains(ABBREVIATED))
+}
+
+fn is_anonymous(caller: &Caller) -> bool {
+    caller.principal() == PrincipalId::ANONYMOUS
+}
+
+/// The caller a request's bearer token names, anonymous without one; none for a token that
+/// names nobody.
+async fn caller(
+    identity: &impl Identity,
+    headers: &HeaderMap,
+) -> Result<Option<Caller>, IdentityError> {
+    match bearer(headers) {
+        Some(bearer) => identity.resolve(bearer).await,
+        None => Ok(Some(Caller::anonymous())),
+    }
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+}
+
+fn error(status: StatusCode, message: &str) -> Response {
+    (status, Json(json!({ "error": message }))).into_response()
+}
+
+fn not_found() -> Response {
+    error(StatusCode::NOT_FOUND, "Not found")
+}
+
+fn unauthorized() -> Response {
+    let mut response = error(StatusCode::UNAUTHORIZED, "Unauthorized");
+    response.headers_mut().insert(
+        header::WWW_AUTHENTICATE,
+        header::HeaderValue::from_static("Bearer"),
+    );
+    response
+}
+
+fn unavailable() -> Response {
+    error(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable")
+}

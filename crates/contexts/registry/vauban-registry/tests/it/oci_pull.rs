@@ -108,3 +108,15 @@ async fn refuses_the_tag_list_of_a_repository_nobody_declared() {
     assert_eq!(response.status, StatusCode::NOT_FOUND);
     assert_eq!(response.error_code(), Some("NAME_UNKNOWN".to_owned()));
 }
+
+#[tokio::test]
+async fn an_npm_repository_is_unknown_to_an_oci_client() {
+    let name = format!("npm/{}", uuid::Uuid::now_v7().simple());
+    let registry = Registry::declaring_all(&[format!("{name};ecosystem=npm")]).await;
+    let uri = format!("/v2/{name}/tags/list");
+
+    let response = registry.send(Method::GET, &uri, &[], Vec::new()).await;
+
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    assert_eq!(response.error_code(), Some("NAME_UNKNOWN".to_owned()));
+}

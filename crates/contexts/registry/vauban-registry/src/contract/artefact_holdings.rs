@@ -42,6 +42,16 @@ pub trait HoldingsByRepository: Send + Sync {
 }
 
 /// What repositories that enforce policy hold, the repositories reached below them included.
+/// What repositories declared `immutable` hold: the released artefacts.
+pub trait ReleasedHoldings: Send + Sync {
+    /// Up to `limit` released holdings after `after`, in order of repository and digest.
+    fn released_after(
+        &self,
+        after: Option<&HoldingCursor>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<Holding>, HoldingsError>> + Send;
+}
+
 pub trait EnforcedHoldings: Send + Sync {
     /// Up to `limit` holdings after `after`, in order of repository and digest.
     fn enforced_after(

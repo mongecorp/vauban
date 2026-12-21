@@ -5,7 +5,9 @@ use crate::oci;
 use axum::http::{Method, StatusCode};
 use oci::{Registry, Served};
 use time::macros::datetime;
-use vauban_policy_contract::{DenialReference, Enforcement, PullDecision, Refusal, RefusalKind};
+use vauban_policy_contract::{
+    DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind,
+};
 use vauban_storage::contract::Digest;
 
 /// A virtual repository over a remote and a local member, the remote declared first.
@@ -61,7 +63,13 @@ impl Group {
 struct RefusingIn(String);
 
 impl Enforcement for RefusingIn {
-    async fn on_pull(&self, repository: &str, _: &Digest) -> PullDecision {
+    async fn on_pull(
+        &self,
+        repository: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+        _: &impl PushTime,
+    ) -> PullDecision {
         if repository != self.0 {
             return PullDecision::Serve;
         }
@@ -70,6 +78,7 @@ impl Enforcement for RefusingIn {
             reference: DenialReference::new("dn_0000".to_owned()),
             rule: "no-critical".to_owned(),
             rule_author: "alice".to_owned(),
+            rule_author_name: None,
             rule_modified_at: datetime!(2026-12-01 09:00 UTC),
             advisory: None,
             component: None,

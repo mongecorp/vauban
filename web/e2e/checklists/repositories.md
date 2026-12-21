@@ -14,13 +14,13 @@
 Walk every check in each of these, reached as the spec named reaches it, or by hand where none
 does yet.
 
-| State              | What the screen shows                                              | Reached by                                                       |
-| ------------------ | ------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| Not served         | "This install serves no repositories."                             | not seeded yet                                                   |
-| Refused            | the server's words, or "The repositories are unavailable for now…" | not seeded yet                                                   |
-| No match           | "No repository matches."                                           | not seeded yet                                                   |
-| Narrowed           | "Showing repositories whose name starts with “…”."                 | `journeys/repositories.spec.ts` › "a person finds a repository…" |
-| No longer declared | "No longer declared"                                               | not seeded yet                                                   |
+| State              | What the screen shows                                              | Reached by                                                                                                                  |
+| ------------------ | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| Not served         | "This install serves no repositories."                             | not reachable, by design: the home offers it to every signed-in principal                                                   |
+| Refused            | the server's words, or "The repositories are unavailable for now…" | `scenarios/repository-states.spec.ts` › "repositories that cannot be read are said to be unavailable for now"               |
+| No match           | "No repository matches."                                           | `scenarios/repository-states.spec.ts` › "a name no repository starts with says no repository matches"                       |
+| Narrowed           | "Showing repositories whose name starts with “…”."                 | `journeys/repositories.spec.ts` › "a person finds a repository…"                                                            |
+| No longer declared | "No longer declared"                                               | `scenarios/repository-states.spec.ts` › "a repository its configuration no longer declares is listed as no longer declared" |
 
 ## Checks
 
