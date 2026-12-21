@@ -182,3 +182,53 @@ test('a developer installs a published version by its name and version', async (
   ) as { version: string };
   expect(kept.version).toBe('1.0.0');
 });
+
+test('a scoped package is published, and installed by its scoped name', async ({ page }) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+  const name = `@scenarios/${newPackageName()}`;
+  expect(npm(['publish', '--access', 'public'], written(name, '1.0.0')).status).toBe(0);
+  const project = mkdtempSync(join(tmpdir(), 'scenarios-project-'));
+  writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'project', private: true }));
+
+  const installed = npm(['install', `${name}@1.0.0`], project);
+
+  expect(installed.status, installed.out).toBe(0);
+  const kept = JSON.parse(
+    readFileSync(join(project, 'node_modules', name, 'package.json'), 'utf8'),
+  ) as { version: string };
+  expect(kept.version).toBe('1.0.0');
+});
+
+test('a dist-tag is set, listed and removed through npm', async ({ page }) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+  const name = newPackageName();
+  expect(npm(['publish'], written(name, '1.0.0')).status).toBe(0);
+
+  const added = npm(['dist-tag', 'add', `${name}@1.0.0`, 'next'], tmpdir());
+  const listed = npm(['dist-tag', 'ls', name], tmpdir());
+  const removed = npm(['dist-tag', 'rm', name, 'next'], tmpdir());
+  const left = npm(['dist-tag', 'ls', name], tmpdir());
+
+  expect(added.status, added.out).toBe(0);
+  expect(listed.printed).toContain('next: 1.0.0');
+  expect(removed.status, removed.out).toBe(0);
+  expect(left.printed).not.toContain('next:');
+});
+
+test('the audit record names the package and the tag a dist-tag change moved', async ({ page }) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+  const name = newPackageName();
+  expect(npm(['publish'], written(name, '1.0.0')).status).toBe(0);
+  expect(npm(['dist-tag', 'add', `${name}@1.0.0`, 'next'], tmpdir()).status).toBe(0);
+
+  await page.goto('/supply/audit');
+
+  const record = page
+    .getByRole('row')
+    .filter({ hasText: `package ${name}` })
+    .first();
+  await expect(record).toContainText('tag next');
+});
