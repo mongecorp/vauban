@@ -150,4 +150,18 @@ describe('AdvisorySet', () => {
 
     expect(text(fixture)).toContain('No advisory set is known by this version.');
   });
+
+  it('says it cannot be read for now when the home cannot be read', async () => {
+    const unreading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await unreading;
+    const fixture = TestBed.createComponent(AdvisorySet);
+    fixture.componentRef.setInput('version', '42');
+    fixture.detectChanges();
+    await settled(fixture);
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'The advisory set cannot be read for now. Try again in a moment.',
+    );
+  });
 });

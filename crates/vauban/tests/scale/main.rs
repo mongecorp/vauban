@@ -3,6 +3,7 @@
 
 mod corpus;
 mod deadline;
+mod matching;
 mod preview;
 mod reevaluation;
 mod rejudging;

@@ -52,6 +52,8 @@ struct SourceFile {
     outer_joins: Vec<usize>,
     /// The lines that merge one API document into another.
     document_merges: Vec<usize>,
+    /// The tables a query names after FROM, JOIN, INTO or UPDATE, by line.
+    tables: Vec<(usize, String)>,
 }
 
 fn workspace_root() -> PathBuf {
@@ -185,6 +187,7 @@ fn sources() -> Vec<SourceFile> {
         let action_inspections = action_inspections(&parsed);
         let outer_joins = outer_joins(&parsed);
         let document_merges = document_merges(&parsed);
+        let tables = tables_named(&text);
 
         files.push(SourceFile {
             layer: layer_of(&path, &crate_dir, &krate),
@@ -195,11 +198,36 @@ fn sources() -> Vec<SourceFile> {
             action_inspections,
             outer_joins,
             document_merges,
+            tables,
         });
     }
 
     files
 }
+
+/// The tables `text` names after FROM, JOIN, INTO or UPDATE, as SQL is written here: in capitals.
+fn tables_named(text: &str) -> Vec<(usize, String)> {
+    let mut named = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let words: Vec<&str> = line
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .filter(|word| !word.is_empty())
+            .collect();
+        for pair in words.windows(2) {
+            if ["FROM", "JOIN", "INTO", "UPDATE"].contains(&pair[0]) {
+                named.push((index + 1, pair[1].to_owned()));
+            }
+        }
+    }
+    named
+}
+
+/// The tables a context keeps to itself, by the crate that owns them: another reads them through
+/// that context's contract, or a view it publishes there.
+const OWNED_TABLES: [(&str, &[&str]); 1] = [(
+    "vauban_composition",
+    &["component", "artefact_component", "artefact_composition"],
+)];
 
 fn context_crates(files: &[SourceFile]) -> BTreeSet<String> {
     files
@@ -864,4 +892,27 @@ fn merging_a_router_is_no_fold() {
         merges_in("fn f() { app.merge(session::router(api)); }"),
         Vec::<usize>::new()
     );
+}
+
+#[test]
+fn no_context_queries_a_table_another_context_keeps() {
+    let mut violations = Vec::new();
+    for file in sources().iter().filter(|f| {
+        f.bucket == Bucket::Context && f.path.components().any(|part| part.as_os_str() == "src")
+    }) {
+        for (owner, tables) in OWNED_TABLES {
+            if file.krate == owner {
+                continue;
+            }
+            for (line, table) in &file.tables {
+                if tables.contains(&table.as_str()) {
+                    violations.push(format!(
+                        "{}:{line} queries `{table}`, which {owner} keeps",
+                        file.path.display()
+                    ));
+                }
+            }
+        }
+    }
+    report(violations);
 }

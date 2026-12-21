@@ -106,7 +106,9 @@ export class AvailableArtefacts {
   async load(chosen: ArtefactFilters = NO_FILTERS): Promise<void> {
     this.filters.set(chosen);
     const asked = this.timesFiltered;
-    await this.home.load();
+    if (!this.home.isRead()) {
+      await this.home.load();
+    }
     if (this.timesFiltered !== asked) {
       return;
     }
@@ -118,6 +120,10 @@ export class AvailableArtefacts {
 
   async filter(filters: ArtefactFilters): Promise<void> {
     const offered = this.home.affordances().artefacts;
+    if (!offered && this.home.isUnreadable()) {
+      this.refusal.set(UNAVAILABLE);
+      return;
+    }
     if (!offered) {
       this.isServed.set(false);
       return;

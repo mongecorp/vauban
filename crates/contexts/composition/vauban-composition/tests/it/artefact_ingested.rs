@@ -67,7 +67,7 @@ fn ingested(store: MemoryStore, digest: String, media_type: &str) -> Pushed {
 
 fn handler(store: Arc<MemoryStore>, pool: PgPool) -> impl Handler {
     let traversal = StoredLayerTraversal::new(store.clone(), TraversalLimits::default());
-    let extractor = Extractor::new(traversal, TemporaryRpmSqlite);
+    let extractor = Extractor::new(traversal, TemporaryRpmSqlite::default());
     let composer = Composer::new(
         StoredImageManifests::new(store),
         extractor,
@@ -381,7 +381,7 @@ async fn two_deliveries_that_race_record_the_composition_once() {
     let (store, layers) = MemoryStore::of(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
     let digest = store.hold_manifest(image_manifest(&layers));
     let traversal = StoredLayerTraversal::new(Arc::new(store), TraversalLimits::default());
-    let composition = Extractor::new(traversal, TemporaryRpmSqlite)
+    let composition = Extractor::new(traversal, TemporaryRpmSqlite::default())
         .extract(&layers)
         .await
         .expect("the layers are in the store");

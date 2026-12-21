@@ -101,6 +101,8 @@ spec:
               value: {{ .cacheMemorySize | int64 | quote }}
             - name: VAUBAN_CACHE_DISK_SIZE
               value: {{ .cacheDiskSize | int64 | quote }}
+            - name: VAUBAN_PULL_JUDGING_TIMEOUT_MS
+              value: {{ .pullJudgingTimeoutMs | int64 | quote }}
             {{- end }}
             {{- end }}
             {{- include "vauban.sessionEnv" $ | nindent 12 }}
