@@ -54,7 +54,7 @@ use vauban_identity::infrastructure::postgres::{
     PostgresTokens, PostgresTotpFactors,
 };
 use vauban_identity::infrastructure::registry_token::{
-    InvalidSigningKeys, SigningKeys, TokenIdentity,
+    InvalidSigningKeys, SecretBearerIdentity, SigningKeys, TokenIdentity,
 };
 use vauban_identity_contract::{Action, Caller, Identity, IdentityError, Resource};
 use vauban_intel::application::{
@@ -1067,7 +1067,11 @@ async fn oci_registry(
     let tagging_access = access();
     let deprecation_access = access();
     let access = access();
-    let npm_identity = TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME);
+    let npm_identity = SecretBearerIdentity::new(
+        TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
+        tokens.clone(),
+        DEFAULT_LIFETIME,
+    );
     let origin = PublicOrigin::new(public_url.as_deref(), proxies.clone());
     let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
         tokens,
@@ -1108,6 +1112,7 @@ async fn oci_registry(
     );
     let npm = Npm::new(
         npm_identity,
+        PostgresAuditNames::new(pool.clone()),
         RegistryNpmRepositories::new(
             PostgresRepositories::new(pool.clone()),
             CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
