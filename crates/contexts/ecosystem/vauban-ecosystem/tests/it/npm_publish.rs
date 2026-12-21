@@ -276,8 +276,9 @@ async fn refuses_a_deprecation_plainly_and_keeps_nothing() {
     assert!(packages.kept().is_empty());
 }
 
-const IMMUTABLE: &str =
-    "versions in this registry cannot be removed: a published version is immutable";
+const IMMUTABLE: &str = "this registry changes no published package through a revision: \
+                         a published version is immutable, and access is granted by \
+                         declaration, not by npm owner";
 
 /// `left-pad@1.0.0` kept, then `request` sent by the token holder.
 async fn after_publishing(request: Request<Body>) -> (Answer, Packages) {
@@ -367,4 +368,27 @@ async fn refuses_unpublishing_a_scoped_package_alike() {
     .await;
 
     assert_eq!(answer.status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn refuses_npm_owner_with_the_same_message_and_keeps_its_versions() {
+    let mut owned = left_pad();
+    owned["maintainers"] = json!([{ "name": "sam" }, { "name": "robin" }]);
+    owned.as_object_mut().unwrap().remove("_attachments");
+
+    let (answer, packages) = after_publishing(unpublishing(
+        "PUT",
+        "/npm/team/js/left-pad/-rev/1-abc",
+        Body::from(serde_json::to_vec(&owned).unwrap()),
+    ))
+    .await;
+
+    assert_eq!(
+        (answer.status, answer.body, packages.kept().len()),
+        (
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({ "error": IMMUTABLE }),
+            1
+        )
+    );
 }
