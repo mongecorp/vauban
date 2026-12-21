@@ -16,7 +16,7 @@ pub use artefact_holdings::{
     ArtefactHoldings, EnforcedHoldings, Holding, HoldingCursor, HoldingsByRepository,
     HoldingsError, ReleasedHoldings, RepositoryHoldings,
 };
-pub use artefact_placements::{ArtefactPlacements, Placement, PlacementsError};
+pub use artefact_placements::{ArtefactPlacements, HeldPackage, Placement, PlacementsError};
 pub use artefact_tags::ArtefactTags;
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
 pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable};

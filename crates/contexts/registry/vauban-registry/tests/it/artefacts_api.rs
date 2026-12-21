@@ -20,7 +20,7 @@ use vauban_registry::application::port::{
     ArtefactQuery, ListCursor, ListedPlacement, Placements, ReadingError, Repositories,
     RepositoriesError, RepositoryReading,
 };
-use vauban_registry::contract::{Placement, PlacementsError};
+use vauban_registry::contract::{HeldPackage, NPM_TARBALL, Placement, PlacementsError};
 use vauban_registry::domain::Upstream;
 use vauban_registry::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, UpstreamOutcome,
@@ -45,6 +45,18 @@ fn placement(n: u128, repository: &str, tags: &[&str]) -> Placement {
         tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
         is_released: false,
         pushed_at: datetime!(2026-12-01 09:00 UTC),
+        package: None,
+    }
+}
+
+fn left_pad(n: u128, repository: &str) -> Placement {
+    Placement {
+        media_type: NPM_TARBALL.to_owned(),
+        package: Some(HeldPackage {
+            name: "left-pad".to_owned(),
+            version: "1.0.0".to_owned(),
+        }),
+        ..placement(n, repository, &["latest"])
     }
 }
 
@@ -451,6 +463,23 @@ async fn reads_an_artefact_where_it_is_held_with_its_tags() {
 }
 
 #[tokio::test]
+async fn reads_an_npm_tarball_as_the_package_version_it_is_held_as_offering_no_promotion() {
+    let (_, _, artefact) = get(vec![left_pad(1, "npm/team")], &[1], &artefact_address()).await;
+
+    assert_eq!(
+        artefact["placements"],
+        json!([{
+            "repository": "npm/team",
+            "package": { "name": "left-pad", "version": "1.0.0" },
+            "tags": ["latest"],
+            "isReleased": false,
+            "pushedAt": "2026-12-01T09:00:00Z",
+            "links": {},
+        }])
+    );
+}
+
+#[tokio::test]
 async fn lists_only_the_placements_the_caller_may_read() {
     let (_, _, artefact) = get(
         vec![
@@ -665,6 +694,18 @@ async fn lists_each_artefact_in_each_repository_the_caller_may_read() {
                 "links": { "self": { "method": "GET", "href": artefact_address() } },
             }],
         })
+    );
+}
+
+#[tokio::test]
+async fn lists_an_npm_tarball_as_the_package_version_it_is_held_as() {
+    let held = HashMap::from([(DIGEST.to_owned(), vec![left_pad(1, "npm/team")])]);
+
+    let listed = list(held, &[1], ARTEFACTS_ADDRESS).await;
+
+    assert_eq!(
+        listed["artefacts"][0]["package"],
+        json!({ "name": "left-pad", "version": "1.0.0" })
     );
 }
 

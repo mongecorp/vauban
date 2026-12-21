@@ -151,7 +151,10 @@ export class ArtefactPage {
     }
   }
 
-  private async reach(from: string, offered: Affordance): Promise<void> {
+  private async reach(from: string, offered: Affordance | null | undefined): Promise<void> {
+    if (!offered) {
+      return;
+    }
     const { targets } = await firstValueFrom(this.server.promotionTargets(offered));
     this.targets.update((reached) => ({ ...reached, [from]: targets }));
   }
