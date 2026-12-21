@@ -1,5 +1,5 @@
 main
-heading, alex:alex-…, level <n>
+heading, alex:alex-…, level 1
 paragraph
 sha<n>:…
 end of paragraph
@@ -9,15 +9,15 @@ paragraph
 application/vnd.oci.image.manifest.v<n>+json
 end of paragraph
 list, Composition
-listitem, level <n>, position <n>, set size <n>
+listitem, level 1, position 1, set size 1
 Composition complete ·
 <n> component
-end of listitem, level <n>, position <n>, set size <n>
+end of listitem, level 1, position 1, set size 1
 end of list, Composition
 region, In <n> repository
-heading, In <n> repository, level <n>
+heading, In <n> repository, level 2
 list
-listitem, level <n>, position <n>, set size <n>
+listitem, level 1, position 1, set size 1
 journeys/alex
 alex-…
 Non-compliant
@@ -30,20 +30,20 @@ As of
 link, advisory set <n>
 , policy version <n>, waiver set <n>.
 end of paragraph
-end of listitem, level <n>, position <n>, set size <n>
+end of listitem, level 1, position 1, set size 1
 end of list
 end of region, In <n> repository
 tablist, Facets of this artefact, orientated horizontally
-tab, Composition, not selected, <n> control, not disabled, position <n>, set size <n>
-tab, Findings <n>, selected, <n> control, not disabled, position <n>, set size <n>
+tab, Composition, not selected, <n> control, not disabled, position 1, set size 3
+tab, Findings <n>, selected, <n> control, not disabled, position 2, set size 3
 Findings
 <n>
-end of tab, Findings <n>, selected, <n> control, not disabled, position <n>, set size <n>
-tab, Waivers, not selected, <n> control, not disabled, position <n>, set size <n>
+end of tab, Findings <n>, selected, <n> control, not disabled, position 2, set size 3
+tab, Waivers, not selected, <n> control, not disabled, position 3, set size 3
 end of tablist, Facets of this artefact, orientated horizontally
 tabpanel, Findings <n>
 list
-listitem, level <n>, position <n>, set size <n>
+listitem, level 1, position 1, set size 1
 JOURNEYS-ROBIN-<n>
 paragraph
 pkg:deb/debian/journeys-robin-lib@<n>.<n>?distro=debian-<n>
@@ -51,11 +51,11 @@ end of paragraph
 paragraph
 Fixed in <n>.<n>.<n>
 end of paragraph
-end of listitem, level <n>, position <n>, set size <n>
+end of listitem, level 1, position 1, set size 1
 end of list
 end of tabpanel, Findings <n>
 region, Promotion
-heading, Promotion, level <n>
+heading, Promotion, level 2
 paragraph
 From journeys/alex
 end of paragraph

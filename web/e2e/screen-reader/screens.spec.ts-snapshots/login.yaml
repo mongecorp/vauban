@@ -1,7 +1,7 @@
 - main:
   - link "Vauban":
     - /url: /supply
-  - heading "Sign in to your account" [level=<n>]
+  - heading "Sign in to your account" [level=1]
   - paragraph: Enter your name and password to sign in to your account
   - group:
     - text: Name (required)

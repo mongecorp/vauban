@@ -1,5 +1,5 @@
 main
-heading, Refused by policy, level <n>
+heading, Refused by policy, level 1
 paragraph
 dn_…
 end of paragraph
@@ -7,7 +7,7 @@ paragraph
 This refusal still stands.
 end of paragraph
 region, What you can do
-heading, What you can do, level <n>
+heading, What you can do, level 2
 paragraph
 Upgrade pkg:deb/debian/journeys-robin-lib@<n>.<n>?distro=debian-<n> to <n>.<n>.<n>
 end of paragraph
@@ -24,7 +24,7 @@ status
 end of paragraph
 end of region, What you can do
 region, Why
-heading, Why, level <n>
+heading, Why, level 2
 term
 Rule
 end of term
@@ -65,7 +65,7 @@ link, advisory set <n>
 end of definition
 end of region, Why
 region, Who set this rule
-heading, Who set this rule, level <n>
+heading, Who set this rule, level 2
 paragraph
 operator, last changed <moment>
 end of paragraph

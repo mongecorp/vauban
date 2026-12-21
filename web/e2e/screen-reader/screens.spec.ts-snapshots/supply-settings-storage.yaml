@@ -50,10 +50,10 @@
         - /url: /supply/settings
 - paragraph: Standalone · advisory set <n>
 - main:
-  - heading "Storage and cache" [level=<n>]
+  - heading "Storage and cache" [level=1]
   - paragraph: What the read cache did for the pulls it served.
   - region "Read cache":
-    - heading "Read cache" [level=<n>]
+    - heading "Read cache" [level=2]
     - paragraph: "Over the last <n> hours, across every replica:"
     - term: Hits
     - definition: <n> reads served from the cache

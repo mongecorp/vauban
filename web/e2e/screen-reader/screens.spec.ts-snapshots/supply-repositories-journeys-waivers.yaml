@@ -50,7 +50,7 @@
         - /url: /supply/settings
 - paragraph: Standalone · advisory set <n>
 - main:
-  - heading "journeys/waivers" [level=<n>]
+  - heading "journeys/waivers" [level=1]
   - term: Kind
   - definition: Local
   - term: Ecosystem
@@ -69,7 +69,7 @@
   - term: Quota
   - definition: None
   - region "Policy rules inherited":
-    - heading "Policy rules inherited" [level=<n>]
+    - heading "Policy rules inherited" [level=2]
     - list:
       - listitem: "known-composition — composition_quality, refuses_partial: false"
       - listitem: "no-critical — severity_threshold, minimum: critical"

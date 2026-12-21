@@ -50,10 +50,10 @@
         - /url: /supply/settings
 - paragraph: Standalone · advisory set <n>
 - main:
-  - heading "Feeds" [level=<n>]
+  - heading "Feeds" [level=1]
   - paragraph: Where advisories come from, and every destination Vauban connects to.
   - region "Advisory feeds":
-    - heading "Advisory feeds" [level=<n>]
+    - heading "Advisory feeds" [level=2]
     - paragraph: Advisory set <n>, committed <moment>
     - table "Advisory feeds":
       - rowgroup:
@@ -65,7 +65,7 @@
           - cell "journeys"
           - cell "<moment>"
   - region "Outbound destinations":
-    - heading "Outbound destinations" [level=<n>]
+    - heading "Outbound destinations" [level=2]
     - paragraph: Every setting that names a destination, and where this server was told it leads.
     - table "Outbound destinations":
       - rowgroup:

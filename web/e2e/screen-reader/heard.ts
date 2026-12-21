@@ -2,9 +2,20 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Page } from '@playwright/test';
 
-/** What a screen reader says once nothing particular to one run is left in it. */
+/** How a screen reader places an item: a heading's level, a list item's position and set size. */
+const STRUCTURE = /(level=\d+|level \d+|position \d+|set size \d+)/;
+
+/** What a screen reader says once nothing particular to one run is left in it, its structure kept. */
 export function steady(spoken: string): string {
   return spoken
+    .split(STRUCTURE)
+    .map((part) => (STRUCTURE.test(part) ? part : steadyText(part)))
+    .join('');
+}
+
+/** A name or a text with the digests, ids, moments and numbers one run gives it put aside. */
+function steadyText(text: string): string {
+  return text
     .replace(/sha256:[0-9a-f]{64}/g, 'sha256:…')
     .replace(/\bdn_[0-9a-z]+/g, 'dn_…')
     .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, '…')
@@ -47,12 +58,13 @@ export async function heardThrough(page: Page, container: string): Promise<strin
       for (let step = 0; step < MOST_STEPS; step++) {
         await reader.next();
         if ((await reader.lastSpokenPhrase()) === first) {
-          break;
+          const log = await reader.spokenPhraseLog();
+          await reader.stop();
+          return log.slice(0, -1);
         }
       }
-      const log = await reader.spokenPhraseLog();
       await reader.stop();
-      return log.slice(0, -1);
+      throw new Error(`${MOST_STEPS} steps through ${selector} never came back to its start`);
     },
     { selector: container, MOST_STEPS },
   );

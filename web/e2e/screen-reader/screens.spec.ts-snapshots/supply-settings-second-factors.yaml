@@ -50,20 +50,20 @@
         - /url: /supply/settings
 - paragraph: Standalone · advisory set <n>
 - main:
-  - heading "Your second factors" [level=<n>]
+  - heading "Your second factors" [level=1]
   - paragraph: What finishes your sign-in after the password, and the recovery codes for when you lose it.
   - region "Authenticator apps":
-    - heading "Authenticator apps" [level=<n>]
+    - heading "Authenticator apps" [level=2]
     - list:
       - listitem: No authenticator app enrolled.
     - button "Add an authenticator app"
   - region "Passkeys":
-    - heading "Passkeys" [level=<n>]
+    - heading "Passkeys" [level=2]
     - list:
       - listitem: No passkey enrolled.
     - button "Add a passkey"
   - region "Recovery codes":
-    - heading "Recovery codes" [level=<n>]
+    - heading "Recovery codes" [level=2]
     - paragraph: <n> of <n> left
     - paragraph: "Issuing new codes replaces all ten: the ones you hold stop working at once."
     - button "Issue new recovery codes"

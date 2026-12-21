@@ -7,6 +7,18 @@ const PRINCIPAL = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const CVE = 'CVE-2099-10401';
 const VULNERABLE = { name: 'journeys-robin-lib', version: '1.3' };
 
+test.describe.configure({ mode: 'serial' });
+
+/** Reloads the artefact's page until its verdict is said, as a person coming back to it would. */
+async function untilJudged(page: Page): Promise<void> {
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByRole('main').getByText('Non-compliant').first()).toBeVisible({
+      timeout: 2_000,
+    });
+  }).toPass({ timeout: 60_000 });
+}
+
 /** Asserts what a screen reader says walking `container` is what was recorded as `step`. */
 async function heardAsRecorded(page: Page, step: string, container = 'main'): Promise<void> {
   expect((await heardThrough(page, container)).join('\n')).toMatchSnapshot(`${step}.txt`);
@@ -43,6 +55,7 @@ test('Robin is told what a named CVE affects, and why an artefact is affected', 
 
   await affectedArtefact.click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`robin:${tag}`);
+  await untilJudged(page);
   await page.getByRole('tab', { name: /^Findings/ }).click();
   await expect(page.getByRole('tabpanel').getByText('JOURNEYS-ROBIN-1').first()).toBeVisible();
   await heardAsRecorded(page, 'robin-2-artefact-findings');
@@ -57,6 +70,7 @@ test('Alex is told, step by step, what turning enforcement on would refuse', asy
 
   const digest = await pushedAndMatched(page, repository, `alex-${Date.now()}`);
   await page.goto(`/supply/artefacts/${digest}`);
+  await untilJudged(page);
   await page.getByRole('tab', { name: /^Findings/ }).click();
   await expect(page.getByRole('tabpanel').getByText('JOURNEYS-ROBIN-1').first()).toBeVisible();
   await heardAsRecorded(page, 'alex-2-artefact-findings');

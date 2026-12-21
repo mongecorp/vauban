@@ -47,18 +47,18 @@
         - /url: /supply/settings
 - paragraph: Standalone · advisory set <n>
 - main:
-  - heading "Waivers" [level=<n>]
+  - heading "Waivers" [level=1]
   - paragraph: The exceptions in force, those about to expire, and those that have ended.
   - region "Expiring within <n> days":
-    - heading "Expiring within <n> days" [level=<n>]
+    - heading "Expiring within <n> days" [level=2]
     - list:
       - listitem: None expires within <n> days.
   - region "In force":
-    - heading "In force" [level=<n>]
+    - heading "In force" [level=2]
     - list:
       - listitem: No other waiver is in force.
   - region "Grant a waiver":
-    - heading "Grant a waiver" [level=<n>]
+    - heading "Grant a waiver" [level=2]
     - group:
       - text: Repository (required)
       - combobox "Repository (required)":
@@ -89,6 +89,6 @@
       - paragraph: "A waiver always ends: it lapses at <n>:<n> UTC that day, and the refusal returns if the finding is still there."
     - button "Review"
   - region "Ended":
-    - heading "Ended" [level=<n>]
+    - heading "Ended" [level=2]
     - list:
       - listitem: No waiver has ended.

@@ -50,27 +50,27 @@
         - /url: /supply/settings
 - paragraph: Standalone · advisory set <n>
 - main:
-  - heading "Principals" [level=<n>]
+  - heading "Principals" [level=1]
   - paragraph: Who joins the install, and how everyone signs in.
   - region "Invitations":
-    - heading "Invitations" [level=<n>]
+    - heading "Invitations" [level=2]
     - text: Name of the person to invite
     - textbox "Name of the person to invite"
     - button "Invite"
     - list:
       - listitem: No invitation is pending.
   - region "Sign-up":
-    - heading "Sign-up" [level=<n>]
+    - heading "Sign-up" [level=2]
     - paragraph: Sign-up is closed.
     - button "Open sign-up"
     - list:
       - listitem: No request is waiting.
   - region "Second factors":
-    - heading "Second factors" [level=<n>]
+    - heading "Second factors" [level=2]
     - paragraph: Left to each.
     - button "Require of everyone"
   - region "Everyone":
-    - heading "Everyone" [level=<n>]
+    - heading "Everyone" [level=2]
     - list:
       - listitem:
         - text: operator person

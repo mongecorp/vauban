@@ -47,7 +47,7 @@
         - /url: /supply/settings
 - paragraph: Standalone · advisory set <n>
 - main:
-  - heading "Audit" [level=<n>]
+  - heading "Audit" [level=1]
   - paragraph: Who did what, on whose authority, and how it ended.
   - form "Filter the record":
     - group:

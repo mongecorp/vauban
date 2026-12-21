@@ -47,7 +47,7 @@
         - /url: /supply/settings
 - paragraph: Standalone · advisory set <n>
 - main:
-  - heading "Artefacts" [level=<n>]
+  - heading "Artefacts" [level=1]
   - paragraph: What is available in Vauban, newest push first.
   - search "Filter artefacts":
     - group:

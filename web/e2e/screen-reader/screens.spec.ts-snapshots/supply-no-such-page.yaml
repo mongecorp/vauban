@@ -47,7 +47,7 @@
         - /url: /supply/settings
 - paragraph: Standalone · advisory set <n>
 - main:
-  - heading "No such page" [level=<n>]
+  - heading "No such page" [level=1]
   - paragraph:
     - text: Nothing is at
     - code: /supply/no-such-page

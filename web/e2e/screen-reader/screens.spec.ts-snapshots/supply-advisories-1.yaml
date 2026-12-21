@@ -47,13 +47,13 @@
         - /url: /supply/settings
 - paragraph: Standalone · advisory set <n>
 - main:
-  - heading "Advisory set <n>" [level=<n>]
+  - heading "Advisory set <n>" [level=1]
   - paragraph: The first advisory set this install committed.
   - region "Released artefacts it made non-compliant":
-    - heading "Released artefacts it made non-compliant" [level=<n>]
+    - heading "Released artefacts it made non-compliant" [level=2]
     - paragraph: No released artefact became non-compliant under it.
   - region "Advisories it changed":
-    - heading "Advisories it changed" [level=<n>]
+    - heading "Advisories it changed" [level=2]
     - list:
       - listitem:
         - link "JOURNEYS-ROBIN-<n>":
@@ -64,6 +64,6 @@
           - /url: /supply/affected/JOURNEYS-WAIVERS-<n>
         - text: journeys
   - region "Feeds":
-    - heading "Feeds" [level=<n>]
+    - heading "Feeds" [level=2]
     - list:
       - listitem: journeys, last refreshed <moment>

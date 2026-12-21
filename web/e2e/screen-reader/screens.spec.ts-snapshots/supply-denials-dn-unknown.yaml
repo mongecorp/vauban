@@ -47,7 +47,7 @@
         - /url: /supply/settings
 - paragraph: Standalone · advisory set <n>
 - main:
-  - heading "Refused by policy" [level=<n>]
+  - heading "Refused by policy" [level=1]
   - paragraph: dn_…
   - alert:
     - paragraph: No denial you may read is known under this reference.

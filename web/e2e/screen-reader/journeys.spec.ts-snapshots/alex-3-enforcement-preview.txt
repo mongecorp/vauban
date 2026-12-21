@@ -1,26 +1,26 @@
 dialog, Enforce policy on journeys/alex?, Enforcing policy would refuse <n> of the <n> artefacts journeys/alex holds, judged against advisory set <n>., modal
 dialog, Enforce policy on journeys/alex?, Enforcing policy would refuse <n> of the <n> artefacts journeys/alex holds, judged against advisory set <n>., modal
-heading, Enforce policy on journeys/alex?, level <n>
+heading, Enforce policy on journeys/alex?, level 2
 paragraph
 Enforcing policy would refuse <n> of the <n> artefacts journeys/alex holds, judged against advisory set <n>.
 end of paragraph
 list
-listitem, level <n>, position <n>, set size <n>
+listitem, level 1, position 1, set size 3
 <n> pulled in the last <n> days
-end of listitem, level <n>, position <n>, set size <n>
-listitem, level <n>, position <n>, set size <n>
+end of listitem, level 1, position 1, set size 3
+listitem, level 1, position 2, set size 3
 <n> released
-end of listitem, level <n>, position <n>, set size <n>
-listitem, level <n>, position <n>, set size <n>
+end of listitem, level 1, position 2, set size 3
+listitem, level 1, position 3, set size 3
 <n> neither pulled lately nor released
-end of listitem, level <n>, position <n>, set size <n>
+end of listitem, level 1, position 3, set size 3
 end of list
 region, Refused by rule
-heading, Refused by rule, level <n>
+heading, Refused by rule, level 3
 list
-listitem, level <n>, position <n>, set size <n>
+listitem, level 1, position 1, set size 1
 no-critical: <n>
-end of listitem, level <n>, position <n>, set size <n>
+end of listitem, level 1, position 1, set size 1
 end of list
 end of region, Refused by rule
 paragraph

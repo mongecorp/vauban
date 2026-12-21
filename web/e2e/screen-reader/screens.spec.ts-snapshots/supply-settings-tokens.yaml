@@ -50,10 +50,10 @@
         - /url: /supply/settings
 - paragraph: Standalone · advisory set <n>
 - main:
-  - heading "Get set up" [level=<n>]
+  - heading "Get set up" [level=1]
   - paragraph: Create a token, copy the login that uses it, and see what it reaches.
   - region "<n> · Create a token":
-    - heading "<n> · Create a token" [level=<n>]
+    - heading "<n> · Create a token" [level=2]
     - group:
       - text: Name (required)
       - textbox "Name (required)" [required]
@@ -91,19 +91,19 @@
     - paragraph: This token is shown once and never again.
     - button "Create token"
   - region "<n> · Use it":
-    - heading "<n> · Use it" [level=<n>]
+    - heading "<n> · Use it" [level=2]
     - code: docker login localhost:<n> -u operator
     - button "Copy the docker login command"
     - status
     - paragraph: Paste the token when it asks for a password.
   - region "<n> · What this token will reach":
-    - heading "<n> · What this token will reach" [level=<n>]
+    - heading "<n> · What this token will reach" [level=2]
     - list:
       - listitem: journeys/alex read write
       - listitem: journeys/jordan read write
       - listitem: journeys/robin read write
       - listitem: journeys/waivers read
   - region "Your tokens":
-    - heading "Your tokens" [level=<n>]
+    - heading "Your tokens" [level=2]
     - list:
       - listitem: No token yet.

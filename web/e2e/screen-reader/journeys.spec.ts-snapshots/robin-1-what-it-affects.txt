@@ -1,6 +1,6 @@
 main
 status
-heading, What cve-<n>-<n> affects, level <n>
+heading, What cve-<n>-<n> affects, level 1
 paragraph
 Every held artefact, released first. An artefact whose composition is not known complete is undetermined, never unaffected.
 end of paragraph
@@ -10,12 +10,12 @@ textbox, Advisory id, cve-<n>-<n>
 button, Find
 end of form
 list, Records
-listitem, level <n>, position <n>, set size <n>
+listitem, level 1, position 1, set size 1
 strong
 JOURNEYS-ROBIN-<n>
 end of strong
 journeys
-end of listitem, level <n>, position <n>, set size <n>
+end of listitem, level 1, position 1, set size 1
 end of list, Records
 region, What it affects
 paragraph
@@ -31,10 +31,10 @@ paragraph
 <n>
 end of paragraph
 list, Why
-listitem, level <n>, position <n>, set size <n>
+listitem, level 1, position 1, set size 1
 <n>
 Not yet analysed
-end of listitem, level <n>, position <n>, set size <n>
+end of listitem, level 1, position 1, set size 1
 end of list, Why
 paragraph
 Unaffected
@@ -47,16 +47,16 @@ Held, of complete composition, and not found affected.
 end of paragraph
 end of region, What it affects
 region, Affected
-heading, Affected, level <n>
+heading, Affected, level 2
 list
-listitem, level <n>, position <n>, set size <n>
+listitem, level 1, position 1, set size 1
 journeys/robin
 link, sha<n>:…, sha<n>:…
 JOURNEYS-ROBIN-<n>
-end of listitem, level <n>, position <n>, set size <n>
+end of listitem, level 1, position 1, set size 1
 end of list
 end of region, Affected
 region, Undetermined
-heading, Undetermined, level <n>
+heading, Undetermined, level 2
 end of region, Undetermined
 end of main

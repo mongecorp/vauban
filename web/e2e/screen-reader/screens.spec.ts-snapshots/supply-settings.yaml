@@ -47,7 +47,7 @@
         - /url: /supply/settings
 - paragraph: Standalone · advisory set <n>
 - main:
-  - heading "Settings" [level=<n>]
+  - heading "Settings" [level=1]
   - paragraph: How this install is set up.
   - list:
     - listitem:

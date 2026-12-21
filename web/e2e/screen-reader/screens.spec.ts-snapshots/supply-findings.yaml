@@ -47,5 +47,5 @@
         - /url: /supply/settings
 - paragraph: Standalone · advisory set <n>
 - main:
-  - heading "Findings" [level=<n>]
+  - heading "Findings" [level=1]
   - paragraph: This screen is not built yet.

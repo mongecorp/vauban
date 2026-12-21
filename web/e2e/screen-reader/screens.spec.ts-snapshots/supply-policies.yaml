@@ -47,10 +47,10 @@
         - /url: /supply/settings
 - paragraph: Standalone · advisory set <n>
 - main:
-  - heading "Policies" [level=<n>]
+  - heading "Policies" [level=1]
   - paragraph: Version <n> in force.
   - region "Rules in force":
-    - heading "Rules in force" [level=<n>]
+    - heading "Rules in force" [level=2]
     - list:
       - listitem:
         - paragraph: known-composition
