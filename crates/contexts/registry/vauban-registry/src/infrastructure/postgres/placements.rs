@@ -5,7 +5,7 @@ use vauban_storage::contract::Digest;
 
 use super::repositories::{ecosystem_from, ecosystem_text};
 use crate::application::port::{ArtefactQuery, ListCursor, ListedPlacement, Placements};
-use crate::contract::{Placement, PlacementsError};
+use crate::contract::{NPM_TARBALL, Placement, PlacementsError};
 
 pub struct PostgresPlacements {
     pool: PgPool,
@@ -24,8 +24,9 @@ fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> Placeme
 impl Placements for PostgresPlacements {
     async fn of(&self, digest: &Digest) -> Result<Vec<Placement>, PlacementsError> {
         let rows = sqlx::query!(
-            r#"SELECT r.name AS repository, coalesce(r.declared_by, r.id) AS "authority!",
-                    m.media_type, r.is_immutable, m.pushed_at,
+            r#"SELECT r.name AS "repository!", coalesce(r.declared_by, r.id) AS "authority!",
+                    m.media_type AS "media_type!", r.is_immutable AS "is_immutable!",
+                    m.pushed_at AS "pushed_at!",
                     array(SELECT t.name FROM tag t
                            WHERE t.repository_id = m.repository_id AND t.artefact_id = a.id
                            ORDER BY t.name) AS "tags!"
@@ -33,8 +34,19 @@ impl Placements for PostgresPlacements {
                JOIN manifest m ON m.artefact_id = a.id
                JOIN repository r ON r.id = m.repository_id
               WHERE a.digest = $1
-              ORDER BY r.name"#,
+             UNION ALL
+             SELECT r.name, coalesce(r.declared_by, r.id), $2, r.is_immutable, v.published_at,
+                    array(SELECT t.tag FROM package_tag t
+                           WHERE t.repository_id = v.repository_id AND t.package = v.package
+                             AND t.version = v.version
+                           ORDER BY t.tag)
+               FROM artefact a
+               JOIN package_version v ON v.artefact_id = a.id
+               JOIN repository r ON r.id = v.repository_id
+              WHERE a.digest = $1
+              ORDER BY 1"#,
             digest.to_string(),
+            NPM_TARBALL,
         )
         .fetch_all(&self.pool)
         .await
