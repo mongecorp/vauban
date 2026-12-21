@@ -28,6 +28,15 @@ pub struct Placement {
     /// Held by a repository declared `immutable`.
     pub is_released: bool,
     pub pushed_at: OffsetDateTime,
+    /// The package version it is held as; none for an image.
+    pub package: Option<HeldPackage>,
+}
+
+/// A package's version, as the ecosystem names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldPackage {
+    pub name: String,
+    pub version: String,
 }
 
 impl Placement {

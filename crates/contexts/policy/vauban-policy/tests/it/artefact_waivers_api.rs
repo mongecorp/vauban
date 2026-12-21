@@ -36,6 +36,7 @@ fn placement(n: u128, repository: &str) -> Placement {
         tags: Vec::new(),
         is_released: false,
         pushed_at: GRANTED_AT,
+        package: None,
     }
 }
 

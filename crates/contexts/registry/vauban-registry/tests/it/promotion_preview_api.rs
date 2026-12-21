@@ -47,6 +47,7 @@ fn placement(repository: &str) -> Placement {
         tags: vec!["1.4.2".to_owned()],
         is_released: false,
         pushed_at: PUSHED_AT,
+        package: None,
     }
 }
 
