@@ -1,0 +1,28 @@
+use std::future::Future;
+
+use serde::{Deserialize, Serialize};
+
+/// What a provenance attached to an artefact claims about how it was built, as it states it:
+/// nothing here says the claim was verified.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimedProvenance {
+    pub attestation_digest: String,
+    pub builder: String,
+    pub source: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the provenance read model is unavailable: {0}")]
+pub struct ReadModelError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// The provenances attached to an artefact, and the revision they are at.
+pub trait ProvenanceClaims: Send + Sync {
+    /// By attestation digest.
+    fn claimed(
+        &self,
+        digest: &str,
+    ) -> impl Future<Output = Result<Vec<ClaimedProvenance>, ReadModelError>> + Send;
+
+    /// Moved each time a claim is kept for the artefact; 0 while none is.
+    fn revision(&self, digest: &str) -> impl Future<Output = Result<i64, ReadModelError>> + Send;
+}

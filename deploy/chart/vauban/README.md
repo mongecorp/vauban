@@ -108,6 +108,35 @@ every migration is forward-only and leaves the schema usable by the release befo
 old pods keep serving until the rollout ends. `serve`'s pods are replaced one at a time, each old
 one stopped only once its replacement is ready, so an upgrade never lowers the number serving.
 
+## Pulling Vauban through Vauban
+
+An install can serve its own images, judged by its own policy. Declare a remote repository over
+the registry that publishes them, then point `image.registry` at it:
+
+```yaml
+registry:
+  repositories:
+    - "vauban-images=ghcr.io/mongecorp;read=cluster"
+image:
+  registry: vauban.example/vauban-images
+imagePullSecrets:
+  - name: vauban-pull
+```
+
+The kubelet signs in as a service account granted `read` there, `cluster` here, with a token an
+install administrator mints for it at `/api/service-accounts/cluster/tokens`:
+
+```sh
+kubectl -n vauban create secret docker-registry vauban-pull \
+  --docker-server=vauban.example --docker-username=cluster --docker-password=<token>
+```
+
+A node pulls an image only when it does not hold it yet, and while no `serve` pod is ready nothing
+answers that pull, Vauban's own included. Install from `ghcr.io/mongecorp` first and switch once
+`serve` is ready. An upgrade pulls through the pods it is about to replace, which keep serving
+until their replacements are ready. If `serve` is down on every node, point the chart back with
+`helm upgrade --reuse-values --set image.registry=ghcr.io/mongecorp`.
+
 ## Configuring
 
 Every value is described where it is set, in `values.yaml` (`helm show values

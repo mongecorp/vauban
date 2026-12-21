@@ -372,6 +372,55 @@ async fn publishes_installs_and_answers_whoami_with_a_vauban_token_as_npmrc_keep
 }
 
 #[tokio::test]
+async fn refuses_npm_unpublish_and_keeps_serving_the_version() {
+    let (publisher, bearer) = token_holder().await;
+    let repository = kept_for(
+        "npm",
+        &[
+            (Action::Read, Holder::Named(publisher.clone())),
+            (Action::Write, Holder::Named(publisher)),
+        ],
+    )
+    .await;
+    let integrity = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+    let publication = serde_json::json!({
+        "name": "left-pad",
+        "versions": { "1.0.0": {
+            "name": "left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let serving = serving();
+    exchange(
+        &serving.address,
+        "PUT",
+        &format!("/npm/{repository}/left-pad"),
+        &bearer,
+        &publication.to_string(),
+    );
+
+    let refused = exchange(
+        &serving.address,
+        "DELETE",
+        &format!("/npm/{repository}/left-pad/-rev/1-abc"),
+        &bearer,
+        "",
+    );
+    let installed = exchange(
+        &serving.address,
+        "GET",
+        &format!("/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz"),
+        &bearer,
+        "",
+    );
+
+    assert!(refused.starts_with("HTTP/1.1 405"), "{refused}");
+    assert!(installed.ends_with("\r\n\r\nhello"), "{installed}");
+}
+
+#[tokio::test]
 async fn keeps_a_scoped_package_with_its_scope_and_serves_it_encoded_or_raw() {
     let (publisher, bearer) = token_holder().await;
     let repository = kept_for(
