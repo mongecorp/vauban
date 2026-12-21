@@ -2,6 +2,7 @@ import { Clipboard } from '@angular/cdk/clipboard';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { authorSaid } from '@shared/author-said';
 import { GrantForm } from '@shared/grant-form';
 import { Refusal } from '@shared/refusal';
 import { severitySaid } from '@shared/severity';
@@ -160,7 +161,7 @@ import { DenialPage } from './denial-page';
             Who set this rule
           </h2>
           <p class="text-sm" i18n>
-            {{ denial.ruleAuthor }}, last changed
+            {{ authorSaid(denial.ruleAuthorName) }}, last changed
             {{ denial.ruleModifiedAt | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC
           </p>
         </section>
@@ -230,6 +231,7 @@ export class Denial {
   protected readonly hasCopiedSummary = signal(false);
   protected readonly hasCopiedPath = signal(false);
   protected readonly severitySaid = severitySaid;
+  protected readonly authorSaid = authorSaid;
 
   /** The denial's reference, from the route. */
   readonly reference = input.required<string>();

@@ -8,15 +8,22 @@ use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
 use super::port::{
-    DecideUnderDraft, ForeseeVerdict, JudgeArtefact, Policies, ProvenanceEvidence, VerdictCache,
-    VerdictKeys, Waivers,
+    DecideUnderDraft, ForeseeJudgement, ForeseeVerdict, JudgeArtefact, Judgement, Policies,
+    ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers,
 };
 use super::pull_enforcement::refusal;
 use crate::domain::{
-    ArtefactFacts, Decision, Finding, Judged, Policy, Severity, UnevaluableReason, Verdict,
-    VerdictKey, Waiver,
+    ArtefactFacts, Decision, Finding, Judged, JudgedFinding, Policy, Severity, UnevaluableReason,
+    Verdict, VerdictKey, Waiver,
 };
 use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
+
+/// What judging reached: the verdict, until when it holds, and the findings it was judged on.
+struct Reached {
+    verdict: Verdict,
+    valid_until: Option<OffsetDateTime>,
+    findings: Vec<JudgedFinding>,
+}
 
 /// An artefact judged against a repository's policy, as every input stands now.
 pub struct ArtefactJudging<K, C, O, F, A, P, W, E> {
@@ -65,7 +72,11 @@ where
         if let Some(cached) = self.cache.find(&key).await.map_err(failed)? {
             return Ok(cached);
         }
-        let (verdict, valid_until) = self
+        let Reached {
+            verdict,
+            valid_until,
+            ..
+        } = self
             .judged(key, repository, authority, digest, pushed_at, now)
             .await?;
         self.cache
@@ -83,7 +94,7 @@ where
         digest: &Digest,
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
-    ) -> Result<(Verdict, Option<OffsetDateTime>), JudgingError> {
+    ) -> Result<Reached, JudgingError> {
         let (policy_version, policy) = self.policies.current().await.map_err(failed)?;
         let (waiver_set_version, waivers) = self.waivers.current(now).await.map_err(failed)?;
         let key = VerdictKey {
@@ -102,9 +113,17 @@ where
                 key,
                 reason: UnevaluableReason::CompositionUnknown,
             };
-            return Ok((unknown, None));
+            return Ok(Reached {
+                verdict: unknown,
+                valid_until: None,
+                findings: Vec::new(),
+            });
         };
-        Ok((inherited.judge(key, &facts, now), facts.waived_until(now)))
+        Ok(Reached {
+            verdict: inherited.judge(key, &facts, now),
+            valid_until: facts.waived_until(now),
+            findings: facts.judged_findings(now),
+        })
     }
 
     /// What judging `inherited` reads of an artefact; none before composition records it.
@@ -209,10 +228,55 @@ where
         if let Some(cached) = self.cache.find(&key).await.map_err(failed)? {
             return Ok(cached);
         }
-        let (verdict, _) = self
+        Ok(self
+            .judged(key, repository, authority, digest, pushed_at, now)
+            .await?
+            .verdict)
+    }
+}
+
+impl<K, C, O, F, A, P, W, E> ForeseeJudgement for ArtefactJudging<K, C, O, F, A, P, W, E>
+where
+    K: VerdictKeys,
+    C: VerdictCache,
+    O: ArtefactCompositions,
+    F: ArtefactFindings,
+    A: CurrentAdvisorySet,
+    P: Policies,
+    W: Waivers,
+    E: ProvenanceEvidence,
+{
+    async fn foresee_judgement(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<Judgement, JudgingError> {
+        let key = self
+            .keys
+            .current(repository, digest)
+            .await
+            .map_err(failed)?;
+        let kept = self.cache.find(&key).await.map_err(failed)?;
+        let Reached {
+            verdict, findings, ..
+        } = self
             .judged(key, repository, authority, digest, pushed_at, now)
             .await?;
-        Ok(verdict)
+        Ok(match kept {
+            Some(kept) => Judgement {
+                verdict: kept,
+                findings,
+                is_kept: true,
+            },
+            None => Judgement {
+                verdict,
+                findings,
+                is_kept: false,
+            },
+        })
     }
 }
 

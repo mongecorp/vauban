@@ -8,6 +8,7 @@ import {
   output,
 } from '@angular/core';
 import { components } from '@contract';
+import { authorSaid } from '@shared/author-said';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { unevaluableBecause } from '../verdicts';
 
@@ -92,7 +93,7 @@ export class ArtefactPromotion {
     const refusal = foreseen.refusal;
     if (refusal) {
       const rule = refusal.rule;
-      const author = refusal.ruleAuthor;
+      const author = authorSaid(refusal.ruleAuthorName);
       const on = formatDate(refusal.ruleModifiedAt, 'yyyy-MM-dd', this.locale, 'UTC');
       const advisory = refusal.advisory;
       const component = refusal.component;

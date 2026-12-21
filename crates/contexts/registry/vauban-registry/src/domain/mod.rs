@@ -1,4 +1,5 @@
 mod kept_manifest;
+mod package_version;
 mod pushed_manifest;
 mod referrer;
 mod repository;
@@ -14,6 +15,7 @@ mod upstream;
 mod upstream_outcome;
 
 pub use kept_manifest::KeptManifest;
+pub use package_version::{HeldVersion, KeptVersion, PublishedVersion};
 pub use pushed_manifest::{LARGEST_MANIFEST, PushedManifest};
 pub use referrer::Referrer;
 pub use repository::{Repository, RepositoryId, RepositoryKind};

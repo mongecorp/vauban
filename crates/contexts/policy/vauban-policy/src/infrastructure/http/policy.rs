@@ -20,8 +20,8 @@ use super::denials::{Affordance, Problem, caller, problem};
 use super::policy_previews::{DRAFT_LIMIT, POLICY_PREVIEWS};
 use crate::application::port::Policies;
 use crate::application::{
-    AuthorNames, PolicyChangeError, PolicyInForce, author_names, change_policy, policy_in_force,
-    rules_inherited_by,
+    AuthorNames, PolicyChangeError, PolicyInForce, author_names, authors_of, change_policy,
+    policy_in_force, rules_inherited_by,
 };
 use crate::domain::{AuthoredRule, InvalidPolicy};
 
@@ -388,7 +388,7 @@ where
         Ok(rules) => rules,
         Err(error) => return refusal(error),
     };
-    match author_names(&api.names, &rules).await {
+    match author_names(&api.names, authors_of(&rules)).await {
         Ok(names) => Json(InheritedRulesView {
             rules: rules_of(&rules, &names),
         })

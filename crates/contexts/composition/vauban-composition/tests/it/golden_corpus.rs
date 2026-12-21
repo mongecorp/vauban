@@ -43,7 +43,7 @@ async fn extract_image(name: &str) -> Composition {
         .collect();
     let (store, digests) = MemoryStore::of(&layers);
     let traversal = StoredLayerTraversal::new(Arc::new(store), TraversalLimits::default());
-    Extractor::new(traversal, TemporaryRpmSqlite)
+    Extractor::new(traversal, TemporaryRpmSqlite::default())
         .extract(&digests)
         .await
         .expect("the layers are in the store")

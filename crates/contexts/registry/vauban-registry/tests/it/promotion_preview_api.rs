@@ -15,10 +15,11 @@ use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy_contract::{
     DenialReference, PromotionDecision, PromotionPreview, Refusal, RefusalKind, Unevaluable,
 };
+use vauban_registry::application::PromotionPreviews;
 use vauban_registry::application::port::{
     Promoting, ReadingError, Repositories, RepositoriesError,
 };
-use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
+use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError, PromotionTargets};
 use vauban_registry::domain::Upstream;
 use vauban_registry::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, UpstreamOutcome,
@@ -216,12 +217,22 @@ impl Sessions for Session {
     }
 }
 
+/// The refusal, its rule's author named by policy as `name`, or not named.
+fn named(name: Option<&str>) -> Refusal {
+    Refusal {
+        rule_author: "01a263f8-4343-7407-b44e-3b6f6a39c127".to_owned(),
+        rule_author_name: name.map(str::to_owned),
+        ..refusal()
+    }
+}
+
 fn refusal() -> Refusal {
     Refusal {
         kind: RefusalKind::NonCompliant,
         reference: DenialReference::new("dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6".to_owned()),
         rule: "no-critical".to_owned(),
         rule_author: "a lead".to_owned(),
+        rule_author_name: Some("a lead".to_owned()),
         rule_modified_at: datetime!(2026-11-01 09:00 UTC),
         advisory: Some("CVE-2026-1234".to_owned()),
         component: Some("pkg:npm/rxjs@7.8.1".to_owned()),
@@ -369,6 +380,7 @@ async fn foresees_a_refusal_with_the_rule_and_the_finding_behind_it() {
                 "refusal": {
                     "rule": "no-critical",
                     "ruleAuthor": "a lead",
+                    "ruleAuthorName": "a lead",
                     "ruleModifiedAt": "2026-11-01T09:00:00Z",
                     "advisory": "CVE-2026-1234",
                     "component": "pkg:npm/rxjs@7.8.1",
@@ -377,6 +389,34 @@ async fn foresees_a_refusal_with_the_rule_and_the_finding_behind_it() {
             })
         )
     );
+}
+
+#[tokio::test]
+async fn names_who_set_the_rule_a_promotion_would_be_refused_by() {
+    let foreseen = Foreseen::deciding(PromotionDecision::Refuse(named(Some("dana"))));
+
+    let (_, answer) = get(
+        vec![placement("team/app")],
+        &foreseen,
+        &preview_of(DIGEST, "team/app", "releases/app"),
+    )
+    .await;
+
+    assert_eq!(answer["refusal"]["ruleAuthorName"].as_str(), Some("dana"));
+}
+
+#[tokio::test]
+async fn names_no_one_when_policy_names_no_one_for_the_foreseen_rule_s_author() {
+    let foreseen = Foreseen::deciding(PromotionDecision::Refuse(named(None)));
+
+    let (_, answer) = get(
+        vec![placement("team/app")],
+        &foreseen,
+        &preview_of(DIGEST, "team/app", "releases/app"),
+    )
+    .await;
+
+    assert_eq!(answer["refusal"].get("ruleAuthorName"), None);
 }
 
 #[tokio::test]
@@ -477,4 +517,46 @@ async fn foresees_nothing_when_policy_could_not_be_asked() {
     .await;
 
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+/// Whether the caller may promote the artefact, read in `source`, anywhere, among `declared`.
+async fn has_target(declared: Vec<Repository>, may_promote: Vec<Uuid>, source: &str) -> bool {
+    PromotionPreviews {
+        placements: Readable(vec![placement("team/app")]),
+        repositories: Declared(declared),
+        promoting: MayPromote(may_promote),
+        preview: Foreseen::deciding(PromotionDecision::Promote),
+    }
+    .has_target(
+        &Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7))),
+        &DIGEST.parse().expect("a digest"),
+        source,
+    )
+    .await
+    .expect("where it may be promoted is readable")
+}
+
+#[tokio::test]
+async fn has_a_target_where_the_caller_may_promote_into_a_released_repository() {
+    assert!(has_target(install(), vec![authority(2)], "team/app").await);
+}
+
+#[tokio::test]
+async fn has_no_target_where_the_caller_may_promote_into_no_released_repository() {
+    assert!(!has_target(install(), vec![authority(4)], "team/app").await);
+}
+
+#[tokio::test]
+async fn has_no_target_where_no_released_repository_is_declared() {
+    let unreleased = vec![
+        declared(1, "team/app", false),
+        declared(4, "staging/app", false),
+    ];
+
+    assert!(!has_target(unreleased, vec![authority(1), authority(4)], "team/app").await);
+}
+
+#[tokio::test]
+async fn has_no_target_from_a_repository_the_caller_does_not_read_it_in() {
+    assert!(!has_target(install(), vec![authority(2)], "releases/other").await);
 }

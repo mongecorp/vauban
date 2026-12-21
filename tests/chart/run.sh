@@ -158,12 +158,19 @@ expect "every alert points at its runbook line" \
 expect "nothing is scraped unless asked" 'select(.kind == "PodMonitor") | .kind' "" \
   --set monitoring.podMonitor.enabled=false
   
+expect "the Ingress sends the npm protocol to serve" \
+  'select(.kind == "Ingress") | .spec.rules[0].http.paths[] | select(.path == "/npm") | .backend.service.name' \
+  vauban-serve
+
 gateway=(--values "$chart/lint-values-gateway.yaml")
 route='select(.kind == "HTTPRoute") | .spec'
 expect "the route sends the backend's first prefix to serve" \
   "$route | .rules[0].matches[0].path.value" /api "${gateway[@]}"
 expect "the route's backend prefixes go to serve" \
   "$route | .rules[0].backendRefs[0].name" vauban-serve "${gateway[@]}"
+expect "the route sends the npm protocol to serve" \
+  "$route | .rules[] | select(.matches[0].path.value == \"/npm\") | .backendRefs[0].name" vauban-serve \
+  "${gateway[@]}"
 expect "the route sends every other path to the SPA" \
   "$route | .rules[-1].backendRefs[0].name" vauban-web "${gateway[@]}"
 expect "the route answers for the gateway's host" "$route | .hostnames[0]" vauban.example "${gateway[@]}"
@@ -178,6 +185,8 @@ expect "attached to an existing Gateway, the chart brings none" \
 expect "attached to an existing Gateway, the route names it" \
   "$route | .parentRefs[0].namespace" core "${gateway[@]}" \
   --set gateway.parentRef.name=core --set gateway.parentRef.namespace=core
+expect "serve is told the ingress host as its public URL, where clients are sent for a token" \
+  "$(env "$serve" VAUBAN_PUBLIC_URL) | .value" https://vauban.example
 expect "serve is told the gateway's host as its public URL" \
   "$(env "$serve" VAUBAN_PUBLIC_URL) | .value" https://vauban.example "${gateway[@]}"
 expect "the Ingress steps aside for the Gateway" 'select(.kind == "Ingress") | .kind' "" "${gateway[@]}"
