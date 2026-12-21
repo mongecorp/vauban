@@ -590,6 +590,9 @@ pub enum Readable {
     Only(HashSet<RepositoryId>),
     /// Neither who asks, when they bear a token, nor what they may do can be told.
     Undecidable,
+    /// Anyone may read the repositories whose grants are these; what they may do in any other
+    /// cannot be told.
+    UndecidableBeyond(HashSet<RepositoryId>),
 }
 
 impl DecidedAccess {
@@ -621,6 +624,12 @@ impl RepositoryAccess for DecidedAccess {
         let anyone: HashSet<(RepositoryId, Action)> = match &self.readable {
             Readable::Everything => return Access::Granted,
             Readable::Undecidable => return Access::Undecidable,
+            Readable::UndecidableBeyond(authorities) => {
+                return match authorities.contains(&repository.authority()) {
+                    true => Access::Granted,
+                    false => Access::Undecidable,
+                };
+            }
             Readable::Only(authorities) => authorities
                 .iter()
                 .map(|authority| (*authority, Action::Read))
@@ -784,9 +793,23 @@ impl Registry {
     /// A registry declaring each of `declarations`, where only `readable` may be read.
     pub async fn guarded(declarations: &[String], readable: &[&str]) -> Self {
         let registry = Self::declaring_all(declarations).await;
-        let repositories = PostgresRepositories::new(registry.pool.clone());
-        let mut authorities = std::collections::HashSet::new();
-        for name in readable {
+        let authorities = registry.authorities_of(readable).await;
+        registry.deciding(Readable::Only(authorities))
+    }
+
+    /// A registry declaring each of `declarations`, where `readable` may be read and whether any
+    /// other may cannot be told.
+    pub async fn undecided_beyond(declarations: &[String], readable: &[&str]) -> Self {
+        let registry = Self::declaring_all(declarations).await;
+        let authorities = registry.authorities_of(readable).await;
+        registry.deciding(Readable::UndecidableBeyond(authorities))
+    }
+
+    /// The authorities of the repositories `names` name.
+    async fn authorities_of(&self, names: &[&str]) -> HashSet<RepositoryId> {
+        let repositories = PostgresRepositories::new(self.pool.clone());
+        let mut authorities = HashSet::new();
+        for name in names {
             let repository = repositories
                 .find(&name.parse().expect("a valid name"))
                 .await
@@ -794,7 +817,7 @@ impl Registry {
                 .expect("a declared repository");
             authorities.insert(repository.authority());
         }
-        registry.deciding(Readable::Only(authorities))
+        authorities
     }
 
     /// The same registry, sending clients for a token where `origin` says they reached it.

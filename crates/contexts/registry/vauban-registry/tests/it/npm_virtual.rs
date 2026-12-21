@@ -9,7 +9,7 @@ use serde_json::json;
 use vauban_policy_contract::{
     DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind,
 };
-use vauban_registry::application::{Downloaded, PublishRefused};
+use vauban_registry::application::{Downloaded, PackageReadingUnavailable, PublishRefused};
 use vauban_registry::domain::{PublishedVersion, RepositoryName};
 use vauban_storage::contract::Digest;
 
@@ -262,6 +262,36 @@ async fn a_local_member_the_caller_may_not_read_holds_nothing_for_them() {
             .collect::<Vec<_>>(),
         ["1.0.0", "1.1.0"]
     );
+}
+
+#[tokio::test]
+async fn answers_unavailable_when_whether_the_caller_may_read_a_member_cannot_be_told() {
+    let upstream = an_upstream().await;
+    let (declared, [group, local, _, _]) = declarations(&upstream);
+    Registry::declaring_all(&declared)
+        .await
+        .published_into(
+            &local.parse().expect("a repository name"),
+            None,
+            left_pad("2.0.0", &[]),
+        )
+        .await
+        .expect("the version is published");
+    let registry = Registry::undecided_beyond(&declared, &[&group]).await;
+
+    let read = registry
+        .reading()
+        .versions(
+            &registry.caller(None).await,
+            &registry.repository(),
+            "left-pad",
+        )
+        .await;
+
+    assert!(matches!(
+        read,
+        Err(PackageReadingUnavailable::Unavailable(_))
+    ));
 }
 
 /// Refuses every pull, and records the repository each was asked in.

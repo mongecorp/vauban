@@ -197,7 +197,8 @@ fn listed_upstream(upstream: &KeptPackument, held: Vec<KeptVersion>) -> Vec<List
 }
 
 /// The members of the virtual `group` that answer for `package` to `caller`, in resolution
-/// order: those of npm it may read, only the local ones once any of those holds the package.
+/// order: those of npm it may read, only the local ones once any of those holds the package;
+/// unavailable when whether it may read one cannot be decided.
 pub(super) async fn answering(
     repositories: &impl Repositories,
     access: &impl RepositoryAccess,
@@ -211,9 +212,10 @@ pub(super) async fn answering(
         let Some(member) = repositories.find(name).await.map_err(unavailable)? else {
             continue;
         };
-        let decided = access.decide(caller, Action::Read, &member).await;
-        if member.ecosystem() == Ecosystem::Npm && decided != Access::Refused {
-            candidates.push(member);
+        match access.decide(caller, Action::Read, &member).await {
+            Access::Granted if member.ecosystem() == Ecosystem::Npm => candidates.push(member),
+            Access::Granted | Access::Refused => {}
+            Access::Undecidable => return Err(unavailable(Undecidable)),
         }
     }
     let order = ResolutionOrder::new(candidates);
