@@ -214,7 +214,13 @@ impl<R, M, S, T, G> Oci<R, M, S, T, G> {
 pub struct Unenforced;
 
 impl Enforcement for Unenforced {
-    async fn on_pull(&self, _: &str, _: &Digest) -> PullDecision {
+    async fn on_pull(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+        _: &impl vauban_policy_contract::PushTime,
+    ) -> PullDecision {
         PullDecision::Serve
     }
 }
@@ -330,8 +336,7 @@ impl<R: Repositories, M, S, T, G, E> Oci<R, M, S, T, G, E> {
     }
 
     /// Whether whoever asks may put `repository` to `intended` use. Without a credential, a
-    /// refusal asks for one; with one, it is a denial. A read is served when nobody can answer; a
-    /// write is not.
+    /// refusal asks for one; with one, it is a denial. Nothing is served when nobody can answer.
     async fn may(&self, repository: &Repository, intended: Use, who: &Who) -> Result<(), OciError>
     where
         G: RepositoryAccess,
@@ -341,8 +346,7 @@ impl<R: Repositories, M, S, T, G, E> Oci<R, M, S, T, G, E> {
         let caller = match &who.asking {
             Asking::As(caller) => caller,
             Asking::Nobody => return Err(who.challenge(repository, is_read)),
-            Asking::Undecidable if is_read => return Ok(()),
-            Asking::Undecidable => return Err(OciError::Unavailable),
+            Asking::Undecidable => return Err(undecidable(repository)),
         };
         match self
             .access
@@ -350,14 +354,7 @@ impl<R: Repositories, M, S, T, G, E> Oci<R, M, S, T, G, E> {
             .await
         {
             Access::Granted => Ok(()),
-            Access::Undecidable if is_read => {
-                tracing::error!(
-                    repository = %repository.name(),
-                    "authorisation could not answer; the pull is served"
-                );
-                Ok(())
-            }
-            Access::Undecidable => Err(OciError::Unavailable),
+            Access::Undecidable => Err(undecidable(repository)),
             Access::Refused if caller.principal() == PrincipalId::ANONYMOUS => {
                 Err(who.challenge(repository, is_read))
             }
@@ -391,6 +388,15 @@ where
         .route("/v2/", get(version_check::<R, M, S, T, G, E>))
         .route("/v2/{*path}", any(dispatch::<R, M, S, T, G, E>))
         .with_state(Arc::new(oci))
+}
+
+/// A refusal of a request on `repository` whose access authorisation could not decide.
+fn undecidable(repository: &Repository) -> OciError {
+    tracing::error!(
+        repository = %repository.name(),
+        "authorisation could not answer; the request is refused"
+    );
+    OciError::AccessUndecidable
 }
 
 /// The distribution base: answered once the client holds a bearer token, anonymous or not, so a

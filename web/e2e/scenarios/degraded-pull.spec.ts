@@ -56,7 +56,7 @@ test('a pull served without a verdict degrades pull enforcement, said politely',
       .getByRole('region', { name: /^Degraded: pull enforcement/ })
       .getByRole('button', { name: 'Not now' }),
   ).toBeVisible();
-  await expect(status).toContainText('Being unevaluable is not a refusal');
+  await expect(status).toContainText('it is not a policy refusal');
   await expect(status).toHaveAttribute('aria-live', 'polite');
   await expectAccessible(page, 'a degraded Overview');
 });
