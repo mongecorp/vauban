@@ -7,7 +7,11 @@ use super::port::{
     UpstreamPackuments,
 };
 use super::{PackagePullThrough, PullThroughFailed};
-use crate::domain::{KeptVersion, ListedVersion, Repository, RepositoryName};
+use vauban_ecosystem::contract::Ecosystem;
+
+use crate::domain::{
+    KeptVersion, ListedVersion, Repository, RepositoryKind, RepositoryName, ResolutionOrder,
+};
 
 /// Reads the package versions the repositories hold, and those a remote's upstream lists, as far
 /// as a caller may read them.
@@ -58,14 +62,44 @@ where
         else {
             return Ok(Vec::new());
         };
+        if readable.kind() != RepositoryKind::Virtual {
+            return self.listed_in(&readable, package).await;
+        }
+        let mut listed: Vec<ListedVersion> = Vec::new();
+        for member in answering(
+            &self.repositories,
+            &self.access,
+            &self.versions,
+            caller,
+            &readable,
+            package,
+        )
+        .await?
+        {
+            for version in self.listed_in(&member, package).await? {
+                if !listed.iter().any(|kept| kept.version == version.version) {
+                    listed.push(version);
+                }
+            }
+        }
+        Ok(listed)
+    }
+
+    /// The versions of `package` a repository that is not virtual holds, and a remote's
+    /// upstream lists.
+    async fn listed_in(
+        &self,
+        repository: &Repository,
+        package: &str,
+    ) -> Result<Vec<ListedVersion>, PackageReadingUnavailable> {
         let held = self
             .versions
-            .of(repository, package)
+            .of(repository.name(), package)
             .await
             .map_err(unavailable)?;
         let upstream = self
             .pull_through
-            .packument(&self.repositories, &readable, package)
+            .packument(&self.repositories, repository, package)
             .await?;
         Ok(match upstream {
             Some(upstream) => listed_upstream(&upstream, held),
@@ -94,15 +128,43 @@ where
         else {
             return Ok(BTreeMap::new());
         };
+        if readable.kind() != RepositoryKind::Virtual {
+            return self.tags_in(&readable, package).await;
+        }
+        for member in answering(
+            &self.repositories,
+            &self.access,
+            &self.versions,
+            caller,
+            &readable,
+            package,
+        )
+        .await?
+        {
+            let tags = self.tags_in(&member, package).await?;
+            if !tags.is_empty() {
+                return Ok(tags);
+            }
+        }
+        Ok(BTreeMap::new())
+    }
+
+    /// The tags of `package` in a repository that is not virtual, a remote's as its upstream
+    /// lists them.
+    async fn tags_in(
+        &self,
+        repository: &Repository,
+        package: &str,
+    ) -> Result<BTreeMap<String, String>, PackageReadingUnavailable> {
         let upstream = self
             .pull_through
-            .packument(&self.repositories, &readable, package)
+            .packument(&self.repositories, repository, package)
             .await?;
         match upstream {
             Some(upstream) => Ok(upstream.packument.dist_tags().into_iter().collect()),
             None => self
                 .versions
-                .tags(repository, package)
+                .tags(repository.name(), package)
                 .await
                 .map_err(unavailable),
         }
@@ -132,6 +194,51 @@ fn listed_upstream(upstream: &KeptPackument, held: Vec<KeptVersion>) -> Vec<List
     }
     listed.extend(held.into_iter().map(ListedVersion::from));
     listed
+}
+
+/// The members of the virtual `group` that answer for `package` to `caller`, in resolution
+/// order: those of npm it may read, only the local ones once any of those holds the package.
+pub(super) async fn answering(
+    repositories: &impl Repositories,
+    access: &impl RepositoryAccess,
+    versions: &impl PackageVersions,
+    caller: &Caller,
+    group: &Repository,
+    package: &str,
+) -> Result<Vec<Repository>, PackageReadingUnavailable> {
+    let mut candidates = Vec::new();
+    for name in group.members() {
+        let Some(member) = repositories.find(name).await.map_err(unavailable)? else {
+            continue;
+        };
+        let decided = access.decide(caller, Action::Read, &member).await;
+        if member.ecosystem() == Ecosystem::Npm && decided != Access::Refused {
+            candidates.push(member);
+        }
+    }
+    let order = ResolutionOrder::new(candidates);
+    for member in order.repositories() {
+        if member.kind() != RepositoryKind::Local {
+            continue;
+        }
+        let held = versions
+            .of(member.name(), package)
+            .await
+            .map_err(unavailable)?;
+        if !held.is_empty() {
+            return Ok(locals(order));
+        }
+    }
+    Ok(order.repositories().to_vec())
+}
+
+fn locals(order: ResolutionOrder) -> Vec<Repository> {
+    order
+        .repositories()
+        .iter()
+        .filter(|member| member.kind() == RepositoryKind::Local)
+        .cloned()
+        .collect()
 }
 
 /// The repository `caller` reads `repository` as; none alike when nobody declared it and when
