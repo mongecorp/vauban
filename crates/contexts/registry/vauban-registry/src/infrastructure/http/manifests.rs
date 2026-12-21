@@ -282,10 +282,7 @@ async fn judged<R, M: Manifests, S, T, G, E: Enforcement>(
             tracing::warn!(repository = %repository.name(), %digest, "pull served unevaluated");
             Ok(())
         }
-        PullDecision::RefuseUnjudged => {
-            tracing::warn!(repository = %repository.name(), %digest, "pull refused while being evaluated");
-            Err(OciError::BeingEvaluated)
-        }
+        PullDecision::RefuseUnjudged => Err(OciError::BeingEvaluated),
         PullDecision::RefuseUnavailable => {
             tracing::warn!(repository = %repository.name(), %digest, "pull refused as policy cannot be asked");
             Err(OciError::PolicyUnavailable)

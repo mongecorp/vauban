@@ -1,0 +1,62 @@
+main
+status
+heading, What cve-<n>-<n> affects, level 1
+paragraph
+Every held artefact, released first. An artefact whose composition is not known complete is undetermined, never unaffected.
+end of paragraph
+form
+Advisory id
+textbox, Advisory id, cve-<n>-<n>
+button, Find
+end of form
+list, Records
+listitem, level 1, position 1, set size 1
+strong
+JOURNEYS-ROBIN-<n>
+end of strong
+journeys
+end of listitem, level 1, position 1, set size 1
+end of list, Records
+region, What it affects
+paragraph
+Affected
+end of paragraph
+paragraph
+<n>
+end of paragraph
+paragraph
+Undetermined — cannot tell
+end of paragraph
+paragraph
+<n>
+end of paragraph
+list, Why
+listitem, level 1, position 1, set size 1
+<n>
+Not yet analysed
+end of listitem, level 1, position 1, set size 1
+end of list, Why
+paragraph
+Unaffected
+end of paragraph
+paragraph
+<n>
+end of paragraph
+paragraph
+Held, of complete composition, and not found affected.
+end of paragraph
+end of region, What it affects
+region, Affected
+heading, Affected, level 2
+list
+listitem, level 1, position 1, set size 1
+journeys/robin
+link, sha<n>:…, sha<n>:…
+JOURNEYS-ROBIN-<n>
+end of listitem, level 1, position 1, set size 1
+end of list
+end of region, Affected
+region, Undetermined
+heading, Undetermined, level 2
+end of region, Undetermined
+end of main
