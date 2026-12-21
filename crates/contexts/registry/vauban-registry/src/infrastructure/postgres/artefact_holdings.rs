@@ -1,4 +1,4 @@
-//! Which repositories hold an artefact, read from their manifests.
+//! Which repositories hold an artefact, read from their manifests and package versions.
 
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -29,9 +29,9 @@ impl ArtefactHoldings for PostgresArtefactHoldings {
         let digests: Vec<String> = digests.iter().map(Digest::to_string).collect();
         let rows = sqlx::query!(
             r#"SELECT a.digest, r.name AS repository,
-                    coalesce(r.declared_by, r.id) AS "authority!", r.is_immutable, m.pushed_at
+                    coalesce(r.declared_by, r.id) AS "authority!", r.is_immutable, m.pushed_at AS "pushed_at!"
                FROM artefact a
-               JOIN manifest m ON m.artefact_id = a.id
+               JOIN holding m ON m.artefact_id = a.id
                JOIN repository r ON r.id = m.repository_id
               WHERE a.digest = ANY($1)
               ORDER BY a.digest, r.name"#,
@@ -58,10 +58,10 @@ impl RepositoryHoldings for PostgresArtefactHoldings {
     async fn held_under(&self, authority: &str) -> Result<Vec<Holding>, HoldingsError> {
         let rows = sqlx::query!(
             r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
-                    m.pushed_at
+                    m.pushed_at AS "pushed_at!"
                FROM repository declared
                JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
-               JOIN manifest m ON m.repository_id = r.id
+               JOIN holding m ON m.repository_id = r.id
                JOIN artefact a ON a.id = m.artefact_id
               WHERE declared.name = $1 AND declared.declared_by IS NULL
               ORDER BY r.name, a.digest"#,
@@ -110,14 +110,14 @@ impl HoldingsByRepository for PostgresArtefactHoldings {
         let rows = sqlx::query!(
             r#"WITH page AS (
                    SELECT m.repository_id, m.artefact_id, m.pushed_at
-                     FROM manifest m
+                     FROM holding m
                     WHERE m.repository_id = (SELECT id FROM repository WHERE name = $1)
                       AND ($2::text IS NULL
                            OR m.artefact_id > (SELECT id FROM artefact WHERE digest = $2))
                     ORDER BY m.artefact_id
                     LIMIT $3)
                SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
-                      page.pushed_at
+                      page.pushed_at AS "pushed_at!"
                  FROM page
                  JOIN repository r ON r.id = page.repository_id
                  JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)
@@ -154,13 +154,13 @@ impl PostgresArtefactHoldings {
         let rows = sqlx::query!(
             r#"WITH page AS (
                    SELECT m.repository_id, m.artefact_id, m.pushed_at
-                     FROM manifest m
+                     FROM holding m
                     WHERE m.repository_id = (SELECT id FROM repository WHERE name = $1)
                       AND m.artefact_id > (SELECT id FROM artefact WHERE digest = $2)
                     ORDER BY m.artefact_id
                     LIMIT $3)
                SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
-                      page.pushed_at
+                      page.pushed_at AS "pushed_at!"
                  FROM page
                  JOIN repository r ON r.id = page.repository_id
                  JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)
@@ -196,10 +196,10 @@ impl PostgresArtefactHoldings {
     ) -> Result<Vec<Holding>, HoldingsError> {
         let rows = sqlx::query!(
             r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
-                    m.pushed_at
+                    m.pushed_at AS "pushed_at!"
                FROM repository r
                JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)
-               JOIN manifest m ON m.repository_id = r.id
+               JOIN holding m ON m.repository_id = r.id
                JOIN artefact a ON a.id = m.artefact_id
               WHERE r.name > $1 AND declared.declared_by IS NULL
               ORDER BY r.name, m.artefact_id
@@ -423,7 +423,7 @@ impl IngestActivity for PostgresArtefactHoldings {
 impl HeldArtefacts for PostgresArtefactHoldings {
     async fn held_artefacts(&self) -> Result<u64, HeldArtefactsUnavailable> {
         let held =
-            sqlx::query_scalar!(r#"SELECT count(DISTINCT artefact_id) AS "held!" FROM manifest"#)
+            sqlx::query_scalar!(r#"SELECT count(DISTINCT artefact_id) AS "held!" FROM holding"#)
                 .fetch_one(&self.pool)
                 .await
                 .map_err(|error| HeldArtefactsUnavailable(Box::new(error)))?;
@@ -433,7 +433,7 @@ impl HeldArtefacts for PostgresArtefactHoldings {
     async fn unheld(&self) -> Result<Vec<String>, HeldArtefactsUnavailable> {
         sqlx::query_scalar!(
             "SELECT a.digest FROM artefact a
-              WHERE NOT EXISTS (SELECT 1 FROM manifest m WHERE m.artefact_id = a.id)"
+              WHERE NOT EXISTS (SELECT 1 FROM holding m WHERE m.artefact_id = a.id)"
         )
         .fetch_all(&self.pool)
         .await

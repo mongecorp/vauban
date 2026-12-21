@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH page AS (\n                   SELECT m.repository_id, m.artefact_id, m.pushed_at\n                     FROM manifest m\n                    WHERE m.repository_id = (SELECT id FROM repository WHERE name = $1)\n                      AND m.artefact_id > (SELECT id FROM artefact WHERE digest = $2)\n                    ORDER BY m.artefact_id\n                    LIMIT $3)\n               SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,\n                      page.pushed_at\n                 FROM page\n                 JOIN repository r ON r.id = page.repository_id\n                 JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)\n                 JOIN artefact a ON a.id = page.artefact_id\n                WHERE declared.declared_by IS NULL\n                ORDER BY page.artefact_id",
+  "query": "SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,\n                    m.pushed_at AS \"pushed_at!\"\n               FROM repository r\n               JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)\n               JOIN holding m ON m.repository_id = r.id\n               JOIN artefact a ON a.id = m.artefact_id\n              WHERE r.name > $1 AND declared.declared_by IS NULL\n              ORDER BY r.name, m.artefact_id\n              LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -49,11 +49,11 @@
       },
       {
         "ordinal": 4,
-        "name": "pushed_at",
+        "name": "pushed_at!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "manifest",
+            "table": "holding",
             "name": "pushed_at"
           }
         }
@@ -61,7 +61,6 @@
     ],
     "parameters": {
       "Left": [
-        "Text",
         "Text",
         "Int8"
       ]
@@ -71,8 +70,8 @@
       false,
       false,
       false,
-      false
+      true
     ]
   },
-  "hash": "5bdd7e7c9b9d3a4c6f7b2f560e9b6473b0d56b08ceef902d8395ba72657f9758"
+  "hash": "e7f81014adcd2e15664f1b190dcba429b34035395918d7a7e141f7ee3ad52d16"
 }

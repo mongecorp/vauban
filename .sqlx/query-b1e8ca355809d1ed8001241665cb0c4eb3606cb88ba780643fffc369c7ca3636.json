@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.digest FROM artefact a\n              WHERE NOT EXISTS (SELECT 1 FROM manifest m WHERE m.artefact_id = a.id)",
+  "query": "SELECT a.digest FROM artefact a\n              WHERE NOT EXISTS (SELECT 1 FROM holding m WHERE m.artefact_id = a.id)",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "baafa330998f58a3ccbd59ba21de159d0012db55ec2202963be4039c2e615942"
+  "hash": "b1e8ca355809d1ed8001241665cb0c4eb3606cb88ba780643fffc369c7ca3636"
 }
