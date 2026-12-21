@@ -30,6 +30,13 @@ pub struct Placement {
     pub pushed_at: OffsetDateTime,
 }
 
+impl Placement {
+    /// Held as an OCI manifest, the only artefact a promotion moves.
+    pub fn is_manifest(&self) -> bool {
+        super::OCI_MANIFEST_TYPES.contains(&self.media_type.as_str())
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("where artefacts are held cannot be read: {0}")]
 pub struct PlacementsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);

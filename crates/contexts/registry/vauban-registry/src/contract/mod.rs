@@ -34,6 +34,14 @@ pub struct EnforcementEnabled {
     pub repository: String,
 }
 
+/// The manifest media types the registry pulls through and promotes: OCI's and Docker's.
+pub const OCI_MANIFEST_TYPES: [&str; 4] = [
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+];
+
 /// The media type an npm version's tarball is ingested as: npm registers none of its own.
 pub const NPM_TARBALL: &str = "application/vnd.vauban.npm.tarball+gzip";
 
