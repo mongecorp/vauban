@@ -1,6 +1,6 @@
 //! The fakes and the client the npm protocol's specifications run against.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,17 +14,39 @@ use vauban_ecosystem::application::port::{
 };
 use vauban_ecosystem::domain::{Deprecation, NpmVersion, Publication, TagName};
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
-use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
+use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, PrincipalNames};
 
 /// A reader's token: it may write `writable` too, and nothing else.
 pub const TOKEN: &str = "a-reader-s-token";
 
-/// One token, naming a reader.
+/// A token whose owner nobody is named after any more.
+pub const FORGOTTEN_TOKEN: &str = "a-forgotten-reader-s-token";
+
+/// Two tokens, each naming a reader; only the first reader is still named, `sam`.
 pub struct Tokens;
 
 impl Identity for Tokens {
     async fn resolve(&self, bearer: &str) -> Result<Option<Caller>, IdentityError> {
-        Ok((bearer == TOKEN).then(reader))
+        Ok(match bearer {
+            TOKEN => Some(reader()),
+            FORGOTTEN_TOKEN => Some(Caller::unscoped(PrincipalId::from_uuid(
+                uuid::Uuid::from_u128(2),
+            ))),
+            _ => None,
+        })
+    }
+}
+
+impl PrincipalNames for Tokens {
+    async fn names(
+        &self,
+        principals: &[PrincipalId],
+    ) -> Result<HashMap<PrincipalId, String>, IdentityError> {
+        Ok(principals
+            .iter()
+            .filter(|principal| **principal == reader().principal())
+            .map(|principal| (*principal, "sam".to_owned()))
+            .collect())
     }
 }
 
@@ -310,7 +332,11 @@ pub async fn send(
     packages: Packages,
     request: Request<Body>,
 ) -> Answer {
-    answered(router(Npm::new(Tokens, repositories, packages)), request).await
+    answered(
+        router(Npm::new(Tokens, Tokens, repositories, packages)),
+        request,
+    )
+    .await
 }
 
 /// `router` answering `request`.

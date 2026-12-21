@@ -7,6 +7,7 @@ use std::process::{Child, Command, Stdio};
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_identity::application::{Holder, declare_repository_grants};
+use vauban_identity::domain::TokenSecret;
 use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
 use vauban_identity::infrastructure::registry_token::SigningKeys;
 use vauban_identity_contract::{Action, PrincipalId, Resource};
@@ -111,6 +112,32 @@ async fn token_holder() -> (String, String) {
     let keys: SigningKeys = SIGNING_KEYS.parse().expect("signing keys");
     let bearer = keys.issue(PrincipalId::from_uuid(principal), Some(token));
     (name, bearer)
+}
+
+/// A principal holding a live Vauban token, and that token's secret as `.npmrc` keeps it.
+async fn secret_holder() -> (String, String) {
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database `just up` starts");
+    let (principal, token, secret) = (Uuid::now_v7(), Uuid::now_v7(), TokenSecret::generate());
+    let name = format!("npmrc-{}", principal.simple());
+    sqlx::query("INSERT INTO principal (id, name) VALUES ($1, $2)")
+        .bind(principal)
+        .bind(&name)
+        .execute(&pool)
+        .await
+        .expect("a principal is insertable");
+    sqlx::query(
+        "INSERT INTO token (id, owner_id, name, kind, secret_hash, expires_at)
+         VALUES ($1, $2, 'npmrc', 'personal', $3, now() + interval '1 hour')",
+    )
+    .bind(token)
+    .bind(principal)
+    .bind(secret.hash().0.to_vec())
+    .execute(&pool)
+    .await
+    .expect("a token is insertable");
+    (name, secret.to_text())
 }
 
 /// A repository of `ecosystem` on which each holder may do its action.
@@ -298,6 +325,102 @@ async fn serves_a_published_tarball_s_bytes_to_npm_install() {
 }
 
 #[tokio::test]
+async fn publishes_installs_and_answers_whoami_with_a_vauban_token_as_npmrc_keeps_it() {
+    let (publisher, secret) = secret_holder().await;
+    let repository = kept_for(
+        "npm",
+        &[
+            (Action::Read, Holder::Named(publisher.clone())),
+            (Action::Write, Holder::Named(publisher.clone())),
+        ],
+    )
+    .await;
+    let integrity = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+    let publication = serde_json::json!({
+        "name": "left-pad",
+        "versions": { "1.0.0": {
+            "name": "left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let serving = serving();
+
+    let published = exchange(
+        &serving.address,
+        "PUT",
+        &format!("/npm/{repository}/left-pad"),
+        &secret,
+        &publication.to_string(),
+    );
+    let installed = exchange(
+        &serving.address,
+        "GET",
+        &format!("/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz"),
+        &secret,
+        "",
+    );
+    let whoami = exchange(&serving.address, "GET", "/npm/-/whoami", &secret, "");
+
+    assert!(published.starts_with("HTTP/1.1 201"), "{published}");
+    assert!(installed.ends_with("\r\n\r\nhello"), "{installed}");
+    assert!(
+        whoami.ends_with(&format!(r#"{{"username":"{publisher}"}}"#)),
+        "{whoami}"
+    );
+}
+
+#[tokio::test]
+async fn refuses_npm_unpublish_and_keeps_serving_the_version() {
+    let (publisher, bearer) = token_holder().await;
+    let repository = kept_for(
+        "npm",
+        &[
+            (Action::Read, Holder::Named(publisher.clone())),
+            (Action::Write, Holder::Named(publisher)),
+        ],
+    )
+    .await;
+    let integrity = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+    let publication = serde_json::json!({
+        "name": "left-pad",
+        "versions": { "1.0.0": {
+            "name": "left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let serving = serving();
+    exchange(
+        &serving.address,
+        "PUT",
+        &format!("/npm/{repository}/left-pad"),
+        &bearer,
+        &publication.to_string(),
+    );
+
+    let refused = exchange(
+        &serving.address,
+        "DELETE",
+        &format!("/npm/{repository}/left-pad/-rev/1-abc"),
+        &bearer,
+        "",
+    );
+    let installed = exchange(
+        &serving.address,
+        "GET",
+        &format!("/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz"),
+        &bearer,
+        "",
+    );
+
+    assert!(refused.starts_with("HTTP/1.1 405"), "{refused}");
+    assert!(installed.ends_with("\r\n\r\nhello"), "{installed}");
+}
+
+#[tokio::test]
 async fn deprecates_a_version_through_serve_and_deprecates_it_no_more_with_an_empty_message() {
     let (publisher, bearer) = token_holder().await;
     let repository = kept_for(
@@ -362,55 +485,6 @@ async fn deprecates_a_version_through_serve_and_deprecates_it_no_more_with_an_em
     assert!(read.contains(r#""deprecated":"use right-pad""#), "{read}");
     assert!(installed.ends_with("\r\n\r\nhello"), "{installed}");
     assert!(!cleared.contains("deprecated"), "{cleared}");
-}
-
-#[tokio::test]
-async fn refuses_npm_unpublish_and_keeps_serving_the_version() {
-    let (publisher, bearer) = token_holder().await;
-    let repository = kept_for(
-        "npm",
-        &[
-            (Action::Read, Holder::Named(publisher.clone())),
-            (Action::Write, Holder::Named(publisher)),
-        ],
-    )
-    .await;
-    let integrity = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
-    let publication = serde_json::json!({
-        "name": "left-pad",
-        "versions": { "1.0.0": {
-            "name": "left-pad",
-            "version": "1.0.0",
-            "dist": { "integrity": integrity }
-        }},
-        "_attachments": { "left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
-    });
-    let serving = serving();
-    exchange(
-        &serving.address,
-        "PUT",
-        &format!("/npm/{repository}/left-pad"),
-        &bearer,
-        &publication.to_string(),
-    );
-
-    let refused = exchange(
-        &serving.address,
-        "DELETE",
-        &format!("/npm/{repository}/left-pad/-rev/1-abc"),
-        &bearer,
-        "",
-    );
-    let installed = exchange(
-        &serving.address,
-        "GET",
-        &format!("/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz"),
-        &bearer,
-        "",
-    );
-
-    assert!(refused.starts_with("HTTP/1.1 405"), "{refused}");
-    assert!(installed.ends_with("\r\n\r\nhello"), "{installed}");
 }
 
 #[tokio::test]
