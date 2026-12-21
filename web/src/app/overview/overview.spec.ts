@@ -334,7 +334,7 @@ describe('Overview', () => {
     expect(banners(fixture)).toEqual([
       [
         'Degraded: pull enforcement, for 1 h',
-        'Pulls were served without a verdict. Being unevaluable is not a refusal: those pulls were served, and their artefacts will be judged.',
+        'In enforced repositories, a pull that policy cannot judge in time is refused for now and can be retried; it is not a policy refusal. In repositories not enforced, it is served without a verdict, and its artefact will be judged.',
       ],
     ]);
   });
@@ -437,5 +437,21 @@ describe('Overview', () => {
     expect(alert?.textContent).toContain('How the platform is working cannot be read for now.');
     expect(alert?.textContent).toContain('urn:vauban:problem:overview-unavailable');
     expect(text(fixture)).not.toContain('Since yesterday');
+  });
+
+  it('says how the platform is working cannot be read for now when the home cannot be read', async () => {
+    await served({ overview: OVERVIEW });
+    const unreading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await unreading;
+    const fixture = TestBed.createComponent(Overview);
+    fixture.detectChanges();
+    await new Promise((answered) => setTimeout(answered));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'How the platform is working cannot be read for now.',
+    );
   });
 });

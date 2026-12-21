@@ -12,7 +12,7 @@ use super::port::{
     ArtefactQuery, ListCursor, ListedPlacement, Placements, Repositories, RepositoriesError,
     RepositoryReading,
 };
-use crate::contract::{ArtefactPlacements, Placement, PlacementsError};
+use crate::contract::{ArtefactPlacements, ArtefactTags, Placement, PlacementsError};
 use crate::domain::{RepositoryKind, RepositoryName, ResolutionOrder};
 
 /// How many placements a page of the artefacts list holds.
@@ -119,10 +119,10 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ArtefactPlacements
     }
 }
 
-impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P, R, A> {
-    /// The digest `tag` points at in `repository`; none alike for an unknown tag and one in a
-    /// repository the caller may not read.
-    pub async fn resolve(
+impl<P: Placements, R: Repositories, A: RepositoryReading> ArtefactTags
+    for ReadablePlacements<P, R, A>
+{
+    async fn tagged(
         &self,
         caller: &Caller,
         repository: &str,
@@ -137,7 +137,9 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
             .filter(|(authority, _)| readable.contains(authority))
             .map(|(_, digest)| digest))
     }
+}
 
+impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P, R, A> {
     /// A page of what the repositories the caller may read hold, newest push first, each with
     /// its verdict state; narrowed by `wanted`, only those it names, read across at most
     /// [`VERDICT_SCAN_PAGES`] pages, so a page may hold fewer rows and still name a next.

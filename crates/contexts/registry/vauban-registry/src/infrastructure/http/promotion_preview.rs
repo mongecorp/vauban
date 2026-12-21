@@ -23,7 +23,7 @@ use crate::application::{PromotionPreviewError, PromotionPreviews};
 use crate::contract::ArtefactPlacements;
 use crate::domain::Repository;
 
-pub const PROMOTION_TARGETS: &str = "/api/artefacts/{digest}/promotion-targets";
+pub use crate::contract::PROMOTION_TARGETS;
 pub const PROMOTION_PREVIEW: &str = "/api/artefacts/{digest}/promotion-preview";
 
 /// What the promotion preview answers from, and who is calling.

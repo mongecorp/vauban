@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::future::Future;
 
 use time::OffsetDateTime;
@@ -7,8 +8,9 @@ use vauban_storage::contract::Digest;
 
 use crate::contract::{Placement, PlacementsError};
 use crate::domain::{
-    HeldManifest, KeptManifest, PushedManifest, Referrer, Repository, RepositoryId, RepositoryName,
-    RepositoryRules, TagMove, TagName, Upstream, UpstreamOutcome, UpstreamStanding,
+    HeldManifest, HeldVersion, KeptManifest, KeptVersion, PushedManifest, Referrer, Repository,
+    RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Upstream, UpstreamOutcome,
+    UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -273,6 +275,30 @@ pub trait AuditTrail: Send + Sync {
         is_retired: bool,
     ) -> impl Future<Output = ()> + Send;
 
+    /// `actor` tried to publish again a version already kept, whose tarball is `tarball`.
+    fn package_republish_refused(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        tarball: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
+    /// `actor` pointed one of a package's tags at the version whose tarball is `tarball`.
+    fn package_tag_set(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        tarball: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
+    /// `actor` removed a package's tag from the version whose tarball is `tarball`.
+    fn package_tag_removed(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        tarball: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
     /// `repository`'s declaration pointed it at another upstream.
     fn upstream_declared(
         &self,
@@ -451,6 +477,69 @@ pub enum ManifestsError {
     #[error("the manifest would take its repository past its quota")]
     QuotaExceeded,
     #[error("the manifests are unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// Where the package versions a repository holds are kept, each with its tarball counted.
+pub trait PackageVersions: Send + Sync {
+    /// Holds `version`, its artefact and a reference on its tarball, all of them or none; a version
+    /// already held is refused, whatever its tarball.
+    fn hold(
+        &self,
+        version: &HeldVersion,
+    ) -> impl Future<Output = Result<(), PackageVersionsError>> + Send;
+
+    fn kept(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        version: &str,
+    ) -> impl Future<Output = Result<Option<KeptVersion>, PackageVersionsError>> + Send;
+
+    /// Every version of `package` the repository holds, in the order they were published.
+    fn of(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+    ) -> impl Future<Output = Result<Vec<KeptVersion>, PackageVersionsError>> + Send;
+
+    /// The version each of `package`'s tags points at, by tag.
+    fn tags(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+    ) -> impl Future<Output = Result<BTreeMap<String, String>, PackageVersionsError>> + Send;
+
+    /// Points `tag` at `version`, which the repository must hold.
+    fn set_tag(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        tag: &str,
+        version: &str,
+    ) -> impl Future<Output = Result<(), PackageVersionsError>> + Send;
+
+    /// Removes `tag`; answers the tarball of the version it pointed at, none when there was no
+    /// such tag.
+    fn remove_tag(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        tag: &str,
+    ) -> impl Future<Output = Result<Option<Digest>, PackageVersionsError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PackageVersionsError {
+    #[error("the repository already holds this version")]
+    VersionTaken,
+    #[error("the version would take its repository past its quota")]
+    QuotaExceeded,
+    #[error("the repository holds no such version")]
+    VersionNotKept,
+    #[error("the tarball {0} is not held or is being collected")]
+    TarballNotHeld(Digest),
+    #[error("the package versions are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 

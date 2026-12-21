@@ -20,6 +20,7 @@ mod pull_enforcement;
 mod rebuilt_released_judging;
 mod released_reevaluation;
 mod unevaluated_pulls;
+mod verdict_by_reference;
 mod verdict_keys;
 mod waiver_register;
 mod waivers;
@@ -29,7 +30,9 @@ pub use advisory_set_report::{
     AdvisorySetReport, AdvisorySetReportError, BecameNonCompliantArtefact, report_advisory_set,
 };
 pub use artefact_judging::{ArtefactJudging, JudgingError};
-pub use artefact_verdicts::{ArtefactVerdictsError, RepositoryVerdict, artefact_verdicts};
+pub use artefact_verdicts::{
+    ArtefactVerdictsError, RepositoryVerdict, VerdictReading, artefact_verdicts,
+};
 pub use artefact_waivers::{
     ArtefactWaiversError, CoveringWaiver, RepositoryWaivers, artefact_waivers,
 };
@@ -60,6 +63,7 @@ pub use released_reevaluation::{
 pub use unevaluated_pulls::{
     UnevaluatedPulls, flush_unevaluated_pulls, keep_flushing_unevaluated_pulls,
 };
+pub use verdict_by_reference::verdict_by_reference;
 pub use verdict_keys::CurrentVerdictKeys;
 pub use waiver_register::{
     Consequence, RegisterError, VisibleWaiver, authority_named, readable_waiver, readable_waivers,
