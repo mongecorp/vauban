@@ -33,7 +33,7 @@ pub struct Placement {
 impl Placement {
     /// Held as an OCI manifest, the only artefact a promotion moves.
     pub fn is_manifest(&self) -> bool {
-        self.media_type != super::NPM_TARBALL
+        super::OCI_MANIFEST_TYPES.contains(&self.media_type.as_str())
     }
 }
 

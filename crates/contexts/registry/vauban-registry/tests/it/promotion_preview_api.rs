@@ -606,3 +606,13 @@ async fn has_no_target_for_an_npm_tarball() {
         .await
     );
 }
+
+#[tokio::test]
+async fn has_no_target_for_an_artefact_of_a_media_type_no_manifest_has() {
+    let unknown = Placement {
+        media_type: "application/vnd.example.package+zip".to_owned(),
+        ..placement("team/app")
+    };
+
+    assert!(!has_target_of(unknown, install(), vec![authority(2)], "team/app").await);
+}
