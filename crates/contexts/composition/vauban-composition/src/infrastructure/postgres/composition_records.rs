@@ -50,6 +50,7 @@ impl CompositionRecords for PostgresCompositionRecords {
     async fn record(
         &self,
         repository: &str,
+        media_type: &str,
         digest: &Digest,
         composition: &Composition,
     ) -> Result<(), RecordsError> {
@@ -67,6 +68,7 @@ impl CompositionRecords for PostgresCompositionRecords {
         publish(
             &mut transaction,
             repository,
+            media_type,
             &digest,
             facts_version,
             &composition.quality,
@@ -244,6 +246,7 @@ async fn bump_facts_version(
 async fn publish(
     transaction: &mut PgConnection,
     repository: &str,
+    media_type: &str,
     digest: &str,
     facts_version: i64,
     quality: &CompositionQuality,
@@ -262,6 +265,7 @@ async fn publish(
         repository: repository.to_owned(),
         digest: digest.to_owned(),
         facts_version,
+        media_type: media_type.to_owned(),
     };
     vauban_outbox::enqueue(&mut *transaction, COMPOSITION_RECORDED, &recorded)
         .await

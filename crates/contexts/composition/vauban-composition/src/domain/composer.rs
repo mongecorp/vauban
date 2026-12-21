@@ -53,7 +53,12 @@ where
         };
         let composition = self.extractor.extract(&layers).await?;
         self.records
-            .record(&ingested.repository, &digest, &composition)
+            .record(
+                &ingested.repository,
+                &ingested.media_type,
+                &digest,
+                &composition,
+            )
             .await?;
         Ok(())
     }

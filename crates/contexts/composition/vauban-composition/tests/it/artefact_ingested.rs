@@ -320,6 +320,7 @@ async fn a_complete_composition_publishes_composition_recorded() {
             "repository": "library/debian",
             "digest": pushed.digest,
             "facts_version": 1,
+            "media_type": IMAGE_MANIFEST,
         })]
     );
 }
@@ -406,7 +407,12 @@ async fn two_deliveries_that_race_record_the_composition_once() {
     let records = compositions(&pool);
     for _ in 0..2 {
         records
-            .record("library/debian", &digest, &composition)
+            .record(
+                "library/debian",
+                crate::support::IMAGE_MANIFEST,
+                &digest,
+                &composition,
+            )
             .await
             .expect("the records are writable");
     }
