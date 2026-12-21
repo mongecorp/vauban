@@ -12,7 +12,9 @@ mod retention;
 mod tag_move;
 mod tag_name;
 mod upstream;
+mod upstream_integrity;
 mod upstream_outcome;
+mod upstream_packument;
 
 pub use kept_manifest::KeptManifest;
 pub use package_version::{HeldVersion, KeptVersion, PublishedVersion};
@@ -30,4 +32,6 @@ pub use retention::{HeldManifest, expired};
 pub use tag_move::TagMove;
 pub use tag_name::{InvalidTagName, TagName};
 pub use upstream::{InvalidUpstream, Upstream};
+pub use upstream_integrity::{IntegrityRefused, UpstreamIntegrity};
 pub use upstream_outcome::{UpstreamOutcome, UpstreamStanding};
+pub use upstream_packument::{UpstreamPackument, UpstreamVersion};
