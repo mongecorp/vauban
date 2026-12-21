@@ -14,7 +14,7 @@ use crate::contract::{
     ComponentsNamed, CompositionActivity, CompositionProgress, CompositionQuality,
     CompositionRecorded, CompositionSource, CompositionUndetermined, FactsVersions,
     IncompleteComposition, Licence, NamedComponent, Occurrence, PackageName, PackageOccurrences,
-    ReadModelError, SuppliedSbom, SuppliedSboms, UndeterminedCompositions,
+    ReadModelError, RecordedCompositions, SuppliedSbom, SuppliedSboms, UndeterminedCompositions,
 };
 use crate::domain::{self, Composition, SuppliedClaims};
 
@@ -50,6 +50,7 @@ impl CompositionRecords for PostgresCompositionRecords {
     async fn record(
         &self,
         repository: &str,
+        media_type: &str,
         digest: &Digest,
         composition: &Composition,
     ) -> Result<(), RecordsError> {
@@ -67,6 +68,7 @@ impl CompositionRecords for PostgresCompositionRecords {
         publish(
             &mut transaction,
             repository,
+            media_type,
             &digest,
             facts_version,
             &composition.quality,
@@ -244,6 +246,7 @@ async fn bump_facts_version(
 async fn publish(
     transaction: &mut PgConnection,
     repository: &str,
+    media_type: &str,
     digest: &str,
     facts_version: i64,
     quality: &CompositionQuality,
@@ -262,6 +265,7 @@ async fn publish(
         repository: repository.to_owned(),
         digest: digest.to_owned(),
         facts_version,
+        media_type: media_type.to_owned(),
     };
     vauban_outbox::enqueue(&mut *transaction, COMPOSITION_RECORDED, &recorded)
         .await
@@ -629,6 +633,22 @@ impl UndeterminedCompositions for PostgresCompositionRecords {
         Ok(digests
             .iter()
             .map(|digest| undetermined.contains(digest))
+            .collect())
+    }
+}
+
+impl RecordedCompositions for PostgresCompositionRecords {
+    async fn recorded_among(&self, digests: &[String]) -> Result<Vec<bool>, ReadModelError> {
+        let recorded: Vec<String> = sqlx::query_scalar!(
+            "SELECT artefact_digest FROM artefact_composition WHERE artefact_digest = ANY($1)",
+            digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        Ok(digests
+            .iter()
+            .map(|digest| recorded.contains(digest))
             .collect())
     }
 }

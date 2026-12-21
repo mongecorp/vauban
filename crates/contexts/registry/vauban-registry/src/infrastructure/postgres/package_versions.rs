@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
 
 use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{PackageVersions, PackageVersionsError};
+use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, NPM_TARBALL};
 use crate::domain::{HeldVersion, KeptVersion, RepositoryName};
 
 pub struct PostgresPackageVersions {
@@ -157,6 +159,54 @@ impl PackageVersions for PostgresPackageVersions {
             .transpose()
     }
 
+    async fn tarballs_never_ingested_again(
+        &self,
+        published_before: OffsetDateTime,
+        skipped: u64,
+        limit: u64,
+    ) -> Result<Vec<ArtefactIngested>, PackageVersionsError> {
+        let rows = sqlx::query!(
+            "SELECT repository.name, artefact.digest, package_version.published_by
+             FROM package_version
+             JOIN repository ON repository.id = package_version.repository_id
+             JOIN artefact ON artefact.id = package_version.artefact_id
+             WHERE package_version.ingested_again_at IS NULL
+               AND package_version.published_at < $3
+             ORDER BY package_version.published_at, package_version.repository_id,
+                      package_version.package, package_version.version
+             OFFSET $1 LIMIT $2",
+            i64::try_from(skipped).map_err(unavailable)?,
+            i64::try_from(limit).map_err(unavailable)?,
+            published_before,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| ingested_tarball(row.name, row.digest, row.published_by))
+            .collect())
+    }
+
+    async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query!(
+            "UPDATE package_version SET ingested_again_at = now()
+             FROM repository, artefact
+             WHERE repository.id = package_version.repository_id AND repository.name = $1
+               AND artefact.id = package_version.artefact_id AND artefact.digest = $2",
+            ingested.repository,
+            ingested.digest,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        vauban_outbox::enqueue(&mut transaction, ARTEFACT_INGESTED, ingested)
+            .await
+            .map_err(unavailable)?;
+        transaction.commit().await.map_err(unavailable)
+    }
+
     async fn remove_tag(
         &self,
         repository: &RepositoryName,
@@ -257,7 +307,36 @@ async fn hold(
         )
         .await?;
     }
-    Ok(())
+    ingest(transaction, version).await
+}
+
+/// The version's tarball, ingested so analysis may begin, in the same transaction it is held in.
+async fn ingest(
+    transaction: &mut PgConnection,
+    version: &HeldVersion,
+) -> Result<(), PackageVersionsError> {
+    let ingested = ingested_tarball(
+        version.repository.to_string(),
+        version.tarball.to_string(),
+        version.published_by.as_uuid(),
+    );
+    vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
+        .await
+        .map_err(unavailable)
+}
+
+/// A held version's tarball, ingested as an npm tarball on its publisher's account.
+fn ingested_tarball(
+    repository: String,
+    tarball: String,
+    published_by: uuid::Uuid,
+) -> ArtefactIngested {
+    ArtefactIngested {
+        repository,
+        digest: tarball,
+        media_type: NPM_TARBALL.to_owned(),
+        pushed_by: Some(published_by.to_string()),
+    }
 }
 
 /// Points `tag` at `version`, which must be held.
