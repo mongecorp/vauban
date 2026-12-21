@@ -779,6 +779,8 @@ pub struct KeptRecord {
     pub principal: Option<uuid::Uuid>,
     pub waiver: Option<uuid::Uuid>,
     pub decision_reference: Option<String>,
+    pub package: Option<String>,
+    pub tag: Option<String>,
 }
 
 /// Where a page of the record ends: its last record's moment, then its id.

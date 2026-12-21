@@ -80,6 +80,8 @@ async fn record(audit: &impl Audit, decision: &Decision, code: AuditCode) {
         principal: None,
         waiver: None,
         token: None,
+        package: None,
+        tag: None,
     };
     if let Err(error) = audit.record(decision, event).await {
         tracing::error!(%error, code = code.code(), "a second-factor policy change could not be audited");

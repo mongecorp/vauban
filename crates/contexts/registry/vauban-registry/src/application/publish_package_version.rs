@@ -7,7 +7,7 @@ use vauban_storage::contract::{BlobStore, Digest};
 use super::port::{
     Access, AuditTrail, PackageVersions, PackageVersionsError, Repositories, RepositoryAccess,
 };
-use crate::domain::{HeldVersion, PublishedVersion, RepositoryName};
+use crate::domain::{HeldVersion, PublishedVersion, Repository, RepositoryName};
 
 /// Publishes package versions into the repositories that hold them.
 pub struct PackagePublication<R, G, S, V, T> {
@@ -74,7 +74,7 @@ where
             .map_err(unavailable)?;
         if let Some(already) = already {
             self.trail
-                .package_republish_refused(caller, &kept, &already.tarball)
+                .package_republish_refused(caller, &kept, &published.package, &already.tarball)
                 .await;
             return Err(PublishRefused::VersionTaken {
                 package: published.package,
@@ -96,23 +96,43 @@ where
             published_by: caller.principal(),
             tags: published.tags,
         };
-        self.versions
-            .hold(&held)
-            .await
-            .map_err(|error| match error {
-                PackageVersionsError::VersionTaken => PublishRefused::VersionTaken {
-                    package: held.package.clone(),
-                    version: held.version.clone(),
-                },
-                PackageVersionsError::QuotaExceeded => PublishRefused::QuotaExceeded,
-                other => unavailable(other),
-            })?;
-        for _ in &held.tags {
+        match self.versions.hold(&held).await {
+            Ok(()) => {}
+            Err(PackageVersionsError::VersionTaken) => {
+                return Err(self.overtaken(caller, &kept, held).await);
+            }
+            Err(PackageVersionsError::QuotaExceeded) => return Err(PublishRefused::QuotaExceeded),
+            Err(other) => return Err(unavailable(other)),
+        }
+        for tag in &held.tags {
             self.trail
-                .package_tag_set(caller, &kept, &held.tarball)
+                .package_tag_set(caller, &kept, &held.package, tag, &held.tarball)
                 .await;
         }
         Ok(())
+    }
+
+    /// Refuses `held`, whose version another publication held first, accounting for it against
+    /// the tarball that one kept.
+    async fn overtaken(
+        &self,
+        caller: &Caller,
+        kept: &Repository,
+        held: HeldVersion,
+    ) -> PublishRefused {
+        let already = self
+            .versions
+            .kept(&held.repository, &held.package, &held.version)
+            .await;
+        if let Ok(Some(already)) = already {
+            self.trail
+                .package_republish_refused(caller, kept, &held.package, &already.tarball)
+                .await;
+        }
+        PublishRefused::VersionTaken {
+            package: held.package,
+            version: held.version,
+        }
     }
 }
 

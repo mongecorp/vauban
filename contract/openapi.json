@@ -6897,6 +6897,14 @@
             "type": "string",
             "example": "permitted"
           },
+          "package": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The package the event is about, as its ecosystem names it.",
+            "example": "@acme/left-pad"
+          },
           "principal": {
             "oneOf": [
               {
@@ -6920,6 +6928,14 @@
                 "type": "null"
               }
             ]
+          },
+          "tag": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The tag the event is about.",
+            "example": "latest"
           },
           "token": {
             "oneOf": [

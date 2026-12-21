@@ -172,6 +172,8 @@ async fn refuse(
         principal: about,
         waiver: None,
         token: None,
+        package: None,
+        tag: None,
     };
     if let Err(error) = recorded.audit.record(&decision, event).await {
         tracing::error!(%error, "a refused provider sign-in could not be audited");

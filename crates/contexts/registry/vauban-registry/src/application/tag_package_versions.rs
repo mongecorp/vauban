@@ -85,7 +85,7 @@ where
                 other => unavailable(other),
             })?;
         self.trail
-            .package_tag_set(caller, &kept, &tagged.tarball)
+            .package_tag_set(caller, &kept, package, tag, &tagged.tarball)
             .await;
         Ok(())
     }
@@ -108,7 +108,7 @@ where
             return Err(TaggingRefused::TagNotKept);
         };
         self.trail
-            .package_tag_removed(caller, &kept, &untagged)
+            .package_tag_removed(caller, &kept, package, tag, &untagged)
             .await;
         Ok(())
     }

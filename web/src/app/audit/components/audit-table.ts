@@ -57,6 +57,12 @@ type AuditRecordView = components['schemas']['AuditRecordView'];
               @if (record.repository; as repository) {
                 <div>{{ named(repository) }}</div>
               }
+              @if (record.package; as package) {
+                <div class="break-all" i18n>package {{ package }}</div>
+              }
+              @if (record.tag; as tag) {
+                <div class="break-all" i18n>tag {{ tag }}</div>
+              }
               @if (record.artefact; as artefact) {
                 <div>
                   <a

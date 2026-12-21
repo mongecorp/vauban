@@ -210,12 +210,13 @@ pub struct UsageError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 /// Where what the registry refused or removed is accounted for. Accounting
 /// never fails the action it accounts for.
 pub trait AuditTrail: Send + Sync {
-    /// `actor`'s push tried to move a tag of an immutable repository onto `digest`.
+    /// `actor`'s push tried to move `tag` of an immutable repository onto `digest`.
     fn tag_move_refused(
         &self,
         actor: &Caller,
         repository: &Repository,
         digest: &Digest,
+        tag: &str,
     ) -> impl Future<Output = ()> + Send;
 
     fn manifest_deleted(
@@ -275,27 +276,32 @@ pub trait AuditTrail: Send + Sync {
         is_retired: bool,
     ) -> impl Future<Output = ()> + Send;
 
-    /// `actor` tried to publish again a version already kept, whose tarball is `tarball`.
+    /// `actor` tried to publish again a version of `package` already kept, whose tarball is `tarball`.
     fn package_republish_refused(
         &self,
         actor: &Caller,
         repository: &Repository,
+        package: &str,
         tarball: &Digest,
     ) -> impl Future<Output = ()> + Send;
 
-    /// `actor` pointed one of a package's tags at the version whose tarball is `tarball`.
+    /// `actor` pointed `package`'s `tag` at the version whose tarball is `tarball`.
     fn package_tag_set(
         &self,
         actor: &Caller,
         repository: &Repository,
+        package: &str,
+        tag: &str,
         tarball: &Digest,
     ) -> impl Future<Output = ()> + Send;
 
-    /// `actor` removed a package's tag from the version whose tarball is `tarball`.
+    /// `actor` removed `package`'s `tag` from the version whose tarball is `tarball`.
     fn package_tag_removed(
         &self,
         actor: &Caller,
         repository: &Repository,
+        package: &str,
+        tag: &str,
         tarball: &Digest,
     ) -> impl Future<Output = ()> + Send;
 

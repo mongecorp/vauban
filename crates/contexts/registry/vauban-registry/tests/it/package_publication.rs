@@ -259,6 +259,31 @@ async fn accounts_for_a_version_published_again_against_its_publisher() {
         registry.accounted(),
         [Accounted::PackageRepublishRefused {
             repository: registry.name.clone(),
+            package: "left-pad".to_owned(),
+            tarball: digest_of(kept.as_bytes()).to_string(),
+        }]
+    );
+}
+
+#[tokio::test]
+async fn accounts_for_a_version_another_publisher_held_first_with_the_tarball_it_kept() {
+    let registry = npm_registry().await;
+    let kept = uuid::Uuid::now_v7().to_string();
+    registry
+        .published(None, left_pad("1.0.0", kept.as_bytes()))
+        .await
+        .unwrap();
+
+    let refused = registry
+        .published_in_a_race(None, left_pad("1.0.0", b"the tarball that lost the race"))
+        .await;
+
+    assert!(matches!(refused, Err(PublishRefused::VersionTaken { .. })));
+    assert_eq!(
+        registry.accounted(),
+        [Accounted::PackageRepublishRefused {
+            repository: registry.name.clone(),
+            package: "left-pad".to_owned(),
             tarball: digest_of(kept.as_bytes()).to_string(),
         }]
     );

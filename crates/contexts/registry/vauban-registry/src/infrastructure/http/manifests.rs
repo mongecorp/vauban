@@ -56,7 +56,7 @@ where
     let pushed = match pushed.await {
         Err(OciError::TagImmutable) => {
             oci.trail
-                .tag_move_refused(&who.caller(), &repository, &digest_of(&bytes))
+                .tag_move_refused(&who.caller(), &repository, &digest_of(&bytes), reference)
                 .await;
             return Err(OciError::TagImmutable);
         }
