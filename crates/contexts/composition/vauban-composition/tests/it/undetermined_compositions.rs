@@ -5,7 +5,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_composition::application::port::CompositionRecords;
 use vauban_composition::contract::{
-    CompositionQuality, PartialReason, UndeterminedCompositions, UnknownReason,
+    CompositionQuality, PartialReason, RecordedCompositions, UndeterminedCompositions,
+    UnknownReason,
 };
 use vauban_composition::domain::Composition;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
@@ -69,4 +70,19 @@ async fn says_of_each_artefact_asked_whether_its_composition_is_undetermined_in_
         .expect("the read model is readable");
 
     assert_eq!(undetermined, vec![true, false, false, true]);
+}
+
+#[tokio::test]
+async fn says_of_each_artefact_asked_whether_a_composition_is_recorded_in_the_order_asked() {
+    let records = records().await;
+    let complete = recorded(&records, CompositionQuality::Complete).await;
+    let partial = recorded(&records, partial()).await;
+    let not_yet_composed = digest().to_string();
+
+    let recorded = records
+        .recorded_among(&[not_yet_composed, complete, partial])
+        .await
+        .expect("the read model is readable");
+
+    assert_eq!(recorded, vec![false, true, true]);
 }

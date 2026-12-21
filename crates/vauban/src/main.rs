@@ -118,7 +118,8 @@ use vauban_registry::application::port::{DeclarationTurns, Repositories, Reposit
 use vauban_registry::application::{
     PackageDeprecation, PackageDownload, PackagePublication, PackageReading, PackageTagging,
     PromotionPreviews, PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention,
-    declare_repositories, keep_flushing, retire_undeclared_repositories,
+    declare_repositories, ingest_uncomposed_package_versions, keep_flushing,
+    retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
@@ -653,6 +654,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             forget_old_read_cache_signals(&durable).await?;
             forget_old_policy_previews(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
+            compose_uncomposed_package_versions(&durable).await?;
             sync_advisory_feeds(&durable, &advisories).await?;
             maintain(durable, Duration::from_secs(gc_grace_seconds)).await
         }
@@ -2007,6 +2009,25 @@ async fn apply_repository_retention(
 const UNEVALUATED_PULLS_KEPT: time::Duration = time::Duration::days(7);
 
 /// Forgets the hourly counts of unevaluated pulls older than [`UNEVALUATED_PULLS_KEPT`].
+/// How many held npm versions one maintain run ingests again, so a backlog drains over runs.
+const UNCOMPOSED_PER_RUN: usize = 500;
+
+/// Ingests again the npm versions held whose tarball has no composition: those published before
+/// composition read them, or acknowledged uncomposed by a worker of an earlier release.
+async fn compose_uncomposed_package_versions(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let ingested = ingest_uncomposed_package_versions(
+        &PostgresPackageVersions::new(pool.clone()),
+        &PostgresCompositionRecords::new(pool),
+        UNCOMPOSED_PER_RUN,
+    )
+    .await?;
+    println!("vauban maintain: ingested {ingested} npm versions again for composition");
+    Ok(())
+}
+
 async fn forget_old_unevaluated_pulls(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {

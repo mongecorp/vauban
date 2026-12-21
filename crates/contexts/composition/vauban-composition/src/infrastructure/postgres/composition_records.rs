@@ -14,7 +14,7 @@ use crate::contract::{
     ComponentsNamed, CompositionActivity, CompositionProgress, CompositionQuality,
     CompositionRecorded, CompositionSource, CompositionUndetermined, FactsVersions,
     IncompleteComposition, Licence, NamedComponent, Occurrence, PackageName, PackageOccurrences,
-    ReadModelError, SuppliedSbom, SuppliedSboms, UndeterminedCompositions,
+    ReadModelError, RecordedCompositions, SuppliedSbom, SuppliedSboms, UndeterminedCompositions,
 };
 use crate::domain::{self, Composition, SuppliedClaims};
 
@@ -629,6 +629,22 @@ impl UndeterminedCompositions for PostgresCompositionRecords {
         Ok(digests
             .iter()
             .map(|digest| undetermined.contains(digest))
+            .collect())
+    }
+}
+
+impl RecordedCompositions for PostgresCompositionRecords {
+    async fn recorded_among(&self, digests: &[String]) -> Result<Vec<bool>, ReadModelError> {
+        let recorded: Vec<String> = sqlx::query_scalar!(
+            "SELECT artefact_digest FROM artefact_composition WHERE artefact_digest = ANY($1)",
+            digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        Ok(digests
+            .iter()
+            .map(|digest| recorded.contains(digest))
             .collect())
     }
 }

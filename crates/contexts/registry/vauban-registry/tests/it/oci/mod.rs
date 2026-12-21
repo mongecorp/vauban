@@ -26,6 +26,7 @@ use vauban_registry::application::{
     PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment, apply_retention,
     declare_repositories, flush_pulls, keep_flushing,
 };
+use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
     HeldVersion, KeptVersion, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId,
     RepositoryName, Upstream,
@@ -1474,6 +1475,11 @@ impl Registry {
             .expect("the repository enforces policy");
     }
 
+    /// The database this registry keeps its records in.
+    pub fn pool(&self) -> PgPool {
+        self.pool.clone()
+    }
+
     /// What this registry's repository keeps of `package` at `version`.
     pub async fn kept_version(&self, package: &str, version: &str) -> Option<KeptVersion> {
         PostgresPackageVersions::new(self.pool.clone())
@@ -1828,5 +1834,17 @@ impl PackageVersions for OvertakenVersions {
         tag: &str,
     ) -> Result<Option<Digest>, PackageVersionsError> {
         self.kept.remove_tag(repository, package, tag).await
+    }
+
+    async fn ingested_tarballs(
+        &self,
+        skipped: u64,
+        limit: u64,
+    ) -> Result<Vec<ArtefactIngested>, PackageVersionsError> {
+        self.kept.ingested_tarballs(skipped, limit).await
+    }
+
+    async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {
+        self.kept.ingest_again(ingested).await
     }
 }
