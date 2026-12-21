@@ -1,6 +1,7 @@
 //! Verdicts cached in PostgreSQL under their key.
 
 use sqlx::PgPool;
+use sqlx::types::Json;
 use time::OffsetDateTime;
 
 use vauban_policy_contract::VerdictState;
@@ -21,12 +22,13 @@ impl PostgresVerdictCache {
 struct VerdictRow {
     state: String,
     reason: Option<String>,
-    denial_ref: Option<String>,
 }
 
+#[derive(Debug, serde::Deserialize)]
 struct DenialRow {
     rule: String,
     rule_author: String,
+    #[serde(with = "time::serde::rfc3339")]
     rule_modified_at: OffsetDateTime,
     advisory: Option<String>,
     component: Option<String>,
@@ -87,12 +89,15 @@ fn state_of(text: &str) -> Result<VerdictState, VerdictCacheError> {
 
 impl VerdictCache for PostgresVerdictCache {
     async fn find(&self, key: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
-        let row = sqlx::query_as!(
-            VerdictRow,
-            "SELECT state, reason, denial_ref FROM verdict
-             WHERE repository = $1 AND artefact_digest = $2 AND artefact_facts_version = $3
-               AND matched_facts_version = $4 AND policy_version = $5 AND waiver_set_version = $6
-               AND (valid_until IS NULL OR valid_until > now())",
+        let row = sqlx::query!(
+            r#"SELECT v.state, v.reason, v.denial_ref,
+                      (SELECT to_jsonb(d) FROM denial d WHERE d.ref = v.denial_ref)
+                          AS "denial: Json<DenialRow>"
+                 FROM verdict v
+                WHERE v.repository = $1 AND v.artefact_digest = $2
+                  AND v.artefact_facts_version = $3 AND v.matched_facts_version = $4
+                  AND v.policy_version = $5 AND v.waiver_set_version = $6
+                  AND (v.valid_until IS NULL OR v.valid_until > now())"#,
             key.repository,
             key.artefact_digest,
             key.artefact_facts_version,
@@ -106,15 +111,16 @@ impl VerdictCache for PostgresVerdictCache {
         let Some(row) = row else {
             return Ok(None);
         };
-        let denial = match &row.denial_ref {
-            Some(reference) => Some(
-                denial_under(&self.pool, reference)
-                    .await?
-                    .ok_or_else(|| malformed("a verdict naming a denial never kept"))?,
-            ),
-            None => None,
+        let denial = match (&row.denial_ref, row.denial) {
+            (Some(reference), Some(Json(denial))) => Some(denial_from(reference, denial)),
+            (Some(_), None) => return Err(malformed("a verdict naming a denial never kept")),
+            (None, _) => None,
         };
-        verdict_of(key.clone(), row, denial).map(Some)
+        let verdict = VerdictRow {
+            state: row.state,
+            reason: row.reason,
+        };
+        verdict_of(key.clone(), verdict, denial).map(Some)
     }
 
     async fn keep(
@@ -264,7 +270,11 @@ pub(super) async fn denial_under(
     .fetch_optional(pool)
     .await
     .map_err(unavailable)?;
-    Ok(row.map(|row| Denial {
+    Ok(row.map(|row| denial_from(reference, row)))
+}
+
+fn denial_from(reference: &str, row: DenialRow) -> Denial {
+    Denial {
         reference: DenialRef::from_kept(reference.to_owned()),
         rule: row.rule,
         rule_author: row.rule_author,
@@ -283,7 +293,7 @@ pub(super) async fn denial_under(
             .as_deref()
             .map(|stated| Severity::as_stated(Some(stated))),
         fixed_version: row.fixed_version,
-    }))
+    }
 }
 
 fn judged(
