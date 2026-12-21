@@ -3,6 +3,7 @@ mod attach_referrer;
 mod declare_repositories;
 mod download_package_version;
 mod enforce_policy;
+mod expire_idle_uploads;
 pub mod port;
 mod preview_promotion;
 mod promote_artefact;
@@ -21,6 +22,7 @@ pub use download_package_version::{Downloaded, PackageDownload};
 pub use enforce_policy::{
     EnforcePolicyError, Enforcing, disable_enforcement, enable_enforcement, enforcement_impact,
 };
+pub use expire_idle_uploads::{IdleUploadsError, UPLOAD_IDLE_LIMIT, expire_idle_uploads};
 pub use preview_promotion::{PromotionPreviewError, PromotionPreviews};
 pub use promote_artefact::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
 pub use publish_package_version::{PackagePublication, PublishRefused};

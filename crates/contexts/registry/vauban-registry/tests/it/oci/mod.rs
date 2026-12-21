@@ -24,7 +24,7 @@ use vauban_registry::application::port::{
 use vauban_registry::application::{
     Downloaded, PackageDownload, PackagePublication, PackageReading, PackageTagging,
     PublishRefused, PulledManifests, ReferrerAttachment, apply_retention, declare_repositories,
-    flush_pulls, keep_flushing,
+    expire_idle_uploads, flush_pulls, keep_flushing,
 };
 use vauban_registry::domain::{
     KeptVersion, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId, RepositoryName,
@@ -36,7 +36,7 @@ use vauban_registry::infrastructure::postgres::{
     PostgresPullLog, PostgresRepositories,
 };
 use vauban_registry::infrastructure::upstream::HttpUpstream;
-use vauban_storage::contract::{BlobStore, Digest};
+use vauban_storage::contract::{BlobStore, BlobUploads, Digest, UploadId};
 
 use memory_store::MemoryStore;
 
@@ -1504,6 +1504,39 @@ impl Registry {
         .expect("retention applies");
     }
 
+    /// Cancels the uploads left idle past the day, as maintain does; answers the ones cancelled.
+    pub async fn expire_idle_uploads(&self) -> Vec<UploadId> {
+        expire_idle_uploads(&PostgresManifests::new(self.pool.clone()), &*self.store)
+            .await
+            .expect("idle uploads expire")
+    }
+
+    /// Makes the upload at `location` look last appended to `hours` ago.
+    pub async fn leave_idle(&self, location: &str, hours: i32) {
+        sqlx::query(
+            "UPDATE upload_session SET touched_at = now() - make_interval(hours => $2)
+             WHERE upload_id = $1",
+        )
+        .bind(upload_at(location).as_uuid())
+        .bind(hours)
+        .execute(&self.pool)
+        .await
+        .expect("the upload session is recorded");
+    }
+
+    /// Whether the store still holds the upload at `location`.
+    pub async fn stores_upload(&self, location: &str) -> bool {
+        self.store.received(upload_at(location)).await.is_ok()
+    }
+
+    /// Removes the upload at `location` from the store, its record left as it was.
+    pub async fn lose_stored_parts(&self, location: &str) {
+        self.store
+            .cancel(upload_at(location))
+            .await
+            .expect("the store holds the upload");
+    }
+
     /// Makes a manifest of this registry's repository look pushed `days` ago.
     pub async fn backdate(&self, digest: &str, days: i32) {
         sqlx::query(
@@ -1630,4 +1663,13 @@ impl Registry {
         }
         Vec::new()
     }
+}
+
+/// The upload a location such as `/v2/<name>/blobs/uploads/<id>` names.
+pub fn upload_at(location: &str) -> UploadId {
+    location
+        .rsplit('/')
+        .next()
+        .and_then(|id| id.parse().ok())
+        .expect("a location naming an upload")
 }

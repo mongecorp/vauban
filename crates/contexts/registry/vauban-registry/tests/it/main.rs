@@ -7,6 +7,7 @@ mod declare_repositories;
 mod enforcement_api;
 mod held_artefacts;
 mod holdings_changes;
+mod idle_uploads;
 mod ingest_activity;
 mod newer_schema;
 mod oci;
