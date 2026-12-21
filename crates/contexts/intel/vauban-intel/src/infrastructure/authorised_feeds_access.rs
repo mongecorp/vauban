@@ -1,9 +1,9 @@
 use vauban_identity_contract::{Action, Authorisation, Caller, Outcome, Resource};
 
-use crate::application::port::{AffectedAccess, FeedsAccess, FeedsAccessError};
+use crate::application::port::{AffectedAccess, FeedsAccess, FeedsAccessError, FindingsAccess};
 
-/// Who may read the feeds, as the authorisation port decides: administering the install, within
-/// what the caller's credential reaches.
+/// Who may read the feeds and the findings register, as the authorisation port decides:
+/// administering the install, within what the caller's credential reaches.
 pub struct AuthorisedFeedsAccess<A> {
     authorisation: A,
 }
@@ -28,8 +28,14 @@ impl<A: Authorisation> FeedsAccess for AuthorisedFeedsAccess<A> {
     }
 }
 
+impl<A: Authorisation> FindingsAccess for AuthorisedFeedsAccess<A> {
+    async fn may_read(&self, caller: &Caller) -> Result<bool, FeedsAccessError> {
+        FeedsAccess::may_read(self, caller).await
+    }
+}
+
 impl<A: Authorisation> AffectedAccess for AuthorisedFeedsAccess<A> {
     async fn may_ask(&self, caller: &Caller) -> Result<bool, FeedsAccessError> {
-        self.may_read(caller).await
+        FeedsAccess::may_read(self, caller).await
     }
 }

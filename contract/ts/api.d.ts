@@ -287,6 +287,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_findings_register"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/frame": {
         parameters: {
             query?: never;
@@ -1246,6 +1262,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/verdict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_verdict_by_reference"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/waiver-consequences": {
         parameters: {
             query?: never;
@@ -1255,7 +1287,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** How many findings a waiver would suppress, asked before granting it. */
+        /** What a waiver would cover and how many findings it would suppress, asked before granting it. */
         post: operations["consequence"];
         delete?: never;
         options?: never;
@@ -1422,8 +1454,8 @@ export interface components {
             method: string;
         };
         /**
-         * @description What this install serves under `/api`, the same for every caller: the entry to Vauban's own
-         *     APIs, so a client never builds a URL.
+         * @description What this install offers the caller under `/api`: the entry to Vauban's own APIs, so a client
+         *     never builds a URL.
          */
         ApiHome: {
             affordances: components["schemas"]["HomeAffordances"];
@@ -1602,9 +1634,12 @@ export interface components {
             /** @example 7.8.1 */
             version: string;
         };
-        /** @description What a waiver would suppress. */
+        /** @description What a waiver would cover and suppress. */
         ConsequenceView: {
-            suppressedFindings: number;
+            /** @description The records the waiver would cover, which the findings it suppresses carry. */
+            covers: components["schemas"]["CoveredRecordView"][];
+            /** @description Absent for a scope broader than an artefact, whose findings are not counted yet. */
+            suppressedFindings?: number | null;
         };
         /** @description A waiver considered, before it is granted. */
         ConsiderWaiver: {
@@ -1619,6 +1654,15 @@ export interface components {
             component: string;
             /** @example app/node_modules/rxjs/package.json */
             path: string;
+        };
+        /**
+         * @description A record a waiver would cover, and every id it stands for: waiving one of them covers the
+         *     others too.
+         */
+        CoveredRecordView: {
+            alsoKnownAs: string[];
+            /** @example GHSA-2026-aaaa-bbbb */
+            record: string;
         };
         /** @description A live waiver, and the findings of the artefact it covers. */
         CoveringWaiverView: {
@@ -1700,7 +1744,13 @@ export interface components {
             repository?: string | null;
             /** @example no-critical */
             rule: string;
+            /** @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`. */
             ruleAuthor: string;
+            /**
+             * @description The name that author signs in with now; absent when their principal was removed.
+             * @example operator
+             */
+            ruleAuthorName?: string | null;
             /** @description RFC 3339. */
             ruleModifiedAt: string;
             /** @example critical */
@@ -1777,13 +1827,36 @@ export interface components {
              */
             severity?: string | null;
         };
+        /** @description A page of the register, and how to read the next. */
+        FindingsRegisterView: {
+            advisories: components["schemas"]["RegisteredAdvisoryView"][];
+            /**
+             * Format: int64
+             * @description The advisory set the findings were matched against.
+             * @example 12
+             */
+            advisorySet: number;
+            next?: components["schemas"]["Affordance"] | null;
+            /**
+             * @description When the least recently refreshed feed was last refreshed; absent before the first sync.
+             * @example 2026-12-10T11:46:00Z
+             */
+            refreshedAt?: string | null;
+        };
         ForeseenRefusalView: {
             advisory?: string | null;
             component?: string | null;
             path?: string | null;
             /** @example no-critical */
             rule: string;
+            /** @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`. */
             ruleAuthor: string;
+            /**
+             * @description The name that author signs in with now; absent when their principal was removed or the
+             *     name could not be read.
+             * @example operator
+             */
+            ruleAuthorName?: string | null;
             /** @description RFC 3339. */
             ruleModifiedAt: string;
         };
@@ -1886,6 +1959,7 @@ export interface components {
             audit?: components["schemas"]["Affordance"] | null;
             cacheSignals?: components["schemas"]["Affordance"] | null;
             denial?: components["schemas"]["AffordanceTemplate"] | null;
+            findings?: components["schemas"]["Affordance"] | null;
             frame?: components["schemas"]["Affordance"] | null;
             gettingStarted?: components["schemas"]["Affordance"] | null;
             invitationAcceptances?: components["schemas"]["Affordance"] | null;
@@ -1899,6 +1973,7 @@ export interface components {
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;
             serviceAccounts?: components["schemas"]["Affordance"] | null;
             signUpRequests?: components["schemas"]["Affordance"] | null;
+            verdict?: components["schemas"]["AffordanceTemplate"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
         };
         /** @description The rules of the policy in force a repository inherits. */
@@ -2206,7 +2281,12 @@ export interface components {
         };
         /** @description One rule: what it asks of an artefact, and who last changed it. */
         PolicyRuleView: {
-            author: string;
+            /**
+             * @description The name who last changed the rule signs in with now, or a name such as `vauban`; absent
+             *     when their principal was removed.
+             * @example operator
+             */
+            authorName?: string | null;
             /** @description Repositories that do not inherit the rule. */
             disabledFor: string[];
             /** @example worst-findings */
@@ -2326,7 +2406,14 @@ export interface components {
             /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
             reference: string;
             rule: string;
+            /** @description Who last changed the rule, as kept: a principal's id, or a name such as `vauban`. */
             ruleAuthor: string;
+            /**
+             * @description The name that author signs in with now; absent when their principal was removed or the
+             *     name could not be read.
+             * @example operator
+             */
+            ruleAuthorName?: string | null;
             /** @description RFC 3339. */
             ruleModifiedAt: string;
             /** Format: int32 */
@@ -2373,6 +2460,42 @@ export interface components {
             actions: components["schemas"]["ScopeAction"][];
             /** @example team-a/api */
             repository: string;
+        };
+        RegisteredAdvisoryLinks: {
+            affected?: components["schemas"]["Affordance"] | null;
+        };
+        /** @description An advisory found in at least one artefact. */
+        RegisteredAdvisoryView: {
+            /** @example GHSA-7fh5-64p2-3v2j */
+            advisory: string;
+            /**
+             * Format: int64
+             * @description The holdings of an artefact it is found in.
+             * @example 12
+             */
+            affectedHoldings: number;
+            /** @example GHSA */
+            feed: string;
+            /** @description A version that fixes it is published. */
+            isFixAvailable: boolean;
+            links: components["schemas"]["RegisteredAdvisoryLinks"];
+            /**
+             * Format: int64
+             * @description Of those, the holdings in a repository declared immutable.
+             * @example 3
+             */
+            released: number;
+            /**
+             * @description As the feed states it; absent when it states none.
+             * @example HIGH
+             */
+            severity?: string | null;
+            /**
+             * Format: int64
+             * @description The released holdings in which a waiver in force suppresses every finding of it.
+             * @example 1
+             */
+            waived: number;
         };
         /** @enum {string} */
         ReleaseState: "released" | "quarantined";
@@ -2423,7 +2546,10 @@ export interface components {
          *     served, never refused, for it.
          */
         RepositoryVerdictView: {
+            affordances: components["schemas"]["VerdictAffordances"];
             asOf: components["schemas"]["VerdictAsOfView"];
+            /** @description The findings it was judged on, waived ones included. */
+            findings: components["schemas"]["VerdictFindingView"][];
             refusal?: components["schemas"]["VerdictRefusalView"] | null;
             /** @example released/app */
             repository: string;
@@ -2783,6 +2909,12 @@ export interface components {
             /** @example 2026-12-01T09:00:00Z */
             since?: string | null;
         };
+        /** @description What the caller may do next about this verdict, each present only when permitted and possible. */
+        VerdictAffordances: {
+            consequence?: components["schemas"]["Affordance"] | null;
+            promote?: components["schemas"]["Affordance"] | null;
+            waive?: components["schemas"]["WaiveAffordance"] | null;
+        };
         /** @description The versions of every input the verdict was judged on. */
         VerdictAsOfView: {
             /** Format: int64 */
@@ -2792,10 +2924,36 @@ export interface components {
             /** Format: int64 */
             waiverSet: number;
         };
-        /** @description Why a pull would be refused: the rule, and the finding behind it. */
+        /**
+         * @description A finding the verdict was judged on: which advisory affects which component, how severe
+         *     policy judged it, and the waiver that kept it from refusing, if one did.
+         */
+        VerdictFindingView: {
+            /** @example CVE-2026-1234 */
+            advisory: string;
+            /** @example pkg:deb/debian/openssl@3.0.9-1 */
+            component: string;
+            /**
+             * @description `low`, `medium`, `high` or `critical`; a severity the feed does not state is critical.
+             * @example high
+             */
+            severity: string;
+            /**
+             * Format: uuid
+             * @description The waiver covering it, when one does.
+             */
+            waivedBy?: string | null;
+        };
+        /** @description Why a pull would be refused: the rule, the finding behind it, and the denial it was kept as. */
         VerdictRefusalView: {
             advisory?: string | null;
             component?: string | null;
+            /**
+             * @description The denial's permanent address, `dn_…`, resolved through the home's `denial` template;
+             *     absent for a refusal foreseen but not yet met.
+             * @example dn_01936f3c2a7b7c4e9d1f2a3b4c5d6e7f
+             */
+            reference?: string | null;
             /** @example no-critical */
             rule: string;
         };
@@ -2827,6 +2985,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             justification: string;
+            /** @description The records the advisory named when it was granted, which the findings it covers carry. */
+            records: string[];
             /** @description The repository it was granted in; null once the registry no longer declares it. */
             repository?: string | null;
             revoke?: components["schemas"]["Affordance"] | null;
@@ -2871,7 +3031,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What this install serves */
+            /** @description What this install offers the caller */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3014,6 +3174,15 @@ export interface operations {
                     "application/json": components["schemas"]["AdvisorySetChangesView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No advisory set was committed under this version */
             404: {
                 headers: {
@@ -3121,6 +3290,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session */
             401: {
                 headers: {
@@ -3169,6 +3347,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArtefactView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description No session */
@@ -3221,6 +3408,15 @@ export interface operations {
                     "application/json": components["schemas"]["ArtefactCompositionView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No artefact the caller may read is known under this digest */
             404: {
                 headers: {
@@ -3260,6 +3456,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArtefactFindingsView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description No artefact the caller may read is known under this digest */
@@ -3306,6 +3511,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PromotionPreviewView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description No session */
@@ -3361,6 +3575,15 @@ export interface operations {
                     "application/json": components["schemas"]["PromotionTargetsView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session */
             401: {
                 headers: {
@@ -3411,6 +3634,15 @@ export interface operations {
                     "application/json": components["schemas"]["ArtefactVerdictsView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No artefact the caller may read is known under this digest */
             404: {
                 headers: {
@@ -3450,6 +3682,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArtefactWaiversView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description No artefact the caller may read is known under this digest */
@@ -3670,6 +3911,15 @@ export interface operations {
                     "application/json": components["schemas"]["DenialView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No denial the caller may read is known under this reference */
             404: {
                 headers: {
@@ -3680,6 +3930,56 @@ export interface operations {
                 };
             };
             /** @description Denials cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_findings_register: {
+        parameters: {
+            query?: {
+                /** @description The page to read, as a previous answer's `next` names it. */
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the advisories reaching a holding the caller may read, most released first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingsRegisterView"];
+                };
+            };
+            /** @description A page that was not offered */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The register cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3810,6 +4110,15 @@ export interface operations {
                     "application/json": components["schemas"]["SecondFactorEnrolmentDueView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Sent from another origin */
             403: {
                 headers: {
@@ -3921,6 +4230,15 @@ export interface operations {
                     "application/json": components["schemas"]["IssuedInvitationView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session */
             401: {
                 headers: {
@@ -3977,6 +4295,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description No session */
             401: {
@@ -4211,6 +4538,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session */
             401: {
                 headers: {
@@ -4299,6 +4635,15 @@ export interface operations {
                     "application/json": components["schemas"]["PolicyPreviewView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description The caller may not set policy */
             403: {
                 headers: {
@@ -4356,6 +4701,15 @@ export interface operations {
                     "application/json": components["schemas"]["PolicyPreviewView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description The caller may not set policy */
             403: {
                 headers: {
@@ -4406,6 +4760,15 @@ export interface operations {
                     "application/json": components["schemas"]["InheritedRulesView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session */
             401: {
                 headers: {
@@ -4445,6 +4808,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PrincipalsView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description No session */
@@ -4494,6 +4866,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description No session */
             401: {
@@ -4679,6 +5060,15 @@ export interface operations {
                     "application/json": components["schemas"]["RepositoryView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session */
             401: {
                 headers: {
@@ -4727,6 +5117,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnforcementImpactView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description No session */
@@ -4795,6 +5194,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session */
             401: {
                 headers: {
@@ -4860,6 +5268,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description No session */
             401: {
@@ -4966,6 +5383,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session */
             401: {
                 headers: {
@@ -5043,6 +5469,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description No session */
             401: {
@@ -5154,6 +5589,15 @@ export interface operations {
                     "application/json": components["schemas"]["PasskeyRegistrationView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session */
             401: {
                 headers: {
@@ -5214,6 +5658,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnrolledPasskeyView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description No session */
@@ -5295,6 +5748,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description No session */
             401: {
@@ -5438,6 +5900,15 @@ export interface operations {
                     "application/json": components["schemas"]["IssuedRecoveryCodesView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session */
             401: {
                 headers: {
@@ -5490,6 +5961,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TotpEnrolmentView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description No session */
@@ -5555,6 +6035,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description No session */
             401: {
@@ -5627,6 +6116,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description No session */
             401: {
@@ -5794,6 +6292,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session */
             401: {
                 headers: {
@@ -5853,6 +6360,15 @@ export interface operations {
                     "application/json": components["schemas"]["TokensView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not an install administrator */
             403: {
                 headers: {
@@ -5896,6 +6412,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MintedTokenView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Not an install administrator, or the session must be proven afresh */
@@ -5956,6 +6481,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description Not an install administrator */
             403: {
@@ -6039,6 +6573,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PendingSessionView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description The name or the password is not right */
@@ -6179,6 +6722,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnrolledSessionView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description No session is pending */
@@ -6322,6 +6874,15 @@ export interface operations {
                     "application/json": components["schemas"]["EnrolledSessionView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session is pending */
             401: {
                 headers: {
@@ -6393,6 +6954,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description No session pending, or the passkey did not prove it: no user verification, another origin, a counter gone backwards, a challenge already answered or past its time */
@@ -6502,6 +7072,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session */
             401: {
                 headers: {
@@ -6556,6 +7135,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     callback: {
@@ -6581,6 +7169,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     complete: {
@@ -6605,6 +7202,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description No session pending, or the code is not right */
@@ -6662,6 +7268,15 @@ export interface operations {
                     "application/json": components["schemas"]["SessionView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description The code is not right, or no session is pending */
             401: {
                 headers: {
@@ -6712,6 +7327,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description No session */
             401: {
@@ -6791,6 +7415,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Sign-up is closed, or the request was sent from another origin */
             403: {
                 headers: {
@@ -6850,6 +7483,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session */
             401: {
                 headers: {
@@ -6897,6 +7539,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description No session */
             401: {
@@ -6978,6 +7629,15 @@ export interface operations {
                     "application/json": components["schemas"]["MintedTokenView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session */
             401: {
                 headers: {
@@ -7038,6 +7698,15 @@ export interface operations {
                     "application/json": components["schemas"]["TokenReachView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session */
             401: {
                 headers: {
@@ -7068,6 +7737,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No session */
             401: {
                 headers: {
@@ -7079,6 +7757,67 @@ export interface operations {
             };
             /** @description No live token of the caller's has that id */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_verdict_by_reference: {
+        parameters: {
+            query: {
+                /** @description The repository's name, slashes and all. */
+                repository: string;
+                /** @description A tag, or a digest with `sha256:` and all. */
+                reference: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The verdict a pull of the reference from the repository would meet */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepositoryVerdictView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A bearer token that names nobody */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The repository holds nothing the caller may read under this reference */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The verdict cannot be read for now */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7101,13 +7840,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The findings it would suppress */
+            /** @description The records it would cover and the findings it would suppress */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ConsequenceView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description The caller may not waive in that repository */
@@ -7119,7 +7867,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No declared repository has that name, or a scope whose consequence is not counted yet */
+            /** @description No declared repository has that name, or no feed knows the advisory */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7172,6 +7920,15 @@ export interface operations {
                     "application/json": components["schemas"]["WaiverView"];
                 };
             };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description The caller may not waive in that repository */
             403: {
                 headers: {
@@ -7210,6 +7967,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description The caller may not waive in its repository */
             403: {

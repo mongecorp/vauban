@@ -22,6 +22,7 @@ fn declared(text: &str) -> RepositoryDeclaration {
     RepositoryDeclaration {
         name: name(text),
         kind: DeclaredKind::Local,
+        ecosystem: Ecosystem::Oci,
         rules: RepositoryRules::default(),
         is_anonymous_readable: false,
         grants: Vec::new(),

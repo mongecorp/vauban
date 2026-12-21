@@ -15,13 +15,13 @@ use vauban_intel::contract::{
 };
 use vauban_policy::application::ArtefactJudging;
 use vauban_policy::application::port::{
-    DecideUnderDraft, Evidence, ForeseeVerdict, Policies, PoliciesError, ProvenanceEvidence,
-    ProvenanceEvidenceError, VerdictCache, VerdictCacheError, VerdictKeys, VerdictKeysError,
-    Waivers, WaiversError,
+    DecideUnderDraft, Evidence, ForeseeJudgement, ForeseeVerdict, Judgement, Policies,
+    PoliciesError, ProvenanceEvidence, ProvenanceEvidenceError, VerdictCache, VerdictCacheError,
+    VerdictKeys, VerdictKeysError, Waivers, WaiversError,
 };
 use vauban_policy::domain::{
-    AuthoredRule, Decision, Policy, Rule, Severity, UnevaluableReason, Verdict, VerdictKey, Waiver,
-    WaiverRequest, WaiverScope,
+    AuthoredRule, Decision, Denial, Finding, JudgedFinding, Policy, Rule, Severity,
+    UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
 use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
 use vauban_storage::contract::Digest;
@@ -616,6 +616,114 @@ async fn foreseeing_answers_with_the_verdict_cached_under_the_current_key() {
         .expect("every input is readable");
 
     assert_eq!(verdict, Verdict::Compliant { key: key() });
+}
+
+fn judged_critical_finding() -> Finding {
+    Finding {
+        advisory: "CVE-2026-1234".to_owned(),
+        component: "pkg:deb/debian/openssl@3.0.9-1?distro=debian-12".to_owned(),
+        path: "/var/lib/dpkg/status".to_owned(),
+        severity: Severity::Critical,
+        score: None,
+        fixed_version: None,
+    }
+}
+
+#[tokio::test]
+async fn foreseeing_a_judgement_names_the_findings_the_verdict_was_judged_on() {
+    let cache = Cache::default();
+
+    let judgement = judging(&cache, above_high(), vec![critical_finding()])
+        .foresee_judgement(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(
+        judgement.findings,
+        [JudgedFinding {
+            finding: judged_critical_finding(),
+            waived_by: None,
+        }]
+    );
+}
+
+#[tokio::test]
+async fn foreseeing_a_judgement_names_the_waiver_that_covers_a_finding() {
+    let cache = Cache::default();
+    let waiver = granted_on(AUTHORITY, this_repository());
+    let judging = Judging {
+        waivers: Register(vec![waiver.clone()]),
+        ..judging(&cache, above_high(), vec![critical_finding()])
+    };
+
+    let judgement = judging
+        .foresee_judgement(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(
+        (judgement.verdict, judgement.findings),
+        (
+            Verdict::Compliant { key: key() },
+            vec![JudgedFinding {
+                finding: judged_critical_finding(),
+                waived_by: Some(waiver.id),
+            }]
+        )
+    );
+}
+
+#[tokio::test]
+async fn foreseeing_a_judgement_answers_the_verdict_kept_under_the_current_key_with_the_findings_judged_now()
+ {
+    let kept = Verdict::NonCompliant {
+        key: key(),
+        denial: Box::new(Denial::mint(
+            "the-rule".to_owned(),
+            "alex".to_owned(),
+            NOW - Duration::days(2),
+        )),
+    };
+    let cache = Cache {
+        held: Some(kept.clone()),
+        ..Cache::default()
+    };
+
+    let judgement = judging(&cache, above_high(), vec![critical_finding()])
+        .foresee_judgement(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(
+        judgement,
+        Judgement {
+            verdict: kept,
+            findings: vec![JudgedFinding {
+                finding: judged_critical_finding(),
+                waived_by: None,
+            }],
+            is_kept: true,
+        }
+    );
+}
+
+#[tokio::test]
+async fn foreseeing_a_judgement_with_nothing_kept_answers_the_verdict_judged_now_kept_nowhere() {
+    let cache = Cache::default();
+
+    let judgement = judging(&cache, above_high(), vec![critical_finding()])
+        .foresee_judgement(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(
+        (
+            refusing_rule(&judgement.verdict),
+            judgement.is_kept,
+            cache.kept.lock().expect("the cache is not poisoned").len()
+        ),
+        (Some("the-rule"), false, 0)
+    );
 }
 
 /// A cache that counts every read and write it is asked for.

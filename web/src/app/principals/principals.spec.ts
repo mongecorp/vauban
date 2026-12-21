@@ -184,13 +184,15 @@ describe('Principals', () => {
     );
   });
 
-  it('names the invitation link on screen as leaving would lose it', async () => {
+  it('asks before leaving while the invitation link is on screen, naming it', async () => {
     await served();
     const fixture = await opened();
 
     await invited(fixture);
 
-    expect(fixture.componentInstance.shownSecret()).toBe('the invitation link for alex');
+    expect(fixture.componentInstance.leavingQuestion()).toBe(
+      'Leave? The invitation link for alex is shown only here, and leaving loses it.',
+    );
   });
 
   it('asks before the tab closes while the invitation link is on screen', async () => {
@@ -374,13 +376,13 @@ describe('Principals', () => {
     expect(text(fixture)).toContain('Only an install administrator may do this.');
   });
 
-  it('says this install offers nothing to administer here when the home leads to none of it', async () => {
+  it('says there are no principals for you to administer when the home leads to none of them', async () => {
     await served({ affordances: {} });
 
     const fixture = TestBed.createComponent(Principals);
     fixture.detectChanges();
     await settled(fixture);
 
-    expect(text(fixture)).toContain('This install offers no principals to administer.');
+    expect(text(fixture)).toContain('There are no principals for you to administer.');
   });
 });

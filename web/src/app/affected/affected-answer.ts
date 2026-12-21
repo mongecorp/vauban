@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { inject, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { PutOffLayers } from '@core/put-off-layers/put-off-layers';
@@ -49,12 +49,16 @@ export class AffectedAnswer {
   readonly moreAffected = signal<Affordance | undefined>(undefined);
   readonly moreUndetermined = signal<Affordance | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
+  readonly isOffered = computed(() => !!this.home.affordances().affected);
   /** The advisory feeds, while they are stale: the answer is only as fresh as they are. */
   readonly staleFeeds = signal<readonly OverviewDegradation[]>([]);
 
   async load(id: string): Promise<void> {
     const template = this.home.affordances().affected;
     if (!template) {
+      if (this.home.isUnreadable()) {
+        this.refusal.set(UNAVAILABLE);
+      }
       return;
     }
     void this.readFreshness();

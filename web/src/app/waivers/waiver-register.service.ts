@@ -37,7 +37,7 @@ export class WaiverRegister {
   readonly isReviewing = signal(false);
   readonly isGranting = signal(false);
 
-  readonly isKept = computed(() => !!this.home.affordances().waivers);
+  readonly isKept = computed(() => !!this.home.affordances().waivers || this.home.isUnreadable());
   readonly expiring = computed(() => this.standing('expiring'));
   readonly inForce = computed(() => this.standing('in-force'));
   readonly ended = computed(() =>
@@ -50,6 +50,9 @@ export class WaiverRegister {
   async load(): Promise<void> {
     const offered = this.home.affordances().waivers;
     if (!offered) {
+      if (this.home.isUnreadable()) {
+        this.refusal.set(UNAVAILABLE);
+      }
       return;
     }
     const read = await this.send<WaiversView>(offered);
@@ -70,7 +73,11 @@ export class WaiverRegister {
       this.grantRefusal.set(sent.problem);
       return;
     }
-    this.consequence.set({ waiver, suppressedFindings: sent.answer.suppressedFindings });
+    this.consequence.set({
+      waiver,
+      covers: sent.answer.covers,
+      suppressedFindings: sent.answer.suppressedFindings,
+    });
   }
 
   /** Forgets the counted consequence: the waiver asked for has changed. */

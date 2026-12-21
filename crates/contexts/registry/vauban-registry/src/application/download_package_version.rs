@@ -1,0 +1,90 @@
+use std::sync::Arc;
+
+use vauban_identity_contract::Caller;
+use vauban_policy_contract::{Enforcement, PullDecision, Refusal};
+use vauban_storage::contract::{Blob, BlobStore};
+
+use super::port::{PackageVersions, Repositories, RepositoryAccess};
+use super::read_package_versions::{PackageReadingUnavailable, readable, unavailable};
+use crate::domain::RepositoryName;
+
+/// Downloads the tarballs the repositories hold, as far as a caller may read them and policy
+/// lets them pass.
+pub struct PackageDownload<R, G, V, S, E> {
+    pub repositories: R,
+    pub access: G,
+    pub versions: V,
+    pub store: Arc<S>,
+    pub enforcement: E,
+}
+
+/// What a download of a version's tarball comes to.
+pub enum Downloaded {
+    Served(Blob),
+    Refused(Box<Refusal>),
+    /// Policy has not decided it yet, judging it or unable to be asked; a retry may pass.
+    Undecided,
+    /// Alike for a repository nobody declared, one the caller may not read and a version it
+    /// does not hold.
+    NotKept,
+}
+
+impl<R, G, V, S, E> PackageDownload<R, G, V, S, E>
+where
+    R: Repositories,
+    G: RepositoryAccess,
+    V: PackageVersions,
+    S: BlobStore,
+    E: Enforcement,
+{
+    /// The tarball of `package` at `version` in `repository`; asked of policy only where the
+    /// repository enforces it, and served unevaluated as a pull is.
+    pub async fn tarball(
+        &self,
+        caller: &Caller,
+        repository: &RepositoryName,
+        package: &str,
+        version: &str,
+    ) -> Result<Downloaded, PackageReadingUnavailable> {
+        let Some(kept) = readable(&self.repositories, &self.access, caller, repository).await?
+        else {
+            return Ok(Downloaded::NotKept);
+        };
+        let Some(version) = self
+            .versions
+            .kept(repository, package, version)
+            .await
+            .map_err(unavailable)?
+        else {
+            return Ok(Downloaded::NotKept);
+        };
+        if kept.is_enforcement_enabled() {
+            let decision = self
+                .enforcement
+                .on_pull(
+                    &repository.to_string(),
+                    kept.authority().as_uuid(),
+                    &version.tarball,
+                    &version.published_at,
+                )
+                .await;
+            match decision {
+                PullDecision::Serve => {}
+                PullDecision::Refuse(refusal) => return Ok(Downloaded::Refused(Box::new(refusal))),
+                PullDecision::ServeUnevaluated => {
+                    tracing::warn!(%repository, digest = %version.tarball, "download served unevaluated");
+                }
+                PullDecision::RefuseUnjudged | PullDecision::RefuseUnavailable => {
+                    tracing::warn!(%repository, digest = %version.tarball, "download refused while policy decides it");
+                    return Ok(Downloaded::Undecided);
+                }
+            }
+        }
+        let blob = self
+            .store
+            .get(&version.tarball)
+            .await
+            .map_err(unavailable)?;
+        Ok(blob.map_or(Downloaded::NotKept, Downloaded::Served))
+    }
+}

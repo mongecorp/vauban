@@ -6,8 +6,8 @@ use vauban_storage::contract::Digest;
 
 use crate::contract::{
     ArtefactHoldings, EnforcedHoldings, HeldArtefacts, HeldArtefactsUnavailable, Holding,
-    HoldingCursor, HoldingsError, IngestActivity, IngestActivityUnavailable, Progress,
-    ProgressUnavailable, RegistryProgress, RepositoryHoldings,
+    HoldingCursor, HoldingsByRepository, HoldingsError, IngestActivity, IngestActivityUnavailable,
+    Progress, ProgressUnavailable, RegistryProgress, ReleasedHoldings, RepositoryHoldings,
 };
 
 pub struct PostgresArtefactHoldings {
@@ -97,6 +97,50 @@ impl RepositoryHoldings for PostgresArtefactHoldings {
             page.extend(self.held_beyond(beyond, limit - page.len()).await?);
         }
         Ok(page)
+    }
+}
+
+impl HoldingsByRepository for PostgresArtefactHoldings {
+    async fn held_in(
+        &self,
+        repository: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<Holding>, HoldingsError> {
+        let rows = sqlx::query!(
+            r#"WITH page AS (
+                   SELECT m.repository_id, m.artefact_id, m.pushed_at
+                     FROM manifest m
+                    WHERE m.repository_id = (SELECT id FROM repository WHERE name = $1)
+                      AND ($2::text IS NULL
+                           OR m.artefact_id > (SELECT id FROM artefact WHERE digest = $2))
+                    ORDER BY m.artefact_id
+                    LIMIT $3)
+               SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
+                      page.pushed_at
+                 FROM page
+                 JOIN repository r ON r.id = page.repository_id
+                 JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)
+                 JOIN artefact a ON a.id = page.artefact_id
+                ORDER BY page.artefact_id"#,
+            repository,
+            after,
+            i64::try_from(limit).expect("a page fits in a bigint"),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(Holding {
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    repository: row.repository,
+                    authority: row.authority,
+                    is_released: row.is_immutable,
+                    pushed_at: row.pushed_at,
+                })
+            })
+            .collect()
     }
 }
 
@@ -291,6 +335,49 @@ impl EnforcedHoldings for PostgresArtefactHoldings {
                     repository: row.repository,
                     authority: row.authority,
                     is_released: row.is_immutable,
+                    pushed_at: row.pushed_at,
+                })
+            })
+            .collect()
+    }
+}
+
+impl ReleasedHoldings for PostgresArtefactHoldings {
+    async fn released_after(
+        &self,
+        after: Option<&HoldingCursor>,
+        limit: usize,
+    ) -> Result<Vec<Holding>, HoldingsError> {
+        let (repository, digest) = after.map_or((None, None), |cursor| {
+            (
+                Some(cursor.repository.as_str()),
+                Some(cursor.digest.as_str()),
+            )
+        });
+        let rows = sqlx::query!(
+            r#"SELECT a.digest, r.name AS repository, declared.id AS authority, m.pushed_at
+               FROM repository declared
+               JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
+               JOIN manifest m ON m.repository_id = r.id
+               JOIN artefact a ON a.id = m.artefact_id
+              WHERE declared.declared_by IS NULL AND r.is_immutable
+                AND ($1::text IS NULL OR (r.name, a.digest) > ($1, $2))
+              ORDER BY r.name, a.digest
+              LIMIT $3"#,
+            repository,
+            digest,
+            i64::try_from(limit).expect("a page fits in a bigint"),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(Holding {
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    repository: row.repository,
+                    authority: row.authority,
+                    is_released: true,
                     pushed_at: row.pushed_at,
                 })
             })

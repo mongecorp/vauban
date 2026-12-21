@@ -401,6 +401,42 @@ describe('Artefacts', () => {
     expect(text(fixture)).toContain('This install serves no artefacts.');
   });
 
+  it('lists the artefacts through the home already read, reading it no more', async () => {
+    const homeLoaded = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await homeLoaded;
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.detectChanges();
+    await settled(fixture);
+
+    server.expectNone('/api');
+    server.expectOne({ method: 'GET', url: ARTEFACTS.href }).flush(page(), OK);
+    await settled(fixture);
+    expect(rows()).toEqual([expect.stringContaining('released/app')]);
+  });
+
+  it('reads the home again when it could not be read before, and lists the artefacts', async () => {
+    const homeLoaded = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await homeLoaded;
+
+    await opened();
+
+    expect(rows()).toEqual([expect.stringContaining('released/app')]);
+  });
+
+  it('says the artefacts cannot be read for now when the home cannot be read', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.detectChanges();
+    server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+
+    expect([
+      document.querySelector('[role="alert"]')?.textContent?.trim(),
+      text(fixture).includes('This install serves no artefacts.'),
+    ]).toEqual(['Artefacts cannot be read for now. Try again in a moment.', false]);
+  });
+
   it('focuses the search when / is pressed outside a field', async () => {
     await opened();
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));

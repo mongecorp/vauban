@@ -9,7 +9,8 @@ use vauban_registry::contract::{Holding, HoldingCursor};
 use vauban_storage::contract::Digest;
 
 use vauban_policy_contract::{
-    EnforcedRepositoryJudging, PolicyPreviewPage, PreviewUnavailable, VerdictInputsChanged,
+    EnforcedRepositoryJudging, PolicyPreviewPage, PreviewUnavailable, ReleasedJudging,
+    VerdictInputsChanged,
 };
 
 use super::{
@@ -17,7 +18,8 @@ use super::{
     WaiverError,
 };
 use crate::domain::{
-    Decision, Denial, DenialRef, Policy, Provenance, RegisteredWaiver, Verdict, VerdictKey, Waiver,
+    Decision, Denial, DenialRef, JudgedFinding, Policy, Provenance, RegisteredWaiver, Verdict,
+    VerdictKey, Waiver,
 };
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
@@ -281,6 +283,45 @@ pub trait JudgeEnforcedRepository: Send + Sync {
     ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
 }
 
+/// Judges the released artefacts again after the findings were rebuilt, a page at a time, keeping
+/// those that became non-compliant.
+pub trait JudgeReleased: Send + Sync {
+    /// Starts a walk over every released artefact, stopping any in progress, and judges its first
+    /// page.
+    fn start_judging_released(
+        &self,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+
+    /// Judges `page`, unless a newer walk stopped its own or it was judged already.
+    fn judge_released(
+        &self,
+        page: &ReleasedJudging,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Rejudged, RejudgingError>> + Send;
+}
+
+/// The walk over the released artefacts: which page is due, and the next one asked for.
+pub trait ReleasedJudgingPages: Send + Sync {
+    /// Starts a walk, stopping any in progress; answers its first page.
+    fn start(&self) -> impl Future<Output = Result<ReleasedJudging, RejudgingError>> + Send;
+
+    /// `page` belongs to the walk in progress and is the next it has to judge.
+    fn is_due(
+        &self,
+        page: &ReleasedJudging,
+    ) -> impl Future<Output = Result<bool, RejudgingError>> + Send;
+
+    /// Records `page` judged up to where `next` starts and, unless it was the last, asks for
+    /// `next`; once only, however often `page` is judged.
+    fn judged(
+        &self,
+        page: &ReleasedJudging,
+        next: &ReleasedJudging,
+        is_last: bool,
+    ) -> impl Future<Output = Result<(), RejudgingError>> + Send;
+}
+
 /// Where the next page of judging a repository that began enforcing policy is asked for.
 pub trait EnforcedRepositoryPages: Send + Sync {
     fn continue_after(
@@ -299,6 +340,43 @@ pub trait JudgeArtefact: Send + Sync {
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Verdict, JudgingError>> + Send;
+}
+
+impl<J: JudgeArtefact> JudgeArtefact for std::sync::Arc<J> {
+    async fn judge(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        (**self)
+            .judge(repository, authority, digest, pushed_at, now)
+            .await
+    }
+}
+
+/// A verdict, the findings it was judged on, and whether it is kept: only a kept refusal's denial
+/// resolves at its reference.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Judgement {
+    pub verdict: Verdict,
+    pub findings: Vec<JudgedFinding>,
+    pub is_kept: bool,
+}
+
+/// A verdict judged now, kept nowhere, with the findings it was judged on: what a read of a
+/// verdict asks.
+pub trait ForeseeJudgement: Send + Sync {
+    fn foresee_judgement(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Judgement, JudgingError>> + Send;
 }
 
 /// A verdict as judging would give it now, kept nowhere: what a preview asks.

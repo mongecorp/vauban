@@ -24,7 +24,7 @@ import { SettingsAreas } from './settings-areas';
           </li>
         } @empty {
           <li class="text-muted-foreground p-3 text-sm" i18n>
-            This install offers nothing to set here.
+            There is nothing here for you to set.
           </li>
         }
       </ul>
