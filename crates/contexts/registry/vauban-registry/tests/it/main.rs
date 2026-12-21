@@ -9,6 +9,7 @@ mod held_artefacts;
 mod holdings_changes;
 mod ingest_activity;
 mod newer_schema;
+mod npm_placements;
 mod oci;
 mod oci_access;
 mod oci_delete;

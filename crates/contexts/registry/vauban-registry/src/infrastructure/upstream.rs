@@ -8,13 +8,8 @@ use futures_util::TryStreamExt;
 use tokio_util::io::StreamReader;
 use vauban_storage::contract::{Blob, Digest};
 
+use crate::contract::OCI_MANIFEST_TYPES;
 use crate::domain::Upstream;
-
-/// The manifest types a pull-through accepts, in the order a client would ask for them.
-const MANIFEST_TYPES: &str = "application/vnd.oci.image.index.v1+json, \
-     application/vnd.oci.image.manifest.v1+json, \
-     application/vnd.docker.distribution.manifest.list.v2+json, \
-     application/vnd.docker.distribution.manifest.v2+json";
 
 #[derive(Clone)]
 pub struct HttpUpstream {
@@ -177,7 +172,11 @@ impl HttpUpstream {
             upstream.registry()
         );
         let response = self
-            .send(reqwest::Method::GET, &url, Some(MANIFEST_TYPES))
+            .send(
+                reqwest::Method::GET,
+                &url,
+                Some(&OCI_MANIFEST_TYPES.join(", ")),
+            )
             .await?;
         let Some(response) = held(response)? else {
             return Ok(None);
@@ -201,7 +200,11 @@ impl HttpUpstream {
     ) -> Result<Option<Digest>, UpstreamError> {
         let url = format!("{}/v2/{repository}/manifests/{tag}", upstream.registry());
         let response = self
-            .send(reqwest::Method::HEAD, &url, Some(MANIFEST_TYPES))
+            .send(
+                reqwest::Method::HEAD,
+                &url,
+                Some(&OCI_MANIFEST_TYPES.join(", ")),
+            )
             .await?;
         let Some(response) = held(response)? else {
             return Ok(None);
