@@ -276,27 +276,95 @@ async fn refuses_a_deprecation_plainly_and_keeps_nothing() {
     assert!(packages.kept().is_empty());
 }
 
+const IMMUTABLE: &str =
+    "versions in this registry cannot be removed: a published version is immutable";
+
+/// `left-pad@1.0.0` kept, then `request` sent by the token holder.
+async fn after_publishing(request: Request<Body>) -> (Answer, Packages) {
+    let (_, packages) = published(Answering::Kept, left_pad()).await;
+    let answer = send(declared(), packages.clone(), request).await;
+    (answer, packages)
+}
+
+fn unpublishing(method: &str, path: &str, body: Body) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(path)
+        .header("authorization", format!("Bearer {TOKEN}"))
+        .header("content-type", "application/json")
+        .body(body)
+        .expect("a request")
+}
+
 #[tokio::test]
-async fn an_unpublish_changes_nothing() {
-    let packages = Packages::answering(Answering::Kept);
-    put(
-        &packages,
-        "/npm/team/js/left-pad",
-        Some(TOKEN),
-        serde_json::to_vec(&left_pad()).unwrap(),
-    )
+async fn refuses_unpublishing_a_whole_package_as_npm_prints_it_and_keeps_its_versions() {
+    let (answer, packages) = after_publishing(unpublishing(
+        "DELETE",
+        "/npm/team/js/left-pad/-rev/1-abc",
+        Body::empty(),
+    ))
     .await;
 
-    let answer = send(
-        declared(),
-        packages.clone(),
-        Request::delete("/npm/team/js/left-pad/-rev/1-abc")
-            .header("authorization", format!("Bearer {TOKEN}"))
-            .body(Body::empty())
-            .expect("a request"),
-    )
+    assert_eq!(
+        (answer.status, answer.body, packages.kept().len()),
+        (
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({ "error": IMMUTABLE }),
+            1
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_unpublishing_one_version_by_the_packument_npm_sends_without_it() {
+    let mut without = left_pad();
+    without["versions"] = json!({});
+    without.as_object_mut().unwrap().remove("_attachments");
+
+    let (answer, packages) = after_publishing(unpublishing(
+        "PUT",
+        "/npm/team/js/left-pad/-rev/1-abc",
+        Body::from(serde_json::to_vec(&without).unwrap()),
+    ))
     .await;
 
-    assert_eq!(answer.status, StatusCode::NOT_FOUND);
-    assert_eq!(packages.kept().len(), 1);
+    assert_eq!(
+        (answer.status, answer.body, packages.kept().len()),
+        (
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({ "error": IMMUTABLE }),
+            1
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_removing_a_published_version_s_tarball() {
+    let (answer, packages) = after_publishing(unpublishing(
+        "DELETE",
+        "/npm/team/js/left-pad/-/left-pad-1.0.0.tgz/-rev/1-abc",
+        Body::empty(),
+    ))
+    .await;
+
+    assert_eq!(
+        (answer.status, answer.body, packages.kept().len()),
+        (
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({ "error": IMMUTABLE }),
+            1
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_unpublishing_a_scoped_package_alike() {
+    let (answer, _) = after_publishing(unpublishing(
+        "DELETE",
+        "/npm/team/js/@acme%2fleft-pad/-rev/1-abc",
+        Body::empty(),
+    ))
+    .await;
+
+    assert_eq!(answer.status, StatusCode::METHOD_NOT_ALLOWED);
 }
