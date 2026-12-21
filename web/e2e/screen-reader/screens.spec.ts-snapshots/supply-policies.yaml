@@ -1,0 +1,72 @@
+- banner:
+  - link "Vauban":
+    - /url: /supply
+  - 'button "Application: Supply"': Supply
+  - navigation "Breadcrumb":
+    - list:
+      - listitem:
+        - link "Supply":
+          - /url: /supply
+      - listitem: Policies
+  - button "Jump to"
+  - button "Signed in as operator": operator
+- navigation "Supply":
+  - text: Supply
+  - list:
+    - listitem:
+      - link "Get started <n> of <n> steps done":
+        - /url: /supply/start
+  - list:
+    - listitem:
+      - link "Overview":
+        - /url: /supply
+    - listitem:
+      - link "Artefacts":
+        - /url: /supply/artefacts
+    - listitem:
+      - link "Find affected":
+        - /url: /supply/affected
+  - list:
+    - listitem:
+      - link "Findings <n> advisories found":
+        - /url: /supply/findings
+    - listitem:
+      - link "Policies":
+        - /url: /supply/policies
+    - listitem:
+      - link "Waivers <n> expiring soon":
+        - /url: /supply/waivers
+    - listitem:
+      - link "Repositories":
+        - /url: /supply/repositories
+    - listitem:
+      - link "Audit":
+        - /url: /supply/audit
+    - listitem:
+      - link "Settings":
+        - /url: /supply/settings
+- paragraph: Standalone · advisory set <n>
+- main:
+  - heading "Policies" [level=<n>]
+  - paragraph: Version <n> in force.
+  - region "Rules in force":
+    - heading "Rules in force" [level=<n>]
+    - list:
+      - listitem:
+        - paragraph: known-composition
+        - paragraph: composition_quality
+        - list:
+          - listitem: "refuses_partial: false"
+        - paragraph: Last changed by vauban on <moment>
+      - listitem:
+        - paragraph: no-critical
+        - paragraph: severity_threshold
+        - list:
+          - listitem: "minimum: critical"
+        - paragraph: Last changed by operator on <moment>
+  - text: Policy as text
+  - textbox "Policy as text": "[[rules]] id = \"known-composition\" author = \"vauban\" modified_at = \"<moment>\" [rules.rule] kind = \"composition_quality\" refuses_partial = false [[rules]] id = \"no-critical\" author = \"operator\" modified_at = \"<moment>.<n>Z\" [rules.rule] kind = \"severity_threshold\" minimum = \"critical\""
+  - paragraph: Escape leaves the text.
+  - button "Save…"
+  - button "Copy the policy"
+  - status

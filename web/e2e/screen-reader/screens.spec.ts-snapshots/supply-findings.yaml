@@ -1,0 +1,51 @@
+- banner:
+  - link "Vauban":
+    - /url: /supply
+  - 'button "Application: Supply"': Supply
+  - navigation "Breadcrumb":
+    - list:
+      - listitem:
+        - link "Supply":
+          - /url: /supply
+      - listitem: Findings
+  - button "Jump to"
+  - button "Signed in as operator": operator
+- navigation "Supply":
+  - text: Supply
+  - list:
+    - listitem:
+      - link "Get started <n> of <n> steps done":
+        - /url: /supply/start
+  - list:
+    - listitem:
+      - link "Overview":
+        - /url: /supply
+    - listitem:
+      - link "Artefacts":
+        - /url: /supply/artefacts
+    - listitem:
+      - link "Find affected":
+        - /url: /supply/affected
+  - list:
+    - listitem:
+      - link "Findings <n> advisories found":
+        - /url: /supply/findings
+    - listitem:
+      - link "Policies":
+        - /url: /supply/policies
+    - listitem:
+      - link "Waivers <n> expiring soon":
+        - /url: /supply/waivers
+    - listitem:
+      - link "Repositories":
+        - /url: /supply/repositories
+    - listitem:
+      - link "Audit":
+        - /url: /supply/audit
+    - listitem:
+      - link "Settings":
+        - /url: /supply/settings
+- paragraph: Standalone · advisory set <n>
+- main:
+  - heading "Findings" [level=<n>]
+  - paragraph: This screen is not built yet.

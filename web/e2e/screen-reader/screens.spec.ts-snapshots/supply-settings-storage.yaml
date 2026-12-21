@@ -1,0 +1,64 @@
+- banner:
+  - link "Vauban":
+    - /url: /supply
+  - 'button "Application: Supply"': Supply
+  - navigation "Breadcrumb":
+    - list:
+      - listitem:
+        - link "Supply":
+          - /url: /supply
+      - listitem:
+        - link "Settings":
+          - /url: /supply/settings
+      - listitem: Storage and cache
+  - button "Jump to"
+  - button "Signed in as operator": operator
+- navigation "Supply":
+  - text: Supply
+  - list:
+    - listitem:
+      - link "Get started <n> of <n> steps done":
+        - /url: /supply/start
+  - list:
+    - listitem:
+      - link "Overview":
+        - /url: /supply
+    - listitem:
+      - link "Artefacts":
+        - /url: /supply/artefacts
+    - listitem:
+      - link "Find affected":
+        - /url: /supply/affected
+  - list:
+    - listitem:
+      - link "Findings <n> advisories found":
+        - /url: /supply/findings
+    - listitem:
+      - link "Policies":
+        - /url: /supply/policies
+    - listitem:
+      - link "Waivers <n> expiring soon":
+        - /url: /supply/waivers
+    - listitem:
+      - link "Repositories":
+        - /url: /supply/repositories
+    - listitem:
+      - link "Audit":
+        - /url: /supply/audit
+    - listitem:
+      - link "Settings":
+        - /url: /supply/settings
+- paragraph: Standalone · advisory set <n>
+- main:
+  - heading "Storage and cache" [level=<n>]
+  - paragraph: What the read cache did for the pulls it served.
+  - region "Read cache":
+    - heading "Read cache" [level=<n>]
+    - paragraph: "Over the last <n> hours, across every replica:"
+    - term: Hits
+    - definition: <n> reads served from the cache
+    - term: Evictions
+    - definition: <n> entries evicted to admit others
+    - term: Bypasses
+    - definition: <n> reads served around a cache error
+    - paragraph: "How full the cache is is not shown: a full cache is a healthy one."

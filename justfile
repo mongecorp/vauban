@@ -76,6 +76,10 @@ budget-scale artefacts="500000": down up
 e2e:
     ./tests/e2e/run.sh
 
+# What a screen reader is told on each routed screen and along three journeys, on a fresh install.
+screen-reader *args:
+    ./tests/screen-reader/run.sh {{ args }}
+
 # What a person does, against the images: the SPA's web server and serve behind the edge, work beside it.
 scenarios web_image backend_image *args:
     ./tests/scenarios/run.sh "{{ web_image }}" "{{ backend_image }}" {{ args }}
@@ -469,7 +473,7 @@ ci-static: (disk "before ci-static") lint shell-check workflow-check secret-chec
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 
-ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance enforcement airgap-test && (disk "after ci-system")
+ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance enforcement airgap-test screen-reader && (disk "after ci-system")
 
 # The disk in use and the build output's share of it, for reading CI's peak from its log (#153).
 disk moment:

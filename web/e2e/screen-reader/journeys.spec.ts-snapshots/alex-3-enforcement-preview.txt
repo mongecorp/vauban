@@ -1,0 +1,32 @@
+dialog, Enforce policy on journeys/alex?, Enforcing policy would refuse <n> of the <n> artefacts journeys/alex holds, judged against advisory set <n>., modal
+dialog, Enforce policy on journeys/alex?, Enforcing policy would refuse <n> of the <n> artefacts journeys/alex holds, judged against advisory set <n>., modal
+heading, Enforce policy on journeys/alex?, level <n>
+paragraph
+Enforcing policy would refuse <n> of the <n> artefacts journeys/alex holds, judged against advisory set <n>.
+end of paragraph
+list
+listitem, level <n>, position <n>, set size <n>
+<n> pulled in the last <n> days
+end of listitem, level <n>, position <n>, set size <n>
+listitem, level <n>, position <n>, set size <n>
+<n> released
+end of listitem, level <n>, position <n>, set size <n>
+listitem, level <n>, position <n>, set size <n>
+<n> neither pulled lately nor released
+end of listitem, level <n>, position <n>, set size <n>
+end of list
+region, Refused by rule
+heading, Refused by rule, level <n>
+list
+listitem, level <n>, position <n>, set size <n>
+no-critical: <n>
+end of listitem, level <n>, position <n>, set size <n>
+end of list
+end of region, Refused by rule
+paragraph
+<n> could not be judged and would still be served, as a pull is when policy cannot judge it.
+end of paragraph
+button, Cancel
+button, Adjust policy
+button, Enforce policy
+end of dialog, Enforce policy on journeys/alex?, Enforcing policy would refuse <n> of the <n> artefacts journeys/alex holds, judged against advisory set <n>., modal

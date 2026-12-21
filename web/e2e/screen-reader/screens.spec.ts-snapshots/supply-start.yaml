@@ -1,0 +1,81 @@
+- banner:
+  - link "Vauban":
+    - /url: /supply
+  - 'button "Application: Supply"': Supply
+  - navigation "Breadcrumb":
+    - list:
+      - listitem:
+        - link "Supply":
+          - /url: /supply
+      - listitem: Get started
+  - button "Jump to"
+  - button "Signed in as operator": operator
+- navigation "Supply":
+  - text: Supply
+  - list:
+    - listitem:
+      - link "Get started <n> of <n> steps done":
+        - /url: /supply/start
+  - list:
+    - listitem:
+      - link "Overview":
+        - /url: /supply
+    - listitem:
+      - link "Artefacts":
+        - /url: /supply/artefacts
+    - listitem:
+      - link "Find affected":
+        - /url: /supply/affected
+  - list:
+    - listitem:
+      - link "Findings <n> advisories found":
+        - /url: /supply/findings
+    - listitem:
+      - link "Policies":
+        - /url: /supply/policies
+    - listitem:
+      - link "Waivers <n> expiring soon":
+        - /url: /supply/waivers
+    - listitem:
+      - link "Repositories":
+        - /url: /supply/repositories
+    - listitem:
+      - link "Audit":
+        - /url: /supply/audit
+    - listitem:
+      - link "Settings":
+        - /url: /supply/settings
+- paragraph: Standalone · advisory set <n>
+- main:
+  - heading "Get started" [level=<n>]
+  - paragraph: <n> of <n>
+  - list:
+    - listitem:
+      - heading "<n> · Create a repository" [level=<n>]
+      - text: Done
+    - listitem:
+      - heading "<n> · Push an artefact" [level=<n>]
+      - paragraph: "Log in with a token, then push an image you already build:"
+      - code: docker login localhost:<n> -u operator
+      - button "Copy the docker login command"
+      - status
+      - code: docker push localhost:<n>/released:<tag>
+      - button "Copy the docker push command"
+      - status
+      - paragraph:
+        - text: No token yet?
+        - link "Get set up":
+          - /url: /supply/settings/tokens
+    - listitem:
+      - heading "<n> · Review its composition" [level=<n>]
+      - paragraph:
+        - text: Vauban records what an artefact is made of once it is pushed. Review it in
+        - link "Artefacts":
+          - /url: /supply/artefacts
+    - listitem:
+      - heading "<n> · Preview what policy blocks" [level=<n>]
+      - text: Done
+    - listitem:
+      - heading "<n> · Turn on enforcement" [level=<n>]
+      - text: Done
+  - paragraph: This checklist is a view of real state. Doing any step from a terminal ticks it here.

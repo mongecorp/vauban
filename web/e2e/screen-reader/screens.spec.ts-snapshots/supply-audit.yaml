@@ -1,0 +1,107 @@
+- banner:
+  - link "Vauban":
+    - /url: /supply
+  - 'button "Application: Supply"': Supply
+  - navigation "Breadcrumb":
+    - list:
+      - listitem:
+        - link "Supply":
+          - /url: /supply
+      - listitem: Audit
+  - button "Jump to"
+  - button "Signed in as operator": operator
+- navigation "Supply":
+  - text: Supply
+  - list:
+    - listitem:
+      - link "Get started <n> of <n> steps done":
+        - /url: /supply/start
+  - list:
+    - listitem:
+      - link "Overview":
+        - /url: /supply
+    - listitem:
+      - link "Artefacts":
+        - /url: /supply/artefacts
+    - listitem:
+      - link "Find affected":
+        - /url: /supply/affected
+  - list:
+    - listitem:
+      - link "Findings <n> advisories found":
+        - /url: /supply/findings
+    - listitem:
+      - link "Policies":
+        - /url: /supply/policies
+    - listitem:
+      - link "Waivers <n> expiring soon":
+        - /url: /supply/waivers
+    - listitem:
+      - link "Repositories":
+        - /url: /supply/repositories
+    - listitem:
+      - link "Audit":
+        - /url: /supply/audit
+    - listitem:
+      - link "Settings":
+        - /url: /supply/settings
+- paragraph: Standalone · advisory set <n>
+- main:
+  - heading "Audit" [level=<n>]
+  - paragraph: Who did what, on whose authority, and how it ended.
+  - form "Filter the record":
+    - group:
+      - text: Actor
+      - textbox "Actor"
+    - group:
+      - text: Action
+      - combobox "Action":
+        - option "Any" [selected]
+        - option "read"
+        - option "write"
+        - option "promote"
+        - option "administer"
+        - option "waive"
+        - option "set_policy"
+    - group:
+      - text: Outcome
+      - combobox "Outcome":
+        - option "Any" [selected]
+        - option "Permitted"
+        - option "Denied"
+    - group:
+      - text: Target
+      - textbox "Target"
+    - group:
+      - text: From (UTC)
+      - textbox "From (UTC)"
+    - group:
+      - text: Before (UTC)
+      - textbox "Before (UTC)"
+    - button "Filter"
+    - button "Clear"
+  - paragraph: Showing every record, newest first.
+  - link "Export as CSV":
+    - /url: /api/audit/export
+  - table "The audit record, newest first":
+    - caption: The audit record, newest first
+    - rowgroup:
+      - row "When Who What On Outcome":
+        - columnheader "When"
+        - columnheader "Who"
+        - columnheader "What"
+        - columnheader "On"
+        - columnheader "Outcome"
+    - rowgroup:
+      - row "<moment> operator set_policy policy_imported Permitted":
+        - cell "<moment>"
+        - cell "operator"
+        - cell "set_policy policy_imported"
+        - cell
+        - cell "Permitted"
+      - row "<moment> no longer named · … set_policy enforcement_enabled journeys/jordan Permitted":
+        - cell "<moment>"
+        - cell "no longer named · …"
+        - cell "set_policy enforcement_enabled"
+        - cell "journeys/jordan"
+        - cell "Permitted"

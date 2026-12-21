@@ -1,0 +1,41 @@
+main
+heading, Get started, level <n>
+paragraph
+<n> of <n>
+end of paragraph
+list
+listitem, level <n>, position <n>, set size <n>
+heading, <n> · Create a repository, level <n>
+<n> · Create a repository
+end of heading, <n> · Create a repository, level <n>
+Done
+end of listitem, level <n>, position <n>, set size <n>
+listitem, level <n>, position <n>, set size <n>
+heading, <n> · Push an artefact, level <n>
+<n> · Push an artefact
+end of heading, <n> · Push an artefact, level <n>
+Done
+end of listitem, level <n>, position <n>, set size <n>
+listitem, level <n>, position <n>, set size <n>
+heading, <n> · Review its composition, level <n>
+<n> · Review its composition
+end of heading, <n> · Review its composition, level <n>
+Done
+end of listitem, level <n>, position <n>, set size <n>
+listitem, level <n>, position <n>, set size <n>
+heading, <n> · Preview what policy blocks, level <n>
+<n> · Preview what policy blocks
+end of heading, <n> · Preview what policy blocks, level <n>
+Done
+end of listitem, level <n>, position <n>, set size <n>
+listitem, level <n>, position <n>, set size <n>
+heading, <n> · Turn on enforcement, level <n>
+<n> · Turn on enforcement
+end of heading, <n> · Turn on enforcement, level <n>
+Done
+end of listitem, level <n>, position <n>, set size <n>
+end of list
+paragraph
+This checklist is a view of real state. Doing any step from a terminal ticks it here.
+end of paragraph
+end of main

@@ -39,6 +39,7 @@
     "@angular/cli": "^22.3.1",
     "@angular/compiler-cli": "^22.3.3",
     "@axe-core/playwright": "^4.14.1",
+    "@guidepup/virtual-screen-reader": "0.33.0",
     "@playwright/test": "^1.66.0",
     "@spartan-ng/cli": "^1.11.3",
     "@tailwindcss/postcss": "^4.3.5",

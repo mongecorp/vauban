@@ -1,0 +1,109 @@
+- banner:
+  - link "Vauban":
+    - /url: /supply
+  - 'button "Application: Supply"': Supply
+  - navigation "Breadcrumb":
+    - list:
+      - listitem:
+        - link "Supply":
+          - /url: /supply
+      - listitem:
+        - link "Settings":
+          - /url: /supply/settings
+      - listitem: Get set up
+  - button "Jump to"
+  - button "Signed in as operator": operator
+- navigation "Supply":
+  - text: Supply
+  - list:
+    - listitem:
+      - link "Get started <n> of <n> steps done":
+        - /url: /supply/start
+  - list:
+    - listitem:
+      - link "Overview":
+        - /url: /supply
+    - listitem:
+      - link "Artefacts":
+        - /url: /supply/artefacts
+    - listitem:
+      - link "Find affected":
+        - /url: /supply/affected
+  - list:
+    - listitem:
+      - link "Findings <n> advisories found":
+        - /url: /supply/findings
+    - listitem:
+      - link "Policies":
+        - /url: /supply/policies
+    - listitem:
+      - link "Waivers <n> expiring soon":
+        - /url: /supply/waivers
+    - listitem:
+      - link "Repositories":
+        - /url: /supply/repositories
+    - listitem:
+      - link "Audit":
+        - /url: /supply/audit
+    - listitem:
+      - link "Settings":
+        - /url: /supply/settings
+- paragraph: Standalone · advisory set <n>
+- main:
+  - heading "Get set up" [level=<n>]
+  - paragraph: Create a token, copy the login that uses it, and see what it reaches.
+  - region "<n> · Create a token":
+    - heading "<n> · Create a token" [level=<n>]
+    - group:
+      - text: Name (required)
+      - textbox "Name (required)" [required]
+      - paragraph:
+        - text: Lowercase letters, digits and
+        - code: .
+        - code: _
+        - code: "-"
+        - text: ", starting with a letter or a digit."
+    - group:
+      - text: Expires (required)
+      - combobox "Expires (required)":
+        - option "<n> days"
+        - option "<n> days" [selected]
+        - option "<n> days"
+        - option "<n> days"
+      - paragraph: Tokens without expiry cannot be safely inherited.
+    - group "Narrow it to (optional)":
+      - text: Narrow it to (optional)
+      - checkbox "read on journeys/alex"
+      - text: read on journeys/alex
+      - checkbox "write on journeys/alex"
+      - text: write on journeys/alex
+      - checkbox "read on journeys/jordan"
+      - text: read on journeys/jordan
+      - checkbox "write on journeys/jordan"
+      - text: write on journeys/jordan
+      - checkbox "read on journeys/robin"
+      - text: read on journeys/robin
+      - checkbox "write on journeys/robin"
+      - text: write on journeys/robin
+      - checkbox "read on journeys/waivers"
+      - text: read on journeys/waivers
+      - paragraph: Nothing ticked, the token reaches everything you may do.
+    - paragraph: This token is shown once and never again.
+    - button "Create token"
+  - region "<n> · Use it":
+    - heading "<n> · Use it" [level=<n>]
+    - code: docker login localhost:<n> -u operator
+    - button "Copy the docker login command"
+    - status
+    - paragraph: Paste the token when it asks for a password.
+  - region "<n> · What this token will reach":
+    - heading "<n> · What this token will reach" [level=<n>]
+    - list:
+      - listitem: journeys/alex read write
+      - listitem: journeys/jordan read write
+      - listitem: journeys/robin read write
+      - listitem: journeys/waivers read
+  - region "Your tokens":
+    - heading "Your tokens" [level=<n>]
+    - list:
+      - listitem: No token yet.

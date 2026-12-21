@@ -1,0 +1,106 @@
+main
+heading, Refused by policy, level <n>
+paragraph
+dn_…
+end of paragraph
+paragraph
+This refusal still stands.
+end of paragraph
+region, What you can do
+heading, What you can do, level <n>
+paragraph
+Upgrade pkg:deb/debian/journeys-robin-lib@<n>.<n>?distro=debian-<n> to <n>.<n>.<n>
+end of paragraph
+paragraph
+That version fixes JOURNEYS-ROBIN-<n>, and upgrading clears this refusal.
+end of paragraph
+paragraph
+Found at
+code
+var/lib/dpkg/status
+end of code
+button, Copy the path
+status
+end of paragraph
+end of region, What you can do
+region, Why
+heading, Why, level <n>
+term
+Rule
+end of term
+definition
+code
+no-critical
+end of code
+end of definition
+term
+Finding
+end of term
+definition
+JOURNEYS-ROBIN-<n> (Critical)
+end of definition
+term
+In
+end of term
+definition
+pkg:deb/debian/journeys-robin-lib@<n>.<n>?distro=debian-<n>
+end of definition
+term
+Artefact
+end of term
+definition
+link, sha<n>:…, sha<n>:…
+end of definition
+term
+Repository
+end of term
+definition
+journeys/jordan
+end of definition
+term
+Judged against
+end of term
+definition
+link, advisory set <n>
+end of definition
+end of region, Why
+region, Who set this rule
+heading, Who set this rule, level <n>
+paragraph
+operator, last changed <moment>
+end of paragraph
+end of region, Who set this rule
+group
+If you cannot upgrade
+form
+group
+Justification (required)
+textbox, Justification (required), Recorded in the audit trail and shown to whoever is refused., required
+paragraph
+Recorded in the audit trail and shown to whoever is refused.
+end of paragraph
+end of group
+group
+Expires on (required)
+Expires on (required), <moment>, A waiver always ends: it lapses at <n>:<n> UTC that day, and the refusal returns if the finding is still there.
+paragraph
+A waiver always ends: it lapses at <n>:<n> UTC that day, and the refusal returns if the finding is still there.
+end of paragraph
+end of group
+paragraph
+It would suppress <n> finding.
+end of paragraph
+paragraph
+Covers JOURNEYS-ROBIN-<n>, also known as CVE-<n>-<n>.
+end of paragraph
+paragraph
+It expires on <moment> at <n>:<n> UTC.
+end of paragraph
+paragraph
+Revoking it ends it at once; either way it stays registered for audit.
+end of paragraph
+button, Grant waiver
+button, Change it
+end of form
+end of group
+end of main
