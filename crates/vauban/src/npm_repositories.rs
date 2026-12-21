@@ -11,7 +11,8 @@ use vauban_ecosystem::domain::{Deprecation, NpmVersion, Publication, TagName};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
 use vauban_policy_contract::{Enforcement, Undecided};
 use vauban_registry::application::port::{
-    AuditTrail, PackageVersions, Repositories, RepositoryAccess, RepositoryReading,
+    AuditTrail, PackageUpstream, PackageVersions, Repositories, RepositoryAccess,
+    RepositoryReading, UpstreamPackuments,
 };
 use vauban_registry::application::{
     DeprecationRefused, Downloaded, PackageDeprecation, PackageDownload, PackagePublication,
@@ -62,15 +63,15 @@ impl<Z: Authorisation + Reach> NpmRepositories for RegistryNpmRepositories<Z> {
 }
 
 /// npm packages, published, read and tagged as the registry does it for any package version.
-pub struct RegistryNpmPackages<R, G, S, V, E, T> {
+pub struct RegistryNpmPackages<R, G, S, V, E, T, U, K> {
     pub publication: PackagePublication<R, G, S, V, T>,
-    pub reading: PackageReading<R, G, V>,
-    pub download: PackageDownload<R, G, V, S, E>,
+    pub reading: PackageReading<R, G, V, U, K>,
+    pub download: PackageDownload<R, G, V, S, E, U, K>,
     pub tagging: PackageTagging<R, G, V, T>,
     pub deprecation: PackageDeprecation<R, G, V, T>,
 }
 
-impl<R, G, S, V, E, T> NpmPackages for RegistryNpmPackages<R, G, S, V, E, T>
+impl<R, G, S, V, E, T, U, K> NpmPackages for RegistryNpmPackages<R, G, S, V, E, T, U, K>
 where
     R: Repositories,
     G: RepositoryAccess,
@@ -78,6 +79,8 @@ where
     V: PackageVersions,
     E: Enforcement,
     T: AuditTrail,
+    U: PackageUpstream,
+    K: UpstreamPackuments,
 {
     async fn publish(
         &self,
@@ -176,7 +179,7 @@ where
             .name
             .parse()
             .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
-        self.tagging
+        self.reading
             .tags(caller, &repository, package)
             .await
             .map_err(|error| NpmPackagesUnavailable(Box::new(error)))

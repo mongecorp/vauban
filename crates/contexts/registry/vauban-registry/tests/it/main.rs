@@ -11,6 +11,7 @@ mod ingest_activity;
 mod newer_schema;
 mod npm_holdings;
 mod npm_placements;
+mod npm_remote;
 mod npm_upstream;
 mod oci;
 mod oci_access;

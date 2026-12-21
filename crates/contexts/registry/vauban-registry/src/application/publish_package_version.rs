@@ -95,6 +95,7 @@ where
             metadata: published.metadata,
             published_by: caller.principal(),
             tags: published.tags,
+            published_at: None,
         };
         match self.versions.hold(&held).await {
             Ok(()) => {}
@@ -140,7 +141,7 @@ where
 #[error("authorisation could not decide whether the caller may publish")]
 struct Undecidable;
 
-fn digest_of(content: &[u8]) -> Digest {
+pub(super) fn digest_of(content: &[u8]) -> Digest {
     let encoded: String = Sha256::digest(content)
         .iter()
         .map(|byte| format!("{byte:02x}"))

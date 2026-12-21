@@ -4,18 +4,22 @@ use vauban_identity_contract::Caller;
 use vauban_policy_contract::{Enforcement, PullDecision, Refusal, Undecided};
 use vauban_storage::contract::{Blob, BlobStore};
 
-use super::port::{PackageVersions, Repositories, RepositoryAccess};
+use super::port::{
+    PackageUpstream, PackageVersions, Repositories, RepositoryAccess, UpstreamPackuments,
+};
 use super::read_package_versions::{PackageReadingUnavailable, readable, unavailable};
-use crate::domain::RepositoryName;
+use super::{PackagePullThrough, PulledThrough};
+use crate::domain::{KeptVersion, Repository, RepositoryName};
 
 /// Downloads the tarballs the repositories hold, as far as a caller may read them and policy
 /// lets them pass.
-pub struct PackageDownload<R, G, V, S, E> {
+pub struct PackageDownload<R, G, V, S, E, U, K> {
     pub repositories: R,
     pub access: G,
     pub versions: V,
     pub store: Arc<S>,
     pub enforcement: E,
+    pub pull_through: PackagePullThrough<U, K>,
 }
 
 /// What a download of a version's tarball comes to.
@@ -29,13 +33,15 @@ pub enum Downloaded {
     NotKept,
 }
 
-impl<R, G, V, S, E> PackageDownload<R, G, V, S, E>
+impl<R, G, V, S, E, U, K> PackageDownload<R, G, V, S, E, U, K>
 where
     R: Repositories,
     G: RepositoryAccess,
     V: PackageVersions,
     S: BlobStore,
     E: Enforcement,
+    U: PackageUpstream,
+    K: UpstreamPackuments,
 {
     /// The tarball of `package` at `version` in `repository`; asked of policy only where the
     /// repository enforces it, and served unevaluated as a pull is.
@@ -50,12 +56,7 @@ where
         else {
             return Ok(Downloaded::NotKept);
         };
-        let Some(version) = self
-            .versions
-            .kept(repository, package, version)
-            .await
-            .map_err(unavailable)?
-        else {
+        let Some(version) = self.held(&kept, package, version).await? else {
             return Ok(Downloaded::NotKept);
         };
         if kept.is_enforcement_enabled() {
@@ -90,5 +91,43 @@ where
             .await
             .map_err(unavailable)?;
         Ok(blob.map_or(Downloaded::NotKept, Downloaded::Served))
+    }
+
+    /// `version` of `package` as `repository` holds it; a remote's pulled through on its first
+    /// download.
+    async fn held(
+        &self,
+        repository: &Repository,
+        package: &str,
+        version: &str,
+    ) -> Result<Option<KeptVersion>, PackageReadingUnavailable> {
+        let name = repository.name();
+        let held = self
+            .versions
+            .kept(name, package, version)
+            .await
+            .map_err(unavailable)?;
+        if held.is_some() || repository.upstream().is_none() {
+            return Ok(held);
+        }
+        let pulled = self
+            .pull_through
+            .hold(
+                &self.repositories,
+                &self.versions,
+                self.store.as_ref(),
+                repository,
+                package,
+                version,
+            )
+            .await
+            .map_err(unavailable)?;
+        if pulled == PulledThrough::Unlisted {
+            return Ok(None);
+        }
+        self.versions
+            .kept(name, package, version)
+            .await
+            .map_err(unavailable)
     }
 }

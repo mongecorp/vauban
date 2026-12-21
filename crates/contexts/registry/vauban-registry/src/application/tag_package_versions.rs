@@ -1,11 +1,8 @@
-use std::collections::BTreeMap;
-
 use vauban_identity_contract::{Action, Caller};
 
 use super::port::{
     Access, AuditTrail, PackageVersions, PackageVersionsError, Repositories, RepositoryAccess,
 };
-use super::read_package_versions::readable;
 use crate::domain::{Repository, RepositoryName};
 
 /// Points a package's tags at its versions, lists and removes them, each change accounted for.
@@ -39,26 +36,6 @@ where
     V: PackageVersions,
     T: AuditTrail,
 {
-    /// The version each of `package`'s tags points at; none alike for a repository nobody
-    /// declared and one the caller may not read.
-    pub async fn tags(
-        &self,
-        caller: &Caller,
-        repository: &RepositoryName,
-        package: &str,
-    ) -> Result<BTreeMap<String, String>, TaggingRefused> {
-        let readable = readable(&self.repositories, &self.access, caller, repository)
-            .await
-            .map_err(|error| TaggingRefused::Unavailable(Box::new(error)))?;
-        if readable.is_none() {
-            return Ok(BTreeMap::new());
-        }
-        self.versions
-            .tags(repository, package)
-            .await
-            .map_err(unavailable)
-    }
-
     /// Points `tag` at `version`, on `caller`'s account.
     pub async fn set(
         &self,

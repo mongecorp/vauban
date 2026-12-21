@@ -616,3 +616,123 @@ async fn sets_lists_and_removes_dist_tags_through_serve() {
         )
     );
 }
+
+const HELLO_INTEGRITY: &str = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
+
+/// An npm upstream serving `left-pad@1.0.0`, its tarball `hello`; answers its origin.
+async fn an_npm_upstream() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a local port");
+    let origin = format!("http://{}", listener.local_addr().expect("a bound address"));
+    let packument = serde_json::json!({
+        "name": "left-pad",
+        "dist-tags": { "latest": "1.0.0" },
+        "versions": { "1.0.0": {
+            "name": "left-pad",
+            "version": "1.0.0",
+            "readme": "a long readme an install never reads",
+            "dist": {
+                "tarball": format!("{origin}/left-pad/-/left-pad-1.0.0.tgz"),
+                "integrity": HELLO_INTEGRITY
+            }
+        }},
+        "time": { "1.0.0": "2016-03-23T19:20:17.000Z" }
+    });
+    let router = axum::Router::new()
+        .route(
+            "/left-pad",
+            axum::routing::get(move || async move { axum::Json(packument) }),
+        )
+        .route(
+            "/left-pad/-/left-pad-1.0.0.tgz",
+            axum::routing::get(|| async { "hello" }),
+        );
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    origin
+}
+
+/// A remote npm repository anyone may read, pulling through from `upstream`.
+async fn a_remote_of(upstream: &str) -> String {
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database `just up` starts");
+    let (id, name) = (Uuid::now_v7(), format!("npmjs/{}", Uuid::now_v7().simple()));
+    sqlx::query(
+        "INSERT INTO repository (id, name, kind, ecosystem, is_immutable, upstream)
+         VALUES ($1, $2, 'remote', 'npm', false, $3)",
+    )
+    .bind(id)
+    .bind(&name)
+    .bind(upstream)
+    .execute(&pool)
+    .await
+    .expect("a repository is insertable");
+    declare_repository_grants(
+        &PostgresPrincipals::new(pool.clone()),
+        &PostgresGrants::new(pool.clone()),
+        Resource::repository(id),
+        &[(Action::Read, Holder::Anyone)],
+    )
+    .await
+    .expect("the grants are declared");
+    name
+}
+
+/// What `serve` answers a GET of `path` that accepts `accept`.
+fn get_accepting(address: &str, path: &str, accept: &str) -> String {
+    let mut stream = TcpStream::connect(address).expect("serve accepts");
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: {address}\r\nAccept: {accept}\r\nConnection: close\r\n\r\n"
+    )
+    .expect("the request is sent");
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).expect("serve answers");
+    answer
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remote_answers_npm_install_the_abbreviated_document_of_what_its_upstream_lists() {
+    let upstream = an_npm_upstream().await;
+    let repository = a_remote_of(&upstream).await;
+    let serving = serving();
+
+    let answer = get_accepting(
+        &serving.address,
+        &format!("/npm/{repository}/left-pad"),
+        "application/vnd.npm.install-v1+json",
+    );
+
+    let (_, body) = answer.split_once("\r\n\r\n").expect("a body");
+    let packument: serde_json::Value = serde_json::from_str(body).expect("a packument");
+    assert_eq!(
+        packument["versions"]["1.0.0"],
+        serde_json::json!({
+            "name": "left-pad",
+            "version": "1.0.0",
+            "dist": {
+                "integrity": HELLO_INTEGRITY,
+                "tarball": format!(
+                    "http://{}/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz",
+                    serving.address
+                )
+            }
+        })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remote_serves_npm_install_the_tarball_it_pulls_through_from_its_upstream() {
+    let upstream = an_npm_upstream().await;
+    let repository = a_remote_of(&upstream).await;
+    let serving = serving();
+
+    let answer = get(
+        &serving.address,
+        &format!("/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz"),
+    );
+
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(answer.ends_with("\r\n\r\nhello"), "{answer}");
+}
