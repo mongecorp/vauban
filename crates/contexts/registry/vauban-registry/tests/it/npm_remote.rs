@@ -1,6 +1,7 @@
 //! A remote npm repository pulls through from its upstream: a package's document read once and
 //! kept, each tarball fetched once, checked against the integrity upstream lists, and held.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -15,7 +16,10 @@ use time::macros::datetime;
 
 use crate::oci::Registry;
 use vauban_policy_contract::{Enforcement, PullDecision, PushTime};
-use vauban_registry::application::Downloaded;
+use vauban_registry::application::{
+    DeprecationRefused, Downloaded, PublishRefused, TaggingRefused,
+};
+use vauban_registry::domain::PublishedVersion;
 use vauban_storage::contract::Digest;
 
 const LEFT_PAD: &[u8] = b"left-pad 1.0.0";
@@ -223,4 +227,60 @@ async fn keeps_nothing_of_a_version_its_upstream_does_not_list() {
         .await;
 
     assert!(matches!(downloaded, Downloaded::NotKept));
+}
+
+#[tokio::test]
+async fn refuses_a_publication_into_a_remote() {
+    let upstream = an_upstream().await;
+    let registry = mirroring(&upstream).await;
+    let published = PublishedVersion {
+        package: "left-pad".to_owned(),
+        version: "9.0.0".to_owned(),
+        tarball: b"left-pad 9.0.0".to_vec(),
+        integrity: sha512(b"left-pad 9.0.0"),
+        metadata: json!({ "name": "left-pad", "version": "9.0.0" }),
+        tags: vec!["latest".to_owned()],
+    };
+
+    let refused = registry.published(None, published).await;
+
+    assert!(matches!(refused, Err(PublishRefused::PullsThrough(_))));
+}
+
+#[tokio::test]
+async fn refuses_to_point_a_tag_in_a_remote() {
+    let upstream = an_upstream().await;
+    let registry = mirroring(&upstream).await;
+
+    let refused = registry
+        .tagging()
+        .set(
+            &registry.caller(None).await,
+            &registry.repository(),
+            "left-pad",
+            "stable",
+            "1.0.0",
+        )
+        .await;
+
+    assert!(matches!(refused, Err(TaggingRefused::PullsThrough(_))));
+}
+
+#[tokio::test]
+async fn refuses_to_deprecate_a_version_in_a_remote() {
+    let upstream = an_upstream().await;
+    let registry = mirroring(&upstream).await;
+    let deprecated = BTreeMap::from([("1.0.0".to_owned(), Some("use 2.0.0".to_owned()))]);
+
+    let refused = registry
+        .deprecation()
+        .deprecate(
+            &registry.caller(None).await,
+            &registry.repository(),
+            "left-pad",
+            &deprecated,
+        )
+        .await;
+
+    assert!(matches!(refused, Err(DeprecationRefused::PullsThrough(_))));
 }

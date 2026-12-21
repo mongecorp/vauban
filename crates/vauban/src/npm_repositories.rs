@@ -106,6 +106,7 @@ where
             .map_err(|refused| match refused {
                 Refused::NotPermitted(_) => PublishRefused::NotPermitted,
                 Refused::Retired(_) => PublishRefused::Retired,
+                Refused::PullsThrough(_) => PublishRefused::PullsThrough,
                 Refused::VersionTaken { .. } => PublishRefused::VersionTaken,
                 Refused::QuotaExceeded => PublishRefused::QuotaExceeded,
                 other => PublishRefused::Unavailable(Box::new(other)),
@@ -246,6 +247,7 @@ fn tag_refused(refused: TaggingRefused) -> TagRefused {
     match refused {
         TaggingRefused::NotPermitted(_) => TagRefused::NotPermitted,
         TaggingRefused::Retired(_) => TagRefused::Retired,
+        TaggingRefused::PullsThrough(_) => TagRefused::PullsThrough,
         TaggingRefused::VersionNotKept => TagRefused::VersionNotKept,
         TaggingRefused::TagNotKept => TagRefused::TagNotKept,
         other => TagRefused::Unavailable(Box::new(other)),
@@ -256,6 +258,7 @@ fn deprecate_refused(refused: DeprecationRefused) -> DeprecateRefused {
     match refused {
         DeprecationRefused::NotPermitted(_) => DeprecateRefused::NotPermitted,
         DeprecationRefused::Retired(_) => DeprecateRefused::Retired,
+        DeprecationRefused::PullsThrough(_) => DeprecateRefused::PullsThrough,
         other => DeprecateRefused::Unavailable(Box::new(other)),
     }
 }

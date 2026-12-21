@@ -3,7 +3,7 @@ use vauban_identity_contract::{Action, Caller};
 use super::port::{
     Access, AuditTrail, PackageVersions, PackageVersionsError, Repositories, RepositoryAccess,
 };
-use crate::domain::{Repository, RepositoryName};
+use crate::domain::{Repository, RepositoryKind, RepositoryName};
 
 /// Points a package's tags at its versions, lists and removes them, each change accounted for.
 pub struct PackageTagging<R, G, V, T> {
@@ -21,6 +21,8 @@ pub enum TaggingRefused {
     NotPermitted(RepositoryName),
     #[error("`{0}` is retired")]
     Retired(RepositoryName),
+    #[error("`{0}` holds only what it pulls through from its upstream")]
+    PullsThrough(RepositoryName),
     #[error("the repository holds no such version")]
     VersionNotKept,
     #[error("the package has no such tag")]
@@ -109,9 +111,12 @@ where
             Access::Refused => return Err(TaggingRefused::NotPermitted(repository.clone())),
             Access::Undecidable => return Err(unavailable(Undecidable)),
         }
-        match kept.is_retired() {
-            true => Err(TaggingRefused::Retired(repository.clone())),
-            false => Ok(kept),
+        if kept.is_retired() {
+            return Err(TaggingRefused::Retired(repository.clone()));
+        }
+        match kept.kind() {
+            RepositoryKind::Remote => Err(TaggingRefused::PullsThrough(repository.clone())),
+            _ => Ok(kept),
         }
     }
 }

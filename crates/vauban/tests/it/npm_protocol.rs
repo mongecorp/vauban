@@ -652,8 +652,9 @@ async fn an_npm_upstream() -> String {
     origin
 }
 
-/// A remote npm repository anyone may read, pulling through from `upstream`.
-async fn a_remote_of(upstream: &str) -> String {
+/// A remote npm repository pulling through from `upstream`, on which each holder may do its
+/// action.
+async fn a_remote_of(upstream: &str, grants: &[(Action, Holder)]) -> String {
     let pool = PgPool::connect(&database_url())
         .await
         .expect("the migrated database `just up` starts");
@@ -672,7 +673,7 @@ async fn a_remote_of(upstream: &str) -> String {
         &PostgresPrincipals::new(pool.clone()),
         &PostgresGrants::new(pool.clone()),
         Resource::repository(id),
-        &[(Action::Read, Holder::Anyone)],
+        grants,
     )
     .await
     .expect("the grants are declared");
@@ -695,7 +696,7 @@ fn get_accepting(address: &str, path: &str, accept: &str) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_remote_answers_npm_install_the_abbreviated_document_of_what_its_upstream_lists() {
     let upstream = an_npm_upstream().await;
-    let repository = a_remote_of(&upstream).await;
+    let repository = a_remote_of(&upstream, &[(Action::Read, Holder::Anyone)]).await;
     let serving = serving();
 
     let answer = get_accepting(
@@ -725,7 +726,7 @@ async fn a_remote_answers_npm_install_the_abbreviated_document_of_what_its_upstr
 #[tokio::test(flavor = "multi_thread")]
 async fn a_remote_serves_npm_install_the_tarball_it_pulls_through_from_its_upstream() {
     let upstream = an_npm_upstream().await;
-    let repository = a_remote_of(&upstream).await;
+    let repository = a_remote_of(&upstream, &[(Action::Read, Holder::Anyone)]).await;
     let serving = serving();
 
     let answer = get(
@@ -735,4 +736,38 @@ async fn a_remote_serves_npm_install_the_tarball_it_pulls_through_from_its_upstr
 
     assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
     assert!(answer.ends_with("\r\n\r\nhello"), "{answer}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn refuses_npm_publish_into_a_remote_as_npm_refuses_a_method_a_registry_does_not_allow() {
+    let upstream = an_npm_upstream().await;
+    let (publisher, bearer) = token_holder().await;
+    let repository = a_remote_of(
+        &upstream,
+        &[
+            (Action::Read, Holder::Named(publisher.clone())),
+            (Action::Write, Holder::Named(publisher)),
+        ],
+    )
+    .await;
+    let publication = serde_json::json!({
+        "name": "left-pad",
+        "versions": { "9.0.0": {
+            "name": "left-pad",
+            "version": "9.0.0",
+            "dist": { "integrity": HELLO_INTEGRITY }
+        }},
+        "_attachments": { "left-pad-9.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let serving = serving();
+
+    let answer = exchange(
+        &serving.address,
+        "PUT",
+        &format!("/npm/{repository}/left-pad"),
+        &bearer,
+        &publication.to_string(),
+    );
+
+    assert!(answer.starts_with("HTTP/1.1 405"), "{answer}");
 }
