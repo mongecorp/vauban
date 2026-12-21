@@ -224,7 +224,7 @@ fn caller_through(live: LiveToken) -> Caller {
 
 /// Resolves a Vauban token's secret sent as the bearer itself, as npm sends `_authToken`, and
 /// any other bearer as `bearer_tokens` does. Each secret's answer, found or not, is kept for
-/// `lifetime`, so a revocation reaches it within that.
+/// `lifetime` and no longer, so a revocation reaches it within that.
 pub struct SecretBearerIdentity<I, K> {
     bearer_tokens: I,
     tokens: K,
@@ -266,10 +266,12 @@ impl<I: Identity, K: Tokens> SecretBearerIdentity<I, K> {
             .await
             .map_err(|error| IdentityError::Unavailable(Box::new(error)))?
             .map(caller_through);
-        self.looked_up
+        let mut looked_up = self
+            .looked_up
             .lock()
-            .expect("no lookup panics holding the cache")
-            .insert(hash.0, (caller.clone(), now + self.lifetime));
+            .expect("no lookup panics holding the cache");
+        looked_up.retain(|_, (_, expires)| now < *expires);
+        looked_up.insert(hash.0, (caller.clone(), now + self.lifetime));
         Ok(caller)
     }
 }
@@ -286,6 +288,76 @@ impl<I: Identity, K: Tokens> Identity for SecretBearerIdentity<I, K> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Tokens of which none is live.
+    struct NoneLive;
+
+    impl Tokens for NoneLive {
+        async fn mint(
+            &self,
+            _: &crate::domain::TokenTerms,
+            _: &crate::domain::TokenHash,
+        ) -> Result<Option<crate::application::HeldToken>, crate::application::IdentityStoreError>
+        {
+            Ok(None)
+        }
+
+        async fn owned_by(
+            &self,
+            _: PrincipalId,
+        ) -> Result<Vec<crate::application::HeldToken>, crate::application::IdentityStoreError>
+        {
+            Ok(Vec::new())
+        }
+
+        async fn revoke(
+            &self,
+            _: PrincipalId,
+            _: uuid::Uuid,
+        ) -> Result<bool, crate::application::IdentityStoreError> {
+            Ok(false)
+        }
+
+        async fn live_by_secret(
+            &self,
+            _: &crate::domain::TokenHash,
+        ) -> Result<Option<LiveToken>, crate::application::IdentityStoreError> {
+            Ok(None)
+        }
+
+        async fn live(
+            &self,
+            _: uuid::Uuid,
+        ) -> Result<Option<LiveToken>, crate::application::IdentityStoreError> {
+            Ok(None)
+        }
+    }
+
+    /// A bearer-token identity that names nobody.
+    struct NamesNobody;
+
+    impl Identity for NamesNobody {
+        async fn resolve(&self, _: &str) -> Result<Option<Caller>, IdentityError> {
+            Ok(None)
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn holds_a_looked_up_secret_no_longer_than_its_lifetime() {
+        let identity = SecretBearerIdentity::new(NamesNobody, NoneLive, Duration::from_secs(1));
+        identity
+            .resolve(&TokenSecret::generate().to_text())
+            .await
+            .unwrap();
+
+        tokio::time::advance(Duration::from_secs(2)).await;
+        identity
+            .resolve(&TokenSecret::generate().to_text())
+            .await
+            .unwrap();
+
+        assert_eq!(identity.looked_up.lock().unwrap().len(), 1);
+    }
 
     #[test]
     fn a_keyring_takes_standard_and_url_safe_base64() {
