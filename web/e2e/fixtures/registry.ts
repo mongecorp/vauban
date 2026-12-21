@@ -58,7 +58,7 @@ function layerWithoutPackageDatabase(tag: string): Buffer {
 }
 
 /** A bearer token for `repository`, exchanged for a Vauban token the signed-in principal mints. */
-export async function bearerFor(
+async function bearerFor(
   app: APIRequestContext,
   registry: APIRequestContext,
   principal: string,
