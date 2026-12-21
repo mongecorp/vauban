@@ -1,7 +1,8 @@
 # Manual accessibility pass — Findings
 
-> A placeholder until the findings register is built. Copy to `findings-YYYY-MM-DD.md`, fill it
-> in, commit it, as `TEMPLATE.md` says; the checks below add what this screen asks beyond it.
+> One row per advisory found where something is held, the most released first. Copy to
+> `findings-YYYY-MM-DD.md`, fill it in, commit it, as `TEMPLATE.md` says; the checks below add what
+> this screen asks beyond it.
 
 - **Screen:** `/supply/findings`
 - **Date:** `YYYY-MM-DD`
@@ -13,15 +14,24 @@
 Walk every check in each of these, reached as the spec named reaches it, or by hand where none
 does yet.
 
-| State         | What the screen shows           | Reached by                                                                 |
-| ------------- | ------------------------------- | -------------------------------------------------------------------------- |
-| Not built yet | "This screen is not built yet." | `journeys/shell.spec.ts` › "the rail entry Findings opens…" (not asserted) |
+| State                          | What the screen shows                                                                                    | Reached by                                                            |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Loading                        | Placeholder rows, hidden from assistive technology                                                       | By hand, with the network slowed                                      |
+| Healthy                        | One row per advisory; severity and fix in words; "{n} waived of {m} released"                            | `a11y/routes.spec.ts` › /supply/findings (opened, state not asserted) |
+| Row expanded                   | Not built yet: it follows with expanding a row                                                           | —                                                                     |
+| Empty, naming the advisory set | "No findings across the repositories you can read, as of advisory set N."                                | By hand, on an install where nothing held is affected                 |
+| Empty, before any sync         | The header says "no feed has synced yet"                                                                 | By hand, on an install whose feeds never synced                       |
+| Stale feed                     | The "Degraded: advisory feeds" banner above the list                                                     | By hand, with the feeds unreachable past their threshold              |
+| A sync landed between pages    | "Advisory set N was committed while this list was read…" and "Read from the start, as of advisory set N" | By hand, with a feed synced between two pages                         |
+| Refused                        | "The findings cannot be read for now. Try again in a moment."                                            | By hand, with `serve` stopped behind the edge                         |
 
 ## Checks
 
-| Check                                                                       | Result | Note |
-| --------------------------------------------------------------------------- | ------ | ---- |
-| Every check in `TEMPLATE.md`, in each state above                           |        |      |
-| The heading says what the screen is, and that it is not built yet, in words |        |      |
+| Check                                                                      | Result | Note |
+| -------------------------------------------------------------------------- | ------ | ---- |
+| Every check in `TEMPLATE.md`, in each state above                          |        |      |
+| Each row's advisory is read as the row's header                            |        |      |
+| Severity, fix and waived are read in words, never by colour alone          |        |      |
+| The notice that a sync landed is announced, and its button is reached next |        |      |
 
 **Notes**
