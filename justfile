@@ -10,9 +10,9 @@ CRANE_IMAGE := "gcr.io/go-containerregistry/crane@sha256:fc86bcad43a000c2a1ca926
 # What signs, describes and verifies a release, pinned by digest: cosign v3.0.2, syft v1.38.0,
 # oras v1.3.0, and the registry `release-verify` serves the copy from offline (distribution v3.0.0).
 export COSIGN_IMAGE := "ghcr.io/sigstore/cosign/cosign@sha256:b29487e48205d875c324c79583e2806d9d269c0fa299e0861bbec023d8430c8b"
-export SYFT_IMAGE := "anchore/syft@sha256:825cad3a952c87676a6d07e9a3bb05ac9c401d598360070e970aa46d54c1727e"
+export SYFT_IMAGE := "ghcr.io/anchore/syft@sha256:825cad3a952c87676a6d07e9a3bb05ac9c401d598360070e970aa46d54c1727e"
 export ORAS_IMAGE := "ghcr.io/oras-project/oras@sha256:6ce045ce069a89934d6666b8b49f9c4c0145201bd6de6dbe2aee267814c55468"
-export REGISTRY_IMAGE := "registry@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e"
+export REGISTRY_IMAGE := "ghcr.io/distribution/distribution@sha256:4ba3adf47f5c866e9a29288c758c5328ef03396cb8f5f6454463655fa8bc83e2"
 
 # Builds read the committed .sqlx metadata, so the binary that migrates compiles before the schema exists.
 export SQLX_OFFLINE := "true"

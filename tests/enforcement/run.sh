@@ -18,7 +18,7 @@ source tests/support/serve.sh
 
 # psql from the image of the PostgreSQL this build supports, so the runner needs no client.
 psql_as() {
-  docker run --rm --network host -i "postgres:$(just pg-floor)-alpine" \
+  docker run --rm --network host -i "mirror.gcr.io/library/postgres:$(just pg-floor)-alpine" \
     psql "$1" -v ON_ERROR_STOP=1 -qtA "${@:2}"
 }
 
