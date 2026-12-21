@@ -466,8 +466,12 @@ promote tag chart_version: release-test (release-images tag) (web-check REGISTRY
     {{ just_executable() }} attest-provenance "$chart"
     {{ just_executable() }} release-verify "$chart"
 
-# Every gate, in three parts CI runs side by side on separate runners.
-ci: ci-static ci-test ci-system
+# Every gate, in three parts CI runs side by side on separate runners; here, the system gates on a
+# `just up` database made afresh, as each of CI's runners starts from one.
+ci: ci-static ci-test
+    {{ just_executable() }} down
+    {{ just_executable() }} up
+    {{ just_executable() }} ci-system
 
 ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test prune-test empty-outbox-test advisory-summary-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check crate-rules chart-check release-test check-sql api-check && (disk "after ci-static")
 
