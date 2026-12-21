@@ -271,6 +271,8 @@ Vauban reaches nothing its settings do not name. Every destination, and what nam
 
 `just airgap-test` runs `migrate`, `serve`, `work` and `maintain` with only the database and the
 store named, records every `connect()` each one makes, and fails on any destination outside them.
+On the way, `maintain` imports a feed from a mirror bundle, and a pushed image is found affected by
+it and meets a verdict.
 
 ### Verifying what you install
 
