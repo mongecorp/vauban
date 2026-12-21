@@ -31,6 +31,7 @@ async fn record(audit: &PostgresAudit, code: AuditCode) {
         token: None,
         package: None,
         tag: None,
+        version: None,
     };
     audit.record(&decision, event).await.unwrap();
 }

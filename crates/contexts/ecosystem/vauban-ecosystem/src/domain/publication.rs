@@ -26,8 +26,9 @@ pub enum InvalidPublication {
     AnotherPackage(String),
     #[error("a publication carries exactly one version")]
     NotOneVersion,
-    /// What `npm deprecate` sends: the packument again, with no tarball.
-    #[error("deprecating is not supported by this registry")]
+    /// What `npm deprecate` sends: the packument again, with no tarball, to read as a
+    /// `Deprecation`.
+    #[error("the document deprecates versions rather than publishing one")]
     Deprecation,
     #[error("a publication carries exactly one tarball")]
     NotOneTarball,
@@ -65,11 +66,11 @@ impl Publication {
         if document.name != package {
             return Err(InvalidPublication::AnotherPackage(document.name));
         }
-        let [(version, metadata)] =
-            one(document.versions).ok_or(InvalidPublication::NotOneVersion)?;
         let attachments = document
             .attachments
             .ok_or(InvalidPublication::Deprecation)?;
+        let [(version, metadata)] =
+            one(document.versions).ok_or(InvalidPublication::NotOneVersion)?;
         let [(_, attachment)] = one(attachments).ok_or(InvalidPublication::NotOneTarball)?;
         let tarball = tarball(attachment)?;
         let integrity: Integrity = metadata["dist"]["integrity"]
@@ -243,9 +244,18 @@ mod tests {
     }
 
     #[test]
-    fn reads_a_document_without_attachments_as_a_deprecation_it_does_not_support() {
+    fn reads_a_document_without_attachments_as_a_deprecation() {
         let mut document = published();
         document.as_object_mut().unwrap().remove("_attachments");
+
+        assert_eq!(read(document), Err(InvalidPublication::Deprecation));
+    }
+
+    #[test]
+    fn reads_a_document_of_several_versions_without_attachments_as_a_deprecation() {
+        let mut document = published();
+        document.as_object_mut().unwrap().remove("_attachments");
+        document["versions"]["1.0.1"] = document["versions"]["1.0.0"].clone();
 
         assert_eq!(read(document), Err(InvalidPublication::Deprecation));
     }

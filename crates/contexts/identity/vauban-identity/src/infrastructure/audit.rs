@@ -25,8 +25,8 @@ impl Audit for PostgresAudit {
         let actor = decision.actor().as_uuid();
         sqlx::query!(
             "INSERT INTO audit_record
-               (id, module, actor, authority, action, repository, code, artefact, outcome, decision_reference, principal, waiver, token, package, tag)
-             VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+               (id, module, actor, authority, action, repository, code, artefact, outcome, decision_reference, principal, waiver, token, package, tag, version)
+             VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
             uuid::Uuid::now_v7(),
             MODULE,
             actor,
@@ -41,6 +41,7 @@ impl Audit for PostgresAudit {
             event.token,
             event.package,
             event.tag,
+            event.version,
         )
         .execute(&self.pool)
         .await
@@ -111,6 +112,7 @@ struct RecordRow {
     decision_reference: Option<String>,
     package: Option<String>,
     tag: Option<String>,
+    version: Option<String>,
 }
 
 impl From<RecordRow> for KeptRecord {
@@ -132,13 +134,14 @@ impl From<RecordRow> for KeptRecord {
             decision_reference: row.decision_reference,
             package: row.package,
             tag: row.tag,
+            version: row.version,
         }
     }
 }
 
 const PAGE: &str =
     "SELECT id, recorded_at, actor, authority, delegation, token, action, code, outcome,
-        repository, artefact, principal, waiver, decision_reference, package, tag
+        repository, artefact, principal, waiver, decision_reference, package, tag, version
     FROM audit_record
     WHERE ($1::uuid IS NULL OR actor = $1)
       AND ($2::text IS NULL OR action = $2)

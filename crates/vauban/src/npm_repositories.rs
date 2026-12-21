@@ -3,19 +3,19 @@
 use std::collections::BTreeMap;
 
 use vauban_ecosystem::application::port::{
-    NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepositoriesUnavailable,
-    NpmRepository, NpmTarball, PublishRefused, TagRefused,
+    DeprecateRefused, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
+    NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
 use vauban_ecosystem::contract::Ecosystem;
-use vauban_ecosystem::domain::{NpmVersion, Publication, TagName};
+use vauban_ecosystem::domain::{Deprecation, NpmVersion, Publication, TagName};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
 use vauban_policy_contract::Enforcement;
 use vauban_registry::application::port::{
     AuditTrail, PackageVersions, Repositories, RepositoryAccess, RepositoryReading,
 };
 use vauban_registry::application::{
-    Downloaded, PackageDownload, PackagePublication, PackageReading, PackageTagging,
-    PublishRefused as Refused, TaggingRefused,
+    DeprecationRefused, Downloaded, PackageDeprecation, PackageDownload, PackagePublication,
+    PackageReading, PackageTagging, PublishRefused as Refused, TaggingRefused,
 };
 use vauban_registry::domain::PublishedVersion;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
@@ -67,6 +67,7 @@ pub struct RegistryNpmPackages<R, G, S, V, E, T> {
     pub reading: PackageReading<R, G, V>,
     pub download: PackageDownload<R, G, V, S, E>,
     pub tagging: PackageTagging<R, G, V, T>,
+    pub deprecation: PackageDeprecation<R, G, V, T>,
 }
 
 impl<R, G, S, V, E, T> NpmPackages for RegistryNpmPackages<R, G, S, V, E, T>
@@ -130,6 +131,7 @@ where
                 metadata: kept.metadata,
                 integrity: kept.integrity,
                 published_at: kept.published_at,
+                deprecated: kept.deprecated,
             })
             .collect())
     }
@@ -184,6 +186,27 @@ where
             .map_err(|error| NpmPackagesUnavailable(Box::new(error)))
     }
 
+    async fn deprecate(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        deprecation: &Deprecation,
+    ) -> Result<(), DeprecateRefused> {
+        let repository = repository
+            .name
+            .parse()
+            .map_err(|error| DeprecateRefused::Unavailable(Box::new(error)))?;
+        self.deprecation
+            .deprecate(
+                caller,
+                &repository,
+                &deprecation.package,
+                &deprecation.versions,
+            )
+            .await
+            .map_err(deprecate_refused)
+    }
+
     async fn set_tag(
         &self,
         caller: &Caller,
@@ -227,6 +250,14 @@ fn tag_refused(refused: TaggingRefused) -> TagRefused {
         TaggingRefused::VersionNotKept => TagRefused::VersionNotKept,
         TaggingRefused::TagNotKept => TagRefused::TagNotKept,
         other => TagRefused::Unavailable(Box::new(other)),
+    }
+}
+
+fn deprecate_refused(refused: DeprecationRefused) -> DeprecateRefused {
+    match refused {
+        DeprecationRefused::NotPermitted(_) => DeprecateRefused::NotPermitted,
+        DeprecationRefused::Retired(_) => DeprecateRefused::Retired,
+        other => DeprecateRefused::Unavailable(Box::new(other)),
     }
 }
 
