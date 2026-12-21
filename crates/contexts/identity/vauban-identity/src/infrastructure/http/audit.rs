@@ -96,6 +96,10 @@ pub struct AuditRecordView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "latest")]
     pub tag: Option<String>,
+    /// The version of the package the event is about.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "1.0.0")]
+    pub version: Option<String>,
 }
 
 /// A reference, and the name it carries now; no name when nothing is named by it any more.
@@ -266,6 +270,7 @@ fn record_view(named: NamedRecord) -> AuditRecordView {
         decision_reference: kept.decision_reference,
         package: kept.package,
         tag: kept.tag,
+        version: kept.version,
     }
 }
 
@@ -328,7 +333,7 @@ where
 }
 
 const CSV_COLUMNS: &str = "recorded_at,actor,token,authority,action,event,outcome,repository,\
-                           artefact,principal,waiver,decision_reference,delegation,package,tag\r\n";
+                           artefact,principal,waiver,decision_reference,delegation,package,tag,version\r\n";
 
 /// A field as CSV carries it: quoted when it holds a separator, a quote or a line break.
 fn csv_field(value: &str) -> String {
@@ -371,6 +376,7 @@ fn csv_row(record: AuditRecordView) -> String {
             .join(" "),
         record.package.unwrap_or_default(),
         record.tag.unwrap_or_default(),
+        record.version.unwrap_or_default(),
     ];
     let mut row = fields
         .iter()

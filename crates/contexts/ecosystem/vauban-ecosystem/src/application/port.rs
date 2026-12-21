@@ -6,7 +6,7 @@ use std::time::Duration;
 use tokio::io::AsyncRead;
 use vauban_identity_contract::Caller;
 
-use crate::domain::{NpmVersion, Publication, TagName};
+use crate::domain::{Deprecation, NpmVersion, Publication, TagName};
 
 /// A declared npm repository, by the name its requests address it under.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +39,16 @@ pub trait NpmPackages: Send + Sync {
         repository: &NpmRepository,
         publication: Publication,
     ) -> impl Future<Output = Result<(), PublishRefused>> + Send;
+
+    /// Deprecates each version `deprecation` sends that `repository` keeps, with its message, or
+    /// deprecates it no more without one, on `caller`'s account; a version it does not keep is
+    /// ignored.
+    fn deprecate(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        deprecation: &Deprecation,
+    ) -> impl Future<Output = Result<(), DeprecateRefused>> + Send;
 
     /// Every version of `package` in `repository`, in the order they were published; none alike
     /// for a package never published and one the caller may not read.
@@ -86,6 +96,17 @@ pub trait NpmPackages: Send + Sync {
         package: &str,
         tag: &TagName,
     ) -> impl Future<Output = Result<(), TagRefused>> + Send;
+}
+
+/// Why versions could not be deprecated.
+#[derive(Debug, thiserror::Error)]
+pub enum DeprecateRefused {
+    #[error("the caller may not deprecate in the repository")]
+    NotPermitted,
+    #[error("the repository is retired")]
+    Retired,
+    #[error("deprecating is unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 /// Why a dist-tag could not be set or removed.

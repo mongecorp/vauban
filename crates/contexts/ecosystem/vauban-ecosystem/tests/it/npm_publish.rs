@@ -255,27 +255,6 @@ async fn refuses_to_publish_a_name_npm_no_longer_allows_for_a_new_package() {
     assert!(packages.kept().is_empty());
 }
 
-#[tokio::test]
-async fn refuses_a_deprecation_plainly_and_keeps_nothing() {
-    let mut deprecated = left_pad();
-    deprecated["versions"]["1.0.0"]["deprecated"] = json!("use right-pad");
-    deprecated
-        .as_object_mut()
-        .expect("a document")
-        .remove("_attachments");
-
-    let (answer, packages) = published_at("/npm/team/js/left-pad", deprecated).await;
-
-    assert_eq!(
-        (answer.status, answer.body),
-        (
-            StatusCode::BAD_REQUEST,
-            json!({ "error": "deprecating is not supported by this registry" })
-        )
-    );
-    assert!(packages.kept().is_empty());
-}
-
 const IMMUTABLE: &str = "this registry changes no published package through a revision: \
                          a published version is immutable, and access is granted by \
                          declaration, not by npm owner";
