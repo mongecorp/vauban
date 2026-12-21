@@ -2,8 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Page, request as requests } from '@playwright/test';
-import { bearerFor, pulledManifest } from '../fixtures/registry';
+import { Page } from '@playwright/test';
+import { pulledManifest } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
 import { applyDeclaration, expect, test } from './scenario';
 
@@ -29,10 +29,22 @@ async function signedIn(page: Page): Promise<void> {
   applyDeclaration(`${REPOSITORY};ecosystem=npm;read=${OPERATOR};write=${OPERATOR}`);
 }
 
-/** A developer's npm, its user configuration pointing at the repository with the operator's credential. */
-async function developersNpm(page: Page): Promise<(args: string[], cwd: string) => Said> {
-  const registry = await requests.newContext({ baseURL: process.env['VAUBAN_REGISTRY_URL'] });
-  const credential = await bearerFor(page.request, registry, OPERATOR, REPOSITORY);
+/** A Vauban token the signed-in operator creates, as a person does on Get set up. */
+async function vaubanToken(page: Page): Promise<string> {
+  const created = await page.request.post('/api/tokens', {
+    headers: { 'sec-fetch-site': 'same-origin' },
+    data: { name: `npm-${Date.now()}`, expiresInDays: 1 },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  return ((await created.json()) as { secret: string }).secret;
+}
+
+/** A developer's npm, its .npmrc pointing at the repository with `credential`, the operator's Vauban token unless named. */
+async function developersNpm(
+  page: Page,
+  credential?: string,
+): Promise<(args: string[], cwd: string) => Said> {
+  credential ??= await vaubanToken(page);
   const npmrc = join(mkdtempSync(join(tmpdir(), 'scenarios-npmrc-')), '.npmrc');
   writeFileSync(
     npmrc,
@@ -136,8 +148,7 @@ test('another tarball under a version already published is refused', async ({ pa
 
 test('a publication whose tarball does not match its integrity is refused', async ({ page }) => {
   await signedIn(page);
-  const registry = await requests.newContext({ baseURL: process.env['VAUBAN_REGISTRY_URL'] });
-  const credential = await bearerFor(page.request, registry, OPERATOR, REPOSITORY);
+  const credential = await vaubanToken(page);
   const name = newPackageName();
   const tarball = Buffer.from('not the tarball the integrity names');
 
@@ -280,4 +291,26 @@ test('unpublishing a version is refused, and the version stays installable', asy
     'this registry changes no published package through a revision',
   );
   expect(npm(['view', `${name}@1.0.0`, 'version'], tmpdir()).printed.trim()).toBe('1.0.0');
+});
+
+test('a developer whose .npmrc holds only a Vauban token is named by npm whoami', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+
+  const named = npm(['whoami'], tmpdir());
+
+  expect(named.status, named.out).toBe(0);
+  expect(named.printed.trim()).toBe(OPERATOR);
+});
+
+test('a token Vauban does not know is refused in npm’s form', async ({ page }) => {
+  await signedIn(page);
+  const npm = await developersNpm(page, 'not-a-token-vauban-issued');
+
+  const named = npm(['whoami'], tmpdir());
+
+  expect(named.status).not.toBe(0);
+  expect(named.out).toContain('E401');
 });
