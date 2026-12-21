@@ -22,7 +22,13 @@ type RetentionView = components['schemas']['RepositoryRetentionView'];
 type UpstreamStandingView = components['schemas']['UpstreamStandingView'];
 type PolicyRuleView = components['schemas']['PolicyRuleView'];
 
-const GIBIBYTE = 1024 ** 3;
+/** The binary units a quota is said in, largest first. */
+const UNITS = [
+  { symbol: 'TiB', bytes: 1024 ** 4 },
+  { symbol: 'GiB', bytes: 1024 ** 3 },
+  { symbol: 'MiB', bytes: 1024 ** 2 },
+  { symbol: 'KiB', bytes: 1024 },
+] as const;
 /** The share of its quota a repository holds from which it is warned that pushes will be refused. */
 const QUOTA_WARNING_SHARE = 0.9;
 const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
@@ -249,8 +255,9 @@ function quotaOf(quota: QuotaView | null | undefined): string {
   if (!quota) {
     return $localize`None`;
   }
-  const used = gibibytes(quota.usedBytes);
-  const limit = gibibytes(quota.limitBytes);
+  const unit = UNITS.find((each) => quota.limitBytes >= each.bytes);
+  const used = amountIn(quota.usedBytes, unit);
+  const limit = amountIn(quota.limitBytes, unit);
   return isNearLimit(quota)
     ? $localize`${used}:used: of ${limit}:limit: held — pushes are refused at the limit`
     : $localize`${used}:used: of ${limit}:limit: held`;
@@ -260,8 +267,12 @@ function isNearLimit(quota: QuotaView | null | undefined): boolean {
   return !!quota && quota.usedBytes >= quota.limitBytes * QUOTA_WARNING_SHARE;
 }
 
-function gibibytes(bytes: number): string {
-  return $localize`${(bytes / GIBIBYTE).toFixed(1)}:amount: GiB`;
+/** `bytes` in `unit`, the one the limit reads at 1 or above in; in bytes below a kibibyte. */
+function amountIn(bytes: number, unit: (typeof UNITS)[number] | undefined): string {
+  if (!unit) {
+    return $localize`${bytes}:amount: B`;
+  }
+  return $localize`${(bytes / unit.bytes).toFixed(1)}:amount: ${unit.symbol}:unit:`;
 }
 
 function upstreamStatusOf(

@@ -1,6 +1,6 @@
 # The SPA in its own image — a static bundle behind an unprivileged nginx, no Node.
 
-FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
+FROM mirror.gcr.io/library/node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
 WORKDIR /web
 
 RUN corepack enable
@@ -10,7 +10,7 @@ COPY . ./
 COPY --from=contract api.d.ts /contract/ts/api.d.ts
 RUN pnpm build
 
-FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+FROM mirror.gcr.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
 
 LABEL org.opencontainers.image.source="https://github.com/mongecorp/vauban" \
       org.opencontainers.image.licenses="EUPL-1.2"

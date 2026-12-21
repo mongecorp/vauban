@@ -2,6 +2,7 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use axum::extract::rejection::ExtensionRejection;
@@ -40,6 +41,9 @@ const LATEST: &str = "latest";
 
 /// The largest dist-tag request body accepted: a version, as a JSON string.
 const MAX_TAG_BYTES: usize = 1024;
+
+/// Where `npm unpublish` writes a package's revision: removing it, a version or a tarball.
+const REVISION: &str = "/-rev/";
 
 /// What the protocol answers from: who a token names, the npm repositories they may read, and
 /// where what they publish is kept.
@@ -109,6 +113,12 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
     };
     if method == Method::GET && addressed.request == PING {
         return Json(json!({})).into_response();
+    }
+    if is_unpublish(&method, addressed.request) {
+        return error(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "versions in this registry cannot be removed: a published version is immutable",
+        );
     }
     if method == Method::GET
         && let Some((package, version)) = tarball_request(addressed.request)
@@ -326,6 +336,13 @@ async fn download(
                 &format!("the download is refused by policy: rule `{rule}`, denial {denial}"),
             )
         }
+        Ok(NpmTarball::BeingEvaluated { retry_after }) => undecided(
+            "the version is being evaluated by policy; retry shortly",
+            retry_after,
+        ),
+        Ok(NpmTarball::PolicyUnavailable { retry_after }) => {
+            undecided("policy cannot be asked right now; retry later", retry_after)
+        }
         Ok(NpmTarball::NotKept) if is_anonymous(asked.caller) => unauthorized(),
         Ok(NpmTarball::NotKept) => not_found(),
         Err(error) => {
@@ -404,6 +421,10 @@ async fn caller(
     }
 }
 
+fn is_unpublish(method: &Method, request: &str) -> bool {
+    (method == Method::DELETE || method == Method::PUT) && request.contains(REVISION)
+}
+
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)?
@@ -425,6 +446,16 @@ fn unauthorized() -> Response {
     response.headers_mut().insert(
         header::WWW_AUTHENTICATE,
         header::HeaderValue::from_static("Bearer"),
+    );
+    response
+}
+
+/// Unavailable until policy decides, asked again after `retry_after`.
+fn undecided(message: &str, retry_after: Duration) -> Response {
+    let mut response = error(StatusCode::SERVICE_UNAVAILABLE, message);
+    response.headers_mut().insert(
+        header::RETRY_AFTER,
+        header::HeaderValue::from(retry_after.as_secs()),
     );
     response
 }

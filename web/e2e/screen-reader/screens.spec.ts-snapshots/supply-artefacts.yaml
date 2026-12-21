@@ -1,0 +1,82 @@
+- banner:
+  - link "Vauban":
+    - /url: /supply
+  - 'button "Application: Supply"': Supply
+  - navigation "Breadcrumb":
+    - list:
+      - listitem:
+        - link "Supply":
+          - /url: /supply
+      - listitem: Artefacts
+  - button "Jump to"
+  - button "Signed in as operator": operator
+- navigation "Supply":
+  - text: Supply
+  - list:
+    - listitem:
+      - link "Get started <n> of <n> steps done":
+        - /url: /supply/start
+  - list:
+    - listitem:
+      - link "Overview":
+        - /url: /supply
+    - listitem:
+      - link "Artefacts":
+        - /url: /supply/artefacts
+    - listitem:
+      - link "Find affected":
+        - /url: /supply/affected
+  - list:
+    - listitem:
+      - link "Findings <n> advisories found":
+        - /url: /supply/findings
+    - listitem:
+      - link "Policies":
+        - /url: /supply/policies
+    - listitem:
+      - link "Waivers <n> expiring soon":
+        - /url: /supply/waivers
+    - listitem:
+      - link "Repositories":
+        - /url: /supply/repositories
+    - listitem:
+      - link "Audit":
+        - /url: /supply/audit
+    - listitem:
+      - link "Settings":
+        - /url: /supply/settings
+- paragraph: Standalone · advisory set <n>
+- main:
+  - heading "Artefacts" [level=1]
+  - paragraph: What is available in Vauban, newest push first.
+  - search "Filter artefacts":
+    - group:
+      - text: Search
+      - searchbox "Search"
+    - group:
+      - text: Repository
+      - textbox "Repository":
+        - /placeholder: released/app
+    - group:
+      - text: Ecosystem
+      - combobox "Ecosystem":
+        - option "Any" [selected]
+        - option "OCI"
+    - group:
+      - text: Verdict
+      - combobox "Verdict":
+        - option "Any" [selected]
+        - option "Compliant"
+        - option "Non-compliant"
+        - option "Not evaluated — served without a policy check"
+        - option "Pending"
+    - button "Filter"
+    - button "Clear"
+  - paragraph: Showing every artefact you may read, newest push first.
+  - paragraph: "Nothing you may read has been pushed yet. Log in, then push an image:"
+  - code: docker login localhost:<n>
+  - button "Copy the login command"
+  - status
+  - code: docker push localhost:<n>/<repository>:<tag>
+  - button "Copy the push command"
+  - status

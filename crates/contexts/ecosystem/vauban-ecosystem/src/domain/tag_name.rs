@@ -1,6 +1,9 @@
 use std::fmt;
 use std::str::FromStr;
 
+/// The longest dist-tag name this registry keeps, in characters.
+const MAX_TAG_CHARS: usize = 128;
+
 /// A dist-tag's name, as npm allows it: never one that could be read as a version or a range.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TagName(String);
@@ -11,6 +14,8 @@ pub enum InvalidTagName {
     SemverRange(String),
     #[error("`{0}` is not a tag name npm allows")]
     Malformed(String),
+    #[error("a tag name is at most 128 characters: {0}")]
+    TooLong(String),
 }
 
 impl TagName {
@@ -25,6 +30,9 @@ impl FromStr for TagName {
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         if text.is_empty() {
             return Err(InvalidTagName::Malformed(text.to_owned()));
+        }
+        if text.chars().count() > MAX_TAG_CHARS {
+            return Err(InvalidTagName::TooLong(text.to_owned()));
         }
         if is_semver_range(text) {
             return Err(InvalidTagName::SemverRange(text.to_owned()));
@@ -91,6 +99,21 @@ mod tests {
                 Ok(text.to_owned())
             );
         }
+    }
+
+    #[test]
+    fn refuses_a_dist_tag_longer_than_128_characters() {
+        let long = "t".repeat(129);
+
+        assert_eq!(
+            long.parse::<TagName>(),
+            Err(InvalidTagName::TooLong(long.clone()))
+        );
+    }
+
+    #[test]
+    fn names_a_dist_tag_of_128_characters() {
+        assert!("t".repeat(128).parse::<TagName>().is_ok());
     }
 
     #[test]

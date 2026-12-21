@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The SPA's web server caches what never changes, never caches the shell, and
-# answers an unknown asset with a 404 rather than with index.html. The shell is
-# served with the browser's defences, and starts under them. Script sinks take only
-# Trusted Types.
+# answers an unknown asset with a 404 rather than with index.html. Nothing it ships
+# reaches another origin. The shell is served with the browser's defences, and
+# starts under them. Script sinks take only Trusted Types.
 # Usage: run.sh <base-url>   — against a running vauban-web
 set -euo pipefail
 
@@ -86,6 +86,21 @@ serves_a_revalidation_afresh() {
   [[ $(curl -s -o /dev/null -w '%{http_code}' "${validators[@]}" "$base/login") == 200 ]]
 }
 
+# XML namespaces and the framework's error links are names, never fetched.
+never_fetched='^https?://(www\.w3\.org|angular\.dev)/'
+other_origins() { grep -oE "(https?:)?//[A-Za-z0-9.-]+\.[A-Za-z]{2,}[^\"'\` )]*" | grep -vE "$never_fetched"; }
+references_only_its_own_origin() {
+  ! curl -s "$base/login" | grep -oE "(src|href)=\"[^\"]*\"" | grep -qE '"(https?:)?//'
+}
+names_no_other_origin_in_any_bundle() {
+  local bundle bundles
+  bundles=$(hashed_bundles)
+  [[ -n $bundles ]] || return 1
+  for bundle in $bundles; do
+    ! curl -s "$base/$bundle" | other_origins | grep -q . || return 1
+  done
+}
+
 check "the shell's styles are held to a nonce, never to 'unsafe-inline'" holds_styles_to_a_nonce
 check "each shell's nonce is the one its header names" names_its_own_shell_nonce
 check "every shell gets a nonce of its own" draws_a_nonce_per_shell
@@ -94,6 +109,8 @@ for path in / /index.html /login; do
 done
 check "a revalidated shell is served afresh, never as 304" serves_a_revalidation_afresh
 check "no hashed bundle carries the placeholder or a nonce" leaves_every_bundle_as_built
+check "the shell references nothing on another origin" references_only_its_own_origin
+check "no shipped bundle names another origin" names_no_other_origin_in_any_bundle
 
 if curl -s -o /dev/null -D - "$base/" | grep -qi '^server: .*/[0-9]'; then
   echo "FAIL the server announces its version"; failures=$((failures + 1))
