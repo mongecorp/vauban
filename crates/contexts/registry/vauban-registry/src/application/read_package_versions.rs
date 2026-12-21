@@ -242,7 +242,7 @@ fn locals(order: ResolutionOrder) -> Vec<Repository> {
 }
 
 /// The repository `caller` reads `repository` as; none alike when nobody declared it and when
-/// they may not read it. Served when authorisation cannot answer, as a pull is.
+/// they may not read it. Unavailable when authorisation cannot answer, as a pull is.
 pub(super) async fn readable(
     repositories: &impl Repositories,
     access: &impl RepositoryAccess,
@@ -252,12 +252,16 @@ pub(super) async fn readable(
     let Some(kept) = repositories.find(repository).await.map_err(unavailable)? else {
         return Ok(None);
     };
-    let decided = access.decide(caller, Action::Read, &kept).await;
-    match decided == Access::Refused {
-        true => Ok(None),
-        false => Ok(Some(kept)),
+    match access.decide(caller, Action::Read, &kept).await {
+        Access::Granted => Ok(Some(kept)),
+        Access::Refused => Ok(None),
+        Access::Undecidable => Err(unavailable(Undecidable)),
     }
 }
+
+#[derive(Debug, thiserror::Error)]
+#[error("authorisation could not decide whether the caller may read")]
+struct Undecidable;
 
 pub(super) fn unavailable(
     error: impl std::error::Error + Send + Sync + 'static,

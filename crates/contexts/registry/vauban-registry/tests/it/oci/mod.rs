@@ -1418,7 +1418,7 @@ impl Registry {
             .expect("the tags answer")
     }
 
-    fn reading(
+    pub fn reading(
         &self,
     ) -> PackageReading<
         PostgresRepositories,
