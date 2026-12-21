@@ -1,17 +1,39 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Page } from '@playwright/test';
 import { pulledManifest } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
-import { applyDeclaration, expect, test } from './scenario';
+import {
+  applyDeclaration,
+  expect,
+  syncAdvisory,
+  test,
+  untilVerdictInputChangesAreJudged,
+} from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const REPOSITORY = 'scenarios/npm-js';
+/** An npm repository that enforces policy from the moment it is declared. */
+const ENFORCED = 'scenarios/npm-enforced';
 const VAUBAN = process.env['VAUBAN_URL'] ?? '';
 /** Where npm reaches the repository: the npm protocol under its own prefix. */
 const REGISTRY = `${VAUBAN}/npm/${REPOSITORY}/`;
+/** What a browser sends with a request from the SPA's own origin, which the API asks of a write. */
+const SAME_ORIGIN = { 'sec-fetch-site': 'same-origin' };
+/** A rule refusing what has a critical finding, which an advisory stating no severity is. */
+const CRITICAL = (id: string) => `
+[[rules]]
+id = "${id}"
+author = "${OPERATOR}"
+modified_at = "2026-12-21T00:00:00Z"
+
+[rules.rule]
+kind = "severity_threshold"
+minimum = "critical"
+`;
 
 /** What the real npm CLI said, as a person at a terminal would read it. */
 interface Said {
@@ -26,29 +48,35 @@ async function signedIn(page: Page): Promise<void> {
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-  applyDeclaration(`${REPOSITORY};ecosystem=npm;read=${OPERATOR};write=${OPERATOR}`);
+  applyDeclaration(
+    `${REPOSITORY};ecosystem=npm;read=${OPERATOR};write=${OPERATOR},${ENFORCED};ecosystem=npm;read=${OPERATOR};write=${OPERATOR};enforce`,
+  );
 }
 
 /** A Vauban token the signed-in operator creates, as a person does on Get set up. */
 async function vaubanToken(page: Page): Promise<string> {
   const created = await page.request.post('/api/tokens', {
-    headers: { 'sec-fetch-site': 'same-origin' },
+    headers: SAME_ORIGIN,
     data: { name: `npm-${Date.now()}`, expiresInDays: 1 },
   });
   expect(created.status(), await created.text()).toBe(201);
   return ((await created.json()) as { secret: string }).secret;
 }
 
-/** A developer's npm, its .npmrc pointing at the repository with `credential`, the operator's Vauban token unless named. */
+/**
+ * A developer's npm, its .npmrc pointing at `repository` with `credential`: the operator's Vauban
+ * token in the repository the journeys share, unless named.
+ */
 async function developersNpm(
   page: Page,
-  credential?: string,
+  { credential, repository = REPOSITORY }: { credential?: string; repository?: string } = {},
 ): Promise<(args: string[], cwd: string) => Said> {
   credential ??= await vaubanToken(page);
+  const registry = `${VAUBAN}/npm/${repository}/`;
   const npmrc = join(mkdtempSync(join(tmpdir(), 'scenarios-npmrc-')), '.npmrc');
   writeFileSync(
     npmrc,
-    `registry=${REGISTRY}\n${REGISTRY.replace(/^https?:/, '')}:_authToken=${credential}\n`,
+    `registry=${registry}\n${registry.replace(/^https?:/, '')}:_authToken=${credential}\n`,
   );
   return (args, cwd) => {
     const ran = spawnSync('npm', args, {
@@ -80,9 +108,108 @@ function written(name: string, version: string, content = 'module.exports = 1;\n
   return directory;
 }
 
+/** A package written as `written` does, carrying `bundled`@1.0.0 in its tarball. */
+function writtenBundling(name: string, bundled: string): string {
+  const directory = written(name, '1.0.0');
+  writeFileSync(
+    join(directory, 'package.json'),
+    JSON.stringify({
+      name,
+      version: '1.0.0',
+      main: 'index.js',
+      dependencies: { [bundled]: '1.0.0' },
+      bundleDependencies: [bundled],
+    }),
+  );
+  const dependency = join(directory, 'node_modules', bundled);
+  mkdirSync(dependency, { recursive: true });
+  writeFileSync(
+    join(dependency, 'package.json'),
+    JSON.stringify({ name: bundled, version: '1.0.0' }),
+  );
+  return directory;
+}
+
 /** A name no earlier run published. */
 function newPackageName(): string {
   return `scenarios-npm-${Date.now()}`;
+}
+
+/** A project directory a developer installs into. */
+function project(): string {
+  const directory = mkdtempSync(join(tmpdir(), 'scenarios-project-'));
+  writeFileSync(
+    join(directory, 'package.json'),
+    JSON.stringify({ name: 'project', private: true }),
+  );
+  return directory;
+}
+
+/** Publishes on the scenarios' feed an advisory affecting every version of the npm package `name` before 1.0.1. */
+function advisedAgainst(name: string): void {
+  syncAdvisory({
+    id: `SCENARIOS-NPM-${Date.now()}`,
+    modified: new Date().toISOString(),
+    summary: `A flaw in ${name} that 1.0.1 fixes.`,
+    affected: [
+      {
+        package: { ecosystem: 'npm', name },
+        ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '1.0.1' }] }],
+      },
+    ],
+  });
+}
+
+async function inForce(page: Page): Promise<{ etag: string; text: string }> {
+  const answer = await page.request.get('/api/policy');
+  return {
+    etag: answer.headers()['etag'] ?? '',
+    text: ((await answer.json()) as { text: string }).text,
+  };
+}
+
+/** Saves `text` as the policy in force through the API. */
+async function saved(page: Page, text: string): Promise<void> {
+  const answer = await page.request.put('/api/policy', {
+    headers: {
+      ...SAME_ORIGIN,
+      'if-match': (await inForce(page)).etag,
+      'content-type': 'text/plain',
+    },
+    data: text,
+  });
+  expect(answer.status(), await answer.text()).toBe(204);
+}
+
+/** Runs `act` while a rule refuses what has a critical finding, then puts the policy back. */
+async function whileCriticalIsRefused(page: Page, act: () => Promise<void>): Promise<void> {
+  const { text } = await inForce(page);
+  await saved(page, text + CRITICAL(`critical-${Date.now()}`));
+  try {
+    await untilVerdictInputChangesAreJudged();
+    await act();
+  } finally {
+    await saved(page, text);
+    await untilVerdictInputChangesAreJudged();
+  }
+}
+
+/** Installs `spec` until npm is refused, as a judgement catching up leaves it, and says what npm said. */
+async function refusedInstall(
+  npm: (args: string[], cwd: string) => Said,
+  spec: string,
+): Promise<Said> {
+  let said: Said = { status: null, printed: '', out: '' };
+  await expect
+    .poll(
+      () => {
+        said = npm(['install', spec], project());
+        return said.status;
+      },
+      { timeout: 60_000 },
+    )
+    .not.toBe(0);
+  return said;
 }
 
 test('an administrator declares an npm repository, and npm answers from it', async ({ page }) => {
@@ -307,10 +434,88 @@ test('a developer whose .npmrc holds only a Vauban token is named by npm whoami'
 
 test('a token Vauban does not know is refused in npm’s form', async ({ page }) => {
   await signedIn(page);
-  const npm = await developersNpm(page, 'not-a-token-vauban-issued');
+  const npm = await developersNpm(page, { credential: 'not-a-token-vauban-issued' });
 
   const named = npm(['whoami'], tmpdir());
 
   expect(named.status).not.toBe(0);
   expect(named.out).toContain('E401');
+});
+
+test('a token shaped as Vauban issues them but never issued is refused in npm’s form', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const npm = await developersNpm(page, { credential: randomBytes(32).toString('base64url') });
+
+  const named = npm(['whoami'], tmpdir());
+
+  expect(named.status).not.toBe(0);
+  expect(named.out).toContain('E401');
+});
+
+test('an enforcing npm repository serves a version no finding refuses', async ({ page }) => {
+  await signedIn(page);
+  const npm = await developersNpm(page, { repository: ENFORCED });
+  const name = newPackageName();
+  expect(npm(['publish'], written(name, '1.0.0')).status).toBe(0);
+
+  const installed = npm(['install', `${name}@1.0.0`], project());
+
+  expect(installed.status, installed.out).toBe(0);
+});
+
+test('a version an advisory affects is refused by npm install with npm’s 403 and its denial', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await signedIn(page);
+  const npm = await developersNpm(page, { repository: ENFORCED });
+  const name = newPackageName();
+  expect(npm(['publish'], written(name, '1.0.0')).status).toBe(0);
+
+  await whileCriticalIsRefused(page, async () => {
+    advisedAgainst(name);
+    const refused = await refusedInstall(npm, `${name}@1.0.0`);
+
+    expect(refused.out).toContain('E403');
+    expect(refused.out).toMatch(/\/supply\/denials\/\S+/);
+  });
+});
+
+test('a scoped version an advisory affects is refused by npm install with npm’s 403', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await signedIn(page);
+  const npm = await developersNpm(page, { repository: ENFORCED });
+  const name = `@scenarios/${newPackageName()}`;
+  expect(npm(['publish', '--access', 'public'], written(name, '1.0.0')).status).toBe(0);
+
+  await whileCriticalIsRefused(page, async () => {
+    advisedAgainst(name);
+    const refused = await refusedInstall(npm, `${name}@1.0.0`);
+
+    expect(refused.out).toContain('E403');
+    expect(refused.out).toMatch(/\/supply\/denials\/\S+/);
+  });
+});
+
+test('a version bundling a dependency an advisory affects is refused by npm install', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await signedIn(page);
+  const npm = await developersNpm(page, { repository: ENFORCED });
+  const name = newPackageName();
+  const bundled = `${name}-bundled`;
+  expect(npm(['publish'], writtenBundling(name, bundled)).status).toBe(0);
+
+  await whileCriticalIsRefused(page, async () => {
+    advisedAgainst(bundled);
+    const refused = await refusedInstall(npm, `${name}@1.0.0`);
+
+    expect(refused.out).toContain('E403');
+    expect(refused.out).toMatch(/\/supply\/denials\/\S+/);
+  });
 });
