@@ -19,6 +19,9 @@ pub struct StoredAttestations<S> {
 }
 
 impl<S> StoredAttestations<S> {
+    /// The most bytes read from a bundle; a sigstore bundle is a few kilobytes.
+    pub const BUNDLE_SIZE_BOUND: usize = 4 * 1024 * 1024;
+
     pub fn new(store: Arc<S>) -> Self {
         Self { store }
     }
@@ -49,7 +52,8 @@ impl<S: BlobStore> Attestations for StoredAttestations<S> {
         if !IMAGE_MANIFESTS.contains(&media_type) {
             return Ok(None);
         }
-        let Ok(referrer) = serde_json::from_slice::<Referrer>(&self.read(digest).await?) else {
+        let Ok(referrer) = serde_json::from_slice::<Referrer>(&self.read(digest, None).await?)
+        else {
             return Ok(None);
         };
         let Some(subject) = referrer.subject else {
@@ -68,18 +72,25 @@ impl<S: BlobStore> Attestations for StoredAttestations<S> {
             .digest
             .parse()
             .map_err(|error| unreadable(digest, error))?;
-        Ok(Some(AttachedBundle {
-            subject: subject
-                .digest
-                .parse()
-                .map_err(|error| unreadable(digest, error))?,
-            content: self.read(&bundle).await?,
-        }))
+        let subject = subject
+            .digest
+            .parse()
+            .map_err(|error| unreadable(digest, error))?;
+        let content = self.read(&bundle, Some(Self::BUNDLE_SIZE_BOUND)).await?;
+        if content.len() > Self::BUNDLE_SIZE_BOUND {
+            return Ok(None);
+        }
+        Ok(Some(AttachedBundle { subject, content }))
     }
 }
 
 impl<S: BlobStore> StoredAttestations<S> {
-    async fn read(&self, digest: &Digest) -> Result<Vec<u8>, AttestationError> {
+    /// The blob's bytes; given a bound, no more than one byte past it.
+    async fn read(
+        &self,
+        digest: &Digest,
+        bound: Option<usize>,
+    ) -> Result<Vec<u8>, AttestationError> {
         let blob = self
             .store
             .get(digest)
@@ -87,8 +98,9 @@ impl<S: BlobStore> StoredAttestations<S> {
             .map_err(|error| AttestationError::StoreUnavailable(Box::new(error)))?
             .ok_or_else(|| AttestationError::Missing(digest.clone()))?;
         let mut bytes = Vec::new();
-        let mut content = blob.content;
-        content
+        let past_the_bound = bound.map_or(u64::MAX, |bound| bound as u64 + 1);
+        blob.content
+            .take(past_the_bound)
             .read_to_end(&mut bytes)
             .await
             .map_err(|error| AttestationError::StoreUnavailable(Box::new(error)))?;

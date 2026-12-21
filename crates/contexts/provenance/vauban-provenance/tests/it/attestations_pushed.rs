@@ -83,6 +83,10 @@ fn manifest(
 }
 
 fn attested() -> Attested {
+    attested_by(provenance_bundle)
+}
+
+fn attested_by(bundle_about: fn(&Digest) -> Vec<u8>) -> Attested {
     let store = MemoryStore::default();
     let layer = store.hold(b"a layer".to_vec());
     let image = store.hold(manifest(
@@ -90,7 +94,7 @@ fn attested() -> Attested {
         ("application/vnd.oci.image.layer.v1.tar", &layer),
         None,
     ));
-    let bundle = store.hold(provenance_bundle(&image));
+    let bundle = store.hold(bundle_about(&image));
     let attestation = store.hold(manifest(Some(BUNDLE), (BUNDLE, &bundle), Some(&image)));
     Attested {
         store: Arc::new(store),
@@ -180,6 +184,25 @@ async fn an_image_with_no_provenance_has_no_revision() {
     let attested = attested();
 
     deliver(&attested, &pool, &attested.image).await;
+
+    assert_eq!(revision(&pool, &attested.image).await, 0);
+}
+
+fn provenance_bundle_padded_past_the_bound(image: &Digest) -> Vec<u8> {
+    let mut bundle = provenance_bundle(image);
+    bundle.resize(
+        StoredAttestations::<MemoryStore>::BUNDLE_SIZE_BOUND + 1,
+        b' ',
+    );
+    bundle
+}
+
+#[tokio::test]
+async fn a_bundle_larger_than_any_sigstore_bundle_is_kept_unread() {
+    let pool = pool().await;
+    let attested = attested_by(provenance_bundle_padded_past_the_bound);
+
+    deliver(&attested, &pool, &attested.attestation).await;
 
     assert_eq!(revision(&pool, &attested.image).await, 0);
 }
