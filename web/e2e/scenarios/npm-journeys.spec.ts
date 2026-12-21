@@ -420,6 +420,18 @@ test('unpublishing a version is refused, and the version stays installable', asy
   expect(npm(['view', `${name}@1.0.0`, 'version'], tmpdir()).printed.trim()).toBe('1.0.0');
 });
 
+test('adding an npm owner is refused, since access is granted by declaration', async ({ page }) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+  const name = newPackageName();
+  expect(npm(['publish'], written(name, '1.0.0')).status).toBe(0);
+
+  const owned = npm(['owner', 'add', 'someone', name], tmpdir());
+
+  expect(owned.status).not.toBe(0);
+  expect(owned.out).toContain('access is granted by declaration, not by npm owner');
+});
+
 test('a developer whose .npmrc holds only a Vauban token is named by npm whoami', async ({
   page,
 }) => {
