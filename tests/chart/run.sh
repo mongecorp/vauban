@@ -35,6 +35,24 @@ refuses() {
   echo "ok   $description"
 }
 
+# Across every pod the chart renders, the distinct answers to `query`, comma-separated.
+expect_of_every_pod() {
+  local description=$1 query=$2 expected=$3 rendered actual pods
+  shift 3
+  if ! rendered=$(render "$@" 2>&1); then
+    echo "FAIL $description: the chart did not render: $rendered"; failures=$((failures + 1)); return
+  fi
+  actual=$(for pods in 'select(.kind == "Deployment") | .spec.template.spec' \
+      'select(.kind == "Job") | .spec.template.spec' \
+      'select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec'; do
+    yq -r "$pods | $query" <<<"$rendered"
+  done | grep -vxE -- '---|' | LC_ALL=C sort -u | paste -sd, -)
+  if [[ $actual != "$expected" ]]; then
+    echo "FAIL $description: got '$actual', expected '$expected'"; failures=$((failures + 1)); return
+  fi
+  echo "ok   $description"
+}
+
 serve='select(.kind == "Deployment" and .metadata.name == "vauban-serve") | .spec.template.spec'
 maintain='select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec'
 env() { echo "$1 | .containers[0].env[] | select(.name == \"$2\")"; }
@@ -287,5 +305,12 @@ expect "maintain drops audit partitions past the retention the operator sets" \
   "$(env "$maintain" VAUBAN_AUDIT_RETENTION_MONTHS) | .value" 24
 expect "maintain keeps the whole audit record unless a retention is set" \
   "$(env "$maintain" VAUBAN_AUDIT_RETENTION_MONTHS) | .name" "" --set maintain.auditRetentionMonths=
+
+through_vauban=(--set image.registry=vauban.example/ghcr --set 'imagePullSecrets[0].name=vauban-pull')
+expect_of_every_pod "every pod pulls Vauban's images through the registry the chart names" \
+  '.containers[].image' "vauban.example/ghcr/vauban-web:${version},vauban.example/ghcr/vauban:${version}" \
+  "${through_vauban[@]}"
+expect_of_every_pod "every pod presents the pull secret the chart names" \
+  '.imagePullSecrets[0].name' vauban-pull "${through_vauban[@]}"
 
 exit $((failures > 0))

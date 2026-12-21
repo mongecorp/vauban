@@ -32,6 +32,8 @@ pub(super) enum OciError {
     Unsupported,
     TooManyRequests(Option<String>),
     AccessUndecidable,
+    /// A remote's upstream could not answer: a fault of the registry it relies on, not its own.
+    UpstreamUnreachable,
     Unavailable,
     /// A repository that enforces policy has no verdict on the artefact yet: a retry passes once
     /// it is judged.
@@ -132,6 +134,11 @@ impl OciError {
                 StatusCode::SERVICE_UNAVAILABLE,
                 "UNKNOWN",
                 "who may do this cannot be decided right now; retry later",
+            ),
+            Self::UpstreamUnreachable => (
+                StatusCode::BAD_GATEWAY,
+                "UNKNOWN",
+                "the upstream registry could not be reached",
             ),
             Self::Unavailable => (
                 StatusCode::INTERNAL_SERVER_ERROR,
