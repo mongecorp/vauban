@@ -61,7 +61,7 @@ async fn sends_a_pusher_without_a_token_for_one_that_may_push() {
         .send(
             Method::POST,
             &format!("/v2/{name}/blobs/uploads/"),
-            &[HOST, ("x-forwarded-proto", "https")],
+            &[HOST],
             Vec::new(),
         )
         .await;
@@ -70,7 +70,7 @@ async fn sends_a_pusher_without_a_token_for_one_that_may_push() {
     assert!(answer
         .header("www-authenticate")
         .unwrap()
-        .contains(&format!("realm=\"https://registry.example/v2/token\",service=\"vauban\",scope=\"repository:{name}:pull,push\"")));
+        .contains(&format!("realm=\"http://registry.example/v2/token\",service=\"vauban\",scope=\"repository:{name}:pull,push\"")));
 }
 
 #[tokio::test]
@@ -302,7 +302,7 @@ async fn a_blob_is_mounted_from_a_repository_the_pusher_may_read() {
 }
 
 #[tokio::test]
-async fn serves_a_pull_when_authorisation_cannot_answer() {
+async fn refuses_a_pull_when_authorisation_cannot_answer() {
     let name = named("guarded");
     let open = Registry::declaring_all(std::slice::from_ref(&name)).await;
     open.pushed_manifest_into(&name, "1.0").await;
@@ -317,7 +317,26 @@ async fn serves_a_pull_when_authorisation_cannot_answer() {
         )
         .await;
 
-    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn refuses_a_pull_when_who_is_asking_cannot_be_told() {
+    let name = named("guarded");
+    let open = Registry::declaring_all(std::slice::from_ref(&name)).await;
+    open.pushed_manifest_into(&name, "1.0").await;
+    let undecided = open.deciding(Readable::Undecidable);
+
+    let answer = undecided
+        .send(
+            Method::GET,
+            &format!("/v2/{name}/manifests/1.0"),
+            &[("authorization", &bearing("some-token"))],
+            Vec::new(),
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
 }
 
 #[tokio::test]
@@ -336,7 +355,7 @@ async fn refuses_a_push_when_authorisation_cannot_answer() {
         )
         .await;
 
-    assert_eq!(answer.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
 }
 
 #[tokio::test]

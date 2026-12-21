@@ -14,17 +14,17 @@
 Walk every check in each of these, reached as the spec named reaches it, or by hand where none
 does yet.
 
-| State                                                                | What the screen shows                                                        | Reached by                                                                         |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Not an administrator                                                 | the heading only                                                             | not seeded yet                                                                     |
-| Overview unavailable                                                 | the server's words, or "How the platform is working cannot be read for now." | not seeded yet                                                                     |
-| No feed synced yet                                                   | "No advisory feed has synced yet"                                            | `journeys/overview.spec.ts` › "an administrator sees how the platform is working…" |
-| A feed or the outbox past its threshold                              | "… past its … threshold" and where to look                                   | not seeded yet                                                                     |
-| Pulls served without a verdict                                       | "N pulls served without a verdict since yesterday"                           | `scenarios/degraded-pull.spec.ts` (reached, not asserted)                          |
-| Degraded: pull enforcement                                           | a polite banner, "Being unevaluable is not a refusal", "Not now"             | `scenarios/degraded-pull.spec.ts`                                                  |
-| Degraded: advisory feeds, or event delivery                          | a polite banner per layer                                                    | not seeded yet                                                                     |
-| Nothing changed                                                      | "Nothing changed since yesterday."                                           | `journeys/overview.spec.ts`                                                        |
-| Artefacts became non-compliant, promotions refused, waivers expiring | one line per count, each with where to look                                  | not seeded yet                                                                     |
+| State                                                                | What the screen shows                                                        | Reached by                                                                                                      |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Not an administrator                                                 | the heading only                                                             | not reachable, by design: the overview, health included, is offered to every principal who holds more than read |
+| Overview unavailable                                                 | the server's words, or "How the platform is working cannot be read for now." | `scenarios/overview-states.spec.ts` › "an overview that cannot be read…"                                        |
+| No feed synced yet                                                   | "No advisory feed has synced yet"                                            | `journeys/overview.spec.ts` › "an administrator sees how the platform is working…"                              |
+| A feed or the outbox past its threshold                              | "… past its … threshold" and where to look                                   | `scenarios/overview-states.spec.ts` › "a feed a day old…"; "delivery behind past its threshold…"                |
+| Pulls served without a verdict                                       | "N pulls served without a verdict since yesterday"                           | `scenarios/degraded-pull.spec.ts` (reached, not asserted)                                                       |
+| Degraded: pull enforcement                                           | a polite banner, "it is not a policy refusal", "Not now"                     | `scenarios/degraded-pull.spec.ts`                                                                               |
+| Degraded: advisory feeds, or event delivery                          | a polite banner per layer                                                    | `scenarios/overview-states.spec.ts` › "a feed a day old…"; "delivery behind past its threshold…"                |
+| Nothing changed                                                      | "Nothing changed since yesterday."                                           | `journeys/overview.spec.ts`                                                                                     |
+| Artefacts became non-compliant, promotions refused, waivers expiring | one line per count, each with where to look                                  | `scenarios/overview-states.spec.ts` › "a waiver about to expire…" (waivers expiring)                            |
 
 ## Checks
 

@@ -13,34 +13,39 @@ use time::OffsetDateTime;
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
 use vauban_policy_contract::PullDecision;
-use vauban_registry::contract::ArtefactPlacements;
+use vauban_registry::contract::{ArtefactPlacements, PROMOTION_TARGETS, PromotionTargets};
 use vauban_storage::contract::Digest;
 
-use super::denials::{Problem, caller, problem};
-use crate::application::port::ForeseeVerdict;
-use crate::application::{RepositoryVerdict, artefact_verdicts};
-use crate::domain::{UnevaluableReason, Verdict};
+use super::denials::{Affordance, Problem, WaiveAffordance, caller, problem};
+use super::waivers::CONSEQUENCES;
+use crate::application::port::{ForeseeJudgement, WaiverAccess};
+use crate::application::{RepositoryVerdict, VerdictReading, artefact_verdicts};
+use crate::domain::{JudgedFinding, UnevaluableReason, Verdict};
 
 const ARTEFACT_VERDICTS: &str = "/api/artefacts/{digest}/verdicts";
 
 /// What the verdict route answers from.
-pub struct ArtefactVerdictsApi<P, J, S> {
+pub struct ArtefactVerdictsApi<P, J, W, T, S> {
     placements: P,
     judging: J,
+    waivers: W,
+    targets: T,
     sessions: S,
 }
 
-impl<P, J, S> ArtefactVerdictsApi<P, J, S> {
-    pub fn new(placements: P, judging: J, sessions: S) -> Self {
+impl<P, J, W, T, S> ArtefactVerdictsApi<P, J, W, T, S> {
+    pub fn new(placements: P, judging: J, waivers: W, targets: T, sessions: S) -> Self {
         Self {
             placements,
             judging,
+            waivers,
+            targets,
             sessions,
         }
     }
 }
 
-type Shared<P, J, S> = State<Arc<ArtefactVerdictsApi<P, J, S>>>;
+type Shared<P, J, W, T, S> = State<Arc<ArtefactVerdictsApi<P, J, W, T, S>>>;
 
 /// The versions of every input the verdict was judged on.
 #[derive(Debug, Serialize, ToSchema)]
@@ -51,9 +56,42 @@ pub struct VerdictAsOfView {
     waiver_set: i64,
 }
 
-/// Why a pull would be refused: the rule, and the finding behind it.
+/// A finding the verdict was judged on: which advisory affects which component, how severe
+/// policy judged it, and the waiver that kept it from refusing, if one did.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VerdictFindingView {
+    #[schema(example = "CVE-2026-1234")]
+    advisory: String,
+    #[schema(example = "pkg:deb/debian/openssl@3.0.9-1")]
+    component: String,
+    /// `low`, `medium`, `high` or `critical`; a severity the feed does not state is critical.
+    #[schema(example = "high")]
+    severity: &'static str,
+    /// The waiver covering it, when one does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    waived_by: Option<uuid::Uuid>,
+}
+
+impl From<JudgedFinding> for VerdictFindingView {
+    fn from(judged: JudgedFinding) -> Self {
+        Self {
+            advisory: judged.finding.advisory,
+            component: judged.finding.component,
+            severity: judged.finding.severity.as_str(),
+            waived_by: judged.waived_by,
+        }
+    }
+}
+
+/// Why a pull would be refused: the rule, the finding behind it, and the denial it was kept as.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct VerdictRefusalView {
+    /// The denial's permanent address, `dn_…`, resolved through the home's `denial` template;
+    /// absent for a refusal foreseen but not yet met.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "dn_01936f3c2a7b7c4e9d1f2a3b4c5d6e7f")]
+    reference: Option<String>,
     #[schema(example = "no-critical")]
     rule: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -66,7 +104,7 @@ pub struct VerdictRefusalView {
 /// served, never refused, for it.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct RepositoryVerdictView {
+pub(super) struct RepositoryVerdictView {
     #[schema(example = "released/app")]
     repository: String,
     /// `compliant`, `non-compliant` or `unevaluable`.
@@ -80,6 +118,24 @@ pub struct RepositoryVerdictView {
     /// `composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`.
     #[serde(skip_serializing_if = "Option::is_none")]
     unevaluable: Option<&'static str>,
+    /// The findings it was judged on, waived ones included.
+    findings: Vec<VerdictFindingView>,
+    affordances: VerdictAffordances,
+}
+
+/// What the caller may do next about this verdict, each present only when permitted and possible.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct VerdictAffordances {
+    /// Granting a waiver of the refusal's finding, offered to whoever may waive in the repository.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    waive: Option<WaiveAffordance>,
+    /// What that waiver would suppress, asked before granting it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    consequence: Option<Affordance>,
+    /// Choosing where to promote it from this repository, offered to whoever may promote it into
+    /// some target; each target judges it under its own policy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    promote: Option<Affordance>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -99,6 +155,9 @@ fn reason(reason: UnevaluableReason) -> &'static str {
 impl From<RepositoryVerdict> for RepositoryVerdictView {
     fn from(judged: RepositoryVerdict) -> Self {
         let key = judged.verdict.key();
+        let promote = judged
+            .is_promotable
+            .then(|| promotion_targets(&key.artefact_digest, &judged.repository));
         let as_of = VerdictAsOfView {
             policy_version: key.policy_version,
             advisory_set: key.advisory_set_version,
@@ -109,13 +168,18 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
             PullDecision::Refuse(refusal) => (
                 "non-compliant",
                 Some(VerdictRefusalView {
+                    reference: judged
+                        .is_kept
+                        .then(|| refusal.reference.as_str().to_owned()),
                     rule: refusal.rule,
                     advisory: refusal.advisory,
                     component: refusal.component,
                 }),
                 None,
             ),
-            PullDecision::ServeUnevaluated => {
+            PullDecision::ServeUnevaluated
+            | PullDecision::RefuseUnjudged
+            | PullDecision::RefuseUnavailable => {
                 ("unevaluable", None, unevaluable_reason(&judged.verdict))
             }
         };
@@ -125,7 +189,31 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
             as_of,
             refusal,
             unevaluable,
+            findings: judged
+                .findings
+                .into_iter()
+                .map(VerdictFindingView::from)
+                .collect(),
+            affordances: VerdictAffordances {
+                consequence: judged.waivable.is_some().then(|| Affordance {
+                    method: "POST",
+                    href: CONSEQUENCES.to_owned(),
+                }),
+                waive: judged.waivable.map(WaiveAffordance::from),
+                promote,
+            },
         }
+    }
+}
+
+/// Where the caller chooses a target to promote `digest` into from `source`.
+fn promotion_targets(digest: &str, source: &str) -> Affordance {
+    Affordance {
+        method: "GET",
+        href: format!(
+            "{}?from={source}",
+            PROMOTION_TARGETS.replace("{digest}", digest)
+        ),
     }
 }
 
@@ -138,7 +226,7 @@ fn unevaluable_reason(verdict: &Verdict) -> Option<&'static str> {
 }
 
 /// One answer for an artefact never held and one the caller may read nowhere.
-fn unknown() -> Response {
+pub(super) fn unknown() -> Response {
     problem(
         StatusCode::NOT_FOUND,
         "urn:vauban:problem:artefact-unknown",
@@ -166,14 +254,16 @@ fn unavailable() -> Response {
         (status = 503, description = "The verdicts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, J, S>(
-    State(api): Shared<P, J, S>,
+pub async fn read<P, J, W, T, S>(
+    State(api): Shared<P, J, W, T, S>,
     Path(digest): Path<String>,
     headers: HeaderMap,
 ) -> Response
 where
     P: ArtefactPlacements,
-    J: ForeseeVerdict,
+    J: ForeseeJudgement,
+    W: WaiverAccess,
+    T: PromotionTargets,
     S: Sessions,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
@@ -184,7 +274,11 @@ where
     };
     let judged = artefact_verdicts(
         &api.placements,
-        &api.judging,
+        &VerdictReading {
+            judging: &api.judging,
+            access: &api.waivers,
+            targets: &api.targets,
+        },
         &caller,
         &digest,
         OffsetDateTime::now_utc(),
@@ -206,14 +300,16 @@ where
     }
 }
 
-pub fn artefact_verdicts_router<P, J, S>(api: ArtefactVerdictsApi<P, J, S>) -> Router
+pub fn artefact_verdicts_router<P, J, W, T, S>(api: ArtefactVerdictsApi<P, J, W, T, S>) -> Router
 where
     P: ArtefactPlacements + 'static,
-    J: ForeseeVerdict + 'static,
+    J: ForeseeJudgement + 'static,
+    W: WaiverAccess + 'static,
+    T: PromotionTargets + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(ARTEFACT_VERDICTS, get(read::<P, J, S>))
+        .route(ARTEFACT_VERDICTS, get(read::<P, J, W, T, S>))
         .with_state(Arc::new(api))
 }
 
