@@ -312,6 +312,19 @@ async fn a_rebuild_finds_in_an_npm_tarball_what_the_incremental_match_found() {
     ];
     maintained_with(&feed, &records);
     let incremental = findings_of(&pool, &tarball).await;
+    assert_eq!(
+        incremental,
+        [
+            (
+                "GHSA-bundled".to_owned(),
+                format!("pkg:npm/{dependency}@1.0.1-rc.1")
+            ),
+            (
+                "GHSA-root".to_owned(),
+                format!("pkg:npm/%40{scope}/pad@1.0.0")
+            ),
+        ]
+    );
     sqlx::query("INSERT INTO findings_rebuild DEFAULT VALUES")
         .execute(
             &PgPool::connect(&setting(
