@@ -45,6 +45,9 @@ const LATEST: &str = "latest";
 /// The largest dist-tag request body accepted: a version, as a JSON string.
 const MAX_TAG_BYTES: usize = 1024;
 
+/// Where `npm unpublish` writes a package's revision: removing it, a version or a tarball.
+const REVISION: &str = "/-rev/";
+
 /// What the protocol answers from: who a token names, the npm repositories they may read, and
 /// where what they publish is kept.
 pub struct Npm<I, R, P> {
@@ -117,6 +120,12 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
             false => not_found(),
         };
     };
+    if is_unpublish(&method, addressed.request) {
+        return error(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "versions in this registry cannot be removed: a published version is immutable",
+        );
+    }
     if method == Method::GET
         && let Some((package, version)) = tarball_request(addressed.request)
     {
@@ -421,6 +430,10 @@ async fn caller(
 /// Whether `path` asks `endpoint` of the registry, under a repository or not.
 fn is_asking(path: &str, endpoint: &str) -> bool {
     path == endpoint || path.ends_with(&format!("/{endpoint}"))
+}
+
+fn is_unpublish(method: &Method, request: &str) -> bool {
+    (method == Method::DELETE || method == Method::PUT) && request.contains(REVISION)
 }
 
 fn bearer(headers: &HeaderMap) -> Option<&str> {
