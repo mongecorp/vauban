@@ -35,15 +35,44 @@ async fn an_npm_repository_answers_a_ping() {
 }
 
 #[tokio::test]
-async fn an_npm_repository_answers_a_ping_to_a_token_that_may_read_it() {
-    let answer = get("/npm/team/js/-/ping", Some(TOKEN)).await;
+async fn answers_a_ping_to_anyone_without_credentials() {
+    for path in ["/npm/-/ping", "/npm/team/js/-/ping", "/npm/other/js/-/ping"] {
+        let answer = get(path, None).await;
+
+        assert_eq!(
+            (answer.status, answer.body),
+            (StatusCode::OK, json!({})),
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn answers_a_ping_whatever_token_it_carries() {
+    let answer = get("/npm/team/js/-/ping", Some("a-revoked-token")).await;
 
     assert_eq!(answer.status, StatusCode::OK);
 }
 
 #[tokio::test]
+async fn answers_a_ping_while_the_repositories_are_unavailable() {
+    let answer = answer(Unreachable, "/npm/open/js/-/ping", None).await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn asks_an_anonymous_whoami_to_authenticate() {
+    for path in ["/npm/-/whoami", "/npm/open/js/-/whoami"] {
+        let answer = get(path, None).await;
+
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{path}");
+    }
+}
+
+#[tokio::test]
 async fn a_repository_nobody_declared_is_not_found() {
-    let answer = get("/npm/other/js/-/ping", Some(TOKEN)).await;
+    let answer = get("/npm/other/js/left-pad", Some(TOKEN)).await;
 
     assert_eq!(
         (answer.status, answer.body),
@@ -60,7 +89,7 @@ async fn what_the_protocol_does_not_answer_yet_is_not_found() {
 
 #[tokio::test]
 async fn an_anonymous_client_is_asked_to_authenticate_for_a_repository_it_may_not_read() {
-    let answer = get("/npm/team/js/-/ping", None).await;
+    let answer = get("/npm/team/js/left-pad", None).await;
 
     assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
     assert_eq!(answer.authenticate.as_deref(), Some("Bearer"));
@@ -69,14 +98,14 @@ async fn an_anonymous_client_is_asked_to_authenticate_for_a_repository_it_may_no
 
 #[tokio::test]
 async fn a_token_that_names_nobody_is_refused() {
-    let answer = get("/npm/open/js/-/ping", Some("a-revoked-token")).await;
+    let answer = get("/npm/open/js/left-pad", Some("a-revoked-token")).await;
 
     assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
 async fn the_protocol_is_unavailable_while_the_repositories_are() {
-    let answer = answer(Unreachable, "/npm/open/js/-/ping", None).await;
+    let answer = answer(Unreachable, "/npm/open/js/left-pad", None).await;
 
     assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
 }

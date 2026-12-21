@@ -271,6 +271,8 @@ Vauban reaches nothing its settings do not name. Every destination, and what nam
 
 `just airgap-test` runs `migrate`, `serve`, `work` and `maintain` with only the database and the
 store named, records every `connect()` each one makes, and fails on any destination outside them.
+On the way, `maintain` imports a feed from a mirror bundle, and a pushed image is found affected by
+it and meets a verdict.
 
 ### Verifying what you install
 
@@ -398,7 +400,7 @@ does not answer to one of those two readings does not belong.
 
 ```
 crates/
-├─ contexts/             registry · storage · composition · intel · policy · ecosystem · identity
+├─ contexts/             registry · storage · composition · provenance · intel · policy · ecosystem · identity
 │  └─ <ctx>/vauban-<ctx>/src/
 │     ├─ contract/       all another context may import — types and events, and nothing else
 │     ├─ domain/         entities, value objects, domain services. No I/O, no framework
