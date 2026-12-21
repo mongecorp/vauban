@@ -10,7 +10,7 @@ use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
     HeldManifest, HeldVersion, KeptManifest, KeptVersion, PushedManifest, Referrer, Repository,
     RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Upstream, UpstreamOutcome,
-    UpstreamStanding,
+    UpstreamPackument, UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -606,3 +606,61 @@ pub trait PullLog: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("the pulls could not be recorded: {0}")]
 pub struct PullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// The npm registry a remote repository pulls through from.
+pub trait PackageUpstream: Send + Sync {
+    /// The package's document; none when upstream knows no such package.
+    fn packument(
+        &self,
+        upstream: &Upstream,
+        package: &str,
+    ) -> impl Future<Output = Result<Option<UpstreamPackument>, PackageUpstreamError>> + Send;
+
+    /// The tarball upstream serves at `url`, on its own origin; none when it holds none there.
+    fn tarball(
+        &self,
+        upstream: &Upstream,
+        url: &str,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, PackageUpstreamError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PackageUpstreamError {
+    #[error("the upstream cannot be reached: {0}")]
+    Unreachable(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("the upstream refused with status {0}")]
+    Refused(u16),
+    #[error("the upstream answered more than this registry reads")]
+    TooLarge,
+    #[error("the upstream names a tarball on another origin")]
+    ElsewhereServed,
+}
+
+/// The package documents a remote repository keeps from its upstream.
+pub trait UpstreamPackuments: Send + Sync {
+    /// The document kept for `package`; none when its upstream was never read for it.
+    fn kept(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+    ) -> impl Future<Output = Result<Option<KeptPackument>, UpstreamPackumentsError>> + Send;
+
+    /// Keeps `packument` as the one read last for `package`.
+    fn keep(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        packument: &UpstreamPackument,
+    ) -> impl Future<Output = Result<(), UpstreamPackumentsError>> + Send;
+}
+
+/// A package's upstream document, and when it was read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptPackument {
+    pub packument: UpstreamPackument,
+    pub fetched_at: OffsetDateTime,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the upstream documents cannot be read: {0}")]
+pub struct UpstreamPackumentsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);

@@ -105,7 +105,8 @@ expect "the node reserves the cache's disk before scheduling serve" \
 expect "the kubelet never evicts serve for a full cache" \
   "$serve | .containers[0].resources.limits[\"ephemeral-storage\"]" 1207959552
 expect "serve claims no cache volume without a disk cache" \
-  "$serve | .volumes" null --set registry.cacheDiskSize=0 --set registry.upstreamCredentialsSecret.name=
+  "$serve | .volumes" null --set registry.cacheDiskSize=0 --set registry.upstreamCredentialsSecret.name= \
+  --set registry.npmUpstreamCredentialsSecret.name=
 
 expect "serve outlasts a large layer over a slow client" "$serve | .terminationGracePeriodSeconds" 1800
 
@@ -297,6 +298,14 @@ expect "serve mounts it read-only" \
   "$serve | .containers[0].volumeMounts[] | select(.name == \"upstream-credentials\") | .readOnly" true
 expect "serve signs in to no upstream unless a Secret is named" \
   "$(env "$serve" VAUBAN_UPSTREAM_CREDENTIALS) | .name" "" --set registry.upstreamCredentialsSecret.name=
+expect "serve sends npm upstreams the tokens of the .npmrc from a Secret" \
+  "$(env "$serve" VAUBAN_NPM_UPSTREAM_CREDENTIALS) | .value" /var/run/vauban/npm-upstream/.npmrc
+expect "serve mounts that .npmrc's Secret" \
+  "$serve | .volumes[] | select(.name == \"npm-upstream-credentials\") | .secret.secretName" vauban-npm-upstream
+expect "serve mounts the .npmrc read-only" \
+  "$serve | .containers[0].volumeMounts[] | select(.name == \"npm-upstream-credentials\") | .readOnly" true
+expect "serve sends no npm upstream a token unless a Secret is named" \
+  "$(env "$serve" VAUBAN_NPM_UPSTREAM_CREDENTIALS) | .name" "" --set registry.npmUpstreamCredentialsSecret.name=
 expect "maintain waits the grace the operator sets before collecting an unreferenced blob" \
   "$(env "$maintain" VAUBAN_GC_GRACE_SECONDS) | .value" 3600
 expect "maintain keeps its own grace unless one is set" \

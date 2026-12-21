@@ -7,6 +7,7 @@ mod package_versions;
 mod placements;
 mod pull_log;
 mod repositories;
+mod upstream_packuments;
 mod usage;
 
 pub use artefact_holdings::PostgresArtefactHoldings;
@@ -16,3 +17,4 @@ pub use package_versions::PostgresPackageVersions;
 pub use placements::PostgresPlacements;
 pub use pull_log::PostgresPullLog;
 pub use repositories::PostgresRepositories;
+pub use upstream_packuments::PostgresUpstreamPackuments;

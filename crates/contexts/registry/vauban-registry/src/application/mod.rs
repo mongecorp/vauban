@@ -10,6 +10,7 @@ mod preview_promotion;
 mod promote_artefact;
 mod publish_package_version;
 mod pull_activity;
+mod pull_through_package;
 mod read_package_versions;
 mod read_repositories;
 mod readable_placements;
@@ -29,6 +30,7 @@ pub use preview_promotion::{PromotionPreviewError, PromotionPreviews};
 pub use promote_artefact::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
 pub use publish_package_version::{PackagePublication, PublishRefused};
 pub use pull_activity::{PulledManifests, flush_pulls, keep_flushing};
+pub use pull_through_package::{PackagePullThrough, PullThroughFailed, PulledThrough};
 pub use read_package_versions::{PackageReading, PackageReadingUnavailable};
 pub use read_repositories::{
     ReadRepositoriesError, RepositorySettings, readable_repositories, readable_repository,

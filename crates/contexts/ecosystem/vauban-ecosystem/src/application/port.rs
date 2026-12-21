@@ -105,6 +105,8 @@ pub enum DeprecateRefused {
     NotPermitted,
     #[error("the repository is retired")]
     Retired,
+    #[error("the repository holds only what it pulls through from its upstream")]
+    PullsThrough,
     #[error("deprecating is unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -116,6 +118,8 @@ pub enum TagRefused {
     NotPermitted,
     #[error("the repository is retired")]
     Retired,
+    #[error("the repository holds only what it pulls through from its upstream")]
+    PullsThrough,
     #[error("the repository holds no such version")]
     VersionNotKept,
     #[error("the package has no such tag")]
@@ -142,8 +146,13 @@ pub enum NpmTarball {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the npm packages are unavailable: {0}")]
-pub struct NpmPackagesUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+pub enum NpmPackagesUnavailable {
+    #[error("the npm packages are unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// The upstream a remote repository pulls through from failed it.
+    #[error("the upstream failed: {0}")]
+    UpstreamFailed(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum PublishRefused {
@@ -151,6 +160,8 @@ pub enum PublishRefused {
     NotPermitted,
     #[error("the repository is retired")]
     Retired,
+    #[error("the repository holds only what it pulls through from its upstream")]
+    PullsThrough,
     #[error("the version is already published")]
     VersionTaken,
     #[error("the version would take the repository past its quota")]

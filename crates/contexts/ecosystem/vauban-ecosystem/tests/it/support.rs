@@ -195,7 +195,9 @@ impl NpmPackages for Packages {
         package: &str,
     ) -> Result<Vec<NpmVersion>, NpmPackagesUnavailable> {
         if let Answering::Unavailable = self.answering {
-            return Err(NpmPackagesUnavailable("the database is down".into()));
+            return Err(NpmPackagesUnavailable::Unavailable(
+                "the database is down".into(),
+            ));
         }
         Ok(self
             .kept()
@@ -265,7 +267,9 @@ impl NpmPackages for Packages {
         _: &str,
     ) -> Result<BTreeMap<String, String>, NpmPackagesUnavailable> {
         if let Answering::Unavailable = self.answering {
-            return Err(NpmPackagesUnavailable("the database is down".into()));
+            return Err(NpmPackagesUnavailable::Unavailable(
+                "the database is down".into(),
+            ));
         }
         Ok(self.tags.lock().expect("the tags").clone())
     }

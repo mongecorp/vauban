@@ -257,8 +257,9 @@ async fn hold(
     .map_err(unavailable)?;
     let inserted = sqlx::query!(
         "INSERT INTO package_version
-           (repository_id, package, version, artefact_id, integrity, metadata, published_by)
-         SELECT repository.id, $2, $3, artefact.id, $5, $6, $7
+           (repository_id, package, version, artefact_id, integrity, metadata, published_by,
+            published_at)
+         SELECT repository.id, $2, $3, artefact.id, $5, $6, $7, coalesce($8, now())
          FROM repository, artefact
          WHERE repository.name = $1 AND artefact.digest = $4
          ON CONFLICT (repository_id, package, version) DO NOTHING",
@@ -269,6 +270,7 @@ async fn hold(
         version.integrity,
         version.metadata,
         version.published_by.as_uuid(),
+        version.published_at,
     )
     .execute(&mut *transaction)
     .await

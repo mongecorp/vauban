@@ -22,19 +22,20 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::application::port::{PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
-    Downloaded, PackageDeprecation, PackageDownload, PackagePublication, PackageReading,
-    PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment, apply_retention,
-    declare_repositories, flush_pulls, keep_flushing,
+    Downloaded, PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough,
+    PackageReading, PackageReadingUnavailable, PackageTagging, PublishRefused, PulledManifests,
+    ReferrerAttachment, apply_retention, declare_repositories, flush_pulls, keep_flushing,
 };
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
-    HeldVersion, KeptVersion, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId,
-    RepositoryName, Upstream,
+    HeldVersion, KeptVersion, ListedVersion, PublishedVersion, Repository, RepositoryDeclaration,
+    RepositoryId, RepositoryName, Upstream,
 };
 use vauban_registry::infrastructure::http::{Oci, Promotions, promotions_router, router};
+use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresPackageVersions, PostgresPlacements,
-    PostgresPullLog, PostgresRepositories,
+    PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::contract::{BlobStore, Digest};
@@ -1391,18 +1392,54 @@ impl Registry {
 
     /// Every version of `package` this registry's repository holds, as the holder of `bearer`
     /// or anonymously without one may read them.
-    pub async fn read_versions(&self, bearer: Option<&str>, package: &str) -> Vec<KeptVersion> {
+    pub async fn read_versions(&self, bearer: Option<&str>, package: &str) -> Vec<ListedVersion> {
         let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
             panic!("the bearer names a holder");
         };
+        self.reading()
+            .versions(&caller, &self.repository(), package)
+            .await
+            .expect("the package versions answer")
+    }
+
+    /// The version each of `package`'s tags points at in this registry's repository, as the
+    /// holder of `bearer` or anonymously without one may read them.
+    pub async fn read_tags(
+        &self,
+        bearer: Option<&str>,
+        package: &str,
+    ) -> std::collections::BTreeMap<String, String> {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
+            panic!("the bearer names a holder");
+        };
+        self.reading()
+            .tags(&caller, &self.repository(), package)
+            .await
+            .expect("the tags answer")
+    }
+
+    fn reading(
+        &self,
+    ) -> PackageReading<
+        PostgresRepositories,
+        DecidedAccess,
+        PostgresPackageVersions,
+        HttpPackageUpstream,
+        PostgresUpstreamPackuments,
+    > {
         PackageReading {
             repositories: PostgresRepositories::new(self.pool.clone()),
             access: self.access.clone(),
             versions: PostgresPackageVersions::new(self.pool.clone()),
+            pull_through: self.pull_through(),
         }
-        .versions(&caller, &self.repository(), package)
-        .await
-        .expect("the package versions answer")
+    }
+
+    fn pull_through(&self) -> PackagePullThrough<HttpPackageUpstream, PostgresUpstreamPackuments> {
+        PackagePullThrough {
+            upstream: HttpPackageUpstream::new(),
+            packuments: PostgresUpstreamPackuments::new(self.pool.clone()),
+        }
     }
 
     /// The tarball of `package` at `version`, downloaded from this registry's repository by the
@@ -1414,6 +1451,19 @@ impl Registry {
         version: &str,
         enforcement: impl Enforcement,
     ) -> Downloaded {
+        self.download(bearer, package, version, enforcement)
+            .await
+            .expect("the package versions answer")
+    }
+
+    /// As [`Registry::downloaded`], however the download comes out.
+    pub async fn download(
+        &self,
+        bearer: Option<&str>,
+        package: &str,
+        version: &str,
+        enforcement: impl Enforcement,
+    ) -> Result<Downloaded, PackageReadingUnavailable> {
         let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
             panic!("the bearer names a holder");
         };
@@ -1423,10 +1473,10 @@ impl Registry {
             versions: PostgresPackageVersions::new(self.pool.clone()),
             store: self.store.clone(),
             enforcement,
+            pull_through: self.pull_through(),
         }
         .tarball(&caller, &self.repository(), package, version)
         .await
-        .expect("the package versions answer")
     }
 
     /// The package tagging of this registry's repository, accounted to its trail.
