@@ -371,3 +371,38 @@ async fn refuses_npm_owner_with_the_same_message_and_keeps_its_versions() {
         )
     );
 }
+
+#[tokio::test]
+async fn refuses_the_user_lookup_npm_owner_makes_first_with_the_same_message() {
+    for path in [
+        "/npm/-/user/org.couchdb.user:someone",
+        "/npm/team/js/-/user/org.couchdb.user:someone",
+    ] {
+        let (answer, _) = after_publishing(unpublishing("GET", path, Body::empty())).await;
+
+        assert_eq!(
+            (answer.status, answer.body),
+            (
+                StatusCode::METHOD_NOT_ALLOWED,
+                json!({ "error": IMMUTABLE })
+            ),
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn refuses_the_user_lookup_alike_for_an_anonymous_caller() {
+    let packages = Packages::answering(Answering::Kept);
+
+    let answer = send(
+        declared(),
+        packages,
+        Request::get("/npm/-/user/org.couchdb.user:someone")
+            .body(Body::empty())
+            .expect("a request"),
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::METHOD_NOT_ALLOWED);
+}
