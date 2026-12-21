@@ -1024,6 +1024,35 @@ impl Registry {
         }
     }
 
+    /// Sends `body` as a stream, its length declared nowhere.
+    pub async fn send_streamed(&self, method: Method, uri: &str, body: Vec<u8>) -> Response {
+        let chunk = futures_util::stream::once(async move {
+            Ok::<_, std::io::Error>(axum::body::Bytes::from(body))
+        });
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .body(Body::from_stream(chunk))
+            .expect("a request");
+        let response = self
+            .router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("a response");
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("a body")
+            .to_vec();
+        Response {
+            status,
+            headers,
+            body,
+        }
+    }
+
     /// Starts an upload and returns where to send its bytes.
     pub async fn start_upload(&self) -> String {
         let uri = format!("/v2/{}/blobs/uploads/", self.name);
@@ -1101,6 +1130,14 @@ impl Registry {
         .fetch_one(&self.pool)
         .await
         .expect("the outbox is readable")
+    }
+
+    /// Bytes this registry's repository holds against its quota.
+    pub async fn usage(&self) -> u64 {
+        PostgresManifests::new(self.pool.clone())
+            .usage(&self.repository())
+            .await
+            .expect("the usage answers")
     }
 
     pub async fn holds_blob(&self, digest: &str) -> bool {

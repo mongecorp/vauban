@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use axum::body::Body;
+use axum::body::{Body, HttpBody};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use tokio_util::io::ReaderStream;
@@ -66,6 +66,7 @@ pub(super) async fn start<
         return Ok(accepted(name, upload, 0));
     };
     let digest = parse_digest(closing)?;
+    within_quota(oci, &repository, 0, declared_length(&body)).await?;
     oci.store
         .append(upload, 0, content(body))
         .await
@@ -75,7 +76,7 @@ pub(super) async fn start<
 
 pub(super) async fn append<
     R: Repositories,
-    M,
+    M: Manifests,
     S: BlobStore + BlobUploads,
     T,
     G: RepositoryAccess,
@@ -88,9 +89,10 @@ pub(super) async fn append<
     headers: &HeaderMap,
     body: Body,
 ) -> Answer {
-    oci.writable(name, who).await?;
+    let repository = oci.writable(name, who).await?;
     let upload = parse_upload(upload)?;
     let received = oci.store.received(upload).await.map_err(upload_error)?;
+    within_quota(oci, &repository, received, declared_length(&body)).await?;
     let offset = match headers.get(header::CONTENT_RANGE) {
         Some(range) => range_start(range).ok_or(OciError::BlobUploadInvalid)?,
         None => received,
@@ -121,6 +123,7 @@ pub(super) async fn close<
     let upload = parse_upload(upload)?;
     let digest = parse_digest(query.get("digest").ok_or(OciError::DigestInvalid)?)?;
     let received = oci.store.received(upload).await.map_err(upload_error)?;
+    within_quota(oci, &repository, received, declared_length(&body)).await?;
     oci.store
         .append(upload, received, content(body))
         .await
@@ -230,6 +233,41 @@ pub(super) async fn fetch<
         Body::from_stream(ReaderStream::new(blob.content)),
     )
         .into_response())
+}
+
+/// Refuses bytes that would take the repository past its quota, counting what it holds and
+/// what the upload already received; bytes of no declared length fit only below the quota.
+async fn within_quota<R, M: Manifests, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
+    repository: &Repository,
+    received: u64,
+    declared: Option<u64>,
+) -> Result<(), OciError> {
+    let Some(quota) = repository.rules().quota else {
+        return Ok(());
+    };
+    let usage = oci
+        .manifests
+        .usage(repository.name())
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "the manifests failed a request");
+            OciError::Unavailable
+        })?;
+    let held = usage.saturating_add(received);
+    let is_past_the_quota = match declared {
+        Some(declared) => held.saturating_add(declared) > quota,
+        None => held >= quota,
+    };
+    match is_past_the_quota {
+        true => Err(OciError::QuotaExceeded),
+        false => Ok(()),
+    }
+}
+
+/// The body's length when the request declares it.
+fn declared_length(body: &Body) -> Option<u64> {
+    HttpBody::size_hint(body).exact()
 }
 
 async fn finish<R: Repositories, M: Manifests, S: BlobStore + BlobUploads, T, G, E>(
