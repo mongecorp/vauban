@@ -70,6 +70,33 @@ impl BlobLedger for PostgresBlobLedger {
         .map_err(unavailable)?;
         Ok(())
     }
+
+    async fn claimed_yet_counted(&self) -> Result<Vec<Digest>, BlobLedgerError> {
+        let digests = sqlx::query_scalar!(
+            "SELECT digest FROM blob WHERE is_deleting AND reference_count > 0 ORDER BY digest"
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        digests
+            .into_iter()
+            .map(|digest| digest.parse().map_err(unavailable))
+            .collect()
+    }
+
+    async fn release(&self, digest: &Digest) -> Result<(), BlobLedgerError> {
+        sqlx::query!(
+            "UPDATE blob
+             SET is_deleting = false,
+                 unreferenced_since = CASE WHEN reference_count = 0 THEN now() END
+             WHERE digest = $1 AND is_deleting",
+            digest.to_string(),
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
 }
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> BlobLedgerError {

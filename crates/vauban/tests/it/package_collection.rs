@@ -1,7 +1,9 @@
 //! A published package version's tarball is held: collection never takes it.
 
+use crate::registry_references::RegistryReferences;
 use std::sync::Arc;
 use std::time::Duration;
+use vauban_registry::infrastructure::postgres::PostgresReferencedBlobs;
 
 use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
@@ -93,7 +95,14 @@ async fn collection_leaves_a_published_tarball_in_place() {
     .expect("published");
 
     tokio::time::sleep(PAST_ANY_GRACE).await;
-    collect_garbage(&PostgresBlobLedger::new(pool), &*store, Duration::ZERO).await;
+    let references = RegistryReferences(PostgresReferencedBlobs::new(pool.clone()));
+    collect_garbage(
+        &PostgresBlobLedger::new(pool),
+        &references,
+        &*store,
+        Duration::ZERO,
+    )
+    .await;
 
     assert!(
         store

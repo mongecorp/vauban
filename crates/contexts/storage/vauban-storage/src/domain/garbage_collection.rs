@@ -1,6 +1,6 @@
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
-use crate::application::port::BlobLedger;
+use crate::application::port::{BlobLedger, BlobReferences};
 use crate::contract::{BlobStore, Digest};
 
 /// What a collection reclaimed, and what it could not.
@@ -11,14 +11,26 @@ pub struct Collection {
     pub failures: Vec<(Option<Digest>, String)>,
 }
 
-/// Reclaims every blob unreferenced for longer than `grace`.
+/// Reclaims every blob unreferenced for longer than `grace`; one that something references is given
+/// back, whatever its count says.
 pub async fn collect_garbage(
     ledger: &impl BlobLedger,
+    references: &impl BlobReferences,
     store: &impl BlobStore,
     grace: Duration,
 ) -> Collection {
-    let cutoff = std::time::SystemTime::now() - grace;
     let mut collection = Collection::default();
+    match ledger.claimed_yet_counted().await {
+        Ok(claimed) => {
+            for digest in claimed {
+                if let Err(reason) = given_back(ledger, references, store, &digest).await {
+                    collection.failures.push((Some(digest), reason));
+                }
+            }
+        }
+        Err(error) => collection.failures.push((None, error.to_string())),
+    }
+    let cutoff = SystemTime::now() - grace;
     let candidates = match ledger.collectable(cutoff).await {
         Ok(candidates) => candidates,
         Err(error) => {
@@ -27,7 +39,7 @@ pub async fn collect_garbage(
         }
     };
     for digest in candidates {
-        match collect(ledger, store, &digest, cutoff).await {
+        match collect(ledger, references, store, &digest, cutoff).await {
             Ok(true) => collection.collected.push(digest),
             Ok(false) => {}
             Err(reason) => collection.failures.push((Some(digest), reason)),
@@ -39,24 +51,49 @@ pub async fn collect_garbage(
 /// Claims, deletes and forgets one blob; false when a push referenced it in the meantime.
 async fn collect(
     ledger: &impl BlobLedger,
+    references: &impl BlobReferences,
     store: &impl BlobStore,
     digest: &Digest,
-    cutoff: std::time::SystemTime,
+    cutoff: SystemTime,
 ) -> Result<bool, String> {
-    if !ledger
-        .claim(digest, cutoff)
-        .await
-        .map_err(|error| error.to_string())?
-    {
+    if !ledger.claim(digest, cutoff).await.map_err(said)? {
         return Ok(false);
     }
-    store
-        .delete(digest)
-        .await
-        .map_err(|error| error.to_string())?;
-    ledger
-        .forget(digest)
-        .await
-        .map_err(|error| error.to_string())?;
+    let holders = match references.holders(digest).await {
+        Ok(holders) => holders,
+        Err(error) => {
+            if store.exists(digest).await.map_err(said)? {
+                ledger.release(digest).await.map_err(said)?;
+            }
+            return Err(error.to_string());
+        }
+    };
+    if !holders.is_empty() {
+        given_back(ledger, references, store, digest).await?;
+        let holders = holders.join(", ");
+        return Err(format!("counted as unreferenced, yet held by {holders}"));
+    }
+    store.delete(digest).await.map_err(said)?;
+    ledger.forget(digest).await.map_err(said)?;
     Ok(true)
+}
+
+/// Takes back the claim on a blob something references, unless its bytes are gone already.
+async fn given_back(
+    ledger: &impl BlobLedger,
+    references: &impl BlobReferences,
+    store: &impl BlobStore,
+    digest: &Digest,
+) -> Result<(), String> {
+    if store.exists(digest).await.map_err(said)? {
+        return ledger.release(digest).await.map_err(said);
+    }
+    let holders = references.holders(digest).await.map_err(said)?.join(", ");
+    Err(format!(
+        "its content is gone, yet it is held by {holders}: push it there again"
+    ))
+}
+
+fn said(error: impl std::fmt::Display) -> String {
+    error.to_string()
 }

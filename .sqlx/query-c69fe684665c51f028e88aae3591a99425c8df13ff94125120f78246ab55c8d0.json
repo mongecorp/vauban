@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE blob\n             SET is_deleting = false,\n                 unreferenced_since = CASE WHEN reference_count = 0 THEN now() END\n             WHERE digest = $1 AND is_deleting",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c69fe684665c51f028e88aae3591a99425c8df13ff94125120f78246ab55c8d0"
+}

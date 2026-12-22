@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT repository.name\n             FROM blob_reference\n             JOIN repository ON repository.id = blob_reference.repository_id\n             WHERE blob_reference.digest = $1\n             ORDER BY repository.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "12bbac8e728a0021a26786523beed006080824b035e40a247971ac31f29d1c7f"
+}

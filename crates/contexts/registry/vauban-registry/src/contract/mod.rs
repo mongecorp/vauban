@@ -7,6 +7,7 @@ mod held_artefacts;
 mod ingest_activity;
 mod promotion_targets;
 mod readable_authorities;
+mod referenced_blobs;
 mod registry_progress;
 
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,7 @@ pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable};
 pub use ingest_activity::{IngestActivity, IngestActivityUnavailable};
 pub use promotion_targets::{PROMOTION_TARGETS, PromotionTargets, PromotionTargetsError};
 pub use readable_authorities::{ReadableAuthorities, ReadableAuthoritiesUnavailable};
+pub use referenced_blobs::{ReferencedBlobs, ReferencedBlobsError};
 pub use registry_progress::{Progress, ProgressUnavailable, RegistryProgress};
 
 /// The outbox topic of [`EnforcementEnabled`].
