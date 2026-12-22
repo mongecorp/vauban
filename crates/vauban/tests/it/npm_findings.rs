@@ -121,6 +121,7 @@ async fn composed_tarball(pool: &PgPool, scope: &str, dependency: &str, version:
         digest: digest.to_string(),
         media_type: NPM_TARBALL.to_owned(),
         pushed_by: None,
+        held_as: None,
     };
     vauban_outbox::enqueue(&mut transaction, ARTEFACT_INGESTED, &ingested)
         .await

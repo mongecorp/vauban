@@ -81,7 +81,7 @@ async fn holding_left_pad(pool: &PgPool, artefact: &Digest) {
         }],
     };
     PostgresCompositionRecords::new(pool.clone())
-        .record(REPOSITORY, IMAGE_MANIFESTS[0], artefact, &composition)
+        .record(REPOSITORY, IMAGE_MANIFESTS[0], artefact, &composition, None)
         .await
         .expect("the composition is recorded");
 }

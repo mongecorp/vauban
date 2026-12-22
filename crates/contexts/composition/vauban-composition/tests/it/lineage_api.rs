@@ -129,6 +129,7 @@ impl Install {
                 crate::support::IMAGE_MANIFEST,
                 &artefact,
                 &composition,
+                None,
             )
             .await
             .expect("the composition is recorded");

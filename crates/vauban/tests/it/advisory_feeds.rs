@@ -175,7 +175,13 @@ async fn recorded_holding(pool: &PgPool, package: &str) -> String {
         }],
     };
     PostgresCompositionRecords::new(pool.clone())
-        .record("team/app", IMAGE_MANIFESTS[0], &artefact, &composition)
+        .record(
+            "team/app",
+            IMAGE_MANIFESTS[0],
+            &artefact,
+            &composition,
+            None,
+        )
         .await
         .expect("the composition is recorded");
     artefact.to_string()

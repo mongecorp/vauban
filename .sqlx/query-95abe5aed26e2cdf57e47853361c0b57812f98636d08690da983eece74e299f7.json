@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE package_version SET held_as_published_at = now()\n                 WHERE repository_id = $1 AND package = $2 AND version = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "95abe5aed26e2cdf57e47853361c0b57812f98636d08690da983eece74e299f7"
+}

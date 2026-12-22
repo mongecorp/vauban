@@ -313,6 +313,28 @@ async fn ingests_a_published_version_s_tarball_as_an_npm_tarball() {
 }
 
 #[tokio::test]
+async fn ingests_a_published_version_as_the_package_it_is_published_under() {
+    let registry = npm_registry().await;
+    let tarball = uuid::Uuid::now_v7().to_string();
+
+    registry
+        .published(None, left_pad("1.0.0", tarball.as_bytes()))
+        .await
+        .unwrap();
+
+    let ingested = registry
+        .ingested(&digest_of(tarball.as_bytes()).to_string())
+        .await;
+    assert_eq!(
+        ingested
+            .iter()
+            .map(|event| event["held_as"].clone())
+            .collect::<Vec<_>>(),
+        [json!({ "ecosystem": "npm", "namespace": null, "name": "left-pad", "version": "1.0.0" })]
+    );
+}
+
+#[tokio::test]
 async fn ingests_nothing_more_for_a_version_published_again() {
     let registry = npm_registry().await;
     let tarball = uuid::Uuid::now_v7().to_string();

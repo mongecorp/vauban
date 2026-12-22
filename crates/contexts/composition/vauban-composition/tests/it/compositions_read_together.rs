@@ -61,6 +61,7 @@ async fn recorded(
                 quality,
                 occurrences,
             },
+            None,
         )
         .await
         .expect("the composition is recorded");
