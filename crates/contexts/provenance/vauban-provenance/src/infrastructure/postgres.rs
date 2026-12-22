@@ -4,10 +4,13 @@
 use sqlx::{PgConnection, PgPool};
 use vauban_storage::contract::Digest;
 
-use crate::application::port::{ProvenanceRecords, RecordsError, SignatureCheck, SignatureRecords};
+use crate::application::port::{
+    ProvenanceRecords, RecordsError, RefusedSignature, RefusedSignatures, SignatureCheck,
+    SignatureRecords,
+};
 use crate::contract::{
-    ClaimedLevels, ClaimedProvenance, PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceClaims,
-    ProvenanceRevisions, ReadModelError,
+    ClaimedLevels, ClaimedProvenance, HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged,
+    ProvenanceClaims, ProvenanceRevisions, ReadModelError,
 };
 use crate::domain::{Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal};
 
@@ -123,6 +126,80 @@ impl SignatureRecords for PostgresProvenance {
     }
 }
 
+impl RefusedSignatures for PostgresProvenance {
+    async fn refused_as_unknown(
+        &self,
+        trusted_root: &str,
+        after: Option<&RefusedSignature>,
+        limit: usize,
+    ) -> Result<Vec<RefusedSignature>, RecordsError> {
+        let rows = sqlx::query!(
+            "SELECT artefact_digest, signature_digest, bundle_digest, assurance FROM signature_fact
+             WHERE refusal IN ('unknown-log', 'unknown-authority') AND trusted_root <> $1
+               AND ($2::text IS NULL OR (artefact_digest, signature_digest) > ($2, $3))
+             ORDER BY artefact_digest, signature_digest
+             LIMIT $4",
+            trusted_root,
+            after.map(|after| after.subject.to_string()),
+            after.map(|after| after.signature.to_string()),
+            i64::try_from(limit).map_err(unavailable)?,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(RefusedSignature {
+                    subject: row.artefact_digest.parse().map_err(unavailable)?,
+                    signature: row.signature_digest.parse().map_err(unavailable)?,
+                    document: row.bundle_digest.parse().map_err(unavailable)?,
+                    assurance: assurance_kept(&row.assurance)?,
+                })
+            })
+            .collect()
+    }
+
+    async fn judge_again(
+        &self,
+        refused: &RefusedSignature,
+        check: &SignatureCheck,
+    ) -> Result<bool, RecordsError> {
+        let verified = check.outcome.as_ref().ok();
+        let refusal = check.outcome.as_ref().err();
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let subject = refused.subject.to_string();
+        let is_changed = sqlx::query_scalar!(
+            r#"UPDATE signature_fact
+                  SET trusted_root = $3, identity = $4, issuer = $5, log_id = $6,
+                      integrated_at = to_timestamp($7::bigint), refusal = $8, detail = $9
+                 FROM (SELECT refusal FROM signature_fact
+                        WHERE artefact_digest = $1 AND signature_digest = $2
+                          AND refusal IN ('unknown-log', 'unknown-authority')
+                          FOR UPDATE) AS before
+                WHERE artefact_digest = $1 AND signature_digest = $2
+            RETURNING before.refusal IS DISTINCT FROM signature_fact.refusal AS "is_changed!""#,
+            subject,
+            refused.signature.to_string(),
+            check.trusted_root,
+            verified.map(|verified| verified.signer.identity.as_str()),
+            verified.map(|verified| verified.signer.issuer.as_str()),
+            verified.map(|verified| verified.log_id.as_str()),
+            verified.map(|verified| verified.integrated_time),
+            refusal.map(refusal_text),
+            refusal.and_then(refusal_detail),
+        )
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(unavailable)?
+        .unwrap_or(false);
+        if is_changed {
+            revise(&mut transaction, &subject).await?;
+        }
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(is_changed)
+    }
+}
+
 fn refusal_text(refusal: &SignatureRefusal) -> &'static str {
     match refusal {
         SignatureRefusal::NotABundle(_) => "not-a-bundle",
@@ -147,6 +224,16 @@ fn assurance_text(assurance: Assurance) -> &'static str {
     }
 }
 
+fn assurance_kept(text: &str) -> Result<Assurance, RecordsError> {
+    match text {
+        "inclusion-proof" => Ok(Assurance::InclusionProof),
+        "signed-promise" => Ok(Assurance::SignedPromise),
+        _ => Err(RecordsError(
+            format!("no signature is kept on `{text}`").into(),
+        )),
+    }
+}
+
 fn refusal_detail(refusal: &SignatureRefusal) -> Option<String> {
     match refusal {
         SignatureRefusal::NotABundle(detail) | SignatureRefusal::Invalid(detail) => {
@@ -163,7 +250,7 @@ async fn revise(transaction: &mut PgConnection, digest: &str) -> Result<(), Reco
     sqlx::query!(
         "INSERT INTO provenance_recorded (artefact_digest, revision)
          VALUES ($1, nextval('provenance_revision'))
-         ON CONFLICT (artefact_digest) DO UPDATE SET revision = EXCLUDED.revision",
+         ON CONFLICT (artefact_digest) DO UPDATE SET revision = nextval('provenance_revision')",
         digest,
     )
     .execute(&mut *transaction)
@@ -178,13 +265,19 @@ async fn revise(transaction: &mut PgConnection, digest: &str) -> Result<(), Reco
 }
 
 impl ProvenanceRevisions for PostgresProvenance {
-    async fn provenance_revisions(&self, digests: &[String]) -> Result<Vec<i64>, ReadModelError> {
+    /// What is kept of the artefact, plus the version of the trust its authority declares.
+    async fn provenance_revisions(&self, held: &[HeldUnder]) -> Result<Vec<i64>, ReadModelError> {
+        let artefacts: Vec<String> = held.iter().map(|held| held.artefact.clone()).collect();
+        let authorities: Vec<uuid::Uuid> = held.iter().map(|held| held.authority).collect();
         sqlx::query_scalar!(
             r#"SELECT coalesce((SELECT r.revision FROM provenance_recorded r
-                                 WHERE r.artefact_digest = asked.digest), 0) AS "revision!"
-                 FROM unnest($1::text[]) WITH ORDINALITY AS asked(digest, n)
+                                 WHERE r.artefact_digest = asked.artefact), 0)
+                    + coalesce((SELECT max(t.version) FROM trust_policy t
+                                 WHERE t.repository = asked.authority), 0) AS "revision!"
+                 FROM unnest($1::text[], $2::uuid[]) WITH ORDINALITY AS asked(artefact, authority, n)
                 ORDER BY asked.n"#,
-            digests,
+            &artefacts,
+            &authorities,
         )
         .fetch_all(&self.pool)
         .await

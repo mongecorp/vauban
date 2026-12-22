@@ -45,7 +45,12 @@ fn key() -> VerdictKey {
 struct AnyKey;
 
 impl VerdictKeys for AnyKey {
-    async fn current(&self, _: &str, _: &Digest) -> Result<VerdictKey, VerdictKeysError> {
+    async fn current(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+    ) -> Result<VerdictKey, VerdictKeysError> {
         Ok(key())
     }
 }
@@ -58,8 +63,12 @@ impl VerdictCache for NothingKept {
         Ok(None)
     }
 
-    async fn keep(&self, _: &Verdict, _: Option<OffsetDateTime>) -> Result<(), VerdictCacheError> {
-        Ok(())
+    async fn keep(
+        &self,
+        kept: &Verdict,
+        _: Option<OffsetDateTime>,
+    ) -> Result<Verdict, VerdictCacheError> {
+        Ok(kept.clone())
     }
 }
 

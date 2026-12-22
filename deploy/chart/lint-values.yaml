@@ -48,6 +48,8 @@ registry:
     name: vauban-upstream
   npmUpstreamCredentialsSecret:
     name: vauban-npm-upstream
+  trustedRootConfigMap:
+    name: vauban-trusted-root
   cacheMemorySize: 67108864
   cacheDiskSize: 1073741824
 

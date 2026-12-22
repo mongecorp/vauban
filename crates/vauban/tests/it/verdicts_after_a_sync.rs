@@ -14,6 +14,9 @@ use vauban_policy::infrastructure::postgres::{PostgresVerdictCache, PostgresVers
 use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_storage::contract::Digest;
 
+/// The authority these specs judge under: none of them declares a trust policy.
+const NO_TRUST_DECLARED: uuid::Uuid = uuid::Uuid::nil();
+
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const REPOSITORY: &str = "synced/app";
 
@@ -73,7 +76,7 @@ async fn a_compliant_verdict_is_not_served_once_a_sync_finds_the_artefact_affect
     let (keys, cache) = (keys(&pool), PostgresVerdictCache::new(pool.clone()));
     let digest = an_artefact(&pool).await;
     let judged_on = keys
-        .current(REPOSITORY, &digest)
+        .current(REPOSITORY, NO_TRUST_DECLARED, &digest)
         .await
         .expect("the key is readable");
     cache
@@ -94,7 +97,7 @@ async fn a_compliant_verdict_is_not_served_once_a_sync_finds_the_artefact_affect
         .expect("the re-match is kept");
 
     let now = keys
-        .current(REPOSITORY, &digest)
+        .current(REPOSITORY, NO_TRUST_DECLARED, &digest)
         .await
         .expect("the key is readable");
     assert_eq!(cache.find(&now).await.expect("the cache answers"), None);
