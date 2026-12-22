@@ -177,3 +177,23 @@ async fn a_trust_withdrawn_moves_the_revision_on_again() {
 
     assert!(revision_under(repository).await > trusting);
 }
+
+/// Whether the role serve and work run as may delete rows of `table`.
+async fn may_delete_from(table: &str) -> bool {
+    sqlx::query_scalar("SELECT has_table_privilege('vauban_app', $1, 'DELETE')")
+        .bind(table)
+        .fetch_one(&pool().await)
+        .await
+        .expect("the privileges are readable")
+}
+
+#[tokio::test]
+async fn no_trust_declared_is_ever_deleted_so_its_version_never_comes_back() {
+    assert!(!may_delete_from("trust_policy").await);
+}
+
+#[tokio::test]
+async fn nothing_kept_of_an_artefact_s_provenance_is_ever_deleted_so_its_revision_never_comes_back()
+{
+    assert!(!may_delete_from("provenance_recorded").await);
+}

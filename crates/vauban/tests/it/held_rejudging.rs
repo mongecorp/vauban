@@ -922,3 +922,16 @@ async fn trust_changed_of(pool: &PgPool, repository: &str) -> Uuid {
     .expect("the event is enqueued");
     id
 }
+
+#[tokio::test]
+async fn what_a_repository_holds_is_judged_under_the_trust_it_declared_before_enforcing_policy() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let revision = trust_declared_by(&pool, &repository, &digest).await;
+
+    enforcement_enabled_on(&pool, &repository).await;
+    let _work = start_work(&database);
+
+    assert!(is_judged_at(&pool, &repository, &digest, revision).await);
+}
