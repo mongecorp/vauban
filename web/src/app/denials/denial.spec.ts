@@ -461,7 +461,7 @@ describe('Denial', () => {
     const fixture = await opened(waivable());
     justified(fixture);
     await reviewed(fixture);
-    const listening = waiverRoute(fixture)!.querySelector('[role="status"]');
+    const listening = Array.from(waiverRoute(fixture)!.querySelectorAll('[role="status"]')).at(-1);
     expect(listening?.textContent?.trim()).toBe('');
 
     await granted(fixture);

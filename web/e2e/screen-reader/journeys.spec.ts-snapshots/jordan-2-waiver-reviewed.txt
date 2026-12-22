@@ -87,6 +87,7 @@ paragraph
 A waiver always ends: it lapses at <n>:<n> UTC that day, and the refusal returns if the finding is still there.
 end of paragraph
 end of group
+status
 paragraph
 It would suppress <n> finding.
 end of paragraph
@@ -99,6 +100,7 @@ end of paragraph
 paragraph
 Revoking it ends it at once; either way it stays registered for audit.
 end of paragraph
+end of status
 button, Grant waiver
 button, Change it
 end of form
