@@ -708,6 +708,12 @@ async fn a_version_signed_by_whom_its_repository_trusts_is_served_until_that_tru
         signature_shortfall(&pool, &bytes).await.as_deref(),
         Some("signed-by-untrusted")
     );
+    assert!(
+        after.contains(&format!(
+            "It is signed only by {RELEASE}, a signer {repository} does not trust."
+        )),
+        "{after}"
+    );
 }
 
 #[tokio::test]
@@ -729,5 +735,11 @@ async fn an_unsigned_version_is_refused_as_unsigned() {
     assert_eq!(
         signature_shortfall(&pool, &bytes).await.as_deref(),
         Some("unsigned")
+    );
+    assert!(
+        download.contains(&format!(
+            "It is unsigned. {repository} serves only what a signer it trusts has signed."
+        )),
+        "{download}"
     );
 }
