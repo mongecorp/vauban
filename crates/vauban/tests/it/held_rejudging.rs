@@ -761,6 +761,96 @@ async fn work_judges_a_released_npm_version_once_its_findings_change() {
     );
 }
 
+/// The main jar of `com.acme:app:1.0` deployed into a Maven repository of its own and composed:
+/// answers the repository's name and the jar's digest.
+async fn maven_release_held_by_a_repository_of_its_own(
+    pool: &PgPool,
+    is_immutable: bool,
+    is_enforcement_enabled: bool,
+) -> (String, String) {
+    let repository = last_in_every_page_order();
+    let digest = format!("sha256:{:0>64}", Uuid::now_v7().simple().to_string());
+    let (repository_id, artefact_id) = (Uuid::now_v7(), Uuid::now_v7());
+    sqlx::query(
+        "INSERT INTO repository (id, name, kind, ecosystem, is_immutable, is_enforcement_enabled)
+         VALUES ($1, $2, 'local', 'maven', $3, $4)",
+    )
+    .bind(repository_id)
+    .bind(&repository)
+    .bind(is_immutable)
+    .bind(is_enforcement_enabled)
+    .execute(pool)
+    .await
+    .expect("the repository is kept");
+    sqlx::query("INSERT INTO artefact (id, digest) VALUES ($1, $2)")
+        .bind(artefact_id)
+        .bind(&digest)
+        .execute(pool)
+        .await
+        .expect("the artefact is kept");
+    sqlx::query(
+        "INSERT INTO maven_file (repository_id, group_id, artifact_id, version, extension,
+                                 artefact_id, size, sha1, md5, sha512, deployed_by)
+         VALUES ($1, 'com.acme', 'app', '1.0', 'jar', $2, 1, 'sha1', 'md5', 'sha512', $1)",
+    )
+    .bind(repository_id)
+    .bind(artefact_id)
+    .execute(pool)
+    .await
+    .expect("the main jar is deployed");
+    sqlx::query(
+        "INSERT INTO artefact_composition (artefact_digest, quality, reasons)
+         VALUES ($1, 'complete', '[]')",
+    )
+    .bind(&digest)
+    .execute(pool)
+    .await
+    .expect("its composition is recorded");
+    (repository, digest)
+}
+
+#[tokio::test]
+async fn work_judges_a_maven_release_where_policy_is_enforced_once_its_findings_change() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let (repository, digest) =
+        maven_release_held_by_a_repository_of_its_own(&pool, false, true).await;
+    let changed = findings_changed_of(&pool, &digest).await;
+    let _work = start_work(&database);
+
+    assert!(
+        is_delivered(&pool, changed).await,
+        "work delivered changed within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty(),
+        "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
+    );
+}
+
+#[tokio::test]
+async fn work_judges_a_released_maven_release_once_its_findings_change() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let (repository, digest) =
+        maven_release_held_by_a_repository_of_its_own(&pool, true, false).await;
+    let changed = findings_changed_of(&pool, &digest).await;
+    let _work = start_work(&database);
+
+    assert!(
+        is_delivered(&pool, changed).await,
+        "work delivered changed within {JUDGED_WITHIN:?}"
+    );
+    assert!(
+        !verdicts_once_judged(&pool, &repository, &digest)
+            .await
+            .is_empty(),
+        "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
+    );
+}
+
 /// Keeps a provenance attested for `digest`; answers the revision it moved it to.
 async fn provenance_kept_of(pool: &PgPool, digest: &str) -> i64 {
     let provenance = PostgresProvenance::new(pool.clone());

@@ -1,0 +1,134 @@
+//! A deployed Maven release is held by its main jar, as another context reads what is held through
+//! the registry's contract.
+
+use crate::oci::Registry;
+
+use sha2::{Digest as _, Sha256};
+use vauban_registry::contract::{
+    ArtefactHoldings, EnforcedHoldings, HeldArtefacts, Holding, HoldingsByRepository,
+};
+use vauban_registry::domain::MavenCoordinates;
+
+const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+
+fn file(classifier: Option<&str>, extension: &str) -> MavenCoordinates {
+    MavenCoordinates {
+        group: "com.acme".to_owned(),
+        artifact: "app".to_owned(),
+        version: "1.0".to_owned(),
+        classifier: classifier.map(str::to_owned),
+        extension: extension.to_owned(),
+    }
+}
+
+fn digest_of(bytes: &[u8]) -> String {
+    let hex: String = Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("sha256:{hex}")
+}
+
+/// A registry whose Maven repository holds a release's jar, sources jar and pom: the registry,
+/// and the digests of the jar, the sources jar and the pom.
+async fn holding_a_release() -> (Registry, [String; 3]) {
+    let name = format!("java/{}", uuid::Uuid::now_v7().simple());
+    let registry = Registry::declaring_all(&[format!("{name};ecosystem=maven")]).await;
+    let mut digests = Vec::new();
+    for (classifier, extension) in [(None, "jar"), (Some("sources"), "jar"), (None, "pom")] {
+        let bytes = format!("a {extension} {}", uuid::Uuid::now_v7()).into_bytes();
+        registry
+            .deployed(None, file(classifier, extension), &bytes)
+            .await
+            .expect("the file is deployed");
+        digests.push(digest_of(&bytes));
+    }
+    let digests = digests.try_into().expect("three files");
+    (registry, digests)
+}
+
+async fn holders(registry: &Registry, digest: &str) -> Vec<String> {
+    registry
+        .holdings()
+        .held(&[digest.parse().expect("a digest")])
+        .await
+        .expect("the holdings are readable")
+        .into_iter()
+        .map(|holding: Holding| holding.repository)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_deployed_release_is_held_by_its_main_jar() {
+    let (registry, [jar, _, _]) = holding_a_release().await;
+
+    assert_eq!(holders(&registry, &jar).await, [registry.name.as_str()]);
+}
+
+#[tokio::test]
+async fn the_pom_and_classified_jars_of_a_deployed_release_are_held_through_its_main_jar_only() {
+    let (registry, [_, sources, pom]) = holding_a_release().await;
+
+    assert_eq!(
+        (
+            holders(&registry, &sources).await,
+            holders(&registry, &pom).await
+        ),
+        (Vec::new(), Vec::new())
+    );
+}
+
+#[tokio::test]
+async fn a_deployed_release_is_read_among_what_its_repository_holds() {
+    let (registry, [jar, _, _]) = holding_a_release().await;
+
+    let held: Vec<String> = registry
+        .holdings()
+        .held_in(&registry.name, None, 10)
+        .await
+        .expect("the holdings are readable")
+        .into_iter()
+        .map(|holding| holding.digest.to_string())
+        .collect();
+
+    assert_eq!(held, [jar]);
+}
+
+#[tokio::test]
+async fn a_deployed_release_is_read_where_its_repository_enforces_policy() {
+    let (registry, [jar, _, _]) = holding_a_release().await;
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
+        .bind(&registry.name)
+        .execute(
+            &sqlx::PgPool::connect(&url)
+                .await
+                .expect("the migrated database"),
+        )
+        .await
+        .expect("the repository enforces policy");
+
+    let enforced: Vec<String> = registry
+        .holdings()
+        .enforced_holding(&jar)
+        .await
+        .expect("the enforced holdings are readable")
+        .into_iter()
+        .map(|holding| holding.repository)
+        .collect();
+
+    assert_eq!(enforced, [registry.name.as_str()]);
+}
+
+#[tokio::test]
+async fn a_deployed_release_s_main_jar_is_not_unheld() {
+    let (registry, [jar, _, _]) = holding_a_release().await;
+
+    let unheld = registry
+        .holdings()
+        .unheld()
+        .await
+        .expect("the unheld artefacts are readable");
+
+    assert!(!unheld.contains(&jar));
+}
