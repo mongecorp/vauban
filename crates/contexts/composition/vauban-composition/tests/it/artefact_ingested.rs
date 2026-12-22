@@ -973,6 +973,48 @@ async fn a_deployed_jar_has_its_coordinates_recorded_at_its_own_digest() {
 }
 
 #[tokio::test]
+async fn a_jar_deployed_at_the_coordinates_it_names_has_them_recorded_once() {
+    let pool = pool().await;
+    let mut pushed = deployed_jar(identified_jar());
+    pushed.payload["held_as"] =
+        serde_json::to_value(HeldAs::maven("com.acme", "app", "1.0")).expect("a value");
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        found(&pool, &pushed.digest).await,
+        [(
+            "pkg:maven/com.acme/app@1.0".to_owned(),
+            pushed.digest.clone()
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_jar_deployed_at_coordinates_it_does_not_name_has_both_recorded() {
+    let pool = pool().await;
+    let mut pushed = deployed_jar(identified_jar());
+    pushed.payload["held_as"] =
+        serde_json::to_value(HeldAs::maven("com.acme", "other", "1.0")).expect("a value");
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        found(&pool, &pushed.digest).await,
+        [
+            (
+                "pkg:maven/com.acme/app@1.0".to_owned(),
+                pushed.digest.clone()
+            ),
+            (
+                "pkg:maven/com.acme/other@1.0".to_owned(),
+                pushed.digest.clone()
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_deployed_jar_that_names_its_coordinates_is_recorded_complete() {
     let pool = pool().await;
     let pushed = deployed_jar(identified_jar());

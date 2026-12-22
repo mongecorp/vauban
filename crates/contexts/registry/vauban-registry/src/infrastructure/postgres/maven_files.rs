@@ -4,7 +4,7 @@ use sqlx::{PgConnection, PgPool};
 
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{MavenFiles, MavenFilesError};
-use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, MAVEN_JAR};
+use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, HeldAs, MAVEN_JAR};
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::Digest;
 
@@ -208,7 +208,11 @@ async fn hold(transaction: &mut PgConnection, file: &HeldMavenFile) -> Result<()
             digest,
             media_type: MAVEN_JAR.to_owned(),
             pushed_by: Some(file.deployed_by.as_uuid().to_string()),
-            held_as: None,
+            held_as: Some(HeldAs::maven(
+                &file.coordinates.group,
+                &file.coordinates.artifact,
+                &file.coordinates.version,
+            )),
         };
         vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
             .await
