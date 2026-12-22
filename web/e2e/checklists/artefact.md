@@ -27,7 +27,7 @@ does yet.
 | No finding, or no fix known              | "No known advisory affects it" / "No fixed version is known yet"                  | `scenarios/artefact-states.spec.ts` › "an artefact no advisory affects…"; "a finding no version fixes yet…"                           |
 | No waiver                                | "No waiver covers it."                                                            | `scenarios/waivers.spec.ts`                                                                                                           |
 | Nowhere to promote, or promotion refused | "Nowhere you may promote into." / "Promotion into X would be refused by rule …"   | `scenarios/artefact-states.spec.ts` › "an artefact held where nothing may be promoted into…"; "a promotion that policy would refuse…" |
-| An npm version                           | "@acme/ui@2.3.1", "npm package tarball", and no Promotion section                 | By hand, with an npm version published                                                                                                |
+| An npm version                           | "@acme/ui@2.3.1", "npm package tarball", and no Promotion section                 | `scenarios/npm-journeys.spec.ts` › "a published version is listed and titled…"                                                        |
 
 ## Checks
 
