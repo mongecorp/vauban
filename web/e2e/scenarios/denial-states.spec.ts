@@ -148,6 +148,19 @@ test('a refusal because the composition could not be read says so', async ({ pag
   await expectAccessible(page, 'Denial, composition unread');
 });
 
+test('a refusal no waiver can clear leads only to rebuilding or a policy change', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await signedIn(page);
+  await page.goto(await refusedForItsComposition(page));
+
+  await expect(
+    page.getByText(`Or whoever may set the policy of ${ENFORCED} can change it.`),
+  ).toBeVisible();
+  await expect(page.locator('details')).toHaveCount(0);
+});
+
 test('a refusal whose finding no version fixes says none is known yet', async ({ page }) => {
   test.setTimeout(180_000);
   await signedIn(page);

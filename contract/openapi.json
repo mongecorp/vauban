@@ -7420,6 +7420,7 @@
           "rule",
           "ruleAuthor",
           "ruleModifiedAt",
+          "waivable",
           "links"
         ],
         "properties": {
@@ -7514,6 +7515,10 @@
                 "type": "null"
               }
             ]
+          },
+          "waivable": {
+            "type": "boolean",
+            "description": "Whether a waiver can clear the refusal: only one naming a finding can."
           }
         }
       },
