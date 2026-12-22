@@ -11,6 +11,7 @@ mod promotion_preview;
 mod promotions;
 mod referrers;
 mod remote;
+mod remote_fetches;
 mod repositories;
 mod room;
 mod route;
@@ -50,13 +51,16 @@ use vauban_policy_contract::{Enforcement, PullDecision};
 use vauban_public_origin::PublicOrigin;
 use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
 
+pub use self::remote_fetches::RemoteFetches;
+
 use self::error::OciError;
+use self::remote::PullThrough;
 use self::route::Endpoint;
 use vauban_identity_contract::{Action, Caller, PrincipalId};
 
 use crate::application::PulledManifests;
 use crate::application::port::{
-    Access, Asking, AuditTrail, Manifests, Repositories, RepositoriesError, RepositoryAccess,
+    Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
 };
 use crate::domain::{Repository, RepositoryKind, RepositoryName, ResolutionOrder};
 use crate::infrastructure::upstream::HttpUpstream;
@@ -136,7 +140,7 @@ pub struct Oci<R, M, S, T, G, E = Unenforced> {
     repositories: R,
     manifests: M,
     store: Arc<S>,
-    upstream: HttpUpstream,
+    remote: PullThrough<R, M, S>,
     trail: T,
     access: G,
     enforcement: E,
@@ -168,7 +172,7 @@ impl<R, M, S, T, G, E> Oci<R, M, S, T, G, E> {
     }
 }
 
-impl<R, M, S, T, G> Oci<R, M, S, T, G> {
+impl<R: Clone, M: Clone, S, T, G> Oci<R, M, S, T, G> {
     pub fn new(
         repositories: R,
         manifests: M,
@@ -178,10 +182,15 @@ impl<R, M, S, T, G> Oci<R, M, S, T, G> {
         access: G,
     ) -> Self {
         Self {
+            remote: PullThrough {
+                repositories: repositories.clone(),
+                manifests: manifests.clone(),
+                store: store.clone(),
+                upstream,
+            },
             repositories,
             manifests,
             store,
-            upstream,
             trail,
             access,
             enforcement: Unenforced,
@@ -202,7 +211,7 @@ impl<R, M, S, T, G> Oci<R, M, S, T, G> {
             repositories: self.repositories,
             manifests: self.manifests,
             store: self.store,
-            upstream: self.upstream,
+            remote: self.remote,
             trail: self.trail,
             access: self.access,
             enforcement,
@@ -301,17 +310,6 @@ impl<R: Repositories, M, S, T, G, E> Oci<R, M, S, T, G, E> {
             }
         }
         Ok(ResolutionOrder::new(candidates))
-    }
-
-    /// Keeps a repository first met below a remote, once something is pulled into it.
-    async fn keep(&self, repository: &Repository) -> Result<(), OciError> {
-        match self.repositories.create(repository).await {
-            Ok(()) | Err(RepositoriesError::NameTaken(_)) => Ok(()),
-            Err(error) => {
-                tracing::error!(%error, "the repositories failed a request");
-                Err(OciError::Unavailable)
-            }
-        }
     }
 
     /// The repository a request reads from: declared, and readable by whoever asks.

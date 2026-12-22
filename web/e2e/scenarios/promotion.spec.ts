@@ -28,6 +28,8 @@ const ORIGIN = 'scenarios/promotion-origin';
 const MIRROR = 'scenarios/promotion-mirror';
 /** A package no advisory of the scenarios' feed affects. */
 const CLEAN = { name: 'scenarios-clean-lib', version: '1.0' };
+/** A builder of the scenarios' own: not every Docker daemon's default one attaches an SBOM. */
+const ATTESTING_BUILDER = 'scenarios-attesting';
 const DOCKER = { ...process.env, DOCKER_CONFIG: mkdtempSync(join(tmpdir(), 'scenarios-docker-')) };
 
 function docker(args: string[], input?: string): void {
@@ -104,19 +106,57 @@ async function dockerLoggedIn(page: Page): Promise<void> {
   docker(['login', REGISTRY, '--username', OPERATOR, '--password-stdin'], secret);
 }
 
-/** Builds `image` for `platform` with Docker's own builder: a Debian 12 root of one clean package. */
-function built(image: string, platform = 'linux/amd64', held = CLEAN): void {
+/** The files `image` is built from: a Debian 12 root holding `held` and `more` clean packages. */
+function contextOf(image: string, held: typeof CLEAN, more = 0): string {
   const context = mkdtempSync(join(tmpdir(), 'scenarios-promotion-'));
   mkdirSync(join(context, 'etc'));
   mkdirSync(join(context, 'var/lib/dpkg'), { recursive: true });
   writeFileSync(join(context, 'etc/os-release'), 'ID=debian\nVERSION_ID="12"\n');
   writeFileSync(join(context, 'etc/scenarios-marker'), image);
+  const fillers = Array.from({ length: more }, (_, n) => ({
+    name: `scenarios-filler-${n}`,
+    version: '1.0',
+  }));
   writeFileSync(
     join(context, 'var/lib/dpkg/status'),
-    `Package: ${held.name}\nStatus: install ok installed\nVersion: ${held.version}\n`,
+    [held, ...fillers]
+      .map(
+        ({ name, version }) =>
+          `Package: ${name}\nStatus: install ok installed\nVersion: ${version}\n`,
+      )
+      .join('\n'),
   );
   writeFileSync(join(context, 'Dockerfile'), 'FROM scratch\nCOPY etc /etc\nCOPY var /var\n');
-  docker(['build', '--quiet', '--platform', platform, '--tag', image, context]);
+  return context;
+}
+
+/** Builds `image` for `platform` with Docker's own builder. */
+function built(image: string, platform = 'linux/amd64', held = CLEAN): void {
+  docker(['build', '--quiet', '--platform', platform, '--tag', image, contextOf(image, held)]);
+}
+
+/** The image the gates pin under `name`. */
+function pinned(name: string): string {
+  return execFileSync('just', ['image', name]).toString().trim();
+}
+
+/** Builds and pushes `image` with an SBOM and full provenance, its root holding `more` packages. */
+function pushedWithAttestations(image: string, more = 0): void {
+  docker([
+    'buildx',
+    'build',
+    '--quiet',
+    '--push',
+    '--builder',
+    ATTESTING_BUILDER,
+    '--platform',
+    'linux/amd64',
+    `--sbom=generator=${pinned('sbom-scanner')}`,
+    '--provenance=mode=max',
+    '--tag',
+    image,
+    contextOf(image, CLEAN, more),
+  ]);
 }
 
 /** The digest `tag` names in `repository`, as the artefacts address resolves it. */
@@ -174,6 +214,49 @@ test('an image built by Docker, with the attestation buildkit adds, is promoted'
   await promoted(page, await digestOf(page, STAGING, source), STAGING, tag);
 
   docker(['pull', '--quiet', `${REGISTRY}/${RELEASE}:${tag}`]);
+});
+
+test.describe('built with attestations', () => {
+  test.beforeAll(() => {
+    docker([
+      'buildx',
+      'create',
+      '--name',
+      ATTESTING_BUILDER,
+      '--driver',
+      'docker-container',
+      '--driver-opt',
+      `network=host,image=${pinned('buildkit')}`,
+    ]);
+  });
+
+  test.afterAll(() => docker(['buildx', 'rm', ATTESTING_BUILDER]));
+
+  test('an image with an SBOM and full provenance attached is promoted', async ({ page }) => {
+    test.setTimeout(240_000);
+    await signedIn(page);
+    await dockerLoggedIn(page);
+    const source = `attested-${Date.now()}`;
+    pushedWithAttestations(`${REGISTRY}/${STAGING}:${source}`);
+    const tag = `attested-${Date.now()}`;
+
+    await promoted(page, await digestOf(page, STAGING, source), STAGING, tag);
+
+    docker(['pull', '--quiet', `${REGISTRY}/${RELEASE}:${tag}`]);
+  });
+
+  test('an image whose SBOM attestation is large is promoted', async ({ page }) => {
+    test.setTimeout(300_000);
+    await signedIn(page);
+    await dockerLoggedIn(page);
+    const source = `large-attestation-${Date.now()}`;
+    pushedWithAttestations(`${REGISTRY}/${STAGING}:${source}`, 5_000);
+    const tag = `large-attestation-${Date.now()}`;
+
+    await promoted(page, await digestOf(page, STAGING, source), STAGING, tag);
+
+    docker(['pull', '--quiet', `${REGISTRY}/${RELEASE}:${tag}`]);
+  });
 });
 
 test('a multi-arch image is promoted', async ({ page }) => {

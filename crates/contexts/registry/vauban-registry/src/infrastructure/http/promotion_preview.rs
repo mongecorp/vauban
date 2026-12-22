@@ -136,13 +136,16 @@ pub struct PromotionPreviewView {
     /// `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
     /// `matching-given-up`, `composition-partial`, `provenance-unverifiable`,
     /// `policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,
-    /// `lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`.
+    /// `lists-what-is-too-large`, `lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`.
     #[serde(skip_serializing_if = "Option::is_none")]
     unevaluable: Option<&'static str>,
     /// The image a multi-arch image lists that is behind it; absent when it is the artefact
     /// itself.
     #[serde(skip_serializing_if = "Option::is_none")]
     image: Option<ListedImageView>,
+    /// Every image it lists that its repository does not hold.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    missing: Vec<ListedImageView>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -185,18 +188,31 @@ impl From<Refusal> for ForeseenRefusalView {
 }
 
 fn preview_view(from: String, to: String, foreseen: Foreseen) -> PromotionPreviewView {
-    let (decision, refusal, unevaluable, listed) = match foreseen {
-        Foreseen::Promotable => ("promotable", None, None, None),
-        Foreseen::Refused(refusal, listed) => ("refused", Some(refusal.into()), None, listed),
-        Foreseen::Unjudgeable(why) => ("refused", None, Some(reason_said(why.reason)), why.listed),
-    };
-    PromotionPreviewView {
+    let view = PromotionPreviewView {
         from,
         to,
-        decision,
-        refusal,
-        unevaluable,
-        image: listed.map(Into::into),
+        decision: "refused",
+        refusal: None,
+        unevaluable: None,
+        image: None,
+        missing: Vec::new(),
+    };
+    match foreseen {
+        Foreseen::Promotable => PromotionPreviewView {
+            decision: "promotable",
+            ..view
+        },
+        Foreseen::Refused(refusal, listed) => PromotionPreviewView {
+            refusal: Some(refusal.into()),
+            image: listed.map(Into::into),
+            ..view
+        },
+        Foreseen::Unjudgeable(why) => PromotionPreviewView {
+            unevaluable: Some(reason_said(why.reason)),
+            image: why.listed.map(Into::into),
+            missing: why.missing.into_iter().map(Into::into).collect(),
+            ..view
+        },
     }
 }
 

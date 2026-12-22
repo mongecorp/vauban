@@ -20,15 +20,12 @@ impl<S: BlobStore> JsonDocuments for StoredJsonDocuments<S> {
             .await
             .map_err(|error| JsonDocumentError(Box::new(error)))?
             .ok_or_else(|| JsonDocumentError(format!("{digest} is not stored").into()))?;
-        if blob.size > at_most as u64 {
-            return Ok(None);
-        }
         let mut bytes = Vec::new();
-        let mut content = blob.content;
+        let mut content = blob.content.take(at_most as u64 + 1);
         content
             .read_to_end(&mut bytes)
             .await
             .map_err(|error| JsonDocumentError(Box::new(error)))?;
-        Ok(Some(bytes))
+        Ok((bytes.len() <= at_most).then_some(bytes))
     }
 }

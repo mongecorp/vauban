@@ -37,6 +37,8 @@ pub struct PromotedImage {
 pub struct Unjudgeable {
     pub reason: UnjudgeableReason,
     pub listed: Option<ListedManifest>,
+    /// Every manifest it lists that its repository does not hold.
+    pub missing: Vec<ListedManifest>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +46,12 @@ pub enum UnjudgeableReason {
     Unevaluable(Unevaluable),
     ListsNoImage,
     ListsWhatIsNoImage,
+    ListsWhatIsTooLarge,
     ListsWhatIsNotHeld,
+    /// What it lists and its repository does not hold is being fetched from the upstream.
+    BeingFetched,
+    /// The upstream did not give it.
+    CouldNotBeFetched,
     NestsTooDeep,
     ListsTooMany,
 }
