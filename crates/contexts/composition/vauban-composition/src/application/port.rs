@@ -2,6 +2,7 @@ use std::future::Future;
 use std::io;
 
 use vauban_identity_contract::Caller;
+use vauban_registry::contract::PlacementsError;
 use vauban_registry::contract::{ArtefactHeldAs, ArtefactIngested, AttachError};
 use vauban_storage::contract::{Digest, DigestError};
 
@@ -35,6 +36,8 @@ pub enum CompositionFailure {
     Records(#[from] RecordsError),
     #[error("the bytes held as a package are not composed yet")]
     NotComposedYet,
+    #[error("which repositories hold the artefact cannot be read: {0}")]
+    Placements(#[from] PlacementsError),
 }
 
 impl CompositionFailure {
@@ -57,7 +60,7 @@ pub trait AttachSbom: Send + Sync {
     ) -> impl Future<Output = Result<(), SbomFailure>> + Send;
 }
 
-/// The SBOM could not be attached: retried, unless no attempt ever could.
+/// The SBOM could not be attached: retried.
 #[derive(Debug, thiserror::Error)]
 pub enum SbomFailure {
     #[error("the recorded digest is not one: {0}")]
@@ -68,13 +71,6 @@ pub enum SbomFailure {
     ReadModel(#[from] ReadModelError),
     #[error(transparent)]
     Attach(#[from] AttachError),
-}
-
-impl SbomFailure {
-    /// Whether no later attempt could attach it: its repository no longer holds the artefact.
-    pub fn is_permanent(&self) -> bool {
-        matches!(self, Self::Attach(AttachError::SubjectNotHeld(_)))
-    }
 }
 
 /// A supplied SBOM's document, and the artefact it was pushed as a referrer of.

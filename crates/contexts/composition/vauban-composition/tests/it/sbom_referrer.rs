@@ -7,14 +7,14 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 use sqlx::PgPool;
-use support::{DPKG_STATUS, Entry, MemoryStore, image_manifest, layer};
+use support::{DPKG_STATUS, Entry, Held, IMAGE_MANIFEST, MemoryStore, image_manifest, layer};
 use vauban_composition::contract::{ArtefactCompositions, COMPOSITION_RECORDED};
 use vauban_composition::domain::{Composer, Extractor, Sbom, SbomAttachment, TraversalLimits};
 use vauban_composition::infrastructure::{
     ArtefactIngestedHandler, CompositionRecordedHandler, PostgresCompositionRecords,
     StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
 };
-use vauban_outbox::Handler;
+use vauban_outbox::{Delivered, Handler};
 use vauban_registry::contract::{
     ArtefactIngested, AttachError, AttachReferrer, NPM_TARBALL, ReferrerDocument,
 };
@@ -24,9 +24,6 @@ const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban
 const REPOSITORY: &str = "library/debian";
 const ONE_PACKAGE: &[u8] =
     b"Package: zlib1g\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1.3\n";
-const ANOTHER_PACKAGE: &[u8] =
-    b"Package: libc6\nStatus: install ok installed\nArchitecture: amd64\nVersion: 2.41\n";
-
 async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
     PgPool::connect(&url)
@@ -41,6 +38,7 @@ struct RecordingAttachment {
     attached: Arc<Mutex<Vec<ReferrerDocument>>>,
     refusing: bool,
     no_longer_held: Option<String>,
+    incomplete: Option<String>,
 }
 
 impl RecordingAttachment {
@@ -59,6 +57,9 @@ impl AttachReferrer for RecordingAttachment {
         }
         if self.no_longer_held.as_deref() == Some(&document.subject.to_string()) {
             return Err(AttachError::SubjectNotHeld(document.subject.clone()));
+        }
+        if self.incomplete.as_deref() == Some(&document.subject.to_string()) {
+            return Err(AttachError::SubjectIncomplete(document.subject.clone()));
         }
         self.attached
             .lock()
@@ -81,6 +82,7 @@ async fn composed(pool: &PgPool, layers: &[Vec<u8>]) -> String {
         StoredImageManifests::new(store),
         Extractor::new(traversal, TemporaryRpmSqlite::default()),
         PostgresCompositionRecords::new(pool.clone()),
+        Held::As(IMAGE_MANIFEST),
     );
     let ingested = serde_json::to_value(ArtefactIngested {
         repository: REPOSITORY.to_owned(),
@@ -113,6 +115,7 @@ async fn composed_tarball(pool: &PgPool) -> String {
         StoredImageManifests::new(store),
         Extractor::new(traversal, TemporaryRpmSqlite::default()),
         PostgresCompositionRecords::new(pool.clone()),
+        Held::As(IMAGE_MANIFEST),
     );
     let ingested = serde_json::to_value(ArtefactIngested {
         repository: "npm/js".to_owned(),
@@ -262,19 +265,9 @@ async fn enqueued(pool: &PgPool, topic: &str, payload: &Value) {
         .expect("the event is enqueued");
 }
 
-#[tokio::test]
-async fn an_artefact_its_repository_no_longer_holds_is_parked_and_later_events_are_delivered() {
-    let pool = pool().await;
-    let gone = composed(&pool, &[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]).await;
-    let kept = composed(
-        &pool,
-        &[layer(&[Entry::File(DPKG_STATUS, ANOTHER_PACKAGE)])],
-    )
-    .await;
-    let attachment = RecordingAttachment {
-        no_longer_held: Some(gone.clone()),
-        ..RecordingAttachment::default()
-    };
+/// A worker attaching through `attachment`, and the topic of its own it takes
+/// `composition.recorded` on.
+fn sbom_worker(pool: &PgPool, attachment: RecordingAttachment) -> (vauban_outbox::Worker, String) {
     let topic = format!("test.{}", uuid::Uuid::now_v7().simple());
     let worker = vauban_outbox::Worker::new(pool.clone(), std::time::Duration::from_secs(30))
         .subscribe(
@@ -285,35 +278,104 @@ async fn an_artefact_its_repository_no_longer_holds_is_parked_and_later_events_a
                 attachment,
             )),
         );
+    (worker, topic)
+}
+
+/// Delivers `composition.recorded` for `digest` through `attachment`.
+async fn delivered(pool: &PgPool, attachment: RecordingAttachment, digest: &str) -> Delivered {
+    let (worker, topic) = sbom_worker(pool, attachment);
+    enqueued(
+        pool,
+        &topic,
+        &published(pool, COMPOSITION_RECORDED, digest).await,
+    )
+    .await;
+    worker
+        .deliver_next()
+        .await
+        .expect("the outbox is reachable")
+        .expect("the event is due")
+}
+
+#[tokio::test]
+async fn an_artefact_its_repository_no_longer_holds_ends_delivered() {
+    let pool = pool().await;
+    let gone = composed(&pool, &[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]).await;
+    let attachment = RecordingAttachment {
+        no_longer_held: Some(gone.clone()),
+        ..RecordingAttachment::default()
+    };
+
+    let delivered = delivered(&pool, attachment, &gone).await;
+
+    assert_eq!(delivered, Delivered::Handled);
+}
+
+#[tokio::test]
+async fn an_artefact_its_repository_no_longer_holds_has_nothing_attached() {
+    let pool = pool().await;
+    let gone = composed(&pool, &[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]).await;
+    let attachment = RecordingAttachment {
+        no_longer_held: Some(gone.clone()),
+        ..RecordingAttachment::default()
+    };
+
+    delivered(&pool, attachment.clone(), &gone).await;
+
+    assert!(attachment.attached().is_empty());
+}
+
+#[tokio::test]
+async fn a_held_artefact_missing_a_part_of_itself_is_retried() {
+    let pool = pool().await;
+    let incomplete = composed(&pool, &[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]).await;
+    let attachment = RecordingAttachment {
+        incomplete: Some(incomplete.clone()),
+        ..RecordingAttachment::default()
+    };
+
+    let delivered = delivered(&pool, attachment, &incomplete).await;
+
+    assert_eq!(delivered, Delivered::Retried);
+}
+
+#[tokio::test]
+async fn a_delivery_given_up_on_an_artefact_no_longer_held_ends_delivered_once_released() {
+    let pool = pool().await;
+    let gone = composed(&pool, &[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]).await;
+    let attachment = RecordingAttachment {
+        no_longer_held: Some(gone.clone()),
+        ..RecordingAttachment::default()
+    };
+    let (worker, topic) = sbom_worker(&pool, attachment);
     enqueued(
         &pool,
         &topic,
         &published(&pool, COMPOSITION_RECORDED, &gone).await,
     )
     .await;
-    enqueued(
-        &pool,
-        &topic,
-        &published(&pool, COMPOSITION_RECORDED, &kept).await,
+    sqlx::query(
+        "UPDATE outbox SET parked_at = now(), failure = 'the repository does not hold it'
+          WHERE topic = $1",
     )
-    .await;
+    .bind(&topic)
+    .execute(&pool)
+    .await
+    .expect("an earlier release gave the delivery up");
+    worker
+        .deliver_next()
+        .await
+        .expect("the outbox is reachable");
+    sqlx::query("UPDATE outbox_delivery SET parked_at = NULL, attempts = 0 WHERE topic = $1")
+        .bind(&topic)
+        .execute(&pool)
+        .await
+        .expect("the operator releases it");
 
-    let delivered = [
-        worker
-            .deliver_next()
-            .await
-            .expect("the outbox is reachable"),
-        worker
-            .deliver_next()
-            .await
-            .expect("the outbox is reachable"),
-    ];
+    let delivered = worker
+        .deliver_next()
+        .await
+        .expect("the outbox is reachable");
 
-    assert_eq!(
-        delivered,
-        [
-            Some(vauban_outbox::Delivered::Parked),
-            Some(vauban_outbox::Delivered::Handled)
-        ]
-    );
+    assert_eq!(delivered, Some(Delivered::Handled));
 }

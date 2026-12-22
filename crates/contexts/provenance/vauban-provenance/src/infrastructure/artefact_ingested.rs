@@ -4,29 +4,31 @@ use serde::Deserialize;
 use serde_json::Value;
 use vauban_outbox::{Failure, Handler, Handling};
 use vauban_registry::contract::ArtefactIngested;
+use vauban_registry::contract::HeldMediaTypes;
 
 use crate::application::ProvenanceRecording;
 use crate::application::port::{
     Attestations, ProvenanceRecords, RecordProvenance, SignatureChecks, SignatureRecords,
 };
 
-pub struct ArtefactIngestedHandler<A, R, S> {
-    recording: ProvenanceRecording<A, R, S>,
+pub struct ArtefactIngestedHandler<A, R, S, H> {
+    recording: ProvenanceRecording<A, R, S, H>,
 }
 
-impl<A, R, S> ArtefactIngestedHandler<A, R, S> {
-    pub fn new(attestations: A, records: R, signatures: S) -> Self {
+impl<A, R, S, H> ArtefactIngestedHandler<A, R, S, H> {
+    pub fn new(attestations: A, records: R, signatures: S, held: H) -> Self {
         Self {
-            recording: ProvenanceRecording::new(attestations, records, signatures),
+            recording: ProvenanceRecording::new(attestations, records, signatures, held),
         }
     }
 }
 
-impl<A, R, S> Handler for ArtefactIngestedHandler<A, R, S>
+impl<A, R, S, H> Handler for ArtefactIngestedHandler<A, R, S, H>
 where
     A: Attestations,
     R: ProvenanceRecords + SignatureRecords,
     S: SignatureChecks,
+    H: HeldMediaTypes,
 {
     fn handle<'a>(&'a self, payload: &'a Value) -> Handling<'a> {
         Box::pin(async move {
