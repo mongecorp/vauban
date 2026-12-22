@@ -47,6 +47,9 @@ export class SignIn {
 
   readonly isSignUpOffered = computed(() => !!this.offered()?.signUp);
 
+  /** Whether a forgotten password can be reset here, by a link an administrator issues. */
+  readonly isResetOffered = computed(() => !!this.home.affordances().passwordResetUses);
+
   /** A session pending its second factor, as the server describes it. */
   readonly pending = computed(() => {
     const state = this.session.state();

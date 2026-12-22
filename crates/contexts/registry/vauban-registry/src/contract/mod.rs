@@ -64,6 +64,56 @@ pub struct ArtefactIngested {
     /// The principal whose push it was, by id; Vauban's own when it pulled through or attached.
     #[serde(default)]
     pub pushed_by: Option<String>,
+    /// The package the registry holds these bytes as, from the name they were published, deployed
+    /// or fetched under, not what they say of themselves; none for an image.
+    #[serde(default)]
+    pub held_as: Option<HeldAs>,
+}
+
+/// The outbox topic of [`ArtefactHeldAs`].
+pub const ARTEFACT_HELD_AS: &str = "artefact.held_as";
+
+/// Bytes ingested before the package they are held as was named with them: composition adds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtefactHeldAs {
+    pub repository: String,
+    pub digest: String,
+    pub media_type: String,
+    pub held_as: HeldAs,
+}
+
+/// A package as a repository holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldAs {
+    pub ecosystem: HeldEcosystem,
+    /// An npm scope with its `@`, or a Maven group.
+    pub namespace: Option<String>,
+    pub name: String,
+    pub version: String,
+}
+
+/// The ecosystems a repository holds packages of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HeldEcosystem {
+    Npm,
+    Maven,
+}
+
+impl HeldAs {
+    /// An npm package, its scope taken from a scoped name.
+    pub fn npm(package: &str, version: &str) -> Self {
+        let (namespace, name) = match package.split_once('/') {
+            Some((scope, name)) => (Some(scope.to_owned()), name.to_owned()),
+            None => (None, package.to_owned()),
+        };
+        Self {
+            ecosystem: HeldEcosystem::Npm,
+            namespace,
+            name,
+            version: version.to_owned(),
+        }
+    }
 }
 
 /// The outbox topic of [`UpstreamPackumentStale`].
@@ -94,4 +144,42 @@ pub const REPOSITORY_HOLDINGS_CHANGED: &str = "repository.holdings_changed";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepositoryHoldingsChanged {
     pub repository: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_an_ingestion_an_earlier_release_wrote_as_held_as_nothing() {
+        let ingested: ArtefactIngested = serde_json::from_value(serde_json::json!({
+            "repository": "npm/team",
+            "digest": "sha256:00",
+            "media_type": NPM_TARBALL,
+        }))
+        .expect("an event of an earlier release");
+
+        assert_eq!(ingested.held_as, None);
+    }
+
+    #[test]
+    fn reads_an_ingestion_a_later_release_wrote_with_what_it_does_not_know() {
+        let ingested: Result<ArtefactIngested, _> = serde_json::from_value(serde_json::json!({
+            "repository": "npm/team",
+            "digest": "sha256:00",
+            "media_type": NPM_TARBALL,
+            "held_as": { "ecosystem": "npm", "namespace": "@acme", "name": "pad", "version": "1.0.0" },
+            "named_later": true,
+        }));
+
+        assert!(ingested.is_ok(), "{ingested:?}");
+    }
+
+    #[test]
+    fn holds_a_scoped_npm_package_under_its_scope() {
+        assert_eq!(
+            HeldAs::npm("@acme/pad", "1.0.0").namespace.as_deref(),
+            Some("@acme")
+        );
+    }
 }

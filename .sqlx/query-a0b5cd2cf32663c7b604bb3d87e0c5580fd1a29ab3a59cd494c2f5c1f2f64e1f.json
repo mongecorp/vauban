@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name, kind = 'service' AS \"is_service_account!\",\n                    kind = 'person'\n                      AND EXISTS (SELECT 1 FROM password_credential\n                                  WHERE password_credential.principal_id = principal.id)\n                      AND NOT EXISTS (SELECT 1 FROM provider_identity\n                                      WHERE provider_identity.principal_id = principal.id)\n                      AS \"signs_in_with_a_password!\"\n             FROM principal\n             WHERE state = 'active' AND ($1::text IS NULL OR name COLLATE \"C\" > $1)\n             ORDER BY name COLLATE \"C\"\n             LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "principal",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "is_service_account!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "signs_in_with_a_password!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "a0b5cd2cf32663c7b604bb3d87e0c5580fd1a29ab3a59cd494c2f5c1f2f64e1f"
+}

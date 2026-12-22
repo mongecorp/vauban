@@ -444,6 +444,8 @@ pub enum NotFetched {
     NoUpstream,
     #[error("the upstream did not give the manifest")]
     NotGiven,
+    #[error("too many manifests are waiting to be fetched")]
+    TooManyWaiting,
 }
 
 /// What an artefact's promotion is decided by.
@@ -502,6 +504,13 @@ pub trait Manifests: Send + Sync {
     /// Whether `repository` holds `digest`: as a manifest, as a blob one of its manifests
     /// references, or as a blob uploaded or mounted into it.
     fn holds(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Whether an index `repository` holds lists `digest`, held or not.
+    fn lists(
         &self,
         repository: &RepositoryName,
         digest: &Digest,
@@ -723,6 +732,13 @@ pub trait PackageVersions: Send + Sync {
         skipped: u64,
         limit: u64,
     ) -> impl Future<Output = Result<Vec<ArtefactIngested>, PackageVersionsError>> + Send;
+
+    /// Publishes the package each of the next `limit` held versions not yet published so is held
+    /// as, marking each in the same transaction; how many it published.
+    fn publish_held_as(
+        &self,
+        limit: u64,
+    ) -> impl Future<Output = Result<u64, PackageVersionsError>> + Send;
 
     /// Ingests a held version's tarball again, as holding it did, once however often it is asked.
     fn ingest_again(
