@@ -44,6 +44,7 @@ import { mediaTypeSaid } from './named';
             <ng-container i18n>Artefact</ng-container>
           }
         </h1>
+        <p role="status" class="sr-only">{{ page.title() }}</p>
         <div class="flex flex-wrap items-center gap-3">
           <p class="text-muted-foreground font-mono text-sm break-all">{{ digest() }}</p>
           <button hlmBtn variant="outline" size="sm" type="button" (click)="copyDigest()" i18n>

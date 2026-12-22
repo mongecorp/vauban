@@ -1,5 +1,6 @@
-import { Component, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
+import { PageFocus } from './shell/page-focus';
 
 @Component({
   imports: [RouterOutlet],
@@ -9,4 +10,8 @@ import { RouterOutlet } from '@angular/router';
 })
 export class App {
   protected readonly title = signal('Vauban');
+
+  constructor() {
+    inject(PageFocus).start();
+  }
 }

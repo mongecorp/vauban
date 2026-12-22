@@ -48,6 +48,7 @@
 - paragraph: Standalone · advisory set <n>
 - main:
   - heading "Artefact" [level=1]
+  - status
   - paragraph: sha<n>:…
   - button "Copy the digest"
   - status

@@ -1,5 +1,8 @@
 main
 heading, robin:robin-…, level 1
+status
+robin:robin-…
+end of status
 paragraph
 sha<n>:…
 end of paragraph
@@ -27,7 +30,9 @@ Refused by rule no-critical, for JOURNEYS-ROBIN-<n> in pkg:deb/debian/journeys-r
 end of paragraph
 paragraph
 As of
-link, advisory set <n>
+link, advisory set <n>, which the verdict in journeys/robin was judged against
+advisory set <n>
+end of link, advisory set <n>, which the verdict in journeys/robin was judged against
 , policy version <n>, waiver set <n>.
 end of paragraph
 end of listitem, level 1, position 1, set size 1
