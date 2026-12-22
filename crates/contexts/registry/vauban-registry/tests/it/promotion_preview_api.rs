@@ -1,6 +1,8 @@
 //! `/api/artefacts/{digest}/promotion-targets` and `…/promotion-preview`: where the caller may promote an artefact it reads, and
 //! what policy would decide of that promotion now, recording nothing.
 
+use std::collections::HashMap;
+
 use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, to_bytes};
@@ -145,6 +147,12 @@ impl Repositories for Declared {
         unreachable!("a preview reads no upstream")
     }
 
+    async fn upstream_standings(
+        &self,
+    ) -> Result<HashMap<RepositoryId, UpstreamStanding>, RepositoriesError> {
+        unreachable!("no repository is listed here")
+    }
+
     async fn enable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
         unreachable!("a preview enforces nothing")
     }
@@ -226,7 +234,8 @@ enum DecidedBy {
     Itself,
     /// The one image it lists.
     Listed(ListedManifest),
-    NoImage,
+    /// Nothing, for this reason.
+    Nothing(UnjudgeableReason),
 }
 
 impl PromotedImages for DecidedBy {
@@ -238,9 +247,9 @@ impl PromotedImages for DecidedBy {
         let listed = match self {
             DecidedBy::Itself => None,
             DecidedBy::Listed(listed) => Some(listed.clone()),
-            DecidedBy::NoImage => {
+            DecidedBy::Nothing(reason) => {
                 return Err(PromotedImagesError::Unjudgeable(Box::new(Unjudgeable {
-                    reason: UnjudgeableReason::ListsNoImage,
+                    reason: *reason,
                     listed: None,
                     missing: Vec::new(),
                 })));
@@ -529,12 +538,39 @@ async fn names_the_image_of_a_multi_arch_image_that_would_be_refused() {
 async fn foresees_a_refusal_of_a_multi_arch_image_that_lists_no_image() {
     let foreseen = Foreseen::deciding(PromotionDecision::Promote);
 
-    let (_, preview) = preview_of_an_index(DecidedBy::NoImage, &foreseen).await;
+    let nothing = DecidedBy::Nothing(UnjudgeableReason::ListsNoImage);
+
+    let (_, preview) = preview_of_an_index(nothing, &foreseen).await;
 
     assert_eq!(
         (&preview["decision"], &preview["unevaluable"]),
         (&json!("refused"), &json!("lists-no-image"))
     );
+}
+
+#[tokio::test]
+async fn foresees_a_refusal_over_attestations_too_large_with_how_large_they_may_be() {
+    let foreseen = Foreseen::deciding(PromotionDecision::Promote);
+
+    for (reason, said, read_at_most) in [
+        (
+            UnjudgeableReason::AttestationTooLarge,
+            "attestation-too-large",
+            268_435_456,
+        ),
+        (
+            UnjudgeableReason::AttestationsTooLarge,
+            "attestations-too-large",
+            1_073_741_824,
+        ),
+    ] {
+        let (_, preview) = preview_of_an_index(DecidedBy::Nothing(reason), &foreseen).await;
+
+        assert_eq!(
+            (&preview["unevaluable"], &preview["readAtMost"]),
+            (&json!(said), &json!(read_at_most))
+        );
+    }
 }
 
 #[tokio::test]

@@ -108,6 +108,15 @@ every migration is forward-only and leaves the schema usable by the release befo
 old pods keep serving until the rollout ends. `serve`'s pods are replaced one at a time, each old
 one stopped only once its replacement is ready, so an upgrade never lowers the number serving.
 
+A large index is built while pushes go on; a long pull or a database backup under way delays it, and
+the hook with it. If the hook is stopped during such a build, the next one may refuse to migrate over
+the index left unfinished. Its log names it: as `vauban_migration`, clear it, then upgrade again. The
+old pods keep serving meanwhile.
+
+```sh
+psql "$VAUBAN_MIGRATION_DATABASE_URL" -c 'DROP INDEX CONCURRENTLY vauban.manifest_reference_by_blob'
+```
+
 ## Pulling Vauban through Vauban
 
 An install can serve its own images, judged by its own policy. Declare a remote repository over

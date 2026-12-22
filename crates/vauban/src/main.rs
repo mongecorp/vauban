@@ -119,13 +119,19 @@ use vauban_policy_contract::{
     VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
+use vauban_provenance::application::port::{RepositoriesUnavailable, RepositoryAuthorities};
 use vauban_provenance::contract::PROVENANCE_CHANGED;
+use vauban_provenance::infrastructure::http::{
+    self as provenance_http, RepositoryTrustApi, repository_trust_router,
+};
 use vauban_provenance::infrastructure::{
-    ArtefactIngestedHandler as ProvenanceRecordingHandler, PostgresProvenance, StoredAttestations,
+    ArtefactIngestedHandler as ProvenanceRecordingHandler, PostgresProvenance,
+    PostgresTrustPolicies, StoredAttestations,
 };
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
-    DeclarationTurns, JsonDocumentError, JsonDocuments, Repositories, RepositoriesError,
+    DeclarationTurns, JsonDocumentError, JsonDocuments, ReadThrough, Repositories,
+    RepositoriesError,
 };
 use vauban_registry::application::{
     FetchedImages, ListedImages, PackageDeprecation, PackageDownload, PackagePublication,
@@ -231,6 +237,7 @@ mod database_pool;
 mod frame;
 mod home;
 mod maven_repositories;
+mod migration_runs;
 mod migration_timings;
 mod npm_repositories;
 mod outbound;
@@ -709,6 +716,20 @@ impl JsonDocuments for InstalledManifests {
             .map_err(|missing| JsonDocumentError(missing.to_string().into()))?;
         StoredJsonDocuments(store).read(digest, at_most).await
     }
+
+    async fn declared_type(
+        &self,
+        digest: &Digest,
+        at_most: u64,
+    ) -> Result<ReadThrough, JsonDocumentError> {
+        let store = self
+            .0
+            .clone()
+            .map_err(|missing| JsonDocumentError(missing.to_string().into()))?;
+        StoredJsonDocuments(store)
+            .declared_type(digest, at_most)
+            .await
+    }
 }
 
 impl StoreSettings {
@@ -778,7 +799,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             repositories,
             ..
         } => {
-            let declared = declarations(&repositories)?;
+            let declared = declarations(&repositories).map_err(|error| error.to_string())?;
             let pool = durable.pool().await?;
             let audit = PostgresAudit::new(
                 PgPoolOptions::new()
@@ -1253,7 +1274,7 @@ async fn oci_registry(
     let pool = settings.durable.pool().await?;
     let manifests = settings.durable.manifests();
     let repositories = PostgresRepositories::new(pool.clone());
-    let names = declarations(&settings.repositories)?;
+    let names = declarations(&settings.repositories).map_err(|error| error.to_string())?;
     let audit_url = required(settings.audit_database_url, "VAUBAN_AUDIT_DATABASE_URL")?;
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
     let grants = PostgresGrants::new(pool.clone());
@@ -2159,6 +2180,13 @@ async fn web_session(
             audit.clone(),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
+        .merge(repository_trust_router(RepositoryTrustApi::new(
+            PostgresTrustPolicies::new(pool.clone()),
+            DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+            authorisation(),
+            audit.clone(),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
         .merge(policy_router(PolicyApi::new(
             PostgresPolicies::new(pool.clone()),
             authorisation(),
@@ -2216,6 +2244,25 @@ impl RepositoryDirectory for DeclaredRepositories {
             .into_iter()
             .map(|(id, name)| (id.as_uuid(), name.to_string()))
             .collect())
+    }
+}
+
+impl RepositoryAuthorities for DeclaredRepositories {
+    async fn authority_named(
+        &self,
+        name: &str,
+    ) -> Result<Option<uuid::Uuid>, RepositoriesUnavailable> {
+        let Ok(name) = name.parse() else {
+            return Ok(None);
+        };
+        let found = self
+            .0
+            .find(&name)
+            .await
+            .map_err(|error| RepositoriesUnavailable(Box::new(error)))?;
+        Ok(found
+            .filter(|repository| repository.declared_by().is_none())
+            .map(|repository| repository.id().as_uuid()))
     }
 }
 
@@ -2568,8 +2615,9 @@ async fn migrate(
         .max_connections(1)
         .connect(database_url)
         .await?;
+    let mut connection = pool.acquire().await?;
     let mut gaps = database_gaps(
-        &mut *pool.acquire().await?,
+        &mut connection,
         REQUIRED_ROLES,
         database_storage_bytes.map(NonZeroU64::get),
     )
@@ -2580,10 +2628,22 @@ async fn migrate(
         return Err("the install's prerequisites are not met; nothing was migrated".into());
     }
 
-    let before = migration_timings::applied_versions(&pool).await?;
+    migration_runs::wait_for_the_others(&mut connection).await?;
+    let clearing = migration_runs::clearing_unfinished_indexes(&mut connection).await?;
+    if !clearing.is_empty() {
+        return Err(format!(
+            "an index was left unfinished, so nothing was migrated; as vauban_migration, run \
+             `{}`, then migrate again",
+            clearing.join("; ")
+        )
+        .into());
+    }
+    let before = migration_timings::applied_versions(&mut connection).await?;
     let started = Instant::now();
-    sqlx::migrate!("../../migrations").run(&pool).await?;
-    let applied = migration_timings::applied_since(&pool, &before).await?;
+    sqlx::migrate!("../../migrations")
+        .run(&mut *connection)
+        .await?;
+    let applied = migration_timings::applied_since(&mut connection, &before).await?;
     for line in migration_timings::report(&applied, started.elapsed()) {
         println!("{line}");
     }
@@ -2633,6 +2693,7 @@ fn contexts_openapi() -> utoipa::openapi::OpenApi {
         session::openapi(),
         composition_http::openapi(),
         policy_http::openapi(),
+        provenance_http::openapi(),
         intel_http::openapi(),
         storage_http::openapi(),
         oci::openapi(),
