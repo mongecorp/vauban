@@ -8,7 +8,7 @@ use vauban_policy_contract::{
 };
 use vauban_registry::application::ListedImages;
 use vauban_registry::application::port::{
-    JsonDocumentError, JsonDocuments, PromotedImages, PromotedImagesError,
+    DeclaredType, JsonDocumentError, JsonDocuments, PromotedImages, PromotedImagesError,
 };
 use vauban_registry::domain::UnjudgeableReason;
 use vauban_storage::contract::Digest;
@@ -338,7 +338,7 @@ async fn is_refused_naming_an_attestation_too_large_to_be_read() {
     let amd64 = promoting.image("linux/amd64").await;
     let past_the_bound = format!(
         r#"{{"_type":"https://in-toto.io/Statement/v1","padding":"{}"}}"#,
-        "x".repeat(16 * 1024 * 1024)
+        "x".repeat(16 * 1024 * 1024 + 1)
     );
     let attestation = promoting
         .attesting(&amd64, past_the_bound.into_bytes())
@@ -363,6 +363,10 @@ struct TooLarge;
 impl JsonDocuments for TooLarge {
     async fn read(&self, _: &Digest, _: usize) -> Result<Option<Vec<u8>>, JsonDocumentError> {
         Ok(None)
+    }
+
+    async fn declared_type(&self, _: &Digest, _: u64) -> Result<DeclaredType, JsonDocumentError> {
+        Ok(DeclaredType::TooLarge)
     }
 }
 

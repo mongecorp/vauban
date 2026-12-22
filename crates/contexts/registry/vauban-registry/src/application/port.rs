@@ -391,6 +391,23 @@ pub trait JsonDocuments: Send + Sync {
         digest: &Digest,
         at_most: usize,
     ) -> impl Future<Output = Result<Option<Vec<u8>>, JsonDocumentError>> + Send;
+
+    /// What the document under `digest` says it is, told without holding it whole.
+    fn declared_type(
+        &self,
+        digest: &Digest,
+        at_most: u64,
+    ) -> impl Future<Output = Result<DeclaredType, JsonDocumentError>> + Send;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeclaredType {
+    /// The `_type` of the one JSON object the document is.
+    Of(String),
+    /// Not one JSON object, or one without a `_type`.
+    None,
+    /// Longer than its reader accepts, whole or in one of its strings.
+    TooLarge,
 }
 
 #[derive(Debug, thiserror::Error)]

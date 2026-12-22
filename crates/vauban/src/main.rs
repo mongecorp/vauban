@@ -121,7 +121,8 @@ use vauban_provenance::infrastructure::{
 };
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
-    DeclarationTurns, JsonDocumentError, JsonDocuments, Repositories, RepositoriesError,
+    DeclarationTurns, DeclaredType, JsonDocumentError, JsonDocuments, Repositories,
+    RepositoriesError,
 };
 use vauban_registry::application::{
     FetchedImages, ListedImages, PackageDeprecation, PackageDownload, PackagePublication,
@@ -689,6 +690,20 @@ impl JsonDocuments for InstalledManifests {
             .clone()
             .map_err(|missing| JsonDocumentError(missing.to_string().into()))?;
         StoredJsonDocuments(store).read(digest, at_most).await
+    }
+
+    async fn declared_type(
+        &self,
+        digest: &Digest,
+        at_most: u64,
+    ) -> Result<DeclaredType, JsonDocumentError> {
+        let store = self
+            .0
+            .clone()
+            .map_err(|missing| JsonDocumentError(missing.to_string().into()))?;
+        StoredJsonDocuments(store)
+            .declared_type(digest, at_most)
+            .await
     }
 }
 

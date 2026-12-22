@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 use vauban_policy_contract::{PromotionDecision, Refusal};
 use vauban_storage::contract::Digest;
 
-use super::port::{JsonDocuments, Manifests, PromotedImages, PromotedImagesError};
+use super::port::{DeclaredType, JsonDocuments, Manifests, PromotedImages, PromotedImagesError};
 use crate::domain::{
     DEEPEST_INDEX, KeptManifest, LARGEST_MANIFEST, ListedManifest, MOST_LISTED_MANIFESTS, Platform,
     PromotedImage, RepositoryName, Unjudgeable, UnjudgeableReason,
@@ -26,8 +26,8 @@ const STATEMENTS: [&str; 2] = [
     "https://in-toto.io/Statement/v1",
 ];
 
-/// The longest attestation read to tell that it is one.
-const LARGEST_STATEMENT: usize = 16 * 1024 * 1024;
+/// The longest attestation read through to tell that it is one.
+const LARGEST_STATEMENT: u64 = 256 * 1024 * 1024;
 
 /// What policy decides of a promotion, and the listed image behind a refusal, if one is.
 pub(super) enum Decided {
@@ -218,13 +218,18 @@ impl<M: Manifests, D: JsonDocuments> ListedImages<M, D> {
     ) -> Result<(), PromotedImagesError> {
         for layer in &manifest.layers {
             let digest = layer.digest.parse().map_err(unavailable)?;
-            let read = self.documents.read(&digest, LARGEST_STATEMENT).await;
-            let bytes = read
-                .map_err(unavailable)?
-                .ok_or_else(|| too_large(listed))?;
-            if !is_statement(&bytes) {
-                let reason = UnjudgeableReason::ListsWhatIsNoImage;
-                return Err(unjudgeable(reason, Some(listed.clone())));
+            let declared = self
+                .documents
+                .declared_type(&digest, LARGEST_STATEMENT)
+                .await
+                .map_err(unavailable)?;
+            match declared {
+                DeclaredType::Of(kind) if STATEMENTS.contains(&kind.as_str()) => {}
+                DeclaredType::TooLarge => return Err(too_large(listed)),
+                DeclaredType::Of(_) | DeclaredType::None => {
+                    let reason = UnjudgeableReason::ListsWhatIsNoImage;
+                    return Err(unjudgeable(reason, Some(listed.clone())));
+                }
             }
         }
         Ok(())
@@ -292,12 +297,6 @@ struct Content {
 }
 
 #[derive(Deserialize)]
-struct Statement {
-    #[serde(rename = "_type")]
-    kind: String,
-}
-
-#[derive(Deserialize)]
 struct Subject {
     digest: String,
 }
@@ -313,14 +312,6 @@ impl ManifestDocument {
             .as_ref()
             .is_some_and(|config| IMAGE_CONFIGS.contains(&config.media_type.as_str()))
     }
-}
-
-/// Whether `bytes` are a JSON object typed as an in-toto statement, and nothing else.
-fn is_statement(bytes: &[u8]) -> bool {
-    let is_object = bytes.trim_ascii_start().starts_with(b"{");
-    is_object
-        && serde_json::from_slice::<Statement>(bytes)
-            .is_ok_and(|statement| STATEMENTS.contains(&statement.kind.as_str()))
 }
 
 fn is_index(kept: &KeptManifest) -> bool {
