@@ -28,7 +28,10 @@ use x509_cert::der::asn1::Utf8StringRef;
 use x509_cert::ext::pkix::SubjectAltName;
 use x509_cert::ext::pkix::name::GeneralName;
 
-use crate::domain::{SignatureRefusal, SignatureVerdict, Signer, is_cosign_signature};
+use crate::domain::{
+    Attestation, AttestationVerdict, InTotoStatement, SignatureRefusal, SignatureVerdict, Signer,
+    is_cosign_signature,
+};
 
 /// The largest bundle read: a Sigstore bundle is a few kilobytes.
 pub const MAX_BUNDLE_BYTES: usize = 4 * 1024 * 1024;
@@ -82,12 +85,57 @@ pub async fn verify_signature(
     }
 }
 
+pub async fn verify_attestation(
+    bundle: &[u8],
+    artefact: &Digest,
+    trusted: &[Signer],
+    root: &TrustRoot,
+) -> AttestationVerdict {
+    match attested(bundle, artefact, trusted, root).await {
+        Ok(attestation) => AttestationVerdict::Verified(attestation),
+        Err(refusal) => AttestationVerdict::Refused(refusal),
+    }
+}
+
 async fn verdict(
     bundle: &[u8],
     artefact: &Digest,
     trusted: &[Signer],
     root: &TrustRoot,
 ) -> Result<Signer, SignatureRefusal> {
+    let parsed = parsed(bundle)?;
+    if !is_signature(&parsed) {
+        return Err(SignatureRefusal::NotASignature);
+    }
+    if let Some(statement) = statement_of(&parsed) {
+        about(&statement, artefact)?;
+    }
+    signed_by(parsed, artefact, trusted, root).await
+}
+
+async fn attested(
+    bundle: &[u8],
+    artefact: &Digest,
+    trusted: &[Signer],
+    root: &TrustRoot,
+) -> Result<Attestation, SignatureRefusal> {
+    let parsed = parsed(bundle)?;
+    let Some(Content::DsseEnvelope(envelope)) = &parsed.content else {
+        return Err(SignatureRefusal::NotAnAttestation);
+    };
+    let signed = envelope.payload.clone();
+    let statement = statement_of(&parsed).ok_or(SignatureRefusal::NotAnAttestation)?;
+    about(&statement, artefact)?;
+    let signer = signed_by(parsed, artefact, trusted, root).await?;
+    Ok(Attestation {
+        signer,
+        predicate_type: statement.predicate_type,
+        statement: signed,
+    })
+}
+
+/// The bundle, read once and strictly: never larger than a bundle needs, no field named twice.
+fn parsed(bundle: &[u8]) -> Result<Bundle, SignatureRefusal> {
     if bundle.len() > MAX_BUNDLE_BYTES {
         return Err(SignatureRefusal::NotABundle(format!(
             "it is larger than {MAX_BUNDLE_BYTES} bytes"
@@ -95,10 +143,35 @@ async fn verdict(
     }
     let not_a_bundle = |error: serde_json::Error| SignatureRefusal::NotABundle(error.to_string());
     serde_json::from_slice::<FieldsNamedOnce>(bundle).map_err(not_a_bundle)?;
-    let parsed: Bundle = serde_json::from_slice(bundle).map_err(not_a_bundle)?;
-    if !is_signature(&parsed) {
-        return Err(SignatureRefusal::NotASignature);
+    serde_json::from_slice(bundle).map_err(not_a_bundle)
+}
+
+fn statement_of(bundle: &Bundle) -> Option<InTotoStatement> {
+    match &bundle.content {
+        Some(Content::DsseEnvelope(envelope)) => {
+            InTotoStatement::read(&envelope.payload_type, &envelope.payload)
+        }
+        _ => None,
     }
+}
+
+fn about(statement: &InTotoStatement, artefact: &Digest) -> Result<(), SignatureRefusal> {
+    if statement.is_about(artefact) {
+        return Ok(());
+    }
+    Err(SignatureRefusal::OverAnotherArtefact(
+        statement.subjects_named(),
+    ))
+}
+
+/// The trusted signer whose certificate the library verified the bundle with, the log having
+/// vouched for its one entry.
+async fn signed_by(
+    parsed: Bundle,
+    artefact: &Digest,
+    trusted: &[Signer],
+    root: &TrustRoot,
+) -> Result<Signer, SignatureRefusal> {
     if !root.has_logged(only_log_entry(&parsed)?) {
         return Err(SignatureRefusal::NotInTheLog);
     }
@@ -228,7 +301,7 @@ impl VerificationPolicy for VerifiedCertificate {
 fn refusal(error: VerificationError) -> SignatureRefusal {
     match error {
         VerificationError::Signature(SignatureErrorKind::SubjectDigestMismatch) => {
-            SignatureRefusal::OverAnotherArtefact
+            SignatureRefusal::OverAnotherArtefact(Vec::new())
         }
         other => SignatureRefusal::Invalid(other.to_string()),
     }

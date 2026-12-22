@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The in-toto payload type of a DSSE envelope.
-const IN_TOTO: &str = "application/vnd.in-toto+json";
+use super::InTotoStatement;
+
 /// The predicate cosign signs an artefact under; any other is an attestation, not a signature.
 const COSIGN_SIGNATURE: &str = "https://sigstore.dev/cosign/sign/v1";
 
@@ -24,17 +24,18 @@ pub enum SignatureVerdict {
 pub enum SignatureRefusal {
     NotABundle(String),
     NotASignature,
+    NotAnAttestation,
     NotInTheLog,
-    OverAnotherArtefact,
+    /// Over another artefact: the subjects it names.
+    OverAnotherArtefact(Vec<String>),
     UntrustedSigner(Signer),
     Invalid(String),
 }
 
 /// Whether a DSSE envelope's payload is cosign's signature statement, not another attestation.
 pub fn is_cosign_signature(payload_type: &str, payload: &[u8]) -> bool {
-    payload_type == IN_TOTO
-        && serde_json::from_slice::<serde_json::Value>(payload)
-            .is_ok_and(|statement| statement["predicateType"] == COSIGN_SIGNATURE)
+    InTotoStatement::read(payload_type, payload)
+        .is_some_and(|statement| statement.predicate_type == COSIGN_SIGNATURE)
 }
 
 #[cfg(test)]
@@ -44,6 +45,7 @@ mod tests {
     fn statement(predicate_type: &str) -> Vec<u8> {
         serde_json::to_vec(&serde_json::json!({
             "_type": "https://in-toto.io/Statement/v1",
+            "subject": [],
             "predicateType": predicate_type,
         }))
         .expect("JSON serialises")
@@ -52,7 +54,7 @@ mod tests {
     #[test]
     fn takes_cosign_s_signature_statement_as_a_signature() {
         assert!(is_cosign_signature(
-            IN_TOTO,
+            "application/vnd.in-toto+json",
             &statement("https://sigstore.dev/cosign/sign/v1")
         ));
     }
@@ -60,7 +62,7 @@ mod tests {
     #[test]
     fn takes_no_other_attestation_as_a_signature() {
         assert!(!is_cosign_signature(
-            IN_TOTO,
+            "application/vnd.in-toto+json",
             &statement("https://cosign.sigstore.dev/attestation/vuln/v1")
         ));
     }
