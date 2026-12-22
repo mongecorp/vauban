@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE manifest SET ingested_again_at = now()\n             FROM repository, artefact\n             WHERE repository.id = manifest.repository_id AND repository.name = $1\n               AND artefact.id = manifest.artefact_id AND artefact.digest = $2\n               AND manifest.ingested_again_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9458145b5ca56fa2f37e0ea10c6c9434badea87946beac349f6b1b40244c4026"
+}

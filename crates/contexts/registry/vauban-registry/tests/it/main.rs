@@ -45,6 +45,7 @@ mod repositories_api;
 mod retention;
 mod retirement;
 mod tag_history;
+mod uncomposed_images;
 mod uncomposed_package_versions;
 mod upstream_packument_events;
 mod upstream_packuments;

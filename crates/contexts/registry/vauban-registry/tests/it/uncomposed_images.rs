@@ -1,0 +1,132 @@
+//! `vauban maintain` ingests again the image manifests held that have no composition yet: those
+//! pushed before composition read them as images.
+
+use std::collections::HashSet;
+
+use crate::oci::Registry;
+
+use vauban_composition_contract::{ReadModelError, RecordedCompositions};
+use vauban_registry::application::ingest_uncomposed_images;
+use vauban_registry::application::port::UncomposedManifests;
+use vauban_registry::contract::ArtefactIngested;
+use vauban_registry::infrastructure::postgres::PostgresManifests;
+
+/// Compositions recorded for every artefact but those named uncomposed.
+struct ComposedBut(HashSet<String>);
+
+impl RecordedCompositions for ComposedBut {
+    async fn recorded_among(&self, digests: &[String]) -> Result<Vec<bool>, ReadModelError> {
+        Ok(digests
+            .iter()
+            .map(|digest| !self.0.contains(digest))
+            .collect())
+    }
+}
+
+/// A registry holding one image under each of `tags`, and each image's digest.
+async fn holding(tags: &[&str]) -> (Registry, Vec<String>) {
+    let registry = Registry::start().await;
+    let mut digests = Vec::new();
+    for tag in tags {
+        digests.push(registry.pushed_manifest(tag).await.1);
+    }
+    (registry, digests)
+}
+
+/// The same, each image pushed two hours ago, when the normal path had long had its turn; the
+/// first tag pushed the earliest.
+async fn holding_long_ago(tags: &[&str]) -> (Registry, Vec<String>) {
+    let (registry, digests) = holding(tags).await;
+    for (position, digest) in digests.iter().enumerate() {
+        sqlx::query(
+            "UPDATE manifest SET pushed_at = now() - interval '2 hours' + $2 * interval '1 second'
+             WHERE artefact_id = (SELECT id FROM artefact WHERE digest = $1)",
+        )
+        .bind(digest)
+        .bind(i32::try_from(position).expect("a few tags"))
+        .execute(&registry.pool())
+        .await
+        .expect("the images are aged");
+    }
+    (registry, digests)
+}
+
+async fn ingested_again(registry: &Registry, uncomposed: &[String], limit: usize) -> usize {
+    ingest_uncomposed_images(
+        &PostgresManifests::new(registry.pool()),
+        &ComposedBut(uncomposed.iter().cloned().collect()),
+        limit,
+    )
+    .await
+    .expect("the backfill runs")
+}
+
+#[tokio::test]
+async fn ingests_again_an_image_that_has_no_composition() {
+    let (registry, digests) = holding_long_ago(&["v1"]).await;
+
+    ingested_again(&registry, &digests, 500).await;
+
+    assert_eq!(registry.ingested(&digests[0]).await.len(), 2);
+}
+
+#[tokio::test]
+async fn ingests_again_no_image_that_is_composed() {
+    let (registry, digests) = holding_long_ago(&["v1"]).await;
+
+    ingested_again(&registry, &[], 500).await;
+
+    assert_eq!(registry.ingested(&digests[0]).await.len(), 1);
+}
+
+#[tokio::test]
+async fn ingests_again_no_more_images_a_run_than_its_limit_oldest_first() {
+    let (registry, digests) = holding_long_ago(&["v1", "v2"]).await;
+
+    let ingested = ingested_again(&registry, &digests, 1).await;
+
+    assert_eq!(
+        (
+            ingested,
+            registry.ingested(&digests[0]).await.len(),
+            registry.ingested(&digests[1]).await.len()
+        ),
+        (1, 2, 1)
+    );
+}
+
+#[tokio::test]
+async fn ingests_again_no_image_pushed_too_recently_for_its_own_ingestion_to_have_run() {
+    let (registry, digests) = holding(&["v1"]).await;
+
+    ingested_again(&registry, &digests, 500).await;
+
+    assert_eq!(registry.ingested(&digests[0]).await.len(), 1);
+}
+
+#[tokio::test]
+async fn ingests_again_an_image_that_never_composes_at_most_once() {
+    let (registry, digests) = holding_long_ago(&["v1"]).await;
+
+    ingested_again(&registry, &digests, 500).await;
+    ingested_again(&registry, &digests, 500).await;
+
+    assert_eq!(registry.ingested(&digests[0]).await.len(), 2);
+}
+
+#[tokio::test]
+async fn an_image_two_runs_find_at_once_is_ingested_again_once() {
+    let (registry, digests) = holding_long_ago(&["v1"]).await;
+    let found: ArtefactIngested =
+        serde_json::from_value(registry.ingested(&digests[0]).await.remove(0))
+            .expect("an artefact.ingested event");
+    let manifests = PostgresManifests::new(registry.pool());
+
+    manifests.ingest_again(&found).await.expect("the first run");
+    manifests
+        .ingest_again(&found)
+        .await
+        .expect("the second run");
+
+    assert_eq!(registry.ingested(&digests[0]).await.len(), 2);
+}

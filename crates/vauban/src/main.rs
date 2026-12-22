@@ -126,8 +126,8 @@ use vauban_registry::application::port::{
 use vauban_registry::application::{
     ListedImages, PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough,
     PackageReading, PackageTagging, PromotionPreviews, PulledManifests, ReadablePlacements,
-    ReferrerAttachment, apply_retention, declare_repositories, ingest_uncomposed_package_versions,
-    keep_flushing, retire_undeclared_repositories,
+    ReferrerAttachment, apply_retention, declare_repositories, ingest_uncomposed_images,
+    ingest_uncomposed_package_versions, keep_flushing, retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
@@ -782,6 +782,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             forget_old_policy_previews(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             compose_uncomposed_package_versions(&durable).await?;
+            compose_uncomposed_images(&durable).await?;
             let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
             let synced = sync_advisory_feeds(&durable, &advisories).await;
             collected.and(synced)
@@ -2230,7 +2231,8 @@ async fn apply_repository_retention(
 /// How long the hourly counts of unevaluated pulls are kept: longer than the overview reads.
 const UNEVALUATED_PULLS_KEPT: time::Duration = time::Duration::days(7);
 
-/// How many held npm versions one maintain run ingests again, so a backlog drains over runs.
+/// How many held npm versions, and how many images, one maintain run ingests again, so a backlog
+/// drains over runs.
 const UNCOMPOSED_PER_RUN: usize = 500;
 
 /// Ingests again the npm versions held whose tarball has no composition: those published before
@@ -2246,6 +2248,22 @@ async fn compose_uncomposed_package_versions(
     )
     .await?;
     println!("vauban maintain: ingested {ingested} npm versions again for composition");
+    Ok(())
+}
+
+/// Ingests again the image manifests held that have no composition: those pushed before
+/// composition read an image whatever its config declares.
+async fn compose_uncomposed_images(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let ingested = ingest_uncomposed_images(
+        &PostgresManifests::new(pool.clone()),
+        &PostgresCompositionRecords::new(pool),
+        UNCOMPOSED_PER_RUN,
+    )
+    .await?;
+    println!("vauban maintain: ingested {ingested} images again for composition");
     Ok(())
 }
 

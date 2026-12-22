@@ -3,7 +3,9 @@
 use sqlx::{PgConnection, PgPool};
 
 use super::usage::{quota_held, usage_of};
-use crate::application::port::{Manifests, ManifestsError, RepositoryUsage, UsageError};
+use crate::application::port::{
+    Manifests, ManifestsError, RepositoryUsage, UncomposedManifests, UsageError,
+};
 use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, HOLDINGS_CHANGED, HoldingsChanged};
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::{Digest, UploadId};
@@ -653,4 +655,64 @@ async fn publish_holdings_changed(
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> ManifestsError {
     ManifestsError::Unavailable(Box::new(error))
+}
+
+impl UncomposedManifests for PostgresManifests {
+    async fn images_never_ingested_again(
+        &self,
+        pushed_before: time::OffsetDateTime,
+        skipped: u64,
+        limit: u64,
+    ) -> Result<Vec<ArtefactIngested>, ManifestsError> {
+        let rows = sqlx::query!(
+            "SELECT repository.name, artefact.digest, manifest.media_type
+             FROM manifest
+             JOIN repository ON repository.id = manifest.repository_id
+             JOIN artefact ON artefact.id = manifest.artefact_id
+             WHERE manifest.ingested_again_at IS NULL
+               AND manifest.pushed_at < $3
+               AND manifest.media_type IN ('application/vnd.oci.image.manifest.v1+json',
+                                           'application/vnd.docker.distribution.manifest.v2+json')
+             ORDER BY manifest.pushed_at, manifest.repository_id, manifest.artefact_id
+             OFFSET $1 LIMIT $2",
+            i64::try_from(skipped).map_err(unavailable)?,
+            i64::try_from(limit).map_err(unavailable)?,
+            pushed_before,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| ArtefactIngested {
+                repository: row.name,
+                digest: row.digest,
+                media_type: row.media_type,
+                pushed_by: None,
+            })
+            .collect())
+    }
+
+    async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), ManifestsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let marked = sqlx::query!(
+            "UPDATE manifest SET ingested_again_at = now()
+             FROM repository, artefact
+             WHERE repository.id = manifest.repository_id AND repository.name = $1
+               AND artefact.id = manifest.artefact_id AND artefact.digest = $2
+               AND manifest.ingested_again_at IS NULL",
+            ingested.repository,
+            ingested.digest,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        if marked.rows_affected() == 0 {
+            return Ok(());
+        }
+        vauban_outbox::enqueue(&mut transaction, ARTEFACT_INGESTED, ingested)
+            .await
+            .map_err(unavailable)?;
+        transaction.commit().await.map_err(unavailable)
+    }
 }
