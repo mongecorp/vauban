@@ -15,6 +15,7 @@ use uuid::Uuid;
 use vauban_telemetry::{Kind, Sample};
 
 use crate::OutboxError;
+use crate::announcements::announce;
 
 /// The attempts after which an event that keeps failing is parked.
 pub const PARKED_AFTER: i32 = 10;
@@ -381,6 +382,7 @@ impl Worker {
         )
         .execute(&mut *transaction)
         .await?;
+        announce(&mut transaction, &claimed.payload).await?;
         transaction.commit().await?;
         Ok(Delivered::Handled)
     }
@@ -400,6 +402,7 @@ impl Worker {
                 failure,
                 "delivery parked"
             );
+            let mut transaction = self.pool.begin().await?;
             sqlx::query!(
                 "UPDATE outbox_delivery SET parked_at = now(), failure = $4
                  WHERE event_id = $1 AND subscriber = $2 AND attempts = $3",
@@ -408,8 +411,10 @@ impl Worker {
                 claimed.attempts,
                 failure,
             )
-            .execute(&self.pool)
+            .execute(&mut *transaction)
             .await?;
+            announce(&mut transaction, &claimed.payload).await?;
+            transaction.commit().await?;
             return Ok(Delivered::Parked);
         }
         sqlx::query!(
