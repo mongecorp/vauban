@@ -1,5 +1,5 @@
-//! What Maven resolves from a repository: each file, as far as policy lets its release pass, and
-//! the checksums beside it.
+//! What Maven resolves from a repository: each file, as far as policy lets its release pass, the
+//! checksums beside it, and each artifact's `maven-metadata.xml`.
 
 use std::time::Duration;
 
@@ -11,9 +11,9 @@ use vauban_identity_contract::Caller;
 
 use super::maven::{malformed, not_found, plain};
 use crate::application::port::{
-    MavenDownloads, MavenDownloadsUnavailable, MavenFileDownload, MavenRepository,
+    ArtifactVersions, MavenDownloads, MavenDownloadsUnavailable, MavenFileDownload, MavenRepository,
 };
-use crate::domain::{MavenPath, MavenWrite};
+use crate::domain::{ChecksumAlgorithm, MavenPath, MavenWrite, artifact_metadata};
 
 /// A GET, or a HEAD that answers the same without the bytes and without asking policy.
 pub(super) async fn download(
@@ -60,8 +60,43 @@ pub(super) async fn download(
                 Err(failed) => unavailable(&failed),
             }
         }
-        MavenWrite::ArtifactMetadata => not_found(),
+        MavenWrite::ArtifactMetadata {
+            group,
+            artifact,
+            checksum,
+        } => {
+            let held = downloads
+                .artifact_versions(caller, repository, &group, &artifact)
+                .await;
+            match held {
+                Ok(Some(held)) => metadata(&group, &artifact, &held, checksum, is_head),
+                Ok(None) => not_found(),
+                Err(failed) => unavailable(&failed),
+            }
+        }
     }
+}
+
+/// The artifact's `maven-metadata.xml`, or its checksum by `checksum`.
+fn metadata(
+    group: &str,
+    artifact: &str,
+    held: &ArtifactVersions,
+    checksum: Option<ChecksumAlgorithm>,
+    is_head: bool,
+) -> Response {
+    let document = artifact_metadata(group, artifact, &held.versions, held.last_updated);
+    let (content_type, text) = match checksum {
+        Some(algorithm) => ("text/plain", algorithm.digest(document.as_bytes())),
+        None => ("application/xml", document),
+    };
+    let size = text.len() as u64;
+    let body = if is_head {
+        Body::empty()
+    } else {
+        Body::from(text)
+    };
+    served(content_type, size, body)
 }
 
 fn answered(file: &MavenPath, downloaded: MavenFileDownload) -> Response {
