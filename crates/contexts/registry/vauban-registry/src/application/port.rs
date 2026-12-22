@@ -713,10 +713,11 @@ pub trait PackageVersions: Send + Sync {
     ) -> impl Future<Output = Result<Vec<ArtefactIngested>, PackageVersionsError>> + Send;
 
     /// Publishes the package each of the next `limit` held versions not yet published so is held
-    /// as, marking each in the same transaction; how many it published.
+    /// as, to be told at `due`, marking each in the same transaction; how many it published.
     fn publish_held_as(
         &self,
         limit: u64,
+        due: OffsetDateTime,
     ) -> impl Future<Output = Result<u64, PackageVersionsError>> + Send;
 
     /// Ingests a held version's tarball again, as holding it did, once however often it is asked.
