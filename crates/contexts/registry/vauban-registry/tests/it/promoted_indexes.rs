@@ -6,6 +6,12 @@ use serde_json::{Value, json};
 use vauban_policy_contract::{
     DenialReference, PromotionDecision, Refusal, RefusalKind, Unevaluable,
 };
+use vauban_registry::application::ListedImages;
+use vauban_registry::application::port::{
+    JsonDocumentError, JsonDocuments, PromotedImages, PromotedImagesError,
+};
+use vauban_registry::domain::UnjudgeableReason;
+use vauban_storage::contract::Digest;
 
 use crate::oci::{self, AskedGate, OCI_INDEX, OCI_MANIFEST, Registry, Response, blob_digest};
 
@@ -242,6 +248,10 @@ async fn names_the_image_not_evaluated_yet_then_is_promoted_once_it_is() {
             named(&amd64, "linux/amd64")
         )
     );
+    assert_eq!(
+        before.json()["detail"],
+        "The artefact cannot be judged yet, so it is not promoted."
+    );
     assert_eq!(after.status, StatusCode::CREATED);
 }
 
@@ -289,10 +299,6 @@ fn tar_naming(name: &str) -> Vec<u8> {
 
 #[tokio::test]
 async fn is_refused_naming_what_declares_an_attestation_and_holds_none() {
-    let past_the_bound = format!(
-        r#"{{"_type":"https://in-toto.io/Statement/v1","padding":"{}"}}"#,
-        "x".repeat(16 * 1024 * 1024)
-    );
     let contents = [
         ("an archive", tar_naming("usr/bin/server")),
         (
@@ -304,7 +310,6 @@ async fn is_refused_naming_what_declares_an_attestation_and_holds_none() {
             br#"{"_type":"https://example.org/Statement/v1"}"#.to_vec(),
         ),
         ("a list", br#"["https://in-toto.io/Statement/v1"]"#.to_vec()),
-        ("a statement past the bound", past_the_bound.into_bytes()),
     ];
     let promoting = Promoting::everything().await;
     for (which, content) in contents {
@@ -325,6 +330,62 @@ async fn is_refused_naming_what_declares_an_attestation_and_holds_none() {
         );
         assert!(!promoting.enters_the_target(&declared).await);
     }
+}
+
+#[tokio::test]
+async fn is_refused_naming_an_attestation_too_large_to_be_read() {
+    let promoting = Promoting::everything().await;
+    let amd64 = promoting.image("linux/amd64").await;
+    let past_the_bound = format!(
+        r#"{{"_type":"https://in-toto.io/Statement/v1","padding":"{}"}}"#,
+        "x".repeat(16 * 1024 * 1024)
+    );
+    let attestation = promoting
+        .attesting(&amd64, past_the_bound.into_bytes())
+        .await;
+    let index = promoting.index(&[&amd64, &attestation]).await;
+
+    let response = promoting.promoted(&index).await;
+
+    assert_eq!(
+        told(&response),
+        (
+            StatusCode::FORBIDDEN,
+            json!("lists-what-is-too-large"),
+            named(&attestation, "unknown/unknown")
+        )
+    );
+}
+
+/// Every document here is longer than its reader accepts.
+struct TooLarge;
+
+impl JsonDocuments for TooLarge {
+    async fn read(&self, _: &Digest, _: usize) -> Result<Option<Vec<u8>>, JsonDocumentError> {
+        Ok(None)
+    }
+}
+
+#[tokio::test]
+async fn cannot_be_judged_when_a_manifest_is_too_large_to_be_read() {
+    let promoting = Promoting::everything().await;
+    let index = promoting.index(&[]).await;
+    let images = ListedImages {
+        manifests: promoting.registry.manifests(),
+        documents: TooLarge,
+    };
+
+    let judged = images
+        .images_of(
+            &promoting.registry.repository(),
+            &digest(&index).parse().expect("a digest"),
+        )
+        .await;
+
+    assert!(matches!(
+        judged,
+        Err(PromotedImagesError::Unjudgeable(why)) if why.reason == UnjudgeableReason::ListsWhatIsTooLarge
+    ));
 }
 
 #[tokio::test]
@@ -420,6 +481,10 @@ async fn is_refused_when_it_lists_no_image() {
         told(&response),
         (StatusCode::FORBIDDEN, json!("lists-no-image"), Value::Null)
     );
+    assert_eq!(
+        response.json()["detail"],
+        "The artefact cannot be judged, so it is not promoted."
+    );
 }
 
 #[tokio::test]
@@ -431,13 +496,17 @@ async fn is_refused_naming_an_image_deleted_since_from_the_repository_it_leaves(
 
     let response = promoting.promoted(&index).await;
 
+    assert_eq!(told(&response).1, json!("lists-what-is-not-held"));
     assert_eq!(
-        told(&response),
-        (
-            StatusCode::FORBIDDEN,
-            json!("lists-what-is-not-held"),
-            named(&amd64, "linux/amd64")
+        response.json()["detail"],
+        format!(
+            "An image it lists is not held by {}, so it is not promoted.",
+            promoting.registry.name
         )
+    );
+    assert_eq!(
+        response.json()["missing"],
+        json!([named(&amd64, "linux/amd64")])
     );
 }
 

@@ -1,12 +1,14 @@
 //! A pull where policy is enforced is decided once its artefact's composition has been matched
 //! against the advisories.
 
+use crate::the_policy;
 use std::io::Write;
 use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
 use time::OffsetDateTime;
+use tokio::sync::MutexGuard;
 use uuid::Uuid;
 use vauban_composition::application::port::CompositionRecords;
 use vauban_composition::contract::{
@@ -147,8 +149,9 @@ fn advised_against_left_pad(database: &OwnDatabase) {
     assert!(maintained.status.success(), "{maintained:?}");
 }
 
-/// Puts in force one rule, refusing what has a critical finding.
-async fn critical_is_refused(pool: &PgPool) {
+/// Puts in force one rule, refusing what has a critical finding, for as long as the turn lasts.
+async fn critical_is_refused(pool: &PgPool) -> MutexGuard<'static, ()> {
+    let turn = the_policy::turn().await;
     let policies = PostgresPolicies::new(pool.clone());
     let (version, _) = policies.current().await.expect("a policy is in force");
     let refusing = Policy::new(vec![AuthoredRule {
@@ -165,6 +168,7 @@ async fn critical_is_refused(pool: &PgPool) {
         .supersede(version, &refusing)
         .await
         .expect("the policy is in force");
+    turn
 }
 
 /// An artefact whose composition is recorded holding `left-pad` at `version`.
@@ -242,7 +246,7 @@ async fn a_pull_waits_for_its_artefact_to_be_matched_then_is_refused_for_what_is
     let database = OwnDatabase::migrated().await;
     let pool = database.pool().await;
     advised_against_left_pad(&database);
-    critical_is_refused(&pool).await;
+    let _turn = critical_is_refused(&pool).await;
     let affected = recorded_holding_left_pad(&pool, "1.0.0").await;
 
     let before = pull(&pool, &affected).await;
@@ -258,7 +262,7 @@ async fn a_pull_waits_for_its_artefact_to_be_matched_then_is_served_when_nothing
     let database = OwnDatabase::migrated().await;
     let pool = database.pool().await;
     advised_against_left_pad(&database);
-    critical_is_refused(&pool).await;
+    let _turn = critical_is_refused(&pool).await;
     let clean = recorded_holding_left_pad(&pool, "1.0.1").await;
 
     let before = pull(&pool, &clean).await;
@@ -296,7 +300,7 @@ async fn a_pull_says_its_matching_was_given_up_on_until_it_is_released_and_succe
 async fn an_artefact_an_install_matched_before_the_upgrade_is_served_as_it_was() {
     let database = OwnDatabase::migrated().await;
     let pool = database.pool().await;
-    critical_is_refused(&pool).await;
+    let _turn = critical_is_refused(&pool).await;
     let held = recorded_holding_left_pad(&pool, "1.0.1").await;
     sqlx::query("DELETE FROM outbox")
         .execute(&pool)
@@ -362,7 +366,7 @@ async fn pulls_held_until_one_artefact_is_matched_are_all_refused_by_one_judgeme
     let database = OwnDatabase::migrated().await;
     let pool = database.pool().await;
     advised_against_left_pad(&database);
-    critical_is_refused(&pool).await;
+    let _turn = critical_is_refused(&pool).await;
     let affected = recorded_holding_left_pad(&pool, "1.0.0").await;
 
     let answers = answered_once_matched(&database, 5, &affected).await;

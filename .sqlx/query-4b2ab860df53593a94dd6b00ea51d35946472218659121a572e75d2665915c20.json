@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT feed, advisory_id FROM exposed_advisory WHERE digest = $1",
+  "query": "SELECT feed, id FROM advisory\n             WHERE changed_in_set = $1 AND (feed, id) > (COALESCE($2, ''), COALESCE($3, ''))\n             ORDER BY feed, id\n             LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -9,26 +9,29 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "exposed_advisory",
+            "table": "advisory",
             "name": "feed"
           }
         }
       },
       {
         "ordinal": 1,
-        "name": "advisory_id",
+        "name": "id",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "exposed_advisory",
-            "name": "advisory_id"
+            "table": "advisory",
+            "name": "id"
           }
         }
       }
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Int8",
+        "Text",
+        "Text",
+        "Int8"
       ]
     },
     "nullable": [
@@ -36,5 +39,5 @@
       false
     ]
   },
-  "hash": "dd7f3b56f561712b2621428737de16cf48a6e0897d7e6f35aebcd81f463a7cfa"
+  "hash": "4b2ab860df53593a94dd6b00ea51d35946472218659121a572e75d2665915c20"
 }

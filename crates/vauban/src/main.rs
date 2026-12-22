@@ -12,6 +12,7 @@ use maven_repositories::{
 use npm_repositories::{RegistryNpmPackages, RegistryNpmRepositories};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use stalled_connections::{DEFAULT_STALL_LIMIT, serve_until};
 use time::OffsetDateTime;
 use tokio::signal::unix::{SignalKind, signal};
 use vauban_api::{ApiHome, AuthorisedAdministration};
@@ -63,6 +64,7 @@ use vauban_identity::infrastructure::registry_token::{
     InvalidSigningKeys, SecretBearerIdentity, SigningKeys, TokenBasicCredentials, TokenIdentity,
 };
 use vauban_identity_contract::{Action, Caller, Identity, IdentityError, Resource};
+use vauban_intel::application::port::Exposures;
 use vauban_intel::application::{
     ADVISORIES_PER_PAGE, AdvisoriesAffecting, AffectedBy, ArtefactMatching, ExposurePages,
     ExposureRefresh, feed_age, rebuild_findings, rematch_advisories, sync_advisories,
@@ -126,11 +128,11 @@ use vauban_registry::application::port::{
     DeclarationTurns, JsonDocumentError, JsonDocuments, Repositories, RepositoriesError,
 };
 use vauban_registry::application::{
-    LARGEST_MAVEN_FILE, ListedImages, MavenDeployment, MavenDownload, PackageDeprecation,
-    PackageDownload, PackagePublication, PackagePullThrough, PackageReading, PackageTagging,
-    PromotionPreviews, PulledManifests, ReadablePlacements, ReferrerAttachment, WITHDRAWAL_WINDOW,
-    apply_retention, declare_repositories, ingest_uncomposed_package_versions, keep_flushing,
-    retire_undeclared_repositories,
+    FetchedImages, LARGEST_MAVEN_FILE, ListedImages, MavenDeployment, MavenDownload,
+    PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
+    PackageTagging, PromotionPreviews, PulledManifests, ReadablePlacements, ReferrerAttachment,
+    WITHDRAWAL_WINDOW, apply_retention, declare_repositories, expire_idle_uploads,
+    ingest_uncomposed_package_versions, keep_flushing, retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
@@ -141,7 +143,8 @@ use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
 use vauban_registry::infrastructure::http::{
-    self as oci, Oci, Promotions, RepositoriesApi, repositories_openapi, repositories_router,
+    self as oci, Oci, Promotions, RemoteFetches, RepositoriesApi, repositories_openapi,
+    repositories_router,
 };
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
@@ -221,6 +224,9 @@ const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
 /// How often serve writes the pulls it held.
 const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
 
+/// How often work checks that what each advisory is kept reaching is what the artefacts add up to.
+const EXPOSURES_CHECK_PERIOD: Duration = Duration::from_secs(600);
+
 mod database_pool;
 mod frame;
 mod home;
@@ -229,6 +235,7 @@ mod migration_timings;
 mod npm_repositories;
 mod outbound;
 mod overview;
+mod stalled_connections;
 
 #[derive(clap::Parser)]
 #[command(name = "vauban", version)]
@@ -237,6 +244,15 @@ enum Cmd {
     Serve {
         #[arg(long, env = "VAUBAN_LISTEN", default_value = "0.0.0.0:8080")]
         listen: SocketAddr,
+        /// How long a connection may go without progress, receiving a request or sending an
+        /// answer, before it is closed.
+        #[arg(
+            long,
+            env = "VAUBAN_STALLED_CONNECTION_SECONDS",
+            default_value_t = DEFAULT_STALL_LIMIT.as_secs(),
+            value_parser = clap::value_parser!(u64).range(1..)
+        )]
+        stalled_connection_seconds: u64,
         #[command(flatten)]
         registry: Box<RegistrySettings>,
         #[command(flatten)]
@@ -732,9 +748,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match command {
         Cmd::Serve {
             listen,
+            stalled_connection_seconds,
             registry,
             identity,
-        } => serve(listen, *registry, identity).await,
+        } => {
+            let stall_limit = Duration::from_secs(stalled_connection_seconds);
+            serve(listen, stall_limit, *registry, identity).await
+        }
         Cmd::Work {
             listen,
             durable,
@@ -813,6 +833,7 @@ fn service_of(command: &Cmd) -> Option<&'static str> {
 
 async fn serve(
     listen: SocketAddr,
+    stall_limit: Duration,
     registry: RegistrySettings,
     identity: IdentitySettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -914,12 +935,7 @@ async fn serve(
             );
         })
     });
-    axum::serve(
-        listener,
-        vauban_api::assembled(app).into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(stopping)
-    .await?;
+    serve_until(listener, vauban_api::assembled(app), stall_limit, stopping).await;
     let _ = stop_flushing.send(true);
     if let Some(flusher) = flusher {
         let _ = flusher.await;
@@ -1131,7 +1147,8 @@ async fn work(
     );
     tokio::select! {
         () = worker.run_until(stopping) => {}
-        () = observe_backlog(pool, subscribers, backlog) => {}
+        () = observe_backlog(pool.clone(), subscribers, backlog) => {}
+        () = keep_exposures_counted(PostgresExposures::new(pool)) => {}
         served = metrics => served?,
     }
     Ok(())
@@ -1185,6 +1202,19 @@ async fn observe_backlog(
     }
 }
 
+/// Counts again what each advisory reaches whenever a previous release still running has changed it
+/// without the severity or fix this one keeps.
+async fn keep_exposures_counted(exposures: PostgresExposures) {
+    loop {
+        match exposures.recount_drifted().await {
+            Ok(true) => tracing::info!("what each advisory reaches was counted again"),
+            Ok(false) => {}
+            Err(error) => tracing::warn!(%error, "what each advisory reaches cannot be counted"),
+        }
+        tokio::time::sleep(EXPOSURES_CHECK_PERIOD).await;
+    }
+}
+
 /// The outbox backlog, and how stale the stalest advisory feed is.
 /// The backlog of each subscriber, by the topics it subscribes to, and the advisory feeds' age.
 async fn observed_samples(
@@ -1203,6 +1233,10 @@ async fn observed_samples(
     samples.extend(feed_age(&sets, OffsetDateTime::now_utc()).await?);
     Ok(samples)
 }
+
+/// How long a promotion waits for the images its source does not hold: less than any client or
+/// proxy waits for an answer.
+const PROMOTION_PATIENCE: Duration = Duration::from_secs(20);
 
 async fn oci_registry(
     settings: RegistrySettings,
@@ -1378,9 +1412,18 @@ async fn oci_registry(
         Promotions {
             repositories: PostgresRepositories::new(pool.clone()),
             manifests: PostgresManifests::new(pool.clone()),
-            images: ListedImages {
-                manifests: PostgresManifests::new(pool.clone()),
-                documents: manifests.clone(),
+            images: FetchedImages {
+                listed: ListedImages {
+                    manifests: PostgresManifests::new(pool.clone()),
+                    documents: manifests.clone(),
+                },
+                missing: RemoteFetches::new(
+                    PostgresRepositories::new(pool.clone()),
+                    PostgresManifests::new(pool.clone()),
+                    cache.clone(),
+                    upstream.clone(),
+                ),
+                patience: PROMOTION_PATIENCE,
             },
             trail: trail(),
             access: promotion_access,
@@ -2229,20 +2272,30 @@ async fn raise_low_blob_counts(
     Ok(())
 }
 
-/// One garbage collection; any failure fails the run, so the CronJob's failure pages.
+/// Cancels the uploads left idle, then one garbage collection; any failure fails the run, so
+/// the CronJob's failure pages.
 async fn maintain(
     durable: &DurableSettings,
     grace: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let ledger = PostgresBlobLedger::new(durable.pool().await?);
+    let pool = durable.pool().await?;
     let store = durable.store.clone().store()?;
-    let references = RegistryReferences(PostgresReferencedBlobs::new(durable.pool().await?));
+    let sweep = expire_idle_uploads(&PostgresManifests::new(pool.clone()), &store).await?;
+    println!(
+        "vauban maintain: cancelled {} idle uploads",
+        sweep.cancelled.len()
+    );
+    for (upload, reason) in &sweep.failures {
+        eprintln!("vauban maintain: could not cancel the idle upload {upload}: {reason}");
+    }
+    let references = RegistryReferences(PostgresReferencedBlobs::new(pool.clone()));
+    let ledger = PostgresBlobLedger::new(pool);
     let collection = collect_garbage(&ledger, &references, &store, grace).await;
     println!(
         "vauban maintain: collected {} blobs",
         collection.collected.len()
     );
-    if collection.failures.is_empty() {
+    if collection.failures.is_empty() && sweep.failures.is_empty() {
         return Ok(());
     }
     for (digest, reason) in &collection.failures {
@@ -2252,8 +2305,9 @@ async fn maintain(
         eprintln!("vauban maintain: could not collect {blob}: {reason}");
     }
     Err(format!(
-        "{} garbage collection steps failed",
-        collection.failures.len()
+        "{} garbage collection steps and {} idle upload cancellations failed",
+        collection.failures.len(),
+        sweep.failures.len()
     )
     .into())
 }
