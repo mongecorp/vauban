@@ -3,6 +3,8 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 use vauban_storage::contract::Digest;
 
+use super::{InTotoStatement, names_each_field_once_in_either_spelling};
+
 #[derive(Debug, thiserror::Error)]
 pub enum UnreadableProvenance {
     #[error("not a sigstore bundle holding an in-toto statement: {0}")]
@@ -17,23 +19,35 @@ pub enum UnreadableProvenance {
     NotPassed,
 }
 
-/// The in-toto statement a sigstore bundle holds.
-pub(super) struct Statement(Value);
+/// The in-toto statement a sigstore bundle holds, and what it states.
+pub(super) struct Statement {
+    about: InTotoStatement,
+    predicate: Value,
+}
 
 impl Statement {
     pub fn in_bundle(bundle: &[u8]) -> Result<Self, UnreadableProvenance> {
         let unreadable = |reason: String| UnreadableProvenance::NotAnAttestation(reason);
+        names_each_field_once_in_either_spelling(bundle)
+            .map_err(|error| unreadable(error.to_string()))?;
         let bundle: Value =
             serde_json::from_slice(bundle).map_err(|error| unreadable(error.to_string()))?;
-        let payload = bundle["dsseEnvelope"]["payload"]
+        let envelope = &bundle["dsseEnvelope"];
+        let payload = envelope["payload"]
             .as_str()
             .ok_or_else(|| unreadable("no DSSE envelope".to_owned()))?;
         let payload = STANDARD
             .decode(payload)
             .map_err(|error| unreadable(error.to_string()))?;
-        serde_json::from_slice(&payload)
-            .map(Self)
-            .map_err(|error| unreadable(error.to_string()))
+        let payload_type = envelope["payloadType"].as_str().unwrap_or_default();
+        let about = InTotoStatement::read(payload_type, &payload)
+            .ok_or_else(|| unreadable("no in-toto statement".to_owned()))?;
+        let mut statement: Value =
+            serde_json::from_slice(&payload).map_err(|error| unreadable(error.to_string()))?;
+        Ok(Self {
+            about,
+            predicate: statement["predicate"].take(),
+        })
     }
 
     /// What it states of `subject`, one of the subjects it names, when it is of `predicate_type`.
@@ -42,25 +56,16 @@ impl Statement {
         predicate_type: &'static str,
         subject: &Digest,
     ) -> Result<&Value, UnreadableProvenance> {
-        let stated = self.0["predicateType"].as_str().unwrap_or_default();
-        if stated != predicate_type {
+        if self.about.predicate_type != predicate_type {
             return Err(UnreadableProvenance::OfAnotherKind(
-                stated.to_owned(),
+                self.about.predicate_type.clone(),
                 predicate_type,
             ));
         }
-        if !self.is_about(subject) {
+        if !self.about.is_about(subject) {
             return Err(UnreadableProvenance::AboutAnotherArtefact);
         }
-        Ok(&self.0["predicate"])
-    }
-
-    fn is_about(&self, subject: &Digest) -> bool {
-        self.0["subject"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|named| named["digest"]["sha256"] == subject.encoded())
+        Ok(&self.predicate)
     }
 }
 

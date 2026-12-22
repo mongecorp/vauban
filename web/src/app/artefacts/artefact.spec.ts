@@ -605,6 +605,33 @@ describe('Artefact', () => {
     expect(section(fixture, 'promotion')).toMatch(/From team\/app.*releases\/app/);
   });
 
+  /** The regions of the promotion a screen reader listens to, in reading order. */
+  function listening(fixture: ComponentFixture<Artefact>) {
+    return Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll(
+        'vb-artefact-promotion [role="status"]',
+      ),
+    );
+  }
+
+  it('says what a preview foresees where a screen reader was already listening', async () => {
+    const fixture = await promotable();
+    const regions = listening(fixture);
+    expect(regions.map((region) => region.textContent?.trim())).toEqual(['', '']);
+
+    button(fixture, 'Preview promotion into releases/app')!.click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'GET', url: PREVIEW.href })
+      .flush({ decision: 'promotable', from: 'team/app', to: 'releases/app' }, OK);
+    await settled(fixture);
+
+    expect(regions.map((region) => region.textContent?.trim())).toEqual([
+      '',
+      'Promotion into releases/app would be allowed by policy now.',
+    ]);
+  });
+
   it('says a promotion policy would allow now', async () => {
     const fixture = await previewed({
       decision: 'promotable',
@@ -875,6 +902,23 @@ describe('Artefact', () => {
     await settled(fixture);
 
     expect(section(fixture, 'promotion')).toContain('Promoted into releases/app as 1.4.2.');
+  });
+
+  it('says a promotion is made where a screen reader was already listening', async () => {
+    const fixture = await offeredPromotion();
+    const regions = listening(fixture);
+
+    const asked = await promoted(fixture, '1.4.2');
+    asked.flush(
+      { links: { manifest: { method: 'GET', href: '/v2/releases/app/manifests/x' } } },
+      { status: 201, statusText: 'Created' },
+    );
+    await settled(fixture);
+
+    expect(regions.map((region) => region.textContent?.trim())).toEqual([
+      'Promoted into releases/app as 1.4.2.',
+      '',
+    ]);
   });
 
   it('says why policy refused a promotion, and leads to the refusal', async () => {
