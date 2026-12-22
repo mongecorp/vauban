@@ -18,6 +18,7 @@ mod migration_timings;
 mod npm_findings;
 mod npm_findings_register;
 mod npm_protocol;
+mod own_database;
 mod package_collection;
 mod preflight;
 mod read_cache_signals;
