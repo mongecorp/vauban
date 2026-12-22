@@ -8025,7 +8025,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No declared repository has that name, or no feed knows the advisory */
+            /** @description No declared repository has that name, no feed knows the advisory, or it is one CVE of a record standing for others */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -8096,7 +8096,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Unjustified, beyond the cap, already expired, or in no declared repository */
+            /** @description Unjustified, beyond the cap, already expired, in no declared repository, or named by one CVE of a record standing for others */
             422: {
                 headers: {
                     [name: string]: unknown;

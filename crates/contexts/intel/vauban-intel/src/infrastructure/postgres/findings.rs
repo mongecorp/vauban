@@ -8,9 +8,10 @@ use vauban_composition::contract::COMPONENTS_EXTRACTED;
 use vauban_outbox::Settlement;
 
 use super::PostgresAdvisoryResolution;
+use super::findings_rebuilds::csv;
 use crate::application::port::{
-    AdvisoryReference, AffectedArtefacts, AffectedComponent, ArtefactFound, Findings,
-    FindingsByAdvisory, FindingsRegister, FoundAdvisory, MatchingError, RegisterCursor,
+    AdvisoryReference, AffectedArtefacts, AffectedComponent, AffectedVersion, ArtefactFound,
+    Findings, FindingsByAdvisory, FindingsRegister, FoundAdvisory, MatchingError, RegisterCursor,
     RegisterFilter, RegisterScope, RegisterTotal,
 };
 use crate::contract::{
@@ -75,32 +76,145 @@ impl FindingsByAdvisory for PostgresFindings {
         advisories: &[AdvisoryReference],
         findings: &[Finding],
     ) -> Result<Vec<String>, MatchingError> {
-        let feeds: Vec<&str> = advisories.iter().map(|a| a.feed.as_str()).collect();
-        let ids: Vec<&str> = advisories.iter().map(|a| a.id.as_str()).collect();
+        let (feeds, ids) = keys(advisories);
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
-        let removed = sqlx::query_as!(
-            Finding,
-            "DELETE FROM finding
-             USING unnest($1::text[], $2::text[]) AS changed (feed, id)
-             WHERE finding.feed = changed.feed AND finding.advisory_id = changed.id
-             RETURNING finding.artefact_digest, finding.component_purl, finding.path,
-                       finding.feed, finding.advisory_id, finding.severity,
-                       finding.fixed_version",
-            &feeds as &[&str],
-            &ids as &[&str],
-        )
-        .fetch_all(&mut *transaction)
-        .await
-        .map_err(unavailable)?;
+        set_aside(&mut transaction, &feeds, &ids).await?;
         insert(&mut transaction, findings).await?;
-        recount(&mut transaction, &feeds, &ids).await?;
-        let changed = changed_artefacts(removed, findings);
-        revise(&mut transaction, &changed).await?;
-        publish(&mut transaction, &changed).await?;
-        publish_matched(&mut transaction, &changed).await?;
+        let changed = settled(&mut transaction, &feeds, &ids).await?;
         transaction.commit().await.map_err(unavailable)?;
         Ok(changed)
     }
+
+    async fn replace_affected(
+        &self,
+        advisories: &[AdvisoryReference],
+        affected: &[AffectedVersion],
+    ) -> Result<Vec<String>, MatchingError> {
+        let (feeds, ids) = keys(advisories);
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        set_aside(&mut transaction, &feeds, &ids).await?;
+        fan_out(&mut transaction, affected).await?;
+        let changed = settled(&mut transaction, &feeds, &ids).await?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(changed)
+    }
+}
+
+fn keys(advisories: &[AdvisoryReference]) -> (Vec<&str>, Vec<&str>) {
+    advisories
+        .iter()
+        .map(|advisory| (advisory.feed.as_str(), advisory.id.as_str()))
+        .unzip()
+}
+
+/// Moves the findings of the advisories named aside, for `settled` to compare the new ones with.
+async fn set_aside(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    feeds: &[&str],
+    ids: &[&str],
+) -> Result<(), MatchingError> {
+    sqlx::raw_sql("CREATE TEMPORARY TABLE replaced_finding (LIKE finding) ON COMMIT DROP")
+        .execute(&mut **transaction)
+        .await
+        .map_err(unavailable)?;
+    sqlx::query(
+        "WITH replaced AS (
+           DELETE FROM finding
+           USING unnest($1::text[], $2::text[]) AS changed (feed, id)
+           WHERE finding.feed = changed.feed AND finding.advisory_id = changed.id
+           RETURNING finding.*
+         )
+         INSERT INTO replaced_finding SELECT * FROM replaced",
+    )
+    .bind(feeds)
+    .bind(ids)
+    .execute(&mut **transaction)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
+/// A finding for every occurrence of each affected component version, expanded where the
+/// occurrences are kept.
+async fn fan_out(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    affected: &[AffectedVersion],
+) -> Result<(), MatchingError> {
+    if affected.is_empty() {
+        return Ok(());
+    }
+    sqlx::raw_sql(
+        "CREATE TEMPORARY TABLE affected_version (
+             component     bigint NOT NULL,
+             feed          text   NOT NULL,
+             advisory_id   text   NOT NULL,
+             severity      text,
+             fixed_version text
+         ) ON COMMIT DROP",
+    )
+    .execute(&mut **transaction)
+    .await
+    .map_err(unavailable)?;
+    let mut copy = transaction
+        .copy_in_raw(
+            "COPY affected_version (component, feed, advisory_id, severity, fixed_version)
+             FROM STDIN (FORMAT csv)",
+        )
+        .await
+        .map_err(unavailable)?;
+    copy.send(csv(affected).into_bytes())
+        .await
+        .map_err(unavailable)?;
+    copy.finish().await.map_err(unavailable)?;
+    sqlx::query(
+        "INSERT INTO finding (artefact_digest, component_purl, path, feed, advisory_id, severity,
+                              fixed_version)
+         SELECT occurrence.artefact_digest, occurrence.purl, occurrence.path, affected.feed,
+                affected.advisory_id, affected.severity, affected.fixed_version
+           FROM affected_version AS affected
+           JOIN artefact_occurrence AS occurrence ON occurrence.component_id = affected.component",
+    )
+    .execute(&mut **transaction)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
+/// Recounts the advisories named and announces the artefacts whose findings differ from those set
+/// aside, answering them in digest order.
+async fn settled(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    feeds: &[&str],
+    ids: &[&str],
+) -> Result<Vec<String>, MatchingError> {
+    recount(transaction, feeds, ids).await?;
+    let changed: Vec<String> = sqlx::query_scalar(
+        "WITH current AS (
+           SELECT finding.artefact_digest, finding.component_purl, finding.path, finding.feed,
+                  finding.advisory_id, finding.severity, finding.fixed_version
+             FROM finding
+             JOIN unnest($1::text[], $2::text[]) AS changed (feed, id)
+               ON finding.feed = changed.feed AND finding.advisory_id = changed.id
+         ), replaced AS (
+           SELECT artefact_digest, component_purl, path, feed, advisory_id, severity,
+                  fixed_version
+             FROM replaced_finding
+         )
+         SELECT DISTINCT artefact_digest
+           FROM ((SELECT * FROM current EXCEPT SELECT * FROM replaced)
+                 UNION ALL
+                 (SELECT * FROM replaced EXCEPT SELECT * FROM current)) AS differing
+          ORDER BY artefact_digest",
+    )
+    .bind(feeds)
+    .bind(ids)
+    .fetch_all(&mut **transaction)
+    .await
+    .map_err(unavailable)?;
+    revise(transaction, &changed).await?;
+    publish(transaction, &changed).await?;
+    publish_matched(transaction, &changed).await?;
+    Ok(changed)
 }
 
 /// The artefacts whose findings differ between `removed` and `kept`, in digest order.

@@ -254,7 +254,12 @@ fn register_refusal(error: RegisterError) -> Response {
         RegisterError::UnknownRepository(_) => unknown_repository(),
         RegisterError::NotWaivable => refused(),
         RegisterError::UnknownAdvisory(advisory) => unknown_advisory(&advisory),
-        RegisterError::Unavailable(_) => unavailable(),
+        RegisterError::NotWhole(InvalidWaiver::SharedRecord {
+            advisory,
+            records,
+            others,
+        }) => shared_record(&advisory, &records, &others),
+        RegisterError::NotWhole(_) | RegisterError::Unavailable(_) => unavailable(),
     }
 }
 
@@ -264,6 +269,20 @@ fn unknown_advisory(advisory: &str) -> Response {
         StatusCode::UNPROCESSABLE_ENTITY,
         "waiver-advisory-unknown",
         format!("No feed knows {advisory}. Check the id, or wait for the next feed sync."),
+    )
+}
+
+/// A waiver asked by one CVE of a record that stands for others too, which it would accept as well.
+fn shared_record(advisory: &str, records: &[String], others: &[String]) -> Response {
+    let records = records.join(" and ");
+    problem(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "waiver-advisory-shared",
+        format!(
+            "{advisory} is kept under {records}, which also stands for {}. \
+             Waive {records} to accept them all.",
+            others.join(", ")
+        ),
     )
 }
 
@@ -285,6 +304,11 @@ fn waiver_refusal(error: WaiverError) -> Response {
             "waiver-already-expired",
             "A waiver must expire in the future.",
         ),
+        WaiverError::Invalid(InvalidWaiver::SharedRecord {
+            advisory,
+            records,
+            others,
+        }) => shared_record(&advisory, &records, &others),
         _ => unavailable(),
     }
 }
@@ -394,8 +418,9 @@ where
         (status = 201, description = "Granted", body = WaiverView),
         (status = 403, description = "The caller may not waive in that repository", body = Problem,
          content_type = "application/problem+json"),
-        (status = 422, description = "Unjustified, beyond the cap, already expired, or in no \
-         declared repository", body = Problem, content_type = "application/problem+json")
+        (status = 422, description = "Unjustified, beyond the cap, already expired, in no \
+         declared repository, or named by one CVE of a record standing for others", body = Problem,
+         content_type = "application/problem+json")
     )
 )]
 pub async fn grant<W, A, N, F, Z, U, S>(
@@ -529,8 +554,9 @@ where
          body = ConsequenceView),
         (status = 403, description = "The caller may not waive in that repository", body = Problem,
          content_type = "application/problem+json"),
-        (status = 422, description = "No declared repository has that name, or no feed knows the \
-         advisory", body = Problem, content_type = "application/problem+json")
+        (status = 422, description = "No declared repository has that name, no feed knows the \
+         advisory, or it is one CVE of a record standing for others", body = Problem,
+         content_type = "application/problem+json")
     )
 )]
 pub async fn consequence<W, A, N, F, Z, U, S>(
