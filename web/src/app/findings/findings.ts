@@ -110,6 +110,19 @@ import { FindingsRegister } from './findings-register';
                       <span class="font-medium">{{ row.advisory }}</span>
                       <span class="text-muted-foreground block text-xs"> {{ row.feed }}</span>
                     }
+                    @if (row.firstFoundIn && row.firstFoundIn === register.advisorySet()) {
+                      <span class="mt-1 block w-fit rounded border px-1.5 text-xs" i18n>
+                        New in advisory set {{ row.firstFoundIn }}
+                      </span>
+                    } @else if (row.firstFoundIn) {
+                      <span class="text-muted-foreground block text-xs" i18n>
+                        First found in advisory set {{ row.firstFoundIn }}
+                      </span>
+                    } @else {
+                      <span class="text-muted-foreground block text-xs" i18n>
+                        First advisory set not known
+                      </span>
+                    }
                   </th>
                   <td class="py-2 pr-3">
                     @if (row.severity) {

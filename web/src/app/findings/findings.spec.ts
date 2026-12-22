@@ -25,6 +25,7 @@ function advisory(id: string, overrides: object = {}) {
     affectedHoldings: 892,
     released: 34,
     waived: 1,
+    firstFoundIn: 12,
     links: {},
     ...overrides,
   };
@@ -104,6 +105,11 @@ describe('Findings', () => {
     );
   }
 
+  /** The advisories listed, by id. */
+  function listed() {
+    return Array.from(document.querySelectorAll('tbody th .font-medium'), (id) => id.textContent);
+  }
+
   function button(name: string) {
     return Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
       (each) => each.textContent?.trim() === name,
@@ -113,14 +119,36 @@ describe('Findings', () => {
   it('lists one row per advisory, in the order the server sends', async () => {
     await opened();
 
-    expect(rows().map((row) => row[0])).toEqual(['CVE-2025-9902 osv', 'CVE-2026-1234 osv']);
+    expect(listed()).toEqual(['CVE-2025-9902', 'CVE-2026-1234']);
+  });
+
+  it('marks an advisory new in the set the page is as of, and says in which set an earlier one was found', async () => {
+    await opened(
+      page({
+        advisories: [
+          advisory('CVE-NEW', { firstFoundIn: 42 }),
+          advisory('CVE-KNOWN', { firstFoundIn: 12 }),
+        ],
+      }),
+    );
+
+    expect(rows().map((row) => row[0])).toEqual([
+      'CVE-NEW osv New in advisory set 42',
+      'CVE-KNOWN osv First found in advisory set 12',
+    ]);
+  });
+
+  it('says the first set is not known for an advisory found before Vauban kept it', async () => {
+    await opened(page({ advisories: [advisory('CVE-OLD', { firstFoundIn: undefined })] }));
+
+    expect(rows()[0][0]).toBe('CVE-OLD osv First advisory set not known');
   });
 
   it('says severity, the counts and whether a fix is published in words', async () => {
     await opened();
 
     expect(rows()[0]).toEqual([
-      'CVE-2025-9902 osv',
+      'CVE-2025-9902 osv First found in advisory set 12',
       'High',
       '892',
       '34',
@@ -175,11 +203,7 @@ describe('Findings', () => {
     server.expectOne(NEXT.href).flush(page({ advisories: [advisory('GHSA-0003')] }), OK);
     await settled(fixture);
 
-    expect(rows().map((row) => row[0])).toEqual([
-      'CVE-2025-9902 osv',
-      'CVE-2026-1234 osv',
-      'GHSA-0003 osv',
-    ]);
+    expect(listed()).toEqual(['CVE-2025-9902', 'CVE-2026-1234', 'GHSA-0003']);
   });
 
   it('keeps the rows shown when the next page was read against a newer advisory set', async () => {
@@ -212,8 +236,8 @@ describe('Findings', () => {
       .flush(page({ advisorySet: 43, advisories: [advisory('GHSA-0003')] }), OK);
     await settled(fixture);
 
-    expect([rows().map((row) => row[0]), text(fixture).includes('As of advisory set 43')]).toEqual([
-      ['GHSA-0003 osv'],
+    expect([listed(), text(fixture).includes('As of advisory set 43')]).toEqual([
+      ['GHSA-0003'],
       true,
     ]);
   });
@@ -601,7 +625,7 @@ describe('Findings', () => {
     earlier.flush(page({ advisories: [advisory('CVE-CRITICAL')] }), OK);
     await settled(fixture);
 
-    expect(rows().map((row) => row[0])).toEqual(['CVE-HIGH osv']);
+    expect(listed()).toEqual(['CVE-HIGH']);
   });
 
   it('reads the next page of the filters in force while one of the earlier filters is read', async () => {

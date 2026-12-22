@@ -2328,6 +2328,7 @@ export interface components {
             compositionUndetermined: number;
             /** Format: int64 */
             ingested: number;
+            newAdvisories?: components["schemas"]["OverviewNewAdvisories"] | null;
             /** Format: int64 */
             promotionsRefused: number;
             /** Format: int64 */
@@ -2363,6 +2364,19 @@ export interface components {
             parkedDeliveries: components["schemas"]["OverviewCount"];
             /** @description Pulls served without a verdict since yesterday, which bypassed enforcement. */
             unevaluatedPulls: components["schemas"]["OverviewCount"];
+        };
+        /** @description The advisories the findings register marks as new in the advisory set in force. */
+        OverviewNewAdvisories: {
+            /**
+             * Format: int64
+             * @example 42
+             */
+            advisorySet: number;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            count: number;
         };
         /** @description A correctness signal against the threshold it is alerted at. */
         OverviewSignal: {
@@ -2707,6 +2721,13 @@ export interface components {
             affectedHoldings: number;
             /** @example GHSA */
             feed: string;
+            /**
+             * Format: int64
+             * @description The advisory set in force when it first reached a holding the caller may read; absent when
+             *     that was before Vauban kept it.
+             * @example 12
+             */
+            firstFoundIn?: number | null;
             /** @description A version that fixes it is published for a component the caller may read of. */
             isFixAvailable: boolean;
             links: components["schemas"]["RegisteredAdvisoryLinks"];

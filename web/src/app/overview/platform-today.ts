@@ -12,6 +12,7 @@ type OverviewView = components['schemas']['OverviewView'];
 type OverviewSignal = components['schemas']['OverviewSignal'];
 type OverviewCount = components['schemas']['OverviewCount'];
 type OverviewChanges = components['schemas']['OverviewChanges'];
+type OverviewNewAdvisories = components['schemas']['OverviewNewAdvisories'];
 type Problem = components['schemas']['Problem'];
 
 const UNAVAILABLE: Problem = {
@@ -92,6 +93,25 @@ export interface Change {
   readonly resolution: Resolution;
 }
 
+/** The advisories new in the advisory set in force, when it was committed since yesterday. */
+function newIn(advisories: OverviewNewAdvisories | null | undefined): Change[] {
+  if (!advisories) {
+    return [];
+  }
+  const { count, advisorySet } = advisories;
+  return [
+    {
+      count,
+      sign: '⚠',
+      sentence:
+        count === 1
+          ? $localize`1 advisory new in advisory set ${advisorySet}:set:`
+          : $localize`${count}:count: advisories new in advisory set ${advisorySet}:set:`,
+      resolution: { route: '/supply/findings', label: $localize`See findings` },
+    },
+  ];
+}
+
 function changesFrom(changes: OverviewChanges): Change[] {
   const under = changes.becameNonCompliantUnder;
   const all: Change[] = [
@@ -121,6 +141,7 @@ function changesFrom(changes: OverviewChanges): Change[] {
         label: $localize`See promotions`,
       },
     },
+    ...newIn(changes.newAdvisories),
     {
       count: changes.waiversExpiring,
       sign: '⚠',

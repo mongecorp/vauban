@@ -51,4 +51,10 @@ pub struct FindingsUnavailable(#[source] pub Box<dyn std::error::Error + Send + 
 /// How many advisories are found in at least one artefact: the Findings screen's rows.
 pub trait FindingsCount: Send + Sync {
     fn advisories_found(&self) -> impl Future<Output = Result<u64, FindingsUnavailable>> + Send;
+
+    /// Of those that reach a holding, the ones none had reached before `advisory_set`.
+    fn advisories_first_found_in(
+        &self,
+        advisory_set: i64,
+    ) -> impl Future<Output = Result<u64, FindingsUnavailable>> + Send;
 }

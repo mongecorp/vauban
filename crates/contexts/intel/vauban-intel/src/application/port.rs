@@ -525,6 +525,9 @@ pub struct FoundAdvisory {
     pub affected: u64,
     /// Of those, the holdings in a repository declared immutable.
     pub released: u64,
+    /// The advisory set in force when it first reached a holding in scope; none when that was
+    /// before it was kept.
+    pub first_found_in: Option<i64>,
 }
 
 /// Where a reading of the register left off.
