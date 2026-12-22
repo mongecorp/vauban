@@ -218,6 +218,8 @@ Nothing alerts on a full read cache or on its evictions: a full cache is a healt
 
 An outbox event is deleted only once every subscriber has settled it: a pull asks the outbox whether an artefact's matching is still owed, so nothing else may purge it.
 
+Settling a delivery, handled or parked, announces the digest its event names to every `serve`, with PostgreSQL's `LISTEN`/`NOTIFY`. Each `serve` keeps one connection open for it besides its pool, opens it again when it is lost, and then reads the recorded state again. It needs a direct connection or a pooler in session mode: through one in transaction mode, such as PgBouncer's, no announcement arrives.
+
 An outbox event on a topic no subscriber takes is parked once it has been due for an hour, with the failure `no subscriber takes its topic`, as is an event on a topic a new release subscribes to if that release's `work` does not run within the hour. No alert counts it. A subscriber added later finds it among its parked deliveries, and releases it as above.
 
 `work` delivers outbox events oldest due first, whatever their topic: a re-judging waits behind every event due before it. Each further `work` replica shares that wait out, which is what `VaubanOutboxFallingBehind` and `work.autoscaling` answer.
@@ -252,15 +254,20 @@ neither needs nor detects it: without it, every replica caches what it serves.
 
 ### The edge in front of Vauban
 
-TLS ends at the ingress, not in Vauban, so five things are the ingress's to provide:
+TLS ends at the ingress, not in Vauban, so six things are the ingress's to provide:
 
 | Prerequisite | Why | On ingress-nginx |
 | --- | --- | --- |
 | TLS 1.3, offering the hybrid post-quantum key exchange X25519MLKEM768 | traffic recorded today stays unreadable once classical key exchange falls | an image built on OpenSSL 3.5 or later, and `ssl-ecdh-curve: X25519MLKEM768:X25519` in the controller's ConfigMap |
 | `Strict-Transport-Security` on every response | the web server behind it cannot know the install is served over TLS | `hsts: "true"`, its default; `hsts-include-subdomains` is on by default too, turn it off if a subdomain is not served over TLS |
 | The responses' own security headers, passed through | the content security policy is the web image's, written for what it serves | nothing to set: do not add a `Content-Security-Policy` of your own |
+| No limit on a request's whole duration, and one on silence longer than a pull may wait for its verdict | a large layer takes minutes to download, and a waiting pull sends nothing until it is answered | nothing to set: `proxy-read-timeout`, 60 seconds by default, limits only the silence between two reads |
 | HTTP/1.1 to `serve` | `serve` speaks HTTP/1.1 only, not cleartext HTTP/2 | the default backend protocol, `HTTP`; do not set `backend-protocol: GRPC` or `H2C` |
 | A keep-alive to `serve` shorter than its stalled-connection limit | `serve` closes a connection idle past that limit, so an edge keeping it longer can reuse it just as it closes | `upstream-keepalive-timeout` stays at its default of 60 s, below `serve`'s 120 |
+
+Behind a Gateway, the limit on the whole duration is `gateway.requestTimeout`, `0s` for none. A
+route that states no limit gets the Gateway's own, which is 15 seconds where Envoy's default
+applies. Left empty, the field is not sent, for a Gateway that refuses it: set the limit there.
 
 HAProxy built on OpenSSL 3.5 takes the same group list in `curves`; Envoy, Traefik and the
 others offer the hybrid exchange from their own versions.
@@ -303,7 +310,7 @@ repository's `ci` workflow, its CycloneDX SBOM and SLSA provenance attached as O
 Each verifies with egress blocked, as `just release-verify` checks after every publish:
 
 ```sh
-cosign verify --offline --trusted-root tests/release/trusted_root.json \
+cosign verify --trusted-root tests/release/trusted_root.json \
   --certificate-identity-regexp '^https://github\.com/mongecorp/vauban/\.github/workflows/ci\.yml@refs/(heads/main|tags/v[0-9].*)$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   ghcr.io/mongecorp/vauban@sha256:…
@@ -311,7 +318,7 @@ cosign verify --offline --trusted-root tests/release/trusted_root.json \
 
 `cosign verify-attestation`, with the same flags and `--type cyclonedx` or
 `--type slsaprovenance1`, checks the SBOM and the provenance. Offline, cosign still reads the
-referrers from a registry: copy the artefact with them (`oras copy --recursive`) into the mirror.
+referrers from a registry: copy the artefact with them (`oras copy --include-referrers`) into the mirror.
 
 `tests/release/trusted_root.json` is Sigstore's public-good trusted root, as published in
 `sigstore/root-signing` (`targets/trusted_root.json`) on 2026-12-06, sha256 `6494e21e…6bc0b66`.
@@ -375,8 +382,10 @@ lists them. The ones an operator sets:
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
 
 The list is applied when `serve` starts, or by `vauban maintain --apply-declaration`, which applies
-it and exits: the chart runs that once per install or upgrade and passes `serve` no list. A
-repository is declared as its name, then what it is, then its rules:
+it and exits: the chart runs that once per install or upgrade and passes `serve` no list. During
+an upgrade that brings a new ecosystem, the previous version leaves out a repository of it and
+refuses that repository alone; it is served once every pod runs the version that knows it, so
+declare one only then. A repository is declared as its name, then what it is, then its rules:
 
 | Declaration | Repository |
 | --- | --- |

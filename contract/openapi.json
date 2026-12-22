@@ -2537,7 +2537,7 @@
           {
             "name": "ecosystem",
             "in": "query",
-            "description": "`oci`.",
+            "description": "`oci` or `npm`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -7420,6 +7420,7 @@
           "rule",
           "ruleAuthor",
           "ruleModifiedAt",
+          "waivable",
           "links"
         ],
         "properties": {
@@ -7514,8 +7515,20 @@
                 "type": "null"
               }
             ]
+          },
+          "waivable": {
+            "type": "boolean",
+            "description": "Whether a waiver can clear the refusal: only one naming a finding can."
           }
         }
+      },
+      "EcosystemView": {
+        "type": "string",
+        "description": "The packaging world an artefact or a repository belongs to.",
+        "enum": [
+          "oci",
+          "npm"
+        ]
       },
       "EnforcementImpactView": {
         "type": "object",
@@ -8422,8 +8435,7 @@
             "example": "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e"
           },
           "ecosystem": {
-            "type": "string",
-            "example": "oci"
+            "$ref": "#/components/schemas/EcosystemView"
           },
           "isReleased": {
             "type": "boolean",
@@ -8659,7 +8671,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Null where it cannot be told, such as a feed that never synced.",
+            "description": "Null where it cannot be told, such as a feed that never synced or deliveries given up on.",
             "example": 3600,
             "minimum": 0
           },
@@ -8673,6 +8685,7 @@
         "required": [
           "feed",
           "outbox",
+          "parkedDeliveries",
           "unevaluatedPulls",
           "degraded"
         ],
@@ -8689,6 +8702,10 @@
           },
           "outbox": {
             "$ref": "#/components/schemas/OverviewSignal"
+          },
+          "parkedDeliveries": {
+            "$ref": "#/components/schemas/OverviewCount",
+            "description": "Deliveries of events given up on after failing every retry, which the outbox's age leaves\nout."
           },
           "unevaluatedPulls": {
             "$ref": "#/components/schemas/OverviewCount",
@@ -9848,8 +9865,7 @@
         ],
         "properties": {
           "ecosystem": {
-            "type": "string",
-            "example": "oci"
+            "$ref": "#/components/schemas/EcosystemView"
           },
           "isEnforcementEnabled": {
             "type": "boolean"
@@ -9941,8 +9957,7 @@
         ],
         "properties": {
           "ecosystem": {
-            "type": "string",
-            "example": "oci"
+            "$ref": "#/components/schemas/EcosystemView"
           },
           "enforcementSwitchNeeds": {
             "oneOf": [

@@ -82,7 +82,7 @@ use vauban_intel::infrastructure::postgres::{
     PostgresExposurePages, PostgresExposures, PostgresFiledAdvisories, PostgresFindings,
     PostgresFindingsRebuilds, PostgresMatchingTurns,
 };
-use vauban_outbox::Worker;
+use vauban_outbox::{Announcements, Worker};
 use vauban_policy::application::port::{
     PolicyPreviews, ReevaluateReleased, RepositoryNames, RepositoryNamesError, UnevaluatedPullLog,
 };
@@ -795,6 +795,12 @@ async fn serve(
     let pulled = Arc::new(PulledManifests::default());
     let unevaluated = Arc::new(UnevaluatedPulls::default());
     let mut pull_log = None;
+    let announcements = Arc::new(Announcements::default());
+    let announcing_database = registry
+        .durable
+        .database_url
+        .clone()
+        .filter(|_| registry.oci_enabled);
     if registry.durable.database_url.is_some() {
         let proxies = identity.trusted_proxies.clone();
         let public_url = identity.public_url.clone();
@@ -837,6 +843,16 @@ async fn serve(
     println!("vauban serve listening on {}", listener.local_addr()?);
 
     let (stop_flushing, flushing_stopped) = tokio::sync::watch::channel(false);
+    if let Some(database_url) = announcing_database {
+        let mut stopped = flushing_stopped.clone();
+        tokio::spawn(async move {
+            announcements
+                .listen_until(&database_url, async {
+                    let _ = stopped.wait_for(|is_stopped| *is_stopped).await;
+                })
+                .await;
+        });
+    }
     let flusher = pull_log.map(|(log, unevaluated_log, (cache_log, observed))| {
         let (pulled, unevaluated) = (pulled.clone(), unevaluated.clone());
         let replica = uuid::Uuid::now_v7();

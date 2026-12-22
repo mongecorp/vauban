@@ -196,6 +196,13 @@ expect "the route sends the npm protocol to serve" \
   "${gateway[@]}"
 expect "the route sends every other path to the SPA" \
   "$route | .rules[-1].backendRefs[0].name" vauban-web "${gateway[@]}"
+serve_timeouts="$route | .rules[] | select(.backendRefs[0].name == \"vauban-serve\") | .timeouts.request // \"unstated\""
+expect "the route sets no limit on how long a request to serve takes" \
+  "$serve_timeouts" $'0s\n0s\n0s' "${gateway[@]}"
+expect "the route limits a request to serve as the operator asks" \
+  "$serve_timeouts" $'1h\n1h\n1h' "${gateway[@]}" --set gateway.requestTimeout=1h
+expect "the route states no request timeout to a gateway that refuses the field" \
+  "$serve_timeouts" $'unstated\nunstated\nunstated' "${gateway[@]}" --set gateway.requestTimeout=
 expect "the route answers for the gateway's host" "$route | .hostnames[0]" vauban.example "${gateway[@]}"
 expect "standalone, the chart brings its own Gateway" \
   'select(.kind == "Gateway") | .spec.gatewayClassName' envoy "${gateway[@]}"

@@ -1773,7 +1773,14 @@ export interface components {
             /** @example critical */
             severity?: string | null;
             standing?: components["schemas"]["DenialStandingView"] | null;
+            /** @description Whether a waiver can clear the refusal: only one naming a finding can. */
+            waivable: boolean;
         };
+        /**
+         * @description The packaging world an artefact or a repository belongs to.
+         * @enum {string}
+         */
+        EcosystemView: "oci" | "npm";
         /**
          * @description What enforcing policy would do to what the repository holds now. `pulledRecently`, `released`
          *     and `neither` split `refused`, each refused artefact counted once, in that order.
@@ -2062,8 +2069,7 @@ export interface components {
         ListedArtefactView: {
             /** @example sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e */
             digest: string;
-            /** @example oci */
-            ecosystem: string;
+            ecosystem: components["schemas"]["EcosystemView"];
             /** @description Held by a repository declared immutable. */
             isReleased: boolean;
             links: components["schemas"]["ListedArtefactLinks"];
@@ -2159,7 +2165,7 @@ export interface components {
         OverviewDegradation: {
             /**
              * Format: int64
-             * @description Null where it cannot be told, such as a feed that never synced.
+             * @description Null where it cannot be told, such as a feed that never synced or deliveries given up on.
              * @example 3600
              */
             forSeconds?: number | null;
@@ -2170,6 +2176,11 @@ export interface components {
             degraded: components["schemas"]["OverviewDegradation"][];
             feed: components["schemas"]["OverviewSignal"];
             outbox: components["schemas"]["OverviewSignal"];
+            /**
+             * @description Deliveries of events given up on after failing every retry, which the outbox's age leaves
+             *     out.
+             */
+            parkedDeliveries: components["schemas"]["OverviewCount"];
             /** @description Pulls served without a verdict since yesterday, which bypassed enforcement. */
             unevaluatedPulls: components["schemas"]["OverviewCount"];
         };
@@ -2557,8 +2568,7 @@ export interface components {
         };
         /** @description One repository in the list. */
         RepositorySummaryView: {
-            /** @example oci */
-            ecosystem: string;
+            ecosystem: components["schemas"]["EcosystemView"];
             isEnforcementEnabled: boolean;
             /** @description No longer declared: kept as it was, read-only, until declared again. */
             isRetired: boolean;
@@ -2596,8 +2606,7 @@ export interface components {
         };
         /** @description One repository's settings. */
         RepositoryView: {
-            /** @example oci */
-            ecosystem: string;
+            ecosystem: components["schemas"]["EcosystemView"];
             enforcementSwitchNeeds?: components["schemas"]["MissingPermission"] | null;
             /**
              * @description Whether the repository's configuration says if it enforces policy, which the screen then
@@ -5018,7 +5027,7 @@ export interface operations {
             query?: {
                 /** @description `local`, `remote` or `virtual`. */
                 kind?: string;
-                /** @description `oci`. */
+                /** @description `oci` or `npm`. */
                 ecosystem?: string;
                 /** @description `enabled` or `disabled`. */
                 enforcement?: string;

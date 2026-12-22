@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject, input, OnInit } from '@angular/core';
+import { keepInAddress } from '@shared/filters-in-address';
 import { NoMatch } from '@shared/no-match';
 import { Refusal } from '@shared/refusal';
 import { Snippet } from '@shared/snippet';
@@ -82,14 +83,20 @@ export class Artefacts implements OnInit {
   /** The filters the address names, so a link can open the list narrowed. */
   readonly q = input<string>();
   readonly repository = input<string>();
+  readonly ecosystem = input<string>();
   readonly verdict = input<string>();
   readonly composition = input<string>();
+
+  constructor() {
+    keepInAddress(this.available.filters);
+  }
 
   ngOnInit(): Promise<void> {
     return this.available.load({
       ...NO_FILTERS,
       q: this.q() ?? '',
       repository: this.repository() ?? '',
+      ecosystem: this.ecosystem() ?? '',
       verdict: this.verdict() ?? '',
       composition: this.composition() ?? '',
     });
