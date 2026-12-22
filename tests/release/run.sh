@@ -3,7 +3,9 @@
 # blocked, and nothing else does. A throwaway key stands in for the workflow identity CI signs with.
 set -euo pipefail
 
-: "${CRANE_IMAGE:?the pinned crane image, from the justfile}"
+CRANE_IMAGE="$(just image crane)"
+COSIGN_IMAGE="$(just image cosign)"
+REGISTRY_IMAGE="$(just image distribution)"
 
 WORK="$(mktemp -d)"
 REGISTRY_CONTAINER="vauban-release-test-$$"
@@ -17,7 +19,7 @@ crane() {
   docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work --network host -v "${WORK}:/work" -w /work "${CRANE_IMAGE}" "$@"
 }
 
-docker run -d --name "${REGISTRY_CONTAINER}" -p 127.0.0.1::5000 "${REGISTRY_IMAGE:?}" >/dev/null
+docker run -d --name "${REGISTRY_CONTAINER}" -p 127.0.0.1::5000 "${REGISTRY_IMAGE}" >/dev/null
 PORT="$(docker port "${REGISTRY_CONTAINER}" 5000/tcp | head -1 | sed 's/.*://')"
 until crane catalog --insecure "127.0.0.1:${PORT}" >/dev/null 2>&1; do sleep 0.2; done
 
@@ -27,7 +29,7 @@ publish() {
     && echo "127.0.0.1:${PORT}/$1:v1"
 }
 
-docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work -v "${WORK}:/work" -w /work -e COSIGN_PASSWORD= "${COSIGN_IMAGE:?}" \
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work -v "${WORK}:/work" -w /work -e COSIGN_PASSWORD= "${COSIGN_IMAGE}" \
   generate-key-pair --output-key-prefix=release >/dev/null 2>&1
 docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work -v "${WORK}:/work" -w /work -e COSIGN_PASSWORD= "${COSIGN_IMAGE}" \
   generate-key-pair --output-key-prefix=stranger >/dev/null 2>&1

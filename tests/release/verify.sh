@@ -7,6 +7,9 @@ ARTEFACT="${1:?the artefact to verify}"
 TRUSTED_ROOT=tests/release/trusted_root.json
 IDENTITY='^https://github\.com/mongecorp/vauban/\.github/workflows/ci\.yml@refs/(heads/main|tags/v[0-9].*)$'
 ISSUER=https://token.actions.githubusercontent.com
+ORAS_IMAGE="$(just image oras)"
+COSIGN_IMAGE="$(just image cosign)"
+REGISTRY_IMAGE="$(just image distribution)"
 
 WORK="$(mktemp -d)"
 OFFLINE="vauban-offline-$$"
@@ -23,12 +26,12 @@ in_work() {
 }
 
 echo "→ copying ${ARTEFACT} and its referrers"
-digest="$(in_work --network host "${ORAS_IMAGE:?}" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "${ARTEFACT}")"
+digest="$(in_work --network host "${ORAS_IMAGE}" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "${ARTEFACT}")"
 in_work --network host "${ORAS_IMAGE}" copy --recursive ${RELEASE_PLAIN_HTTP:+--from-plain-http} \
   "${ARTEFACT%:*}@${digest}" --to-oci-layout "layout@${digest}" >/dev/null
 
 docker network create --internal "${OFFLINE}" >/dev/null
-docker run -d --name "${OFFLINE}" --network "${OFFLINE}" "${REGISTRY_IMAGE:?}" >/dev/null
+docker run -d --name "${OFFLINE}" --network "${OFFLINE}" "${REGISTRY_IMAGE}" >/dev/null
 until docker exec "${OFFLINE}" wget -q -O /dev/null http://localhost:5000/v2/ 2>/dev/null; do sleep 0.2; done
 if docker exec "${OFFLINE}" ip route | grep -q '^default'; then
   echo "the verification network has a route out" >&2; exit 1
@@ -49,7 +52,7 @@ fi
 verified=(--offline --trusted-root /trusted_root.json "${signer[@]}")
 
 echo "→ verifying ${digest} with egress blocked"
-offline "${COSIGN_IMAGE:?}" verify "${verified[@]}" "${copy}" >/dev/null
+offline "${COSIGN_IMAGE}" verify "${verified[@]}" "${copy}" >/dev/null
 for predicate in cyclonedx slsaprovenance1; do
   offline "${COSIGN_IMAGE}" verify-attestation "${verified[@]}" --type "${predicate}" "${copy}" >/dev/null
 done

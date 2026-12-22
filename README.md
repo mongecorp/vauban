@@ -76,7 +76,8 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `web-licences <report> <exceptions>` · `web-licences-test` | each package of a `pnpm licenses list --json` report under a licence `deny.toml` does not allow, unless `exceptions` names it under exactly that licence; `web-licence-check` runs it on `web/` with `web/licence-exceptions.json`. Run by `ci` |
 | `hooks-test` | the pre-commit hook refuses a commit when gitleaks is missing, passes a clean one, and `VAUBAN_SKIP_HOOKS` still bypasses it. Run by `ci` |
 | `empty-outbox-test` | `empty-outbox` refuses any database but the `just up` one before psql runs, and empties that one's outbox, which `test` starts from. Run by `ci` |
-| `pg-floor` | the oldest PostgreSQL major supported; CI runs the gates against it |
+| `image <name>` · `images-test` | an image the gates or the release run, read from `deploy/ci/compose.yaml`, where Dependabot bumps it; every image they pull carries its tag and digest, and none is named elsewhere. Run by `ci` |
+| `pg-floor` | the oldest PostgreSQL major supported, read from the same file; CI runs the gates against it |
 
 `web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm e2e` — see [web/README.md](./web/README.md).
 
@@ -438,6 +439,7 @@ tests/
 └─ support/serve.sh      serves the binary for the suites that drive it from outside
 deploy/
 ├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress or gateway
+├─ ci/compose.yaml       the images the gates and the release run, pinned where Dependabot bumps them
 └─ local/                compose: PostgreSQL + Garage (S3), and the three database roles
 justfile                 every gate. CI invokes these recipes and adds no logic of its own
 deny.toml                the licence boundary, as cargo-deny reads it

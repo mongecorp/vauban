@@ -8,7 +8,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
-CRANE_IMAGE="${CRANE_IMAGE:?the pinned crane image, from the justfile}"
+CRANE_IMAGE="$(just image crane)"
+PSQL_IMAGE="$(just image postgres-floor)"
 PORT="${VAUBAN_ENFORCEMENT_PORT:-18082}"
 PRINCIPAL="enforcement-$(date +%s)"
 REPOSITORY="enforcement/run-$(date +%s)"
@@ -18,7 +19,7 @@ source tests/support/serve.sh
 
 # psql from the image of the PostgreSQL this build supports, so the runner needs no client.
 psql_as() {
-  docker run --rm --network host -i "mirror.gcr.io/library/postgres:$(just pg-floor)-alpine" \
+  docker run --rm --network host -i "${PSQL_IMAGE}" \
     psql "$1" -v ON_ERROR_STOP=1 -qtA "${@:2}"
 }
 
