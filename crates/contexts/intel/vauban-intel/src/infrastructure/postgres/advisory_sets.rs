@@ -147,7 +147,8 @@ impl AdvisorySets for PostgresAdvisorySets {
     }
 }
 
-/// Replaces `advisory` and its ranges if the feed modified it since it was kept.
+/// Replaces `advisory` and its ranges if the feed modified it since it was kept, or withdrew it
+/// while its ranges were kept.
 async fn keep(
     transaction: &mut Transaction<'_, Postgres>,
     set: i64,
@@ -165,6 +166,10 @@ async fn keep(
                document = EXCLUDED.document, changed_in_set = EXCLUDED.changed_in_set,
                severity = EXCLUDED.severity, changed_at = EXCLUDED.changed_at
            WHERE advisory.modified < EXCLUDED.modified
+              OR (EXCLUDED.document ? 'withdrawn'
+                  AND EXISTS (SELECT 1 FROM advisory_range
+                               WHERE advisory_range.feed = advisory.feed
+                                 AND advisory_range.advisory_id = advisory.id))
          RETURNING id",
         feed,
         advisory.id,

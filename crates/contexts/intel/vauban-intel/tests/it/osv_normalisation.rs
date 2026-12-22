@@ -161,3 +161,16 @@ fn keeps_the_severity_the_feed_states() {
 fn a_feed_stating_no_severity_leaves_it_unknown() {
     assert_eq!(advisory(ONE_FIXED_RANGE).unwrap().severity, None);
 }
+
+#[test]
+fn a_withdrawn_record_keeps_no_affected_range() {
+    let json = r#"{
+      "id": "OSV-2026-0001", "modified": "2026-12-01T10:00:00Z",
+      "withdrawn": "2026-12-01T10:00:00Z",
+      "affected": [{
+        "package": { "ecosystem": "npm", "name": "left-pad" },
+        "ranges": [{ "type": "SEMVER", "events": [{ "introduced": "1.2.0" }, { "fixed": "1.4.7" }] }]
+      }]
+    }"#;
+    assert_eq!(advisory(json).unwrap().ranges, vec![]);
+}
