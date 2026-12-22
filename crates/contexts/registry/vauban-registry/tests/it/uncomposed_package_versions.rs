@@ -9,6 +9,8 @@ use serde_json::json;
 use sha2::{Digest as _, Sha256};
 use vauban_composition_contract::{ReadModelError, RecordedCompositions};
 use vauban_registry::application::ingest_uncomposed_package_versions;
+use vauban_registry::application::port::PackageVersions;
+use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::PublishedVersion;
 use vauban_registry::infrastructure::postgres::PostgresPackageVersions;
 
@@ -131,6 +133,20 @@ async fn ingests_again_a_version_that_never_composes_at_most_once() {
 
     ingested_again(&registry, &tarballs, 500).await;
     ingested_again(&registry, &tarballs, 500).await;
+
+    assert_eq!(registry.ingested(&tarballs[0]).await.len(), 2);
+}
+
+#[tokio::test]
+async fn a_version_two_runs_find_at_once_is_ingested_again_once() {
+    let (registry, tarballs) = holding_long_ago(&["1.0.0"]).await;
+    let found: ArtefactIngested =
+        serde_json::from_value(registry.ingested(&tarballs[0]).await.remove(0))
+            .expect("an artefact.ingested event");
+    let versions = PostgresPackageVersions::new(registry.pool());
+
+    versions.ingest_again(&found).await.expect("the first run");
+    versions.ingest_again(&found).await.expect("the second run");
 
     assert_eq!(registry.ingested(&tarballs[0]).await.len(), 2);
 }
