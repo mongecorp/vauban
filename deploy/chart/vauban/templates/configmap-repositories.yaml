@@ -1,0 +1,11 @@
+{{- if and .Values.registry.enabled .Values.registry.repositories }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-repositories
+  labels:
+    {{- include "vauban.labels" . | nindent 4 }}
+    app.kubernetes.io/component: declare
+data:
+  repositories: {{ join "," .Values.registry.repositories | quote }}
+{{- end }}
