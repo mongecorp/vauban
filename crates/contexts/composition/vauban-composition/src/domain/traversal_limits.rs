@@ -12,6 +12,17 @@ pub struct TraversalLimits {
     pub duration: Duration,
 }
 
+/// The largest jar deployed to a Maven repository that is read whole: with a nested jar and one of
+/// its entries inflated beside it, a reading stays within `work`'s memory.
+const LARGEST_DEPLOYED_JAR: u64 = 128 << 20;
+
+impl TraversalLimits {
+    /// The largest deployed jar read whole.
+    pub fn deployed_jar_bytes(&self) -> u64 {
+        self.package_database_bytes.min(LARGEST_DEPLOYED_JAR)
+    }
+}
+
 impl Default for TraversalLimits {
     fn default() -> Self {
         Self {

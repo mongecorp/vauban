@@ -1,6 +1,6 @@
 //! A Java archive's Maven coordinates, from each `pom.properties` it carries, and those of the
 //! jars nested inside it, one level down as Spring Boot packs them. Entries inflate within the
-//! size limit: the archive comes from an attacker-controlled layer.
+//! size limit: the archive comes from a pushed layer or a deployed file.
 
 use std::io::{Cursor, Read};
 
@@ -9,6 +9,11 @@ use crate::contract::Licence;
 
 const NESTED_DEPTH: usize = 1;
 const NESTED_SEPARATOR: &str = "!/";
+
+/// Whether `contents` open as a Java archive at all.
+pub fn opens(contents: &[u8]) -> bool {
+    zip::ZipArchive::new(Cursor::new(contents)).is_ok()
+}
 
 pub fn read(path: &str, contents: &[u8], inflated_limit: u64) -> Reading {
     let mut reading = Reading::default();

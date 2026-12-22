@@ -26,6 +26,14 @@ impl LanguageManifest {
         (path == PACKED_PACKAGE_JSON || is_installed_package_json(path)).then_some(Self::NpmPackage)
     }
 
+    /// Whether `contents` open as this kind of manifest at all.
+    pub fn opens(self, contents: &[u8]) -> bool {
+        match self {
+            Self::NpmPackage => true,
+            Self::JavaArchive => jar::opens(contents),
+        }
+    }
+
     pub fn read(self, path: &str, contents: &[u8], inflated_limit: u64) -> Reading {
         match self {
             Self::NpmPackage => npm_package::read(path, contents),
