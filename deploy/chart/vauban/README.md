@@ -88,7 +88,8 @@ declared as another kind, leaves the previous declaration in place and fails the
 (`kubectl -n vauban logs job/vauban-declare`). A repository left out of the list is retired, never
 deleted: it keeps what it holds and still serves pulls, but refuses pushes, deletions and
 promotions, and declaring it again returns it to service. Its grants stay as they were; whether
-retiring should take them back is an open question. Then install:
+retiring should take them back is an open question. An emptied list applies nothing, so that one
+left out by mistake retires nothing: every repository stays as last declared. Then install:
 
 ```sh
 helm pull oci://ghcr.io/mongecorp/charts/vauban --version <version> --untar
