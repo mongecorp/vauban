@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Repositories } from './repositories';
 
@@ -21,6 +21,14 @@ const DOCKER_HUB = {
   ecosystem: 'oci',
   isEnforcementEnabled: false,
   links: { self: { method: 'GET', href: '/api/repositories/docker-hub' } },
+};
+
+const NPM_RELEASED = {
+  name: 'npm-released',
+  kind: 'local',
+  ecosystem: 'npm',
+  isEnforcementEnabled: false,
+  links: { self: { method: 'GET', href: '/api/repositories/npm-released' } },
 };
 
 const OK = { status: 200, statusText: 'OK' };
@@ -101,6 +109,16 @@ describe('Repositories', () => {
     ]);
   });
 
+  it('shows a repository of an ecosystem this page has no name for, as the server names it', async () => {
+    await served({ repositories: LIST });
+
+    const fixture = await opened({ repositories: [{ ...RELEASED, ecosystem: 'conda' }] });
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('tbody tr')?.textContent).toMatch(
+      /released\/app.*conda/s,
+    );
+  });
+
   it('says every repository is shown while no filter is in force', async () => {
     await served({ repositories: LIST });
 
@@ -163,6 +181,72 @@ describe('Repositories', () => {
     narrowed.flush({ repositories: [DOCKER_HUB] }, OK);
     await settled(fixture);
     expect(text(fixture)).not.toContain('released/app');
+  });
+
+  it('offers every ecosystem a repository may hold, each as it writes its own name', async () => {
+    await served({ repositories: LIST });
+    const fixture = await opened();
+
+    expect(
+      Array.from(field(fixture, 'Ecosystem').options, (option) => option.textContent?.trim()),
+    ).toEqual(['Any', 'OCI', 'npm']);
+  });
+
+  it('narrows the list to npm repositories, and says so', async () => {
+    await served({ repositories: LIST });
+    const fixture = await opened();
+
+    choose(fixture, 'Ecosystem', 'npm');
+
+    const narrowed = server.expectOne((request) => request.url === LIST.href);
+    expect(narrowed.request.params.get('ecosystem')).toBe('npm');
+    narrowed.flush({ repositories: [NPM_RELEASED] }, OK);
+    await settled(fixture);
+    expect(text(fixture)).toContain('Showing repositories npm.');
+  });
+
+  it('opens narrowed to the filters the address names, each field showing its own', async () => {
+    await served({ repositories: LIST });
+    const fixture = TestBed.createComponent(Repositories);
+    fixture.componentRef.setInput('kind', 'local');
+    fixture.componentRef.setInput('ecosystem', 'npm');
+    fixture.componentRef.setInput('enforcement', 'disabled');
+    fixture.componentRef.setInput('prefix', 'npm-');
+    fixture.detectChanges();
+
+    const asked = server.expectOne((request) => request.url === LIST.href);
+    asked.flush({ repositories: [NPM_RELEASED] }, OK);
+    await settled(fixture);
+
+    expect(asked.request.params.toString()).toBe(
+      'kind=local&ecosystem=npm&enforcement=disabled&prefix=npm-',
+    );
+    expect(
+      ['Kind', 'Ecosystem', 'Enforcement', 'Name starts with'].map(
+        (label) => field(fixture, label).value,
+      ),
+    ).toEqual(['local', 'npm', 'disabled', 'npm-']);
+  });
+
+  it('keeps the filters in force in the address, and takes out one no longer chosen', async () => {
+    await served({ repositories: LIST });
+    const fixture = await opened();
+    choose(fixture, 'Kind', 'local');
+    server.expectOne((request) => request.url === LIST.href).flush({ repositories: [] }, OK);
+    await settled(fixture);
+    choose(fixture, 'Ecosystem', 'npm');
+    server.expectOne((request) => request.url === LIST.href).flush({ repositories: [] }, OK);
+    await settled(fixture);
+    const narrowed = TestBed.inject(Router).url;
+
+    choose(fixture, 'Kind', '');
+    server.expectOne((request) => request.url === LIST.href).flush({ repositories: [] }, OK);
+    await settled(fixture);
+
+    expect([narrowed, TestBed.inject(Router).url]).toEqual([
+      '/?kind=local&ecosystem=npm',
+      '/?ecosystem=npm',
+    ]);
   });
 
   it('narrows the list by enforcement state and name prefix together', async () => {

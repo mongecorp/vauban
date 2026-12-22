@@ -17,14 +17,15 @@ use vauban_policy_contract::{
 };
 use vauban_registry::application::PromotionPreviews;
 use vauban_registry::application::port::{
-    Promoting, ReadingError, Repositories, RepositoriesError,
+    PromotedImages, PromotedImagesError, Promoting, ReadingError, Repositories, RepositoriesError,
 };
 use vauban_registry::contract::{
     ArtefactPlacements, NPM_TARBALL, Placement, PlacementsError, PromotionTargets,
 };
 use vauban_registry::domain::Upstream;
 use vauban_registry::domain::{
-    Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, UpstreamOutcome,
+    ListedManifest, Platform, PromotedImage, Repository, RepositoryId, RepositoryKind,
+    RepositoryName, RepositoryRules, Unjudgeable, UnjudgeableReason, UpstreamOutcome,
     UpstreamStanding,
 };
 use vauban_registry::infrastructure::http::{ArtefactPromotionApi, artefact_promotion_router};
@@ -218,6 +219,40 @@ impl PromotionPreview for Foreseen {
     }
 }
 
+/// What the artefact is decided by here.
+#[derive(Clone)]
+enum DecidedBy {
+    /// Itself, received when its placement says.
+    Itself,
+    /// The one image it lists.
+    Listed(ListedManifest),
+    NoImage,
+}
+
+impl PromotedImages for DecidedBy {
+    async fn images_of(
+        &self,
+        _: &RepositoryName,
+        digest: &Digest,
+    ) -> Result<Vec<PromotedImage>, PromotedImagesError> {
+        let listed = match self {
+            DecidedBy::Itself => None,
+            DecidedBy::Listed(listed) => Some(listed.clone()),
+            DecidedBy::NoImage => {
+                return Err(PromotedImagesError::Unjudgeable(Unjudgeable {
+                    reason: UnjudgeableReason::ListsNoImage,
+                    listed: None,
+                }));
+            }
+        };
+        Ok(vec![PromotedImage {
+            digest: digest.clone(),
+            pushed_at: placement("team/app").pushed_at,
+            listed,
+        }])
+    }
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -251,13 +286,14 @@ fn refusal() -> Refusal {
 }
 
 async fn get(readable: Vec<Placement>, foreseen: &Foreseen, uri: &str) -> (StatusCode, Value) {
-    get_in(install(), readable, foreseen, uri).await
+    get_in(install(), readable, DecidedBy::Itself, foreseen, uri).await
 }
 
-/// As [`get`], over the repositories `installed`.
+/// As [`get`], over the repositories `installed`, of an artefact decided by what `decided_by` says.
 async fn get_in(
     installed: Vec<Repository>,
     readable: Vec<Placement>,
+    decided_by: DecidedBy,
     foreseen: &Foreseen,
     uri: &str,
 ) -> (StatusCode, Value) {
@@ -265,6 +301,7 @@ async fn get_in(
         Readable(readable),
         Declared(installed),
         MayPromote(vec![authority(2), authority(4)]),
+        decided_by,
         foreseen.clone(),
         Session,
     ));
@@ -336,6 +373,7 @@ async fn a_retired_target_is_previewed_but_offers_no_promotion() {
     let (_, answer) = get_in(
         installed,
         vec![placement("team/app")],
+        DecidedBy::Itself,
         &foreseen,
         &targets_of(DIGEST, "team/app"),
     )
@@ -456,6 +494,48 @@ async fn foresees_a_refusal_of_an_artefact_that_cannot_be_judged_yet_with_why() 
     );
 }
 
+/// The preview of a multi-arch image decided by what `decided_by` says.
+async fn preview_of_an_index(decided_by: DecidedBy, foreseen: &Foreseen) -> (StatusCode, Value) {
+    let uri = preview_of(DIGEST, "team/app", "releases/app");
+    let readable = vec![placement("team/app")];
+    get_in(install(), readable, decided_by, foreseen, &uri).await
+}
+
+#[tokio::test]
+async fn names_the_image_of_a_multi_arch_image_that_would_be_refused() {
+    let foreseen = Foreseen::deciding(PromotionDecision::Refuse(refusal()));
+    let arm64 = DecidedBy::Listed(ListedManifest {
+        digest: DIGEST.parse().expect("a digest"),
+        platform: Some(Platform {
+            os: "linux".to_owned(),
+            architecture: "arm64".to_owned(),
+            variant: Some("v8".to_owned()),
+        }),
+    });
+
+    let (_, preview) = preview_of_an_index(arm64, &foreseen).await;
+
+    assert_eq!(
+        (&preview["refusal"]["rule"], &preview["image"]),
+        (
+            &json!("no-critical"),
+            &json!({ "digest": DIGEST, "platform": "linux/arm64/v8" })
+        )
+    );
+}
+
+#[tokio::test]
+async fn foresees_a_refusal_of_a_multi_arch_image_that_lists_no_image() {
+    let foreseen = Foreseen::deciding(PromotionDecision::Promote);
+
+    let (_, preview) = preview_of_an_index(DecidedBy::NoImage, &foreseen).await;
+
+    assert_eq!(
+        (&preview["decision"], &preview["unevaluable"]),
+        (&json!("refused"), &json!("lists-no-image"))
+    );
+}
+
 #[tokio::test]
 async fn asks_policy_about_the_target_with_the_time_the_source_received_the_artefact() {
     let foreseen = Foreseen::deciding(PromotionDecision::Promote);
@@ -559,6 +639,7 @@ async fn has_target_of(
         placements: Readable(vec![held]),
         repositories: Declared(declared),
         promoting: MayPromote(may_promote),
+        images: DecidedBy::Itself,
         preview: Foreseen::deciding(PromotionDecision::Promote),
     }
     .has_target(

@@ -1,6 +1,7 @@
 mod kept_manifest;
 mod maven_file;
 mod package_version;
+mod promoted_image;
 mod pushed_manifest;
 mod referrer;
 mod repository;
@@ -22,6 +23,10 @@ pub use maven_file::{
     FileChecksums, HeldMavenFile, KeptMavenFile, MavenChecksum, MavenCoordinates,
 };
 pub use package_version::{HeldVersion, KeptVersion, ListedVersion, PublishedVersion};
+pub use promoted_image::{
+    DEEPEST_INDEX, ListedManifest, MOST_LISTED_MANIFESTS, Platform, PromotedImage, Unjudgeable,
+    UnjudgeableReason,
+};
 pub use pushed_manifest::{LARGEST_MANIFEST, PushedManifest};
 pub use referrer::Referrer;
 pub use repository::{Repository, RepositoryId, RepositoryKind};

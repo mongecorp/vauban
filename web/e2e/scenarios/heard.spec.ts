@@ -5,10 +5,12 @@ import {
   announced,
   applyDeclaration,
   expect,
+  forgetWhatWasGivenUpOn,
   listenForAnnouncements,
   syncAdvisory,
   test,
   untilVerdictInputChangesAreJudged,
+  whileADeliveryIsGivenUpOn,
 } from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
@@ -21,6 +23,8 @@ const RELEASED = 'scenarios/heard-released';
 const SAME_ORIGIN = { 'sec-fetch-site': 'same-origin' };
 
 test.use({ refusals: ['401 POST /api/session', '422 POST /api/policy-previews'] });
+
+test.afterEach(forgetWhatWasGivenUpOn);
 
 async function signedIn(page: Page): Promise<void> {
   await page.goto('/login');
@@ -203,6 +207,19 @@ test('an artefact’s verdict is said in words', async ({ page }) => {
   await expect(page.getByRole('main')).toContainText(
     /Compliant|Non-compliant|Not evaluated|Pending/,
   );
+});
+
+test('deliveries given up on are said in words, with how to release them', async ({ page }) => {
+  await signedIn(page);
+
+  await whileADeliveryIsGivenUpOn(async () => {
+    await page.goto('/supply');
+
+    await expect(page.getByRole('list', { name: 'Health' })).toMatchAriaSnapshot(`
+      - list "Health":
+        - listitem: /Outbox .+ behind; .+ given up on. release .+ README’s steps for VaubanOutboxParked/
+    `);
+  });
 });
 
 test('the promotion dialog takes focus, and gives it back to Promote… once cancelled', async ({

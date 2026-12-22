@@ -58,6 +58,17 @@ function outbox(signal: OverviewSignal): string {
   return $localize`Outbox ${age}:age: behind, past its ${threshold}:threshold: threshold: check that work is running and keeping up`;
 }
 
+/** The outbox's age, then the deliveries given up on, which its age leaves out. */
+function eventDelivery(signal: OverviewSignal, parked: OverviewCount): string {
+  const behind = outbox(signal);
+  if (parked.count === 0) {
+    return behind;
+  }
+  return parked.count === 1
+    ? $localize`${behind}:behind:; 1 delivery was given up on: release it by the README’s steps for VaubanOutboxParked`
+    : $localize`${behind}:behind:; ${parked.count}:count: deliveries were given up on: release them by the README’s steps for VaubanOutboxParked`;
+}
+
 function unevaluated(pulls: OverviewCount): string {
   const count = pulls.count;
   if (count === 0) {
@@ -173,8 +184,8 @@ export class PlatformToday {
           : undefined,
       },
       {
-        sentence: outbox(health.outbox),
-        isBreaching: health.outbox.isBreaching,
+        sentence: eventDelivery(health.outbox, health.parkedDeliveries),
+        isBreaching: health.outbox.isBreaching || health.parkedDeliveries.isBreaching,
       },
       {
         sentence: unevaluated(health.unevaluatedPulls),
