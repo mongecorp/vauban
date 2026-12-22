@@ -91,7 +91,7 @@ NPMRC
 
 publish() {
   local client="$1" package="$2"
-  local directory="${WORK}/${client}-package"
+  local directory="${WORK}/${client}-publishes-${package##*/}"
   mkdir -p "${directory}"
   project "${client}" "\"name\":\"${package}\",\"version\":\"1.0.0\",\"main\":\"index.js\"" "${directory}"
   printf 'module.exports = "%s %s";\n' "${client}" "${MARK}" >"${directory}/index.js"
@@ -142,6 +142,61 @@ served_integrity() {
 }
 
 failed=0
+# The advisories this run files against a package of its own, through the mirror a feed sync reads.
+FEED="npm-clients"
+ADVISORY="VAUBAN-NPM-CLIENTS-$(date +%s)"
+AUDITED="@clients/audited-$(date +%s)"
+
+# An OSV record of `id` against `AUDITED` below 1.0.1, with `rest` of its fields.
+record() {
+  local id="$1" rest="$2"
+  printf '{"id":"%s","modified":"2026-12-01T00:00:00Z","summary":"%s pads too far","affected":[{"package":{"ecosystem":"npm","name":"%s"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.0.1"}]}]}]%s}\n' \
+    "${id}" "${id}" "${AUDITED}" "${rest}"
+}
+
+# Files `ADVISORY`, rated, and `ADVISORY`-UNRATED, as a feed sync keeps them.
+file_advisories() {
+  local records="${WORK}/records" feed="${WORK}/mirror/${FEED}"
+  mkdir -p "${records}" "${feed}"
+  record "${ADVISORY}" ',"database_specific":{"severity":"HIGH"}' >"${records}/${ADVISORY}.json"
+  record "${ADVISORY}-UNRATED" '' >"${records}/${ADVISORY}-UNRATED.json"
+  zip -qj "${feed}/all.zip" "${records}"/*.json
+  VAUBAN_ADVISORY_FEEDS="${FEED}" VAUBAN_ADVISORY_MIRROR="${WORK}/mirror" ./target/debug/vauban maintain
+}
+
+# A project installing `package` with npm, its every request to Vauban.
+audited_project() {
+  local package="$1" directory="$2"
+  mkdir -p "${directory}"
+  project npm "\"name\":\"audited\",\"private\":true,\"dependencies\":{\"${package}\":\"1.0.0\"}" \
+    "${directory}"
+  configure npm "${directory}"
+  echo "registry=${REGISTRY}" >>"${directory}/.npmrc"
+  (cd "${directory}" && run npm install)
+}
+
+# npm audit names both advisories filed against what it installed, by Vauban's id and title.
+audit_reports_the_advisories() {
+  local directory="${WORK}/npm-audits-${AUDITED##*/}"
+  publish npm "${AUDITED}"
+  audited_project "${AUDITED}" "${directory}"
+  file_advisories
+  (cd "${directory}" && run npm audit --json) >"${WORK}/audit.json" && return 1
+  cat "${WORK}/audit.json"
+  for id in "${ADVISORY}" "${ADVISORY}-UNRATED"; do
+    jq -e --arg package "${AUDITED}" --arg id "${id}" '.vulnerabilities[$package].via[]
+      | select(type == "object" and .source == $id and .title == "\($id) pads too far")' \
+      "${WORK}/audit.json"
+  done
+}
+
+# npm audit passes a tree no advisory names.
+audit_passes_a_clean_tree() {
+  local directory="${WORK}/npm-audits-pnpm-pad"
+  audited_project "@clients/pnpm-pad" "${directory}"
+  (cd "${directory}" && run npm audit)
+}
+
 check() {
   local said="$1" name="$2"
   shift 2
@@ -163,5 +218,9 @@ for client in "${CLIENTS[@]}"; do
 done
 check "${WORK}/npm-installs-pnpm.log" "npm installs @clients/pnpm-pad from Vauban, as pnpm published it" \
   install npm "@clients/pnpm-pad" pnpm
+check "${WORK}/npm-audits.log" "npm audit reports the advisories Vauban files against what it installed" \
+  audit_reports_the_advisories
+check "${WORK}/npm-audits-clean.log" "npm audit passes a tree no advisory names" \
+  audit_passes_a_clean_tree
 
 exit "${failed}"

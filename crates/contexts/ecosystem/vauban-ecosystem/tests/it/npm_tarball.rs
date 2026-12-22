@@ -8,7 +8,7 @@ use vauban_ecosystem::domain::Publication;
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
 use vauban_public_origin::{PublicOrigin, TrustedProxies};
 
-use crate::support::{Answering, Declared, Packages, TOKEN, Tokens, declared};
+use crate::support::{Advisories, Answering, Declared, Packages, TOKEN, Tokens, declared};
 
 const HELLO_INTEGRITY: &str = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
 const TARBALL: &str = "/npm/team/js/left-pad/-/left-pad-1.0.0.tgz";
@@ -42,7 +42,7 @@ struct Download {
 }
 
 async fn download(
-    npm: Npm<Tokens, Tokens, Declared, Packages>,
+    npm: Npm<Tokens, Tokens, Declared, Packages, Advisories>,
     path: &str,
     token: Option<&str>,
 ) -> Download {
@@ -67,8 +67,8 @@ async fn download(
     }
 }
 
-fn npm(packages: Packages) -> Npm<Tokens, Tokens, Declared, Packages> {
-    Npm::new(Tokens, Tokens, declared(), packages)
+fn npm(packages: Packages) -> Npm<Tokens, Tokens, Declared, Packages, Advisories> {
+    Npm::new(Tokens, Tokens, declared(), packages, Advisories::default())
 }
 
 fn error_of(download: &Download) -> String {
