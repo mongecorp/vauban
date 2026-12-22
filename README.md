@@ -218,7 +218,7 @@ Nothing alerts on a full read cache or on its evictions: a full cache is a healt
 
 An outbox event is deleted only once every subscriber has settled it: a pull asks the outbox whether an artefact's matching is still owed, so nothing else may purge it.
 
-Settling a delivery, handled or parked, announces the digest its event names to every `serve`, with PostgreSQL's `LISTEN`/`NOTIFY`. Each `serve` keeps one connection open for it besides its pool, opens it again when it is lost, and then reads the recorded state again. It needs a direct connection or a pooler in session mode: through one in transaction mode, such as PgBouncer's, no announcement arrives, and a pull held until its artefact is evaluated is held for as long as it may be, then refused.
+Settling a delivery, handled or parked, announces the digest its event names to every `serve`, with PostgreSQL's `LISTEN`/`NOTIFY`. Each `serve` keeps one connection open for it besides its pool, opens it again when it is lost, and then reads the recorded state again. It logs `listening to announcements` each time it connects, which a transaction-mode pooler does not prevent. It needs a direct connection or a pooler in session mode: through one in transaction mode, such as PgBouncer's, no announcement arrives, and a pull held until its artefact is evaluated is held for as long as it may be, then refused.
 
 An outbox event on a topic no subscriber takes is parked once it has been due for an hour, with the failure `no subscriber takes its topic`, as is an event on a topic a new release subscribes to if that release's `work` does not run within the hour. No alert counts it. A subscriber added later finds it among its parked deliveries, and releases it as above.
 
