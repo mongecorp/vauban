@@ -242,6 +242,19 @@ describe('Repositories', () => {
     ]);
   });
 
+  it('names no unnamed members when the server says nothing of them', async () => {
+    await served({ repositories: LIST });
+    const { withheldMembers: _, ...fromAnEarlierServer } = NPM_RELEASED;
+
+    const fixture = await opened({
+      repositories: [
+        { ...fromAnEarlierServer, name: 'npm', kind: 'virtual', resolutionOrder: ['npmjs'] },
+      ],
+    });
+
+    expect(saidUnder(fixture)).toEqual([['npm', 'Resolves through npmjs']]);
+  });
+
   it('says nothing under a local repository', async () => {
     await served({ repositories: LIST });
 

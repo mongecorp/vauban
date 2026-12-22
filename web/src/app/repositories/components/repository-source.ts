@@ -42,7 +42,7 @@ export class RepositorySource {
 
   /** How many members the reader may not read are left unnamed; none when there are none. */
   private unnamed(count: number): string | undefined {
-    if (count === 0) {
+    if (!count) {
       return undefined;
     }
     return count === 1

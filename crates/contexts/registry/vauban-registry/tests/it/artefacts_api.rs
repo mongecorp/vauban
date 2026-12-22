@@ -616,7 +616,11 @@ async fn resolves_a_tag_under_a_virtual_repository_through_its_members_locals_fi
         (OTHER.to_owned(), vec![placement(2, "hub", &["1.4.2"])]),
     ]));
     let router = artefacts_router(ArtefactsApi::new(
-        ReadablePlacements::new(held, Declared(grouped()), Readable::of(vec![authority(9)])),
+        ReadablePlacements::new(
+            held,
+            Declared(grouped()),
+            Readable::of(vec![authority(9), authority(2), authority(1)]),
+        ),
         Judging::default(),
         Composed::default(),
         composition_of,
@@ -640,6 +644,58 @@ async fn resolves_a_tag_under_a_virtual_repository_through_its_members_locals_fi
         ),
         (StatusCode::SEE_OTHER, Some(artefact_address()))
     );
+}
+
+const HUB_IMAGE: &str = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+
+/// What `all` tagged `1.4.2` resolves to for a caller who may read `readable`: `released/app` and
+/// `hub` both tag it, each its own image.
+async fn resolved_through_members_for(readable: Vec<uuid::Uuid>) -> (StatusCode, Option<String>) {
+    let held = Held(HashMap::from([
+        (
+            DIGEST.to_owned(),
+            vec![placement(1, "released/app", &["1.4.2"])],
+        ),
+        (HUB_IMAGE.to_owned(), vec![placement(2, "hub", &["1.4.2"])]),
+    ]));
+    let router = artefacts_router(ArtefactsApi::new(
+        ReadablePlacements::new(held, Declared(grouped()), Readable::of(readable)),
+        Judging::default(),
+        Composed::default(),
+        composition_of,
+        findings_of,
+        Session,
+    ));
+    let request = Request::get("/api/artefacts/resolve?repository=all&tag=1.4.2")
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+    let response = router.oneshot(request).await.expect("a response");
+    let location = response
+        .headers()
+        .get(header::LOCATION)
+        .map(|value| value.to_str().expect("an ASCII location").to_owned());
+    (response.status(), location)
+}
+
+#[tokio::test]
+async fn resolves_a_tag_under_a_virtual_repository_through_the_members_the_caller_may_read() {
+    let resolved = resolved_through_members_for(vec![authority(9), authority(2)]).await;
+
+    assert_eq!(
+        resolved,
+        (
+            StatusCode::SEE_OTHER,
+            Some(format!("/api/artefacts/{HUB_IMAGE}"))
+        )
+    );
+}
+
+#[tokio::test]
+async fn resolves_no_tag_under_a_virtual_repository_whose_members_the_caller_may_not_read() {
+    let (status, _) = resolved_through_members_for(vec![authority(9)]).await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
