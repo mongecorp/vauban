@@ -456,11 +456,12 @@ pub trait AdvisoryResolution: Send + Sync {
     ) -> impl Future<Output = Result<Vec<ResolvedAdvisory>, FindingsUnavailable>> + Send;
 }
 
-/// A record an id names, and whether its feed withdrew it.
+/// A record an id names, and whether its feed withdrew it or no longer lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedAdvisory {
     pub advisory: AdvisoryReference,
     pub is_withdrawn: bool,
+    pub is_no_longer_listed: bool,
 }
 
 /// Who may ask what an advisory affects across the install: whoever administers it.

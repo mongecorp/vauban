@@ -54,6 +54,7 @@ fn one_of_each() -> Option<AffectedAnswer> {
         advisories: vec![ResolvedAdvisory {
             advisory: ghsa(),
             is_withdrawn: false,
+            is_no_longer_listed: false,
         }],
         affected: AffectedGroup {
             count: 2,
@@ -173,8 +174,23 @@ async fn names_each_record_the_id_resolves_to_and_whether_it_was_withdrawn() {
 
     assert_eq!(
         body["advisories"],
-        json!([{ "feed": "GHSA", "id": "GHSA-7fh5-64p2-3v2j", "isWithdrawn": false }])
+        json!([{
+            "feed": "GHSA",
+            "id": "GHSA-7fh5-64p2-3v2j",
+            "isWithdrawn": false,
+            "isNoLongerListed": false
+        }])
     );
+}
+
+#[tokio::test]
+async fn says_which_record_its_feed_no_longer_lists() {
+    let mut answer = one_of_each().expect("an answer");
+    answer.advisories[0].is_no_longer_listed = true;
+
+    let (_, body) = get(Answering::with(Some(answer))).await;
+
+    assert_eq!(body["advisories"][0]["isNoLongerListed"], json!(true));
 }
 
 #[tokio::test]

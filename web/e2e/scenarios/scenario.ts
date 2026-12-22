@@ -126,10 +126,23 @@ export function applyDeclaration(declaration: string): void {
  * syncs the feed as maintain's schedule does.
  */
 export function syncAdvisory(record: { id: string }): void {
-  const feed = join(process.env['VAUBAN_SCENARIOS_MIRROR'] ?? '', 'scenarios');
   const file = join(mkdtempSync(join(tmpdir(), 'scenarios-advisory-')), `${record.id}.json`);
   writeFileSync(file, JSON.stringify(record));
-  execFileSync('zip', ['-qj', join(feed, 'all.zip'), file]);
+  execFileSync('zip', ['-qj', scenariosFeed(), file]);
+  syncScenariosFeed();
+}
+
+/** Takes the record `id` out of the scenarios' advisory feed, then syncs the feed as maintain does. */
+export function unlistAdvisory(id: string): void {
+  execFileSync('zip', ['-qd', scenariosFeed(), `${id}.json`]);
+  syncScenariosFeed();
+}
+
+function scenariosFeed(): string {
+  return join(process.env['VAUBAN_SCENARIOS_MIRROR'] ?? '', 'scenarios', 'all.zip');
+}
+
+function syncScenariosFeed(): void {
   execFileSync('docker', [
     'exec',
     '--env',
