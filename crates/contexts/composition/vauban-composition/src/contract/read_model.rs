@@ -4,6 +4,7 @@ use time::OffsetDateTime;
 pub use vauban_composition_contract::{
     ReadModelError, RecordedCompositions, UndeterminedCompositions,
 };
+use vauban_storage::contract::Digest;
 
 use super::{Component, CompositionQuality, Occurrence};
 
@@ -39,6 +40,24 @@ pub trait ArtefactCompositions: Send + Sync {
         &self,
         digests: &[String],
     ) -> impl Future<Output = Result<HashMap<String, Vec<Occurrence>>, ReadModelError>> + Send;
+}
+
+/// Why composition has recorded nothing of an artefact, asked of one it has nothing of.
+pub trait AwaitedCompositions: Send + Sync {
+    fn why_uncomposed(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Uncomposed, ReadModelError>> + Send;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Uncomposed {
+    /// An image or an npm tarball still to be recorded.
+    Awaited,
+    /// One that nothing will record until an operator acts.
+    GivenUp,
+    /// What composition records nothing of: an image index, or anything attached to an image.
+    Never,
 }
 
 /// The `artefact_facts_version` of many artefacts at once, as verdicts are keyed on it.

@@ -250,6 +250,10 @@ fn unevaluable(reason: Unevaluable) -> Response {
         status: status.as_u16(),
         reason: match reason {
             Unevaluable::CompositionUnknown => "composition-unknown",
+            Unevaluable::CompositionNotRecorded => "composition-not-recorded",
+            Unevaluable::FindingsNotMatched => "findings-not-matched",
+            Unevaluable::CompositionGivenUp => "composition-given-up",
+            Unevaluable::MatchingGivenUp => "matching-given-up",
             Unevaluable::CompositionPartial => "composition-partial",
             Unevaluable::ProvenanceUnverifiable => "provenance-unverifiable",
             Unevaluable::PolicyInputsUnavailable => "policy-inputs-unavailable",

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use axum::body::Body;
+use axum::body::{Body, HttpBody};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use tokio_util::io::ReaderStream;
@@ -13,6 +13,7 @@ use vauban_storage::contract::{
 use vauban_policy_contract::Enforcement;
 
 use super::error::OciError;
+use super::room::within;
 use super::{Oci, Use, Who, content, manifests};
 use crate::application::port::{Manifests, ManifestsError, Repositories, RepositoryAccess};
 use crate::domain::{Repository, RepositoryKind};
@@ -62,20 +63,26 @@ pub(super) async fn start<
         }
     }
     let upload = oci.store.start().await.map_err(upload_error)?;
+    oci.manifests
+        .begin_upload(upload, repository.name(), who.principal())
+        .await
+        .map_err(manifests_unavailable)?;
     let Some(closing) = query.get("digest") else {
         return Ok(accepted(name, upload, 0));
     };
     let digest = parse_digest(closing)?;
+    let room = room_for(oci, &repository, 0, declared_length(&body)).await?;
+    let (content, crossing) = within(content(body), room);
     oci.store
-        .append(upload, 0, content(body))
+        .append(upload, 0, content)
         .await
-        .map_err(upload_error)?;
+        .map_err(|error| past_the_quota(crossing.is_crossed(), error))?;
     finish(oci, &repository, upload, &digest).await
 }
 
 pub(super) async fn append<
     R: Repositories,
-    M,
+    M: Manifests,
     S: BlobStore + BlobUploads,
     T,
     G: RepositoryAccess,
@@ -88,17 +95,19 @@ pub(super) async fn append<
     headers: &HeaderMap,
     body: Body,
 ) -> Answer {
-    oci.writable(name, who).await?;
-    let upload = parse_upload(upload)?;
+    let repository = oci.writable(name, who).await?;
+    let upload = owned_upload(oci, who, &repository, upload).await?;
     let received = oci.store.received(upload).await.map_err(upload_error)?;
+    let room = room_for(oci, &repository, received, declared_length(&body)).await?;
     let offset = match headers.get(header::CONTENT_RANGE) {
         Some(range) => range_start(range).ok_or(OciError::BlobUploadInvalid)?,
         None => received,
     };
-    match oci.store.append(upload, offset, content(body)).await {
+    let (content, crossing) = within(content(body), room);
+    match oci.store.append(upload, offset, content).await {
         Ok(received) => Ok(accepted(name, upload, received)),
         Err(UploadError::OutOfOrder { expected }) => Ok(not_satisfiable(name, upload, expected)),
-        Err(error) => Err(upload_error(error)),
+        Err(error) => Err(past_the_quota(crossing.is_crossed(), error)),
     }
 }
 
@@ -118,19 +127,21 @@ pub(super) async fn close<
     body: Body,
 ) -> Answer {
     let repository = oci.writable(name, who).await?;
-    let upload = parse_upload(upload)?;
+    let upload = owned_upload(oci, who, &repository, upload).await?;
     let digest = parse_digest(query.get("digest").ok_or(OciError::DigestInvalid)?)?;
     let received = oci.store.received(upload).await.map_err(upload_error)?;
+    let room = room_for(oci, &repository, received, declared_length(&body)).await?;
+    let (content, crossing) = within(content(body), room);
     oci.store
-        .append(upload, received, content(body))
+        .append(upload, received, content)
         .await
-        .map_err(upload_error)?;
+        .map_err(|error| past_the_quota(crossing.is_crossed(), error))?;
     finish(oci, &repository, upload, &digest).await
 }
 
 pub(super) async fn progress<
     R: Repositories,
-    M,
+    M: Manifests,
     S: BlobStore + BlobUploads,
     T,
     G: RepositoryAccess,
@@ -141,8 +152,8 @@ pub(super) async fn progress<
     name: &str,
     upload: &str,
 ) -> Answer {
-    oci.writable(name, who).await?;
-    let upload = parse_upload(upload)?;
+    let repository = oci.writable(name, who).await?;
+    let upload = owned_upload(oci, who, &repository, upload).await?;
     let received = oci.store.received(upload).await.map_err(upload_error)?;
     let mut response = accepted(name, upload, received);
     *response.status_mut() = StatusCode::NO_CONTENT;
@@ -151,7 +162,7 @@ pub(super) async fn progress<
 
 pub(super) async fn cancel<
     R: Repositories,
-    M,
+    M: Manifests,
     S: BlobStore + BlobUploads,
     T,
     G: RepositoryAccess,
@@ -162,9 +173,13 @@ pub(super) async fn cancel<
     name: &str,
     upload: &str,
 ) -> Answer {
-    oci.writable(name, who).await?;
-    let upload = parse_upload(upload)?;
+    let repository = oci.writable(name, who).await?;
+    let upload = owned_upload(oci, who, &repository, upload).await?;
     oci.store.cancel(upload).await.map_err(upload_error)?;
+    oci.manifests
+        .end_upload(upload)
+        .await
+        .map_err(manifests_unavailable)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -232,6 +247,52 @@ pub(super) async fn fetch<
         .into_response())
 }
 
+/// How many more bytes the upload may receive: refused when what the repository holds, what the
+/// upload received and the declared length would pass the quota, or with no declared length once
+/// they reach it; unbounded without a quota.
+async fn room_for<R, M: Manifests, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
+    repository: &Repository,
+    received: u64,
+    declared: Option<u64>,
+) -> Result<u64, OciError> {
+    let Some(quota) = repository.rules().quota else {
+        return Ok(u64::MAX);
+    };
+    let usage = oci
+        .manifests
+        .usage(repository.name())
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "the manifests failed a request");
+            OciError::Unavailable
+        })?;
+    let held = usage.saturating_add(received);
+    let room = quota.saturating_sub(held);
+    let is_past_the_quota = held > quota
+        || match declared {
+            Some(declared) => declared > room,
+            None => room == 0,
+        };
+    match is_past_the_quota {
+        true => Err(OciError::QuotaExceeded),
+        false => Ok(room),
+    }
+}
+
+/// The quota answer for an append whose body tried to pass its room, else the upload's own.
+fn past_the_quota(is_crossed: bool, error: UploadError) -> OciError {
+    match is_crossed {
+        true => OciError::QuotaExceeded,
+        false => upload_error(error),
+    }
+}
+
+/// The body's length when the request declares it.
+fn declared_length(body: &Body) -> Option<u64> {
+    HttpBody::size_hint(body).exact()
+}
+
 async fn finish<R: Repositories, M: Manifests, S: BlobStore + BlobUploads, T, G, E>(
     oci: &Oci<R, M, S, T, G, E>,
     repository: &Repository,
@@ -242,6 +303,10 @@ async fn finish<R: Repositories, M: Manifests, S: BlobStore + BlobUploads, T, G,
         .finish(upload, digest)
         .await
         .map_err(upload_error)?;
+    oci.manifests
+        .end_upload(upload)
+        .await
+        .map_err(manifests_unavailable)?;
     hold(oci, repository, digest).await?;
     Ok(created(&repository.name().to_string(), digest))
 }
@@ -380,6 +445,25 @@ fn range_start(range: &header::HeaderValue) -> Option<u64> {
 
 fn parse_digest(text: &str) -> Result<Digest, OciError> {
     text.parse().map_err(|_| OciError::DigestInvalid)
+}
+
+/// The upload `text` names, when `who` started it in `repository`; any other is unknown to them.
+async fn owned_upload<R, M: Manifests, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
+    who: &Who,
+    repository: &Repository,
+    text: &str,
+) -> Result<UploadId, OciError> {
+    let upload = parse_upload(text)?;
+    let is_owned = oci
+        .manifests
+        .is_upload_of(upload, repository.name(), who.principal())
+        .await
+        .map_err(manifests_unavailable)?;
+    if !is_owned {
+        return Err(OciError::BlobUploadUnknown);
+    }
+    Ok(upload)
 }
 
 fn parse_upload(text: &str) -> Result<UploadId, OciError> {

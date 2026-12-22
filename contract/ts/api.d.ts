@@ -1876,7 +1876,7 @@ export interface components {
              */
             refreshedAt?: string | null;
             /**
-             * @description The severities the register may be read by, as the feeds state them.
+             * @description The severities the register may be read by: those the feeds state of its advisories.
              * @example [
              *       "CRITICAL",
              *       "HIGH"
@@ -2450,7 +2450,9 @@ export interface components {
             to: string;
             /**
              * @description Why it would be refused when it cannot be judged yet: `composition-unknown`,
-             *     `composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`.
+             *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+             *     `matching-given-up`, `composition-partial`, `provenance-unverifiable` or
+             *     `policy-inputs-unavailable`.
              */
             unevaluable?: string | null;
         };
@@ -2541,7 +2543,7 @@ export interface components {
             affectedHoldings: number;
             /** @example GHSA */
             feed: string;
-            /** @description A version that fixes it is published. */
+            /** @description A version that fixes it is published for a component the caller may read of. */
             isFixAvailable: boolean;
             links: components["schemas"]["RegisteredAdvisoryLinks"];
             /**
@@ -2619,12 +2621,15 @@ export interface components {
             /** @example released/app */
             repository: string;
             /**
-             * @description Why it could not be judged, when unevaluable: `composition-unknown`,
-             *     `composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`.
+             * @description Why it could not be judged, when it was not: `composition-unknown`,
+             *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+             *     `matching-given-up`, `composition-partial`, `provenance-unverifiable` or
+             *     `policy-inputs-unavailable`.
              */
             unevaluable?: string | null;
             /**
-             * @description `compliant`, `non-compliant` or `unevaluable`.
+             * @description `compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not
+             *     recorded or not matched, or `given-up` once either failed for good.
              * @example non-compliant
              */
             verdict: string;
@@ -4010,7 +4015,10 @@ export interface operations {
             query?: {
                 /** @description Only the advisories a feed states this severity of, one of the page's `severities`. */
                 severity?: string;
-                /** @description Only the advisories a fix is published for, or only those none is published for. */
+                /**
+                 * @description Only the advisories a fix is published for in what the caller may read, or only those none
+                 *     is published for there.
+                 */
                 fixAvailable?: boolean;
                 /** @description Only the advisories reaching a released holding. */
                 releasedOnly?: boolean;
@@ -4066,7 +4074,10 @@ export interface operations {
             query?: {
                 /** @description Only the advisories a feed states this severity of, one of the page's `severities`. */
                 severity?: string;
-                /** @description Only the advisories a fix is published for, or only those none is published for. */
+                /**
+                 * @description Only the advisories a fix is published for in what the caller may read, or only those none
+                 *     is published for there.
+                 */
                 fixAvailable?: boolean;
                 /** @description Only the advisories reaching a released holding. */
                 releasedOnly?: boolean;

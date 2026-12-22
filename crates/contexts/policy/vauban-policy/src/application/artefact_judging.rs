@@ -2,8 +2,10 @@ use std::collections::{HashMap, HashSet};
 
 use time::OffsetDateTime;
 use uuid::Uuid;
-use vauban_composition::contract::ArtefactCompositions;
-use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, PublishedFinding};
+use vauban_composition::contract::{
+    ArtefactCompositions, AwaitedCompositions, CompositionQuality, Uncomposed,
+};
+use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, Matching, PublishedFinding};
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
@@ -26,10 +28,11 @@ struct Reached {
 }
 
 /// An artefact judged against a repository's policy, as every input stands now.
-pub struct ArtefactJudging<K, C, O, F, A, P, W, E> {
+pub struct ArtefactJudging<K, C, O, N, F, A, P, W, E> {
     pub keys: K,
     pub cache: C,
     pub compositions: O,
+    pub awaited: N,
     pub findings: F,
     pub advisory_set: A,
     pub policies: P,
@@ -41,11 +44,12 @@ pub struct ArtefactJudging<K, C, O, F, A, P, W, E> {
 #[error("the artefact could not be judged: {0}")]
 pub struct JudgingError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
-impl<K, C, O, F, A, P, W, E> ArtefactJudging<K, C, O, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E> ArtefactJudging<K, C, O, N, F, A, P, W, E>
 where
     K: VerdictKeys,
     C: VerdictCache,
     O: ArtefactCompositions,
+    N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
     P: Policies,
@@ -79,10 +83,12 @@ where
         } = self
             .judged(key, repository, authority, digest, pushed_at, now)
             .await?;
-        self.cache
-            .keep(&verdict, valid_until)
-            .await
-            .map_err(failed)?;
+        if !verdict.is_provisional() {
+            self.cache
+                .keep(&verdict, valid_until)
+                .await
+                .map_err(failed)?;
+        }
         Ok(verdict)
     }
 
@@ -95,6 +101,16 @@ where
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
     ) -> Result<Reached, JudgingError> {
+        let composition = match self.evaluated(digest).await? {
+            Ok(composition) => composition,
+            Err(reason) => {
+                return Ok(Reached {
+                    verdict: Verdict::Unevaluable { key, reason },
+                    valid_until: None,
+                    findings: Vec::new(),
+                });
+            }
+        };
         let (policy_version, policy) = self.policies.current().await.map_err(failed)?;
         let (waiver_set_version, waivers) = self.waivers.current(now).await.map_err(failed)?;
         let key = VerdictKey {
@@ -103,22 +119,17 @@ where
             ..key
         };
         let inherited = policy.for_repository(repository);
-        let Some(facts) = self
+        let facts = self
             .facts(
-                &inherited, waivers, repository, authority, digest, pushed_at,
+                &inherited,
+                composition,
+                waivers,
+                repository,
+                authority,
+                digest,
+                pushed_at,
             )
-            .await?
-        else {
-            let unknown = Verdict::Unevaluable {
-                key,
-                reason: UnevaluableReason::CompositionUnknown,
-            };
-            return Ok(Reached {
-                verdict: unknown,
-                valid_until: None,
-                findings: Vec::new(),
-            });
-        };
+            .await?;
         Ok(Reached {
             verdict: inherited.judge(key, &facts, now),
             valid_until: facts.waived_until(now),
@@ -126,20 +137,45 @@ where
         })
     }
 
-    /// What judging `inherited` reads of an artefact; none before composition records it.
+    /// The composition of an artefact also matched against the advisories, or what it still lacks.
+    async fn evaluated(
+        &self,
+        digest: &Digest,
+    ) -> Result<Result<CompositionQuality, UnevaluableReason>, JudgingError> {
+        let artefact = digest.to_string();
+        let Some(composition) = self.compositions.quality(&artefact).await.map_err(failed)? else {
+            let uncomposed = self.awaited.why_uncomposed(digest).await.map_err(failed)?;
+            return Ok(Err(match uncomposed {
+                Uncomposed::Awaited => UnevaluableReason::CompositionNotRecorded,
+                Uncomposed::GivenUp => UnevaluableReason::CompositionGivenUp,
+                Uncomposed::Never => UnevaluableReason::CompositionUnknown,
+            }));
+        };
+        Ok(
+            match self.findings.matching_of(&artefact).await.map_err(failed)? {
+                Matching::Settled => Ok(composition),
+                Matching::Awaited => Err(UnevaluableReason::FindingsNotMatched),
+                Matching::GivenUp => Err(UnevaluableReason::MatchingGivenUp),
+            },
+        )
+    }
+
+    /// What judging `inherited` reads of an artefact composed and matched.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one input of the judgement"
+    )]
     async fn facts(
         &self,
         inherited: &Policy,
+        composition: CompositionQuality,
         waivers: Vec<Waiver>,
         repository: &str,
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
-    ) -> Result<Option<ArtefactFacts>, JudgingError> {
+    ) -> Result<ArtefactFacts, JudgingError> {
         let artefact = digest.to_string();
-        let Some(composition) = self.compositions.quality(&artefact).await.map_err(failed)? else {
-            return Ok(None);
-        };
         let occurrences = if inherited.judges_licences() {
             self.compositions
                 .occurrences(&artefact)
@@ -149,7 +185,7 @@ where
             Vec::new()
         };
         let evidence = self.provenance.of(digest).await.map_err(failed)?;
-        Ok(Some(ArtefactFacts {
+        Ok(ArtefactFacts {
             repository: repository.to_owned(),
             authority,
             waivers,
@@ -173,15 +209,16 @@ where
                 .map_err(failed)?
                 .unwrap_or(OffsetDateTime::UNIX_EPOCH),
             artefact,
-        }))
+        })
     }
 }
 
-impl<K, C, O, F, A, P, W, E> JudgeArtefact for ArtefactJudging<K, C, O, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E> JudgeArtefact for ArtefactJudging<K, C, O, N, F, A, P, W, E>
 where
     K: VerdictKeys,
     C: VerdictCache,
     O: ArtefactCompositions,
+    N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
     P: Policies,
@@ -200,11 +237,12 @@ where
     }
 }
 
-impl<K, C, O, F, A, P, W, E> ForeseeVerdict for ArtefactJudging<K, C, O, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E> ForeseeVerdict for ArtefactJudging<K, C, O, N, F, A, P, W, E>
 where
     K: VerdictKeys,
     C: VerdictCache,
     O: ArtefactCompositions,
+    N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
     P: Policies,
@@ -235,11 +273,12 @@ where
     }
 }
 
-impl<K, C, O, F, A, P, W, E> ForeseeJudgement for ArtefactJudging<K, C, O, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E> ForeseeJudgement for ArtefactJudging<K, C, O, N, F, A, P, W, E>
 where
     K: VerdictKeys,
     C: VerdictCache,
     O: ArtefactCompositions,
+    N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
     P: Policies,
@@ -280,11 +319,12 @@ where
     }
 }
 
-impl<K, C, O, F, A, P, W, E> DecideUnderDraft for ArtefactJudging<K, C, O, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E> DecideUnderDraft for ArtefactJudging<K, C, O, N, F, A, P, W, E>
 where
     K: VerdictKeys,
     C: VerdictCache,
     O: ArtefactCompositions,
+    N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
     P: Policies,
@@ -393,11 +433,12 @@ where
     }
 }
 
-impl<K, C, O, F, A, P, W, E> PromotionGate for ArtefactJudging<K, C, O, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E> PromotionGate for ArtefactJudging<K, C, O, N, F, A, P, W, E>
 where
     K: VerdictKeys,
     C: VerdictCache,
     O: ArtefactCompositions,
+    N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
     P: Policies,
@@ -419,11 +460,12 @@ where
     }
 }
 
-impl<K, C, O, F, A, P, W, E> PromotionPreview for ArtefactJudging<K, C, O, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E> PromotionPreview for ArtefactJudging<K, C, O, N, F, A, P, W, E>
 where
     K: VerdictKeys,
     C: VerdictCache,
     O: ArtefactCompositions,
+    N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
     P: Policies,
@@ -460,6 +502,10 @@ fn promotion_decision(judged: Result<Verdict, JudgingError>) -> PromotionDecisio
 fn unevaluable(reason: UnevaluableReason) -> Unevaluable {
     match reason {
         UnevaluableReason::CompositionUnknown => Unevaluable::CompositionUnknown,
+        UnevaluableReason::CompositionNotRecorded => Unevaluable::CompositionNotRecorded,
+        UnevaluableReason::FindingsNotMatched => Unevaluable::FindingsNotMatched,
+        UnevaluableReason::CompositionGivenUp => Unevaluable::CompositionGivenUp,
+        UnevaluableReason::MatchingGivenUp => Unevaluable::MatchingGivenUp,
         UnevaluableReason::CompositionPartial => Unevaluable::CompositionPartial,
         UnevaluableReason::ProvenanceUnverifiable => Unevaluable::ProvenanceUnverifiable,
         UnevaluableReason::PolicyInputsUnavailable => Unevaluable::PolicyInputsUnavailable,

@@ -611,22 +611,22 @@ async fn counts_only_the_released_holdings_when_reading_advisories_reaching_one(
 }
 
 #[tokio::test]
-async fn offers_each_severity_a_finding_states_once_and_by_name() {
+async fn offers_each_severity_stated_of_an_advisory_reaching_the_scope_once_and_by_name() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
-    let (feed, app, authority) = (unique("feed"), unique_digest(), Uuid::now_v7());
-    let (first, second) = (unique("SEVERITY-A"), unique("SEVERITY-B"));
+    let (feed, app, elsewhere) = (unique("feed"), unique_digest(), unique_digest());
+    let (authority, other) = (Uuid::now_v7(), Uuid::now_v7());
     let found = [
         stated(
-            Some(&second),
+            Some("HIGH"),
             finding(&app, &feed, &unique("GHSA"), "left-pad"),
         ),
         stated(
-            Some(&first),
+            Some("CRITICAL"),
             finding(&app, &feed, &unique("GHSA"), "right-pad"),
         ),
         stated(
-            Some(&first),
+            Some("CRITICAL"),
             finding(&app, &feed, &unique("GHSA"), "up-pad"),
         ),
         stated(None, finding(&app, &feed, &unique("GHSA"), "down-pad")),
@@ -638,17 +638,88 @@ async fn offers_each_severity_a_finding_states_once_and_by_name() {
         vec![holding(&app, "team/app", authority, false)],
     )
     .await;
+    let theirs = stated(
+        Some("LOW"),
+        finding(&elsewhere, &feed, &unique("GHSA"), "left-pad"),
+    );
+    held_with(
+        &pool,
+        &elsewhere,
+        &[theirs],
+        vec![holding(&elsewhere, "elsewhere/app", other, false)],
+    )
+    .await;
 
     let severities = PostgresFindings::new(pool.clone())
-        .severities()
+        .severities(&under(authority))
         .await
         .unwrap();
 
-    assert_eq!(
-        severities
-            .into_iter()
-            .filter(|severity| [&first, &second].contains(&severity))
-            .collect::<Vec<_>>(),
-        [first.clone(), second.clone()]
-    );
+    assert_eq!(severities, ["CRITICAL", "HIGH"]);
+}
+
+/// An advisory found under `reader` in a component without a fix, and under another authority in
+/// one a fix is published for.
+async fn fixed_only_elsewhere(pool: &PgPool, reader: Uuid) -> String {
+    let (feed, advisory) = (unique("feed"), unique("GHSA"));
+    let (theirs, elsewhere) = (unique_digest(), unique_digest());
+    held_with(
+        pool,
+        &theirs,
+        &[finding(&theirs, &feed, &advisory, "left-pad")],
+        vec![holding(&theirs, "team/app", reader, false)],
+    )
+    .await;
+    held_with(
+        pool,
+        &elsewhere,
+        &[fixed(finding(&elsewhere, &feed, &advisory, "right-pad"))],
+        vec![holding(&elsewhere, "elsewhere/app", Uuid::now_v7(), false)],
+    )
+    .await;
+    advisory
+}
+
+fn with_a_fix_published(is_published: bool) -> RegisterFilter {
+    RegisterFilter {
+        is_fix_available: Some(is_published),
+        ..RegisterFilter::default()
+    }
+}
+
+#[tokio::test]
+async fn says_no_fix_is_published_when_only_what_others_hold_has_one() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (pool, reader) = (pool().await, Uuid::now_v7());
+    fixed_only_elsewhere(&pool, reader).await;
+
+    let page = PostgresFindings::new(pool.clone())
+        .page(&under(reader), &RegisterFilter::default(), None, 50)
+        .await
+        .unwrap();
+
+    assert!(!page[0].is_fix_available);
+}
+
+#[tokio::test]
+async fn filters_by_the_fixes_of_what_the_reader_s_repositories_hold() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (pool, reader) = (pool().await, Uuid::now_v7());
+    let advisory = fixed_only_elsewhere(&pool, reader).await;
+
+    let published = read_under(&pool, reader, &with_a_fix_published(true)).await;
+    let none_published = read_under(&pool, reader, &with_a_fix_published(false)).await;
+
+    assert_eq!((published, none_published), (vec![], vec![advisory]));
+}
+
+#[tokio::test]
+async fn counts_by_the_fixes_of_what_the_reader_s_repositories_hold() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (pool, reader) = (pool().await, Uuid::now_v7());
+    fixed_only_elsewhere(&pool, reader).await;
+
+    let total = counted_under(&pool, reader, &with_a_fix_published(true)).await;
+
+    assert_eq!(total, RegisterTotal::default());
 }

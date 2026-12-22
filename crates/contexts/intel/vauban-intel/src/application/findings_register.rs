@@ -48,7 +48,7 @@ pub struct RegisterPage {
     /// When the least recently refreshed feed was last refreshed; none before the first sync.
     pub refreshed_at: Option<OffsetDateTime>,
     pub advisories: Vec<RegisteredAdvisory>,
-    /// Each severity a finding of the install states, whatever the filter.
+    /// Each severity a feed states of an advisory the caller may read of, whatever the filter.
     pub severities: Vec<String>,
     /// Read across the install, the caller administering it.
     pub is_install_wide: bool,
@@ -76,10 +76,10 @@ pub async fn findings_register(
     let (found, severities) = if reaches_nothing(&scope) {
         (Vec::new(), Vec::new())
     } else {
-        (
-            register.page(&scope, filter, after, limit).await?,
-            register.severities().await?,
-        )
+        tokio::try_join!(
+            register.page(&scope, filter, after, limit),
+            register.severities(&scope),
+        )?
     };
     let next = (found.len() == limit)
         .then(|| found.last().map(RegisterCursor::from))

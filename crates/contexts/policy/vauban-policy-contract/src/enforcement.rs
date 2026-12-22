@@ -67,6 +67,10 @@ pub enum PromotionDecision {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unevaluable {
     CompositionUnknown,
+    CompositionNotRecorded,
+    FindingsNotMatched,
+    CompositionGivenUp,
+    MatchingGivenUp,
     CompositionPartial,
     ProvenanceUnverifiable,
     PolicyInputsUnavailable,
@@ -80,34 +84,51 @@ pub enum PullDecision {
     ServeUnevaluated,
     /// Refused because no verdict could be reached in time: it is being judged, so a retry passes.
     RefuseUnjudged,
+    /// Refused because its composition is not recorded yet: a retry passes once it is.
+    RefuseCompositionNotRecorded,
+    /// Refused because evaluating it failed for good at that step: no retry passes until an
+    /// operator acts.
+    RefuseGivenUp(EvaluationStep),
     /// Refused because policy could not be asked.
     RefuseUnavailable,
+}
+
+/// What evaluating an artefact takes before a verdict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EvaluationStep {
+    Composition,
+    Matching,
 }
 
 impl PullDecision {
     /// Why policy has not decided the pull yet; none once it has.
     pub fn undecided(&self) -> Option<Undecided> {
         match self {
-            Self::RefuseUnjudged => Some(Undecided::BeingEvaluated),
+            Self::RefuseUnjudged | Self::RefuseCompositionNotRecorded => {
+                Some(Undecided::BeingEvaluated)
+            }
+            Self::RefuseGivenUp(step) => Some(Undecided::GivenUp(*step)),
             Self::RefuseUnavailable => Some(Undecided::PolicyUnavailable),
             Self::Serve | Self::Refuse(_) | Self::ServeUnevaluated => None,
         }
     }
 }
 
-/// Why policy has not decided a pull yet: a retry may pass.
+/// Why policy has not decided a pull.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Undecided {
     BeingEvaluated,
+    GivenUp(EvaluationStep),
     PolicyUnavailable,
 }
 
 impl Undecided {
-    /// How long a client waits before asking again.
-    pub fn retry_after(self) -> Duration {
+    /// How long a client waits before asking again; none where no retry passes.
+    pub fn retry_after(self) -> Option<Duration> {
         match self {
-            Self::BeingEvaluated => Duration::from_secs(5),
-            Self::PolicyUnavailable => Duration::from_secs(30),
+            Self::BeingEvaluated => Some(Duration::from_secs(5)),
+            Self::GivenUp(_) => None,
+            Self::PolicyUnavailable => Some(Duration::from_secs(30)),
         }
     }
 }
@@ -174,7 +195,27 @@ mod tests {
 
         assert_eq!(
             undecided.map(|undecided| (undecided, undecided.retry_after())),
-            Some((Undecided::BeingEvaluated, Duration::from_secs(5)))
+            Some((Undecided::BeingEvaluated, Some(Duration::from_secs(5))))
+        );
+    }
+
+    #[test]
+    fn a_pull_whose_composition_is_not_recorded_yet_is_undecided_and_retried_shortly() {
+        let undecided = PullDecision::RefuseCompositionNotRecorded.undecided();
+
+        assert_eq!(
+            undecided.map(|undecided| (undecided, undecided.retry_after())),
+            Some((Undecided::BeingEvaluated, Some(Duration::from_secs(5))))
+        );
+    }
+
+    #[test]
+    fn a_pull_whose_evaluation_was_given_up_on_is_undecided_with_no_retry() {
+        let undecided = PullDecision::RefuseGivenUp(EvaluationStep::Matching).undecided();
+
+        assert_eq!(
+            undecided.map(|undecided| (undecided, undecided.retry_after())),
+            Some((Undecided::GivenUp(EvaluationStep::Matching), None))
         );
     }
 
@@ -184,7 +225,7 @@ mod tests {
 
         assert_eq!(
             undecided.map(|undecided| (undecided, undecided.retry_after())),
-            Some((Undecided::PolicyUnavailable, Duration::from_secs(30)))
+            Some((Undecided::PolicyUnavailable, Some(Duration::from_secs(30))))
         );
     }
 

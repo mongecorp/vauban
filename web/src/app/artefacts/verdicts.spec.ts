@@ -18,6 +18,25 @@ describe('the verdict vocabulary', () => {
     expect(unevaluableBecause('composition-unknown')).toBe('sa composition est inconnue');
   });
 
+  it('says an artefact whose composition is not recorded yet could not be judged for that reason', () => {
+    expect(unevaluableBecause('composition-not-recorded')).toBe(
+      'its composition is not recorded yet',
+    );
+  });
+
+  it('says an artefact not matched yet could not be judged for that reason', () => {
+    expect(unevaluableBecause('findings-not-matched')).toBe(
+      'it is not matched against the advisories yet',
+    );
+  });
+
+  it('says an artefact nothing evaluates any more could not be evaluated', () => {
+    expect(verdictSaid('given-up').said).toBe('Could not be evaluated');
+    expect(unevaluableBecause('matching-given-up')).toBe(
+      'matching it against the advisories failed',
+    );
+  });
+
   it('says an untranslated verdict in English, the source language', () => {
     expect(verdictSaid('compliant').said).toBe('Compliant');
   });

@@ -64,7 +64,7 @@ impl FindingsRegister for Found {
             .collect())
     }
 
-    async fn severities(&self) -> Result<Vec<String>, FindingsUnavailable> {
+    async fn severities(&self, _: &RegisterScope) -> Result<Vec<String>, FindingsUnavailable> {
         Ok(vec!["CRITICAL".to_owned(), "HIGH".to_owned()])
     }
 

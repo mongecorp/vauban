@@ -78,7 +78,8 @@ pub struct RegisterQuery {
 pub struct FilterQuery {
     /// Only the advisories a feed states this severity of, one of the page's `severities`.
     severity: Option<String>,
-    /// Only the advisories a fix is published for, or only those none is published for.
+    /// Only the advisories a fix is published for in what the caller may read, or only those none
+    /// is published for there.
     fix_available: Option<bool>,
     /// Only the advisories reaching a released holding.
     released_only: Option<bool>,
@@ -106,7 +107,7 @@ pub struct FindingsRegisterView {
     #[schema(example = "2026-12-10T11:46:00Z")]
     refreshed_at: Option<String>,
     advisories: Vec<RegisteredAdvisoryView>,
-    /// The severities the register may be read by, as the feeds state them.
+    /// The severities the register may be read by: those the feeds state of its advisories.
     #[schema(example = json!(["CRITICAL", "HIGH"]))]
     severities: Vec<String>,
     /// What the register counts across every page, through the same filters.
@@ -137,7 +138,7 @@ pub struct RegisteredAdvisoryView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "HIGH")]
     severity: Option<String>,
-    /// A version that fixes it is published.
+    /// A version that fixes it is published for a component the caller may read of.
     is_fix_available: bool,
     /// The holdings of an artefact it is found in.
     #[schema(example = 12)]

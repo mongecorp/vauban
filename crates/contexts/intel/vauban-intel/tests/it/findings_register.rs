@@ -78,7 +78,7 @@ impl FindingsRegister for Found {
         Ok(self.advisories.iter().take(limit).cloned().collect())
     }
 
-    async fn severities(&self) -> Result<Vec<String>, FindingsUnavailable> {
+    async fn severities(&self, _: &RegisterScope) -> Result<Vec<String>, FindingsUnavailable> {
         Ok(Vec::new())
     }
 

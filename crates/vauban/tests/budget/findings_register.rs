@@ -36,9 +36,9 @@ fn authority(n: u32) -> Uuid {
 }
 
 /// Generated once: 50,000 artefacts found in 20 advisories each among 20,000, two of them among 50
-/// found nearly everywhere; each held three times, once released, under three of 200 authorities;
-/// what each advisory reaches kept as refreshing keeps it; and one artefact found in 500 of the
-/// advisories, held nowhere yet.
+/// found nearly everywhere, and a fix published for every other one; each held three times, once
+/// released, under three of 200 authorities, as a release that kept no severity or fix counted
+/// them, then counted again; and one artefact found in 500 of the advisories, held nowhere yet.
 async fn a_large_register() {
     let migration = connected("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
     let kept: bool = sqlx::query_scalar(
@@ -54,10 +54,11 @@ async fn a_large_register() {
         "INSERT INTO finding (artefact_digest, component_purl, path, feed, advisory_id, severity,
                               fixed_version)
          SELECT 'sha256:exposure-budget-' || a, 'pkg:npm/budget@1.0.0', '/app/' || f,
-                'exposure-budget', 'EXPOSURE-' || CASE WHEN f <= 2 THEN (a * f) % 50
-                                    ELSE (a::bigint * 7919 + f * 104729) % 20000 END, 'HIGH',
-                NULL
-           FROM generate_series(1, 50000) AS a, generate_series(1, 20) AS f
+                'exposure-budget', 'EXPOSURE-' || n, 'HIGH',
+                CASE WHEN n % 2 = 0 THEN '1.0.1' END
+           FROM generate_series(1, 50000) AS a, generate_series(1, 20) AS f,
+                LATERAL (SELECT CASE WHEN f <= 2 THEN (a * f) % 50
+                                     ELSE (a::bigint * 7919 + f * 104729) % 20000 END AS n) AS found
          ON CONFLICT DO NOTHING",
         "INSERT INTO finding (artefact_digest, component_purl, path, feed, advisory_id, severity,
                               fixed_version)
@@ -76,24 +77,24 @@ async fn a_large_register() {
         "INSERT INTO exposed_advisory (digest, feed, advisory_id)
          SELECT DISTINCT artefact_digest, feed, advisory_id FROM finding
           WHERE feed = 'exposure-budget' AND artefact_digest <> 'sha256:0000000000000000000000000000000000000000000000000000000000000ba5'",
-        "INSERT INTO advisory_exposure (feed, advisory_id, authority, affected, released)
-         SELECT exposed.feed, exposed.advisory_id, held.authority, sum(held.holdings),
-                sum(held.released_holdings)
-           FROM exposed_advisory AS exposed
-           JOIN held_digest AS held ON held.digest = exposed.digest
-          WHERE exposed.feed = 'exposure-budget'
-          GROUP BY exposed.feed, exposed.advisory_id, held.authority",
-        "INSERT INTO advisory_exposure_total (feed, advisory_id, affected, released)
-         SELECT feed, advisory_id, sum(affected), sum(released) FROM advisory_exposure
-          WHERE feed = 'exposure-budget' GROUP BY feed, advisory_id",
-        "VACUUM ANALYZE finding, held_digest, exposed_advisory, advisory_exposure,
-                        advisory_exposure_total",
+        "ANALYZE finding, held_digest, exposed_advisory",
     ] {
         sqlx::query(statement)
             .execute(&migration)
             .await
             .expect("the large register is kept");
     }
+    PostgresExposures::new(connected("DATABASE_URL", APP).await)
+        .recount_drifted()
+        .await
+        .expect("what each advisory reaches is counted");
+    sqlx::query(
+        "VACUUM ANALYZE finding, held_digest, exposed_advisory, advisory_exposure,
+                        advisory_exposure_total",
+    )
+    .execute(&migration)
+    .await
+    .expect("the large register is analysed");
 }
 
 /// The ten authorities a reader may read.
@@ -108,7 +109,7 @@ async fn the_register_across_the_install_is_read_most_released_first_from_an_ind
     let app = connected("DATABASE_URL", APP).await;
 
     let plan: serde_json::Value = sqlx::query_scalar(
-        "EXPLAIN (FORMAT JSON) SELECT feed, advisory_id FROM advisory_exposure_total
+        "EXPLAIN (FORMAT JSON) SELECT feed, advisory_id, severity, fixed FROM advisory_exposure_total
           ORDER BY released DESC, affected DESC, feed, advisory_id LIMIT 51",
     )
     .fetch_one(&app)
@@ -127,7 +128,8 @@ async fn the_register_for_a_reader_is_read_from_the_index_alone() {
     let app = connected("DATABASE_URL", APP).await;
 
     let plan: serde_json::Value = sqlx::query_scalar(
-        "EXPLAIN (FORMAT JSON) SELECT feed, advisory_id, sum(affected), sum(released)
+        "EXPLAIN (FORMAT JSON) SELECT feed, advisory_id, sum(affected), sum(released),
+                max(severity), sum(fixed)
            FROM advisory_exposure WHERE authority = ANY($1) GROUP BY feed, advisory_id",
     )
     .bind(a_reader_s())
@@ -143,21 +145,18 @@ async fn the_register_for_a_reader_is_read_from_the_index_alone() {
 }
 
 /// The p95 of reading 40 pages in a row in `scope` through `filter`, each with the severities it
-/// offers.
+/// offers, as a request reads them together.
 async fn p95_of_pages(scope: &RegisterScope, filter: &RegisterFilter) -> Duration {
     let findings = PostgresFindings::new(connected("DATABASE_URL", APP).await);
     let mut took = Vec::new();
     let mut after: Option<RegisterCursor> = None;
     for _ in 0..40 {
         let started = Instant::now();
-        let page = findings
-            .page(scope, filter, after.as_ref(), PAGE)
-            .await
-            .expect("the register is read");
-        findings
-            .severities()
-            .await
-            .expect("the severities are read");
+        let (page, _) = tokio::try_join!(
+            findings.page(scope, filter, after.as_ref(), PAGE),
+            findings.severities(scope),
+        )
+        .expect("the register is read");
         took.push(started.elapsed());
         after = page.last().map(RegisterCursor::from);
     }
@@ -210,6 +209,24 @@ async fn filtered_pages_of_the_register_for_a_reader_are_read_within_the_list_bu
     a_large_register().await;
 
     let p95 = p95_of_pages(&RegisterScope::Authorities(a_reader_s()), &passed_by_none()).await;
+
+    assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
+}
+
+/// Passed by the half of the corpus no fix is published for.
+fn passed_by_half() -> RegisterFilter {
+    RegisterFilter {
+        severity: Some("HIGH".to_owned()),
+        is_fix_available: Some(false),
+        is_released_only: false,
+    }
+}
+
+#[tokio::test]
+async fn pages_half_the_register_passes_are_read_for_a_reader_within_the_list_budget() {
+    a_large_register().await;
+
+    let p95 = p95_of_pages(&RegisterScope::Authorities(a_reader_s()), &passed_by_half()).await;
 
     assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
 }

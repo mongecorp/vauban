@@ -1305,7 +1305,7 @@
           {
             "name": "fixAvailable",
             "in": "query",
-            "description": "Only the advisories a fix is published for, or only those none is published for.",
+            "description": "Only the advisories a fix is published for in what the caller may read, or only those none\nis published for there.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -1393,7 +1393,7 @@
           {
             "name": "fixAvailable",
             "in": "query",
-            "description": "Only the advisories a fix is published for, or only those none is published for.",
+            "description": "Only the advisories a fix is published for in what the caller may read, or only those none\nis published for there.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -7824,7 +7824,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The severities the register may be read by, as the feeds state them.",
+            "description": "The severities the register may be read by: those the feeds state of its advisories.",
             "example": [
               "CRITICAL",
               "HIGH"
@@ -9506,7 +9506,7 @@
               "string",
               "null"
             ],
-            "description": "Why it would be refused when it cannot be judged yet: `composition-unknown`,\n`composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`."
+            "description": "Why it would be refused when it cannot be judged yet: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable` or\n`policy-inputs-unavailable`."
           }
         }
       },
@@ -9807,7 +9807,7 @@
           },
           "isFixAvailable": {
             "type": "boolean",
-            "description": "A version that fixes it is published."
+            "description": "A version that fixes it is published for a component the caller may read of."
           },
           "links": {
             "$ref": "#/components/schemas/RegisteredAdvisoryLinks"
@@ -10061,11 +10061,11 @@
               "string",
               "null"
             ],
-            "description": "Why it could not be judged, when unevaluable: `composition-unknown`,\n`composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`."
+            "description": "Why it could not be judged, when it was not: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable` or\n`policy-inputs-unavailable`."
           },
           "verdict": {
             "type": "string",
-            "description": "`compliant`, `non-compliant` or `unevaluable`.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not\nrecorded or not matched, or `given-up` once either failed for good.",
             "example": "non-compliant"
           }
         }

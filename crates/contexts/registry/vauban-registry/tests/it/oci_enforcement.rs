@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
 use vauban_policy_contract::{
-    DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind,
+    DenialReference, Enforcement, EvaluationStep, PullDecision, PushTime, Refusal, RefusalKind,
 };
 use vauban_registry::contract::ArtefactHoldings;
 use vauban_storage::contract::Digest;
@@ -86,6 +86,69 @@ async fn a_pull_being_evaluated_is_refused_as_unavailable_with_a_retry() {
             StatusCode::SERVICE_UNAVAILABLE,
             Some("5"),
             serde_json::json!("the image is being evaluated by policy; retry shortly")
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_pull_whose_composition_is_not_recorded_yet_is_refused_as_being_evaluated_saying_so() {
+    let registry = Registry::start().await;
+    registry.pushed_manifest("v1").await;
+    let registry = registry
+        .enforced_by(Deciding::always(PullDecision::RefuseCompositionNotRecorded))
+        .await;
+    let response = pull(&registry, Method::GET).await;
+    let message = response.json()["errors"][0]["message"].clone();
+    assert_eq!(
+        (response.status, response.header("retry-after"), message),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Some("5"),
+            serde_json::json!(
+                "Being evaluated: its composition is not recorded yet. Retry shortly."
+            )
+        )
+    );
+}
+
+async fn pull_given_up_at(step: EvaluationStep) -> (StatusCode, Option<String>, String) {
+    let registry = Registry::start().await;
+    registry.pushed_manifest("v1").await;
+    let registry = registry
+        .enforced_by(Deciding::always(PullDecision::RefuseGivenUp(step)))
+        .await;
+    let response = pull(&registry, Method::GET).await;
+    let message = response.json()["errors"][0]["message"]
+        .as_str()
+        .expect("a message")
+        .to_owned();
+    (
+        response.status,
+        response.header("retry-after").map(str::to_owned),
+        message,
+    )
+}
+
+#[tokio::test]
+async fn a_pull_whose_composition_was_given_up_on_is_refused_with_no_retry_saying_so() {
+    assert_eq!(
+        pull_given_up_at(EvaluationStep::Composition).await,
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            None,
+            "Could not be evaluated: reading its composition failed. An operator has to act before it can be pulled.".to_owned()
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_pull_whose_matching_was_given_up_on_is_refused_with_no_retry_saying_so() {
+    assert_eq!(
+        pull_given_up_at(EvaluationStep::Matching).await,
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            None,
+            "Could not be evaluated: matching it against the advisories failed. An operator has to act before it can be pulled.".to_owned()
         )
     );
 }

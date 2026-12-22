@@ -437,6 +437,8 @@ async fn pulled(verdict: Verdict) -> (u64, u64) {
     {
         PullDecision::Refuse(_)
         | PullDecision::RefuseUnjudged
+        | PullDecision::RefuseCompositionNotRecorded
+        | PullDecision::RefuseGivenUp(_)
         | PullDecision::RefuseUnavailable => (1, 0),
         PullDecision::ServeUnevaluated => (0, 1),
         PullDecision::Serve => (0, 0),

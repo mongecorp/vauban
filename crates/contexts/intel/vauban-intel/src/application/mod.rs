@@ -1,3 +1,4 @@
+mod advisories_affecting;
 mod advisory_feeds;
 mod affected_by;
 mod artefact_findings;
@@ -11,6 +12,7 @@ mod refresh_exposure;
 mod rematch_advisories;
 mod sync_advisories;
 
+pub use advisories_affecting::AdvisoriesAffecting;
 pub use advisory_feeds::{AdvisoryFeeds, AdvisoryFeedsError, read_advisory_feeds};
 pub use affected_by::{
     AffectedAnswer, AffectedArtefact, AffectedBy, AffectedByError, AffectedGroup, CauseCount,

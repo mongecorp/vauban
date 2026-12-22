@@ -8,7 +8,8 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_composition::contract::{
-    ArtefactCompositions, CompositionQuality, Occurrence, PartialReason, ReadModelError,
+    ArtefactCompositions, AwaitedCompositions, CompositionQuality, Occurrence, PartialReason,
+    ReadModelError, Uncomposed,
 };
 use vauban_identity_contract::PrincipalId;
 use vauban_intel::contract::{
@@ -149,6 +150,14 @@ impl ArtefactFindings for &Corpus {
             .map(|d| (d.clone(), self.findings[&d].clone()))
             .collect())
     }
+
+    async fn matching_of(
+        &self,
+        _: &str,
+    ) -> Result<vauban_intel::contract::Matching, FindingsUnavailable> {
+        self.reads.count("matching_of");
+        Ok(vauban_intel::contract::Matching::Settled)
+    }
 }
 
 impl CurrentAdvisorySet for &Corpus {
@@ -266,10 +275,20 @@ impl ProvenanceEvidence for Unsigned {
     }
 }
 
+/// A draft counts every artefact without a composition alike, so it never asks which will have one.
+struct NeverAsked;
+
+impl AwaitedCompositions for NeverAsked {
+    async fn why_uncomposed(&self, _: &Digest) -> Result<Uncomposed, ReadModelError> {
+        unreachable!("a draft asks nothing of an artefact without a composition")
+    }
+}
+
 type Judging<'a> = ArtefactJudging<
     &'a Corpus,
     Untouched,
     &'a Corpus,
+    NeverAsked,
     &'a Corpus,
     &'a Corpus,
     Untouched,
@@ -282,6 +301,7 @@ fn judging(corpus: &Corpus) -> Judging<'_> {
         keys: corpus,
         cache: Untouched,
         compositions: corpus,
+        awaited: NeverAsked,
         findings: corpus,
         advisory_set: corpus,
         policies: Untouched,

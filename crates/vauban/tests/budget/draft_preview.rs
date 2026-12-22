@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
+use vauban_composition::contract::{AwaitedCompositions, ReadModelError, Uncomposed};
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_identity::application::{Grants, LocalAuthorisation};
 use vauban_identity::domain::Grant;
@@ -139,6 +140,18 @@ fn draft_preview(pool: &PgPool) -> impl PreviewDraft + use<> {
     }
 }
 
+/// Every artefact here is composed or decided under a draft, so none is awaited.
+struct NoneAwaited;
+
+impl AwaitedCompositions for NoneAwaited {
+    async fn why_uncomposed(
+        &self,
+        _: &vauban_storage::contract::Digest,
+    ) -> Result<Uncomposed, ReadModelError> {
+        Ok(Uncomposed::Never)
+    }
+}
+
 fn preview_pages(pool: &PgPool, declared: (Uuid, String)) -> impl JudgePreviewPage + use<> {
     PreviewPages {
         names: Declared(vec![declared]),
@@ -154,6 +167,7 @@ fn preview_pages(pool: &PgPool, declared: (Uuid, String)) -> impl JudgePreviewPa
             ),
             cache: PostgresVerdictCache::new(pool.clone()),
             compositions: PostgresCompositionRecords::new(pool.clone()),
+            awaited: NoneAwaited,
             findings: PostgresFindings::new(pool.clone()),
             advisory_set: PostgresAdvisorySets::new(pool.clone()),
             policies: PostgresPolicies::new(pool.clone()),

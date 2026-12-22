@@ -4,6 +4,7 @@
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
+use vauban_composition::contract::{AwaitedCompositions, ReadModelError, Uncomposed};
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_identity::application::{Grants, LocalAuthorisation};
 use vauban_identity::domain::Grant;
@@ -95,6 +96,18 @@ async fn a_repository_holding_mit_artefacts(pool: &PgPool) -> (Uuid, String) {
     (id, name)
 }
 
+/// Every artefact here is composed or decided under a draft, so none is awaited.
+struct NoneAwaited;
+
+impl AwaitedCompositions for NoneAwaited {
+    async fn why_uncomposed(
+        &self,
+        _: &vauban_storage::contract::Digest,
+    ) -> Result<Uncomposed, ReadModelError> {
+        Ok(Uncomposed::Never)
+    }
+}
+
 /// Judging as `serve` assembles it.
 type Judging = ArtefactJudging<
     CurrentVerdictKeys<
@@ -106,6 +119,7 @@ type Judging = ArtefactJudging<
     >,
     PostgresVerdictCache,
     PostgresCompositionRecords,
+    NoneAwaited,
     PostgresFindings,
     PostgresAdvisorySets,
     PostgresPolicies,
@@ -124,6 +138,7 @@ fn artefact_judging(pool: &PgPool) -> Judging {
         ),
         cache: PostgresVerdictCache::new(pool.clone()),
         compositions: PostgresCompositionRecords::new(pool.clone()),
+        awaited: NoneAwaited,
         findings: PostgresFindings::new(pool.clone()),
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
         policies: PostgresPolicies::new(pool.clone()),

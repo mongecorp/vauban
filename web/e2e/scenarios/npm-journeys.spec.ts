@@ -21,6 +21,12 @@ const REPOSITORY = 'scenarios/npm-js';
 /** An npm repository that enforces policy from the moment it is declared. */
 const ENFORCED = 'scenarios/npm-enforced';
 const VAUBAN = process.env['VAUBAN_URL'] ?? '';
+/** A local npm repository anyone may read, which the remote below pulls through from. */
+const UPSTREAM = 'scenarios/npm-upstream';
+/** A remote npm repository whose upstream is the one above, as Vauban serves it. */
+const MIRROR = 'scenarios/npm-mirror';
+/** A virtual npm repository over the remote and the shared local one. */
+const VIRTUAL = 'scenarios/npm-all';
 /** Where npm reaches the repository: the npm protocol under its own prefix. */
 const REGISTRY = `${VAUBAN}/npm/${REPOSITORY}/`;
 /** What a browser sends with a request from the SPA's own origin, which the API asks of a write. */
@@ -51,7 +57,13 @@ async function signedIn(page: Page): Promise<void> {
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
   applyDeclaration(
-    `${REPOSITORY};ecosystem=npm;read=${OPERATOR};write=${OPERATOR},${ENFORCED};ecosystem=npm;read=${OPERATOR};write=${OPERATOR};enforce`,
+    [
+      `${REPOSITORY};ecosystem=npm;read=${OPERATOR};write=${OPERATOR}`,
+      `${ENFORCED};ecosystem=npm;read=${OPERATOR};write=${OPERATOR};enforce`,
+      `${UPSTREAM};ecosystem=npm;anonymous-read;read=${OPERATOR};write=${OPERATOR}`,
+      `${MIRROR}=${VAUBAN}/npm/${UPSTREAM};ecosystem=npm;read=${OPERATOR}`,
+      `${VIRTUAL}=[${MIRROR}+${REPOSITORY}];ecosystem=npm;read=${OPERATOR}`,
+    ].join(','),
   );
 }
 
@@ -539,6 +551,16 @@ test('a version bundling a dependency an advisory affects is refused by npm inst
   });
 });
 
+/** The tarball at `path`, served once its composition is recorded and judged. */
+async function tarballOnceJudged(page: Page, credential: string, path: string): Promise<Buffer> {
+  const download = () =>
+    page.request.get(`/npm/${ENFORCED}/${path}`, {
+      headers: { authorization: `Bearer ${credential}` },
+    });
+  await expect.poll(async () => (await download()).status(), { timeout: 60_000 }).toBe(200);
+  return (await download()).body();
+}
+
 test('the denial an npm install is refused with opens, and the tarball’s verdict reads', async ({
   page,
 }) => {
@@ -548,12 +570,8 @@ test('the denial an npm install is refused with opens, and the tarball’s verdi
   const npm = await developersNpm(page, { credential, repository: ENFORCED });
   const name = newPackageName();
   expect(npm(['publish'], written(name, '1.0.0')).status).toBe(0);
-  const tarball = await page.request.get(`/npm/${ENFORCED}/${name}/-/${name}-1.0.0.tgz`, {
-    headers: { authorization: `Bearer ${credential}` },
-  });
-  const digest = `sha256:${createHash('sha256')
-    .update(await tarball.body())
-    .digest('hex')}`;
+  const tarball = await tarballOnceJudged(page, credential, `${name}/-/${name}-1.0.0.tgz`);
+  const digest = `sha256:${createHash('sha256').update(tarball).digest('hex')}`;
 
   await whileCriticalIsRefused(page, async () => {
     const advisory = advisedAgainst(name);
@@ -570,4 +588,76 @@ test('the denial an npm install is refused with opens, and the tarball’s verdi
     await expect(page.getByText('This refusal still stands.')).toBeVisible();
     await expectAccessible(page, 'Denial, npm install refused');
   });
+});
+
+test('through a virtual repository, a package held locally is installed from there, not upstream', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const credential = await vaubanToken(page);
+  const upstream = await developersNpm(page, { credential, repository: UPSTREAM });
+  const local = await developersNpm(page, { credential });
+  const virtual = await developersNpm(page, { credential, repository: VIRTUAL });
+  const name = newPackageName();
+  expect(
+    upstream(['publish'], written(name, '1.0.0', "module.exports = 'upstream';\n")).status,
+  ).toBe(0);
+  expect(
+    upstream(['publish'], written(name, '2.0.0', "module.exports = 'upstream';\n")).status,
+  ).toBe(0);
+  expect(local(['publish'], written(name, '1.0.0', "module.exports = 'local';\n")).status).toBe(0);
+  const directory = project();
+
+  const installed = virtual(['install', `${name}@1.0.0`], directory);
+  const listed = virtual(['view', name, 'versions', '--json'], tmpdir());
+
+  expect(installed.status, installed.out).toBe(0);
+  expect(readFileSync(join(directory, 'node_modules', name, 'index.js'), 'utf8')).toContain(
+    'local',
+  );
+  expect([JSON.parse(listed.printed)].flat()).toEqual(['1.0.0']);
+});
+
+test('through a virtual repository, a package only upstream holds is pulled through its remote', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const credential = await vaubanToken(page);
+  const upstream = await developersNpm(page, { credential, repository: UPSTREAM });
+  const virtual = await developersNpm(page, { credential, repository: VIRTUAL });
+  const name = newPackageName();
+  expect(
+    upstream(['publish'], written(name, '1.0.0', "module.exports = 'upstream';\n")).status,
+  ).toBe(0);
+  const directory = project();
+
+  const installed = virtual(['install', `${name}@1.0.0`], directory);
+
+  expect(installed.status, installed.out).toBe(0);
+  expect(readFileSync(join(directory, 'node_modules', name, 'index.js'), 'utf8')).toContain(
+    'upstream',
+  );
+});
+
+test('a published version is listed and titled by its package and version, with no promotion', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+  const name = `@scenarios/${newPackageName()}`;
+  expect(npm(['publish', '--access', 'public'], written(name, '1.0.0')).status).toBe(0);
+
+  await page.goto(`/supply/artefacts?q=${encodeURIComponent(name)}`);
+
+  const listed = page.getByRole('row').filter({ hasText: `${name}@1.0.0` });
+  await expect(listed).toContainText(`npm · in ${REPOSITORY}`);
+  await expect(listed).toContainText('latest');
+  await expectAccessible(page, 'Artefacts, an npm version');
+
+  await listed.getByRole('link', { name: `${name}@1.0.0` }).click();
+
+  await expect(page.getByRole('heading', { level: 1, name: `${name}@1.0.0` })).toBeVisible();
+  await expect(page.getByText('npm package tarball')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Promotion' })).toHaveCount(0);
+  await expectAccessible(page, 'Artefact, an npm version');
 });

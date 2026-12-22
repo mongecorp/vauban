@@ -433,6 +433,78 @@ async fn answers_an_unevaluable_verdict_as_its_own_state_with_why_never_as_a_ref
 }
 
 #[tokio::test]
+async fn answers_an_artefact_whose_composition_is_not_recorded_yet_as_pending_for_that_reason() {
+    let (_, verdicts) = get(
+        vec![placement("released/app")],
+        vec![(
+            "released/app",
+            Verdict::Unevaluable {
+                key: key("released/app"),
+                reason: UnevaluableReason::CompositionNotRecorded,
+            },
+        )],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        (
+            &verdicts["verdicts"][0]["verdict"],
+            &verdicts["verdicts"][0]["unevaluable"]
+        ),
+        (&json!("pending"), &json!("composition-not-recorded"))
+    );
+}
+
+#[tokio::test]
+async fn answers_an_artefact_not_matched_yet_as_pending_for_that_reason() {
+    let (_, verdicts) = get(
+        vec![placement("released/app")],
+        vec![(
+            "released/app",
+            Verdict::Unevaluable {
+                key: key("released/app"),
+                reason: UnevaluableReason::FindingsNotMatched,
+            },
+        )],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        (
+            &verdicts["verdicts"][0]["verdict"],
+            &verdicts["verdicts"][0]["unevaluable"]
+        ),
+        (&json!("pending"), &json!("findings-not-matched"))
+    );
+}
+
+#[tokio::test]
+async fn answers_an_artefact_whose_matching_was_given_up_on_as_given_up_for_that_reason() {
+    let (_, verdicts) = get(
+        vec![placement("released/app")],
+        vec![(
+            "released/app",
+            Verdict::Unevaluable {
+                key: key("released/app"),
+                reason: UnevaluableReason::MatchingGivenUp,
+            },
+        )],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        (
+            &verdicts["verdicts"][0]["verdict"],
+            &verdicts["verdicts"][0]["unevaluable"]
+        ),
+        (&json!("given-up"), &json!("matching-given-up"))
+    );
+}
+
+#[tokio::test]
 async fn lists_verdicts_only_in_the_repositories_the_caller_may_read() {
     let (_, verdicts) = get(
         vec![placement("released/app")],

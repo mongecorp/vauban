@@ -1,0 +1,133 @@
+//! Which artefacts composition will record, asked of one it has recorded nothing of yet.
+
+use std::sync::Arc;
+
+use vauban_composition::application::port::GivenUpCompositions;
+use vauban_composition::contract::{AwaitedCompositions, ReadModelError, Uncomposed};
+use vauban_composition::infrastructure::{StoredAwaitedCompositions, StoredImageManifests};
+use vauban_registry::contract::{HeldMediaTypes, NPM_TARBALL, PlacementsError};
+use vauban_storage::contract::Digest;
+
+use crate::support::{IMAGE_INDEX, IMAGE_MANIFEST, MemoryStore, image_manifest, manifest};
+
+/// Holds every artefact as one media type, as none, or cannot be read.
+enum Held {
+    As(&'static str),
+    Nowhere,
+    Unreadable,
+}
+
+impl HeldMediaTypes for Held {
+    async fn media_types_of(&self, _: &Digest) -> Result<Vec<String>, PlacementsError> {
+        match self {
+            Held::As(media_type) => Ok(vec![(*media_type).to_owned()]),
+            Held::Nowhere => Ok(Vec::new()),
+            Held::Unreadable => Err(PlacementsError("down".into())),
+        }
+    }
+}
+
+/// Whether composing every artefact was given up on.
+struct GivenUp(bool);
+
+impl GivenUpCompositions for GivenUp {
+    async fn is_given_up(&self, _: &Digest) -> Result<bool, ReadModelError> {
+        Ok(self.0)
+    }
+}
+
+/// Why the artefact stored as `bytes` and held so is not composed, its composing `given_up` or not.
+async fn uncomposed(
+    held: Held,
+    bytes: Vec<u8>,
+    given_up: GivenUp,
+) -> Result<Uncomposed, ReadModelError> {
+    let store = MemoryStore::default();
+    let digest = store.hold_manifest(bytes);
+    StoredAwaitedCompositions::new(held, StoredImageManifests::new(Arc::new(store)), given_up)
+        .why_uncomposed(&digest)
+        .await
+}
+
+async fn awaited(held: Held, bytes: Vec<u8>) -> Result<Uncomposed, ReadModelError> {
+    uncomposed(held, bytes, GivenUp(false)).await
+}
+
+#[tokio::test]
+async fn an_image_nothing_will_compose_is_given_up() {
+    let image = uncomposed(Held::As(IMAGE_MANIFEST), image_manifest(&[]), GivenUp(true)).await;
+    assert_eq!(image.expect("readable"), Uncomposed::GivenUp);
+}
+
+#[tokio::test]
+async fn an_image_index_is_never_composed_rather_than_given_up() {
+    let index = br#"{"schemaVersion":2,"manifests":[]}"#.to_vec();
+    let index = uncomposed(Held::As(IMAGE_INDEX), index, GivenUp(true)).await;
+    assert_eq!(index.expect("readable"), Uncomposed::Never);
+}
+
+#[tokio::test]
+async fn an_image_is_awaited() {
+    let image = awaited(Held::As(IMAGE_MANIFEST), image_manifest(&[])).await;
+    assert_eq!(image.expect("readable"), Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn an_npm_tarball_is_awaited_without_reading_it() {
+    let tarball = awaited(Held::As(NPM_TARBALL), b"no manifest at all".to_vec()).await;
+    assert_eq!(tarball.expect("readable"), Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn an_image_index_is_not_awaited() {
+    let index = br#"{"schemaVersion":2,"manifests":[]}"#.to_vec();
+    let index = awaited(Held::As(IMAGE_INDEX), index).await;
+    assert_eq!(index.expect("readable"), Uncomposed::Never);
+}
+
+#[tokio::test]
+async fn an_artefact_that_is_not_an_image_is_not_awaited() {
+    let chart = manifest("application/vnd.cncf.helm.config.v1+json", &[]);
+    let chart = awaited(Held::As(IMAGE_MANIFEST), chart).await;
+    assert_eq!(chart.expect("readable"), Uncomposed::Never);
+}
+
+#[tokio::test]
+async fn an_sbom_attached_to_an_image_is_not_awaited() {
+    let sbom = format!(
+        r#"{{"schemaVersion":2,"artifactType":"application/vnd.cyclonedx+json",
+             "config":{{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"{0}"}},
+             "layers":[{{"mediaType":"application/vnd.cyclonedx+json","digest":"{0}"}}],
+             "subject":{{"digest":"{0}"}}}}"#,
+        crate::support::position_digest(0)
+    );
+    let store = MemoryStore::of(&[b"{}".to_vec()]).0;
+    let digest = store.hold_manifest(sbom.into_bytes());
+    let manifests = StoredImageManifests::new(Arc::new(store));
+    let sbom = StoredAwaitedCompositions::new(Held::As(IMAGE_MANIFEST), manifests, GivenUp(false))
+        .why_uncomposed(&digest)
+        .await;
+    assert_eq!(sbom.expect("readable"), Uncomposed::Never);
+}
+
+#[tokio::test]
+async fn an_artefact_no_repository_holds_is_not_awaited() {
+    let gone = awaited(Held::Nowhere, image_manifest(&[])).await;
+    assert_eq!(gone.expect("readable"), Uncomposed::Never);
+}
+
+#[tokio::test]
+async fn what_an_artefact_is_held_as_must_be_read_to_say() {
+    let unread = awaited(Held::Unreadable, image_manifest(&[])).await;
+    assert!(unread.is_err());
+}
+
+#[tokio::test]
+async fn an_image_whose_manifest_is_not_stored_cannot_be_said() {
+    let manifests = StoredImageManifests::new(Arc::new(MemoryStore::default()));
+    let missing =
+        StoredAwaitedCompositions::new(Held::As(IMAGE_MANIFEST), manifests, GivenUp(false))
+            .why_uncomposed(&crate::support::position_digest(0))
+            .await;
+    assert!(missing.is_err());
+}

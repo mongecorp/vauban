@@ -4,7 +4,7 @@ use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use time::format_description::well_known::Rfc3339;
-use vauban_policy_contract::{Refusal, Undecided};
+use vauban_policy_contract::{EvaluationStep, Refusal, Undecided};
 
 #[derive(Debug)]
 pub(super) enum OciError {
@@ -38,6 +38,10 @@ pub(super) enum OciError {
     /// A repository that enforces policy has no verdict on the artefact yet: a retry passes once
     /// it is judged.
     BeingEvaluated,
+    /// A repository that enforces policy holds an artefact whose composition is not recorded yet.
+    CompositionNotRecorded,
+    /// Evaluating the artefact failed for good at that step.
+    CouldNotBeEvaluated(EvaluationStep),
     /// A repository that enforces policy could not ask it.
     PolicyUnavailable,
 }
@@ -150,6 +154,21 @@ impl OciError {
                 "UNKNOWN",
                 "the image is being evaluated by policy; retry shortly",
             ),
+            Self::CompositionNotRecorded => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "UNKNOWN",
+                "Being evaluated: its composition is not recorded yet. Retry shortly.",
+            ),
+            Self::CouldNotBeEvaluated(EvaluationStep::Composition) => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "UNKNOWN",
+                "Could not be evaluated: reading its composition failed. An operator has to act before it can be pulled.",
+            ),
+            Self::CouldNotBeEvaluated(EvaluationStep::Matching) => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "UNKNOWN",
+                "Could not be evaluated: matching it against the advisories failed. An operator has to act before it can be pulled.",
+            ),
             Self::PolicyUnavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "UNKNOWN",
@@ -184,8 +203,10 @@ impl IntoResponse for OciError {
         }
         let retry_after = match &self {
             Self::TooManyRequests(retry_after) => retry_after.clone(),
-            Self::BeingEvaluated => Some(seconds(Undecided::BeingEvaluated)),
-            Self::PolicyUnavailable => Some(seconds(Undecided::PolicyUnavailable)),
+            Self::BeingEvaluated | Self::CompositionNotRecorded => {
+                seconds(Undecided::BeingEvaluated)
+            }
+            Self::PolicyUnavailable => seconds(Undecided::PolicyUnavailable),
             _ => None,
         };
         if let Some(retry_after) = retry_after
@@ -200,8 +221,10 @@ impl IntoResponse for OciError {
 }
 
 /// How long a client waits before pulling again, in seconds.
-fn seconds(undecided: Undecided) -> String {
-    undecided.retry_after().as_secs().to_string()
+fn seconds(undecided: Undecided) -> Option<String> {
+    undecided
+        .retry_after()
+        .map(|retry_after| retry_after.as_secs().to_string())
 }
 
 /// Why policy refused, for a client to act on.

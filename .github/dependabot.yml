@@ -84,7 +84,24 @@ updates:
      prefix: "🤖"
    open-pull-requests-limit: 3
    ignore:
-     - dependency-name: "rust"
+     - dependency-name: "library/rust"
        update-types: ["version-update:semver-major", "version-update:semver-minor"]
-     - dependency-name: "node"
+     - dependency-name: "library/node"
+       update-types: ["version-update:semver-major"]
+
+ - package-ecosystem: "docker-compose"
+   directories: ["/deploy/ci", "/deploy/local"]
+   schedule:
+     interval: weekly
+   cooldown:
+     default-days: 3
+   commit-message:
+     prefix: "🤖"
+   open-pull-requests-limit: 3
+   groups:
+     images:
+       patterns: ["*"]
+   ignore:
+     # The PostgreSQL majors the gates and `just up` run are chosen, not bumped.
+     - dependency-name: "library/postgres"
        update-types: ["version-update:semver-major"]
