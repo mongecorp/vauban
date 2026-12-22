@@ -137,7 +137,11 @@ where
                     continue;
                 }
             };
-            let evidence = self.provenance.of(&holding.digest).await.map_err(failed)?;
+            let evidence = self
+                .provenance
+                .of(&holding.digest, holding.authority)
+                .await
+                .map_err(failed)?;
             let facts = read.of(holding, composition, evidence);
             let key = VerdictKey {
                 policy_version,

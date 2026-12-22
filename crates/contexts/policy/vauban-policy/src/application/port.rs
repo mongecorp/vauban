@@ -265,6 +265,7 @@ pub trait ProvenanceEvidence: Send + Sync {
     fn of(
         &self,
         digest: &Digest,
+        authority: Uuid,
     ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send;
 }
 

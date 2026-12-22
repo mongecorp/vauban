@@ -277,7 +277,7 @@ impl Waivers for InForce<'_> {
 struct Unsigned;
 
 impl ProvenanceEvidence for Unsigned {
-    async fn of(&self, _: &Digest) -> Result<Evidence, ProvenanceEvidenceError> {
+    async fn of(&self, _: &Digest, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
         Ok(Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             provenance: None,

@@ -9,7 +9,10 @@ async fn nothing_is_verified_about_an_artefact_before_provenance_is_built() {
         .parse()
         .expect("a well-formed digest");
     assert_eq!(
-        NothingVerified.of(&digest).await.unwrap(),
+        NothingVerified
+            .of(&digest, uuid::Uuid::nil())
+            .await
+            .unwrap(),
         Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             provenance: None,

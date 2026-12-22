@@ -30,6 +30,7 @@ mod rejudging_pages;
 mod released_judging;
 mod released_reevaluation;
 mod repository_policy;
+mod standing_signatures;
 mod unevaluated_pull_log;
 mod unevaluated_pulls;
 mod verdict_by_reference_api;

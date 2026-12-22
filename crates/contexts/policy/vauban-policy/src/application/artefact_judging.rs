@@ -188,7 +188,11 @@ where
         } else {
             Vec::new()
         };
-        let evidence = self.provenance.of(digest).await.map_err(failed)?;
+        let evidence = self
+            .provenance
+            .of(digest, authority)
+            .await
+            .map_err(failed)?;
         Ok(ArtefactFacts {
             repository: repository.to_owned(),
             authority,
@@ -417,7 +421,11 @@ where
                 decided.push(Decision::Unevaluable(UnevaluableReason::CompositionUnknown));
                 continue;
             };
-            let evidence = self.provenance.of(&holding.digest).await.map_err(failed)?;
+            let evidence = self
+                .provenance
+                .of(&holding.digest, holding.authority)
+                .await
+                .map_err(failed)?;
             let facts = read.of(holding, composition.clone(), evidence);
             let judged = Judged {
                 repository: holding.repository.clone(),
