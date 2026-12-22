@@ -570,3 +570,115 @@ async fn a_blob_is_mounted_only_from_a_repository_that_holds_it() {
         "an upload starts instead"
     );
 }
+
+/// An upload `bearer` starts in `repository`, answering its id.
+async fn upload_started_as(registry: &Registry, bearer: &str, repository: &str) -> String {
+    let answer = registry
+        .send(
+            Method::POST,
+            &format!("/v2/{repository}/blobs/uploads/"),
+            &[("authorization", &bearing(bearer))],
+            Vec::new(),
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED);
+    answer
+        .header("location")
+        .and_then(|location| location.rsplit('/').next())
+        .expect("an upload's location ends in its id")
+        .to_owned()
+}
+
+async fn appended_as(
+    registry: &Registry,
+    bearer: &str,
+    repository: &str,
+    upload: &str,
+) -> oci::Response {
+    registry
+        .send(
+            Method::PATCH,
+            &format!("/v2/{repository}/blobs/uploads/{upload}"),
+            &[("authorization", &bearing(bearer))],
+            b"more bytes".to_vec(),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn an_upload_is_continued_only_by_whoever_started_it() {
+    let name = named("guarded");
+    let registry = Registry::guarded(std::slice::from_ref(&name), &[]).await;
+    let starter = registry.holder(&[Action::Write], &[name.as_str()]).await;
+    let other = registry.holder(&[Action::Write], &[name.as_str()]).await;
+    let upload = upload_started_as(&registry, &starter, &name).await;
+
+    let answer = appended_as(&registry, &other, &name, &upload).await;
+
+    assert_eq!(
+        (answer.status, answer.error_code()),
+        (
+            StatusCode::NOT_FOUND,
+            Some("BLOB_UPLOAD_UNKNOWN".to_owned())
+        )
+    );
+}
+
+#[tokio::test]
+async fn an_upload_is_continued_only_in_the_repository_it_started_in() {
+    let (started_in, other) = (named("guarded"), named("guarded"));
+    let registry = Registry::guarded(&[started_in.clone(), other.clone()], &[]).await;
+    let starter = registry
+        .holder(&[Action::Write], &[started_in.as_str(), other.as_str()])
+        .await;
+    let upload = upload_started_as(&registry, &starter, &started_in).await;
+
+    let answer = appended_as(&registry, &starter, &other, &upload).await;
+
+    assert_eq!(
+        (answer.status, answer.error_code()),
+        (
+            StatusCode::NOT_FOUND,
+            Some("BLOB_UPLOAD_UNKNOWN".to_owned())
+        )
+    );
+}
+
+#[tokio::test]
+async fn an_upload_is_finished_only_by_whoever_started_it() {
+    let name = named("guarded");
+    let registry = Registry::guarded(std::slice::from_ref(&name), &[]).await;
+    let starter = registry.holder(&[Action::Write], &[name.as_str()]).await;
+    let other = registry.holder(&[Action::Write], &[name.as_str()]).await;
+    let upload = upload_started_as(&registry, &starter, &name).await;
+    let (digest, content) = oci::blob(64);
+
+    let answer = registry
+        .send(
+            Method::PUT,
+            &format!("/v2/{name}/blobs/uploads/{upload}?digest={digest}"),
+            &[("authorization", &bearing(&other))],
+            content,
+        )
+        .await;
+
+    assert_eq!(
+        (answer.status, answer.error_code()),
+        (
+            StatusCode::NOT_FOUND,
+            Some("BLOB_UPLOAD_UNKNOWN".to_owned())
+        )
+    );
+}
+
+#[tokio::test]
+async fn whoever_started_an_upload_continues_it() {
+    let name = named("guarded");
+    let registry = Registry::guarded(std::slice::from_ref(&name), &[]).await;
+    let starter = registry.holder(&[Action::Write], &[name.as_str()]).await;
+    let upload = upload_started_as(&registry, &starter, &name).await;
+
+    let answer = appended_as(&registry, &starter, &name, &upload).await;
+
+    assert_eq!(answer.status, StatusCode::ACCEPTED);
+}

@@ -9,12 +9,14 @@ use axum::http::{Request, StatusCode};
 use serde_json::Value;
 use tower::ServiceExt;
 use vauban_ecosystem::application::port::{
-    DeprecateRefused, FoundRepository, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
-    NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused, TagRefused,
+    DeprecateRefused, FoundRepository, NpmAdvisories, NpmPackages, NpmPackagesUnavailable,
+    NpmRepositories, NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused,
+    TagRefused,
 };
 use vauban_ecosystem::domain::{Deprecation, NpmVersion, Publication, TagName};
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, PrincipalNames};
+use vauban_intel_contract::{AskedPackage, PackageAdvisoriesUnavailable, PackageAdvisory};
 
 /// A reader's token: it may write `writable` too, and nothing else.
 pub const TOKEN: &str = "a-reader-s-token";
@@ -322,6 +324,36 @@ impl NpmPackages for Packages {
     }
 }
 
+/// The advisories filed against each package, whatever its versions; or none answering at all.
+#[derive(Clone, Default)]
+pub struct Advisories {
+    pub filed: HashMap<String, Vec<PackageAdvisory>>,
+    pub is_unavailable: bool,
+    /// What each audit asked, in order.
+    pub asked: Arc<Mutex<Vec<Vec<AskedPackage>>>>,
+}
+
+impl NpmAdvisories for Advisories {
+    async fn affecting(
+        &self,
+        asked: &[AskedPackage],
+    ) -> Result<HashMap<String, Vec<PackageAdvisory>>, PackageAdvisoriesUnavailable> {
+        self.asked.lock().expect("the asked").push(asked.to_vec());
+        if self.is_unavailable {
+            return Err(PackageAdvisoriesUnavailable(
+                "the advisories are down".into(),
+            ));
+        }
+        Ok(asked
+            .iter()
+            .filter_map(|package| {
+                let filed = self.filed.get(&package.name)?;
+                Some((package.name.clone(), filed.clone()))
+            })
+            .collect())
+    }
+}
+
 pub fn declared() -> Declared {
     Declared {
         anonymous: &["open/js"],
@@ -342,8 +374,18 @@ pub async fn send(
     packages: Packages,
     request: Request<Body>,
 ) -> Answer {
+    audited(repositories, packages, Advisories::default(), request).await
+}
+
+/// The protocol over `repositories`, `packages` and `advisories`, answering `request`.
+pub async fn audited(
+    repositories: impl NpmRepositories + 'static,
+    packages: Packages,
+    advisories: Advisories,
+    request: Request<Body>,
+) -> Answer {
     answered(
-        router(Npm::new(Tokens, Tokens, repositories, packages)),
+        router(Npm::new(Tokens, Tokens, repositories, packages, advisories)),
         request,
     )
     .await
