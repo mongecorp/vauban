@@ -7362,9 +7362,13 @@
           {
             "type": "object",
             "required": [
+              "current",
               "state"
             ],
             "properties": {
+              "current": {
+                "$ref": "#/components/schemas/DenialCurrentVerdictView"
+              },
               "state": {
                 "type": "string",
                 "enum": [
@@ -7406,7 +7410,7 @@
             }
           }
         ],
-        "description": "Whether the refusal still stands, or the artefact's verdict has since changed.\n`unknown`: no verdict is cached for the artefact now."
+        "description": "Whether the refusal still stands, refused alike under its current verdict, or the outcome has\nsince changed.\n`unknown`: no verdict is cached for the artefact now."
       },
       "DenialView": {
         "type": "object",

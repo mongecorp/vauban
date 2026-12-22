@@ -26,7 +26,7 @@ const LEFT_PAD: &[u8] = b"left-pad 1.0.0";
 const CONTRADICTED: &[u8] = b"left-pad 1.1.0";
 
 /// Policy, never asked: the remote does not enforce it.
-struct Unenforced;
+pub(crate) struct Unenforced;
 
 impl Enforcement for Unenforced {
     async fn on_pull(&self, _: &str, _: uuid::Uuid, _: &Digest, _: &impl PushTime) -> PullDecision {
@@ -38,12 +38,12 @@ impl Enforcement for Unenforced {
 type Asked = Arc<Mutex<Vec<String>>>;
 
 #[derive(Clone)]
-struct Upstream {
-    origin: String,
+pub(crate) struct Upstream {
+    pub(crate) origin: String,
     asked: Asked,
 }
 
-fn sha512(bytes: &[u8]) -> String {
+pub(crate) fn sha512(bytes: &[u8]) -> String {
     format!("sha512-{}", STANDARD.encode(Sha512::digest(bytes)))
 }
 
@@ -74,7 +74,7 @@ impl Upstream {
         })
     }
 
-    fn asked(&self) -> Vec<String> {
+    pub(crate) fn asked(&self) -> Vec<String> {
         self.asked
             .lock()
             .expect("the record is not poisoned")
@@ -97,7 +97,7 @@ async fn answer(State(upstream): State<Upstream>, request: Request) -> Response 
     }
 }
 
-async fn an_upstream() -> Upstream {
+pub(crate) async fn an_upstream() -> Upstream {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("a local port");
@@ -244,7 +244,7 @@ async fn refuses_a_publication_into_a_remote() {
 
     let refused = registry.published(None, published).await;
 
-    assert!(matches!(refused, Err(PublishRefused::PullsThrough(_))));
+    assert!(matches!(refused, Err(PublishRefused::NotLocal(_))));
 }
 
 #[tokio::test]
@@ -263,7 +263,7 @@ async fn refuses_to_point_a_tag_in_a_remote() {
         )
         .await;
 
-    assert!(matches!(refused, Err(TaggingRefused::PullsThrough(_))));
+    assert!(matches!(refused, Err(TaggingRefused::NotLocal(_))));
 }
 
 #[tokio::test]
@@ -282,5 +282,5 @@ async fn refuses_to_deprecate_a_version_in_a_remote() {
         )
         .await;
 
-    assert!(matches!(refused, Err(DeprecationRefused::PullsThrough(_))));
+    assert!(matches!(refused, Err(DeprecationRefused::NotLocal(_))));
 }

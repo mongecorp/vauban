@@ -39,7 +39,7 @@ function denial(overrides: object = {}) {
     artefact: ARTEFACT,
     repository: 'team-a/api',
     advisorySet: 42,
-    standing: { state: 'stands' },
+    standing: { state: 'stands', current: { verdict: 'non-compliant', advisorySet: 42 } },
     links: { self: { method: 'GET', href: `/api/denials/${REFERENCE}` }, waive: null },
     ...overrides,
   };
@@ -253,6 +253,24 @@ describe('Denial', () => {
     const fixture = await opened();
 
     expect(page(fixture)).toContain('This refusal still stands.');
+  });
+
+  it('says a refusal judged again alike still stands, against the newer advisory set', async () => {
+    const fixture = await opened(
+      denial({
+        standing: { state: 'stands', current: { verdict: 'non-compliant', advisorySet: 57 } },
+      }),
+    );
+
+    expect(page(fixture)).toContain(
+      'This refusal still stands. It now stands against advisory set 57.',
+    );
+  });
+
+  it('says nothing more of a refusal still standing against the advisory set it was judged on', async () => {
+    const fixture = await opened();
+
+    expect(page(fixture)).not.toContain('It now stands against');
   });
 
   it('marks a superseded refusal and says what the artefact’s verdict is now', async () => {
