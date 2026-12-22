@@ -4,16 +4,6 @@ LOCAL_DATABASE_URL := "postgres://vauban_app:app_pw@localhost:5432/vauban"
 
 export DATABASE_URL := env_var_or_default("DATABASE_URL", LOCAL_DATABASE_URL)
 
-# The crane client `enforcement` pulls with, pinned by digest (v0.20.3).
-CRANE_IMAGE := "gcr.io/go-containerregistry/crane@sha256:fc86bcad43a000c2a1ca926a1e167db26c053cebc3fa5d14285c72773fb8c11d"
-
-# What signs, describes and verifies a release, pinned by digest: cosign v3.0.2, syft v1.38.0,
-# oras v1.3.0, and the registry `release-verify` serves the copy from offline (distribution v3.0.0).
-export COSIGN_IMAGE := "ghcr.io/sigstore/cosign/cosign@sha256:b29487e48205d875c324c79583e2806d9d269c0fa299e0861bbec023d8430c8b"
-export SYFT_IMAGE := "ghcr.io/anchore/syft@sha256:825cad3a952c87676a6d07e9a3bb05ac9c401d598360070e970aa46d54c1727e"
-export ORAS_IMAGE := "ghcr.io/oras-project/oras@sha256:6ce045ce069a89934d6666b8b49f9c4c0145201bd6de6dbe2aee267814c55468"
-export REGISTRY_IMAGE := "ghcr.io/distribution/distribution@sha256:4ba3adf47f5c866e9a29288c758c5328ef03396cb8f5f6454463655fa8bc83e2"
-
 # Builds read the committed .sqlx metadata, so the binary that migrates compiles before the schema exists.
 export SQLX_OFFLINE := "true"
 
@@ -31,8 +21,6 @@ export VAUBAN_S3_ACCESS_KEY_ID := env_var_or_default("VAUBAN_S3_ACCESS_KEY_ID", 
   "GK00000000000000000000000a")
 export VAUBAN_S3_SECRET_ACCESS_KEY := env_var_or_default("VAUBAN_S3_SECRET_ACCESS_KEY", \
   "0000000000000000000000000000000000000000000000000000000000000000")
-
-PG_FLOOR := "14"
 
 REGISTRY := env_var_or_default("VAUBAN_REGISTRY", "ghcr.io/mongecorp")
 
@@ -287,7 +275,7 @@ conformance:
 
 # A refused pull reads as DENIED to docker and crane, an outage as a served pull.
 enforcement:
-    CRANE_IMAGE={{ CRANE_IMAGE }} ./tests/enforcement/run.sh
+    ./tests/enforcement/run.sh
 
 provider-journey:
     ./tests/provider/run.sh
@@ -298,7 +286,7 @@ airgap-test:
 release-test:
     ./tests/release/tag.sh
     ./tests/release/images.sh
-    CRANE_IMAGE={{ CRANE_IMAGE }} ./tests/release/run.sh
+    ./tests/release/run.sh
 
 # The durable store's suite against one S3 implementation: rustfs, ceph, or external (VAUBAN_TEST_S3_*).
 s3-compat implementation:
@@ -319,6 +307,10 @@ web-check image:
     ./tests/web/run.sh "http://127.0.0.1:$port"
 
 # ── release ───────────────────────────────────────────────────────────
+# Every image the build and the gates pull, pinned where Dependabot bumps it.
+images-test:
+    ./tests/images/run.sh
+
 # Signs a published artefact keyless as this workflow, with its CycloneDX SBOM.
 sign artefact source=("registry:" + artefact):
     #!/usr/bin/env bash
@@ -332,13 +324,16 @@ sign artefact source=("registry:" + artefact):
         ${RELEASE_PLAIN_HTTP:+-e SYFT_REGISTRY_INSECURE_USE_HTTP=true} "$@"
     }
     artefact="{{ artefact }}"
-    subject="${artefact%:*}@$(run "$ORAS_IMAGE" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "$artefact")"
-    run "$SYFT_IMAGE" scan "{{ source }}" -q -o cyclonedx-json=/work/sbom.json
+    oras=$({{ just_executable() }} image oras)
+    syft=$({{ just_executable() }} image syft)
+    cosign=$({{ just_executable() }} image cosign)
+    subject="${artefact%:*}@$(run "$oras" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "$artefact")"
+    run "$syft" scan "{{ source }}" -q -o cyclonedx-json=/work/sbom.json
     signed=(--yes ${SIGNING_KEY:+--key signing.key --tlog-upload=false --use-signing-config=false})
     signed+=(${RELEASE_PLAIN_HTTP:+--allow-http-registry})
     [[ -z "${SIGNING_KEY:-}" ]] || cp "$SIGNING_KEY" "$work/signing.key"
-    run "$COSIGN_IMAGE" sign "${signed[@]}" "$subject"
-    run "$COSIGN_IMAGE" attest "${signed[@]}" --type cyclonedx --predicate sbom.json "$subject"
+    run "$cosign" sign "${signed[@]}" "$subject"
+    run "$cosign" attest "${signed[@]}" --type cyclonedx --predicate sbom.json "$subject"
 
 # Attests the SLSA provenance of this run for a published artefact, signed as this workflow.
 attest-provenance artefact:
@@ -352,7 +347,9 @@ attest-provenance artefact:
         -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN -e COSIGN_PASSWORD "$@"
     }
     artefact="{{ artefact }}"
-    subject="${artefact%:*}@$(run "$ORAS_IMAGE" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "$artefact")"
+    oras=$({{ just_executable() }} image oras)
+    cosign=$({{ just_executable() }} image cosign)
+    subject="${artefact%:*}@$(run "$oras" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "$artefact")"
     jq -n --arg server "$GITHUB_SERVER_URL" --arg repository "$GITHUB_REPOSITORY" \
       --arg ref "$GITHUB_REF" --arg sha "$GITHUB_SHA" --arg event "$GITHUB_EVENT_NAME" \
       --arg workflow "${GITHUB_WORKFLOW_REF#"$GITHUB_REPOSITORY"/}" \
@@ -373,7 +370,7 @@ attest-provenance artefact:
     signed=(--yes ${SIGNING_KEY:+--key signing.key --tlog-upload=false --use-signing-config=false})
     signed+=(${RELEASE_PLAIN_HTTP:+--allow-http-registry})
     [[ -z "${SIGNING_KEY:-}" ]] || cp "$SIGNING_KEY" "$work/signing.key"
-    run "$COSIGN_IMAGE" attest "${signed[@]}" --type slsaprovenance1 --predicate provenance.json "$subject"
+    run "$cosign" attest "${signed[@]}" --type slsaprovenance1 --predicate provenance.json "$subject"
 
 # Verifies a published artefact with egress blocked, as an air-gapped operator would.
 release-verify artefact:
@@ -473,7 +470,7 @@ ci: ci-static ci-test
     {{ just_executable() }} up
     {{ just_executable() }} ci-system
 
-ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test prune-test empty-outbox-test advisory-summary-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check crate-rules chart-check release-test check-sql api-check && (disk "after ci-static")
+ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test prune-test empty-outbox-test advisory-summary-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check crate-rules chart-check release-test images-test check-sql api-check && (disk "after ci-static")
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 
@@ -527,8 +524,12 @@ up: hooks && migrate
 migrate:
     cargo run --bin vauban -- migrate
 
+# An image the gates or the release run, as `name:tag@sha256:…`.
+image name:
+    @sed -n '/^  {{ name }}:$/,/^    image: /s/^    image: //p' deploy/ci/compose.yaml | grep .
+
 pg-floor:
-    @echo {{ PG_FLOOR }}
+    @{{ just_executable() }} image postgres-floor | sed -E 's/.*:([0-9]+)-alpine@.*/\1/'
 
 down:
     docker compose -f deploy/local/compose.yaml down -v
