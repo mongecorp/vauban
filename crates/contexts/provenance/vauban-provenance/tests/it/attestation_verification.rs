@@ -117,3 +117,28 @@ async fn refuses_a_bundle_that_carries_no_in_toto_statement() {
         AttestationVerdict::Refused(SignatureRefusal::NotAnAttestation)
     );
 }
+
+#[tokio::test]
+async fn refuses_an_attestation_whose_statement_was_given_another_subject_after_signing() {
+    let mut statement: serde_json::Value =
+        serde_json::from_slice(&signed_statement()).expect("the statement is JSON");
+    statement["subject"]
+        .as_array_mut()
+        .expect("the statement names its subjects")
+        .push(
+            serde_json::json!({ "name": "another", "digest": { "sha256": &ANOTHER_IMAGE[7..] } }),
+        );
+    let mut bundle: serde_json::Value = serde_json::from_slice(BUNDLE).expect("the bundle is JSON");
+    bundle["dsseEnvelope"]["payload"] = serde_json::json!(
+        STANDARD.encode(serde_json::to_vec(&statement).expect("JSON serialises"))
+    );
+    let bundle = serde_json::to_vec(&bundle).expect("JSON serialises");
+
+    let verdict =
+        verify_attestation(&bundle, &image(ANOTHER_IMAGE), &[cosign_release()], &root()).await;
+
+    assert!(matches!(
+        verdict,
+        AttestationVerdict::Refused(SignatureRefusal::Invalid(_))
+    ));
+}
