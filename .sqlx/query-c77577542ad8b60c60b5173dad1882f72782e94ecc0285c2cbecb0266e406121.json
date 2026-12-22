@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT blob.digest\n               FROM blob\n               JOIN (SELECT digest, count(*) AS total FROM blob_reference GROUP BY digest) AS held\n                 ON held.digest = blob.digest\n               WHERE blob.reference_count < held.total\n               ORDER BY blob.digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "blob",
+            "name": "digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c77577542ad8b60c60b5173dad1882f72782e94ecc0285c2cbecb0266e406121"
+}
