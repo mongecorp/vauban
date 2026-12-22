@@ -327,7 +327,7 @@ impl From<ListedRepository> for RepositorySummaryView {
             ecosystem: repository.ecosystem().into(),
             is_enforcement_enabled: repository.is_enforcement_enabled(),
             is_retired: repository.is_retired(),
-            upstream: repository.upstream().map(ToString::to_string),
+            upstream: repository.upstream().map(Upstream::shown),
             upstream_standing: listed.upstream_standing.map(UpstreamStandingView::from),
             resolution_order: names_of(&listed.resolution_order),
         }
