@@ -1,5 +1,5 @@
+use core::net::IpAddr;
 use std::future::Future;
-use std::net::IpAddr;
 use std::time::Duration;
 
 use crate::{Action, PrincipalId, Resource};
