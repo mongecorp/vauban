@@ -211,6 +211,7 @@ const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
 /// How often serve writes the pulls it held.
 const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
 
+mod database_pool;
 mod frame;
 mod home;
 mod migration_timings;
@@ -612,7 +613,9 @@ struct StoreSettings {
 impl DurableSettings {
     async fn pool(&self) -> Result<PgPool, Box<dyn std::error::Error>> {
         let database_url = required(self.database_url.clone(), "DATABASE_URL")?;
-        Ok(PgPoolOptions::new().connect(&database_url).await?)
+        Ok(database_pool::database_pool()
+            .connect(&database_url)
+            .await?)
     }
 
     fn store(self) -> Result<S3BlobStore, String> {
