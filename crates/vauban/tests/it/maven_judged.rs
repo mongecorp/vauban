@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
+use tokio::sync::MutexGuard;
 use uuid::Uuid;
 use vauban_composition::contract::ArtefactCompositions;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
@@ -15,10 +16,27 @@ use vauban_identity::application::{Holder, declare_repository_grants};
 use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
 use vauban_identity::infrastructure::registry_token::SigningKeys;
 use vauban_identity_contract::{Action, PrincipalId, Resource};
+use vauban_policy::application::port::Policies;
+use vauban_policy::domain::Policy;
+use vauban_policy::infrastructure::postgres::PostgresPolicies;
+
+use crate::the_policy;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const SIGNING_KEYS: &str = "maven=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const RECORDED_WITHIN: Duration = Duration::from_secs(60);
+
+/// Puts in force the policy a fresh install holds, for as long as the turn lasts.
+async fn fresh_install_policy(pool: &PgPool) -> MutexGuard<'static, ()> {
+    let turn = the_policy::turn().await;
+    let policies = PostgresPolicies::new(pool.clone());
+    let (version, _) = policies.current().await.expect("a policy is in force");
+    policies
+        .supersede(version, &Policy::default())
+        .await
+        .expect("the policy is in force");
+    turn
+}
 
 fn database_url() -> String {
     std::env::var("DATABASE_URL").unwrap_or_else(|_| APP.to_owned())
@@ -179,7 +197,29 @@ fn digest_of(bytes: &[u8]) -> String {
     format!("sha256:{hex}")
 }
 
-/// Whether composition recorded the artefact `digest` names before `RECORDED_WITHIN`.
+/// Every event naming `digest` made due `when` ('-infinity' first, 'infinity' never), for each
+/// subscriber still owed it.
+async fn due(pool: &PgPool, digest: &str, when: &str) {
+    sqlx::query("UPDATE outbox SET available_at = $2::timestamptz WHERE payload->>'digest' = $1")
+        .bind(digest)
+        .bind(when)
+        .execute(pool)
+        .await
+        .expect("the events are kept");
+    sqlx::query(
+        "UPDATE outbox_delivery d SET available_at = $2::timestamptz
+         FROM outbox o
+         WHERE d.event_id = o.id AND o.payload->>'digest' = $1 AND d.delivered_at IS NULL",
+    )
+    .bind(digest)
+    .bind(when)
+    .execute(pool)
+    .await
+    .expect("the deliveries are kept");
+}
+
+/// Whether composition recorded the artefact `digest` names before `RECORDED_WITHIN`; what that
+/// asks of matching is then due first.
 async fn recorded(pool: &PgPool, digest: &str) {
     let compositions = PostgresCompositionRecords::new(pool.clone());
     let started = Instant::now();
@@ -195,6 +235,24 @@ async fn recorded(pool: &PgPool, digest: &str) {
         );
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+    due(pool, digest, "-infinity").await;
+}
+
+/// The answer to a GET of `path` once policy has judged it, asked again while it answers 503, as a
+/// Maven client does on `Retry-After`.
+async fn judged(address: &str, path: &str, bearer: &str) -> String {
+    let started = Instant::now();
+    loop {
+        let download = exchange(address, "GET", path, bearer, b"");
+        if !download.starts_with("HTTP/1.1 503") {
+            return download;
+        }
+        assert!(
+            started.elapsed() < RECORDED_WITHIN,
+            "never judged: {download}"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
 }
 
 /// A release's main jar deployed as `bytes` into an enforcing repository: `serve`, the repository's
@@ -206,18 +264,20 @@ async fn deployed(pool: &PgPool, bytes: &[u8]) -> (Running, String, String, Stri
     let jar = format!("/maven/{repository}/com/acme/app/1.0/app-1.0.jar");
     let deploy = exchange(&address, "PUT", &jar, &bearer, bytes);
     assert!(deploy.starts_with("HTTP/1.1 201"), "{deploy}");
+    due(pool, &digest_of(bytes), "-infinity").await;
     (serve, address, jar, bearer)
 }
 
 #[tokio::test]
 async fn a_deployed_jar_composition_cannot_read_is_refused_naming_the_rule_that_fires() {
     let pool = pool().await;
+    let _turn = fresh_install_policy(&pool).await;
     let bytes = format!("not a jar {}", Uuid::now_v7()).into_bytes();
     let (_serve, address, jar, bearer) = deployed(&pool, &bytes).await;
     let _work = working();
     recorded(&pool, &digest_of(&bytes)).await;
 
-    let download = exchange(&address, "GET", &jar, &bearer, b"");
+    let download = judged(&address, &jar, &bearer).await;
 
     assert!(download.starts_with("HTTP/1.1 403"), "{download}");
     assert!(download.contains("rule `known-composition`"), "{download}");
@@ -226,6 +286,7 @@ async fn a_deployed_jar_composition_cannot_read_is_refused_naming_the_rule_that_
 #[tokio::test]
 async fn the_pom_and_a_classified_jar_of_a_refused_release_are_refused_with_it() {
     let pool = pool().await;
+    let _turn = fresh_install_policy(&pool).await;
     let bytes = format!("not a jar {}", Uuid::now_v7()).into_bytes();
     let (_serve, address, jar, bearer) = deployed(&pool, &bytes).await;
     let release = jar.trim_end_matches("app-1.0.jar").to_owned();
@@ -242,8 +303,10 @@ async fn the_pom_and_a_classified_jar_of_a_refused_release_are_refused_with_it()
     let _work = working();
     recorded(&pool, &digest_of(&bytes)).await;
 
-    let downloads = ["app-1.0.pom", "app-1.0-sources.jar"]
-        .map(|file| exchange(&address, "GET", &format!("{release}{file}"), &bearer, b""));
+    let mut downloads = Vec::new();
+    for file in ["app-1.0.pom", "app-1.0-sources.jar"] {
+        downloads.push(judged(&address, &format!("{release}{file}"), &bearer).await);
+    }
 
     for download in downloads {
         assert!(download.starts_with("HTTP/1.1 403"), "{download}");
@@ -254,12 +317,13 @@ async fn the_pom_and_a_classified_jar_of_a_refused_release_are_refused_with_it()
 #[tokio::test]
 async fn a_deployed_jar_that_names_its_coordinates_is_served_once_composed() {
     let pool = pool().await;
+    let _turn = fresh_install_policy(&pool).await;
     let bytes = identified_jar();
     let (_serve, address, jar, bearer) = deployed(&pool, &bytes).await;
     let _work = working();
     recorded(&pool, &digest_of(&bytes)).await;
 
-    let download = exchange(&address, "GET", &jar, &bearer, b"");
+    let download = judged(&address, &jar, &bearer).await;
 
     assert!(download.starts_with("HTTP/1.1 200"), "{download}");
 }
@@ -267,16 +331,10 @@ async fn a_deployed_jar_that_names_its_coordinates_is_served_once_composed() {
 #[tokio::test]
 async fn a_deployed_jar_not_composed_yet_is_answered_unavailable_with_a_retry() {
     let pool = pool().await;
+    let _turn = fresh_install_policy(&pool).await;
     let bytes = identified_jar();
     let (_serve, address, jar, bearer) = deployed(&pool, &bytes).await;
-    sqlx::query(
-        "UPDATE outbox SET available_at = 'infinity'
-         WHERE topic = 'artefact.ingested' AND payload->>'digest' = $1",
-    )
-    .bind(digest_of(&bytes))
-    .execute(&pool)
-    .await
-    .expect("no worker reaches the jar's ingestion");
+    due(&pool, &digest_of(&bytes), "infinity").await;
 
     let download = exchange(&address, "GET", &jar, &bearer, b"");
 

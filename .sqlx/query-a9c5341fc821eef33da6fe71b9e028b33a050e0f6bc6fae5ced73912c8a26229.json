@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO advisory_exposure (feed, advisory_id, authority, affected, released, severity,\n                                        fixed)\n         SELECT exposed.feed, exposed.advisory_id, held.authority, sum(held.holdings),\n                sum(held.released_holdings), max(exposed.severity),\n                coalesce(sum(held.holdings) FILTER (WHERE exposed.is_fixed), 0)\n           FROM exposed_advisory AS exposed\n           JOIN held_digest AS held ON held.digest = exposed.digest\n          GROUP BY exposed.feed, exposed.advisory_id, held.authority",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "a9c5341fc821eef33da6fe71b9e028b33a050e0f6bc6fae5ced73912c8a26229"
+}

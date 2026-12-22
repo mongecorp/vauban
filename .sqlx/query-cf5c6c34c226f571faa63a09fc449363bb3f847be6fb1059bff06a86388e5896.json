@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE advisory_exposure_total AS total\n            SET affected = total.affected + changed.holdings,\n                released = total.released + changed.released,\n                fixed = total.fixed + changed.fixed,\n                severity = CASE WHEN changed.is_found THEN changed.severity\n                                ELSE total.severity END\n           FROM unnest($1::text[], $2::text[], $3::int8[], $4::int8[], $5::int8[], $6::text[],\n                       $7::bool[])\n                AS changed (feed, advisory_id, holdings, released, fixed, severity, is_found)\n          WHERE total.feed = changed.feed AND total.advisory_id = changed.advisory_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "TextArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cf5c6c34c226f571faa63a09fc449363bb3f847be6fb1059bff06a86388e5896"
+}
