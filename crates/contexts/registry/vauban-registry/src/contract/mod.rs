@@ -61,6 +61,17 @@ pub struct ArtefactIngested {
     pub pushed_by: Option<String>,
 }
 
+/// The outbox topic of [`UpstreamPackumentStale`].
+pub const UPSTREAM_PACKUMENT_STALE: &str = "registry.upstream_packument_stale";
+
+/// A remote repository read a package's upstream document older than the interval: a worker
+/// reads it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpstreamPackumentStale {
+    pub repository: String,
+    pub package: String,
+}
+
 /// The outbox topic of [`HoldingsChanged`].
 pub const HOLDINGS_CHANGED: &str = "artefact.holdings_changed";
 

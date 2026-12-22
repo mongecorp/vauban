@@ -10,6 +10,7 @@ use vauban_policy_contract::{
     DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind,
 };
 use vauban_registry::application::{Downloaded, PackageReadingUnavailable, PublishRefused};
+use vauban_registry::contract::UPSTREAM_PACKUMENT_STALE;
 use vauban_registry::domain::{PublishedVersion, RepositoryName};
 use vauban_storage::contract::Digest;
 
@@ -363,4 +364,33 @@ async fn refuses_a_publication_into_a_virtual_repository() {
         .await;
 
     assert!(matches!(refused, Err(PublishRefused::NotLocal(_))));
+}
+
+#[tokio::test]
+async fn asks_one_refresh_of_a_remote_member_s_stale_document_read_through_it() {
+    let upstream = an_upstream().await;
+    let (declared, [_, _, _, remote]) = declarations(&upstream);
+    let registry = Registry::declaring_all(&declared).await;
+    registry.read_versions(None, "left-pad").await;
+    sqlx::query(
+        "UPDATE upstream_packument SET fetched_at = now() - interval '1 hour'
+          WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
+    )
+    .bind(&remote)
+    .execute(&registry.pool())
+    .await
+    .expect("the remote's document was read an hour ago");
+
+    registry.read_versions(None, "left-pad").await;
+    registry.read_versions(None, "left-pad").await;
+
+    let asked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'repository' = $2",
+    )
+    .bind(UPSTREAM_PACKUMENT_STALE)
+    .bind(&remote)
+    .fetch_one(&registry.pool())
+    .await
+    .expect("the outbox is readable");
+    assert_eq!(asked, 1);
 }
