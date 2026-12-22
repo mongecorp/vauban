@@ -62,8 +62,8 @@ use vauban_identity::infrastructure::registry_token::{
 };
 use vauban_identity_contract::{Action, Caller, Identity, IdentityError, Resource};
 use vauban_intel::application::{
-    AdvisoriesAffecting, AffectedBy, ArtefactMatching, ExposurePages, ExposureRefresh, feed_age,
-    rebuild_findings, rematch_advisories, sync_advisories,
+    ADVISORIES_PER_PAGE, AdvisoriesAffecting, AffectedBy, ArtefactMatching, ExposurePages,
+    ExposureRefresh, feed_age, rebuild_findings, rematch_advisories, sync_advisories,
 };
 use vauban_intel::contract::{
     EXPOSURE_REBUILD_REQUESTED, FINDINGS_CHANGED, FINDINGS_MATCHED, FINDINGS_REBUILT,
@@ -764,8 +764,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             forget_old_policy_previews(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             compose_uncomposed_package_versions(&durable).await?;
-            sync_advisory_feeds(&durable, &advisories).await?;
-            maintain(durable, Duration::from_secs(gc_grace_seconds)).await
+            let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
+            let synced = sync_advisory_feeds(&durable, &advisories).await;
+            collected.and(synced)
         }
         Cmd::Migrate {
             database_url,
@@ -2149,11 +2150,11 @@ fn required(value: Option<String>, name: &str) -> Result<String, String> {
 
 /// One garbage collection; any failure fails the run, so the CronJob's failure pages.
 async fn maintain(
-    durable: DurableSettings,
+    durable: &DurableSettings,
     grace: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let ledger = PostgresBlobLedger::new(durable.pool().await?);
-    let store = durable.store()?;
+    let store = durable.store.clone().store()?;
     let collection = collect_garbage(&ledger, &store, grace).await;
     println!(
         "vauban maintain: collected {} blobs",
@@ -2382,6 +2383,7 @@ async fn sync_advisory_feeds(
         &PostgresCompositionRecords::new(pool.clone()),
         &PostgresFindings::new(pool.clone()),
         &PostgresMatchingTurns::new(pool.clone()),
+        ADVISORIES_PER_PAGE,
     )
     .await?;
     let mut touched = Vec::new();
