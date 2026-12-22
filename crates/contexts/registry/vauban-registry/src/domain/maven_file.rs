@@ -44,12 +44,23 @@ impl FileChecksums {
     }
 }
 
-/// A held file: its checksums, who deployed it and when.
+/// A held file: its bytes, their checksums, who deployed it and when.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptMavenFile {
+    /// The blob its bytes are stored as.
+    pub digest: Digest,
+    pub size: u64,
     pub checksums: FileChecksums,
     pub deployed_by: PrincipalId,
     pub deployed_at: time::OffsetDateTime,
+}
+
+/// The versions of an artifact a repository holds, in the order they were first deployed, and
+/// when a file of it was last deployed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtifactVersions {
+    pub versions: Vec<String>,
+    pub last_updated: time::OffsetDateTime,
 }
 
 /// A deployed file to hold: its bytes stored as the blob `digest`.
@@ -67,5 +78,56 @@ impl MavenCoordinates {
     /// Whether the file is a release's main jar, the one whose composition is the release's.
     pub fn is_main_jar(&self) -> bool {
         self.classifier.is_none() && self.extension == "jar"
+    }
+
+    /// Whether the file is a release's pom or a signature of it: no code for policy to judge.
+    pub fn is_pom_or_its_signature(&self) -> bool {
+        self.classifier.is_none() && matches!(self.extension.as_str(), "pom" | "pom.asc")
+    }
+
+    /// The main jar of the release this file belongs to.
+    pub fn main_jar(&self) -> Self {
+        Self {
+            classifier: None,
+            extension: "jar".to_owned(),
+            ..self.clone()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(classifier: Option<&str>, extension: &str) -> MavenCoordinates {
+        MavenCoordinates {
+            group: "com.acme".to_owned(),
+            artifact: "app".to_owned(),
+            version: "1.0".to_owned(),
+            classifier: classifier.map(str::to_owned),
+            extension: extension.to_owned(),
+        }
+    }
+
+    #[test]
+    fn counts_a_pom_and_its_signature_as_holding_no_code() {
+        assert_eq!(
+            [file(None, "pom"), file(None, "pom.asc")].map(|file| file.is_pom_or_its_signature()),
+            [true, true]
+        );
+    }
+
+    #[test]
+    fn counts_any_other_file_as_holding_code() {
+        let others = [
+            file(None, "war"),
+            file(None, "aar"),
+            file(None, "zip"),
+            file(None, "jar.asc"),
+            file(Some("sources"), "jar"),
+            file(Some("cyclonedx"), "pom"),
+        ];
+
+        assert!(others.iter().all(|file| !file.is_pom_or_its_signature()));
     }
 }

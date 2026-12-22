@@ -10,13 +10,13 @@ use std::sync::Arc;
 use serde_json::Value;
 use sqlx::PgPool;
 use support::{
-    DPKG_STATUS, Entry, IMAGE_INDEX, IMAGE_MANIFEST, MemoryStore, NO_ROOT_FILESYSTEM,
-    image_manifest, layer, manifest_with_config, position_digest,
+    DPKG_STATUS, Entry, Held, IMAGE_INDEX, IMAGE_MANIFEST, MemoryStore, NO_ROOT_FILESYSTEM,
+    image_manifest, jar, layer, manifest_with_config, position_digest,
 };
 use vauban_composition::application::port::{CompositionRecords, ExtractComposition};
 use vauban_composition::contract::{
     ArtefactCompositions, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED, COMPOSITION_UNDETERMINED,
-    CompositionActivity, CompositionProgress, CompositionQuality, FactsVersions, Licence,
+    CompositionActivity, CompositionProgress, CompositionQuality, FactsVersions, Licence, Limit,
     UnknownReason,
 };
 use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
@@ -25,7 +25,7 @@ use vauban_composition::infrastructure::{
     StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
 };
 use vauban_outbox::Handler;
-use vauban_registry::contract::{ArtefactHeldAs, ArtefactIngested, HeldAs, NPM_TARBALL};
+use vauban_registry::contract::{ArtefactHeldAs, ArtefactIngested, HeldAs, MAVEN_JAR, NPM_TARBALL};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const ONE_PACKAGE: &[u8] =
@@ -120,6 +120,20 @@ async fn found(pool: &PgPool, digest: &str) -> Vec<(String, String)> {
     found
 }
 
+/// A jar deployed to a Maven repository as its release's main jar.
+fn deployed_jar(bytes: Vec<u8>) -> Pushed {
+    let store = MemoryStore::default();
+    let digest = store.hold_manifest(bytes);
+    ingested(store, digest.to_string(), MAVEN_JAR)
+}
+
+fn identified_jar() -> Vec<u8> {
+    jar(&[(
+        "META-INF/maven/com.acme/app/pom.properties",
+        b"groupId=com.acme\nartifactId=app\nversion=1.0\n",
+    )])
+}
+
 fn ingested(store: MemoryStore, digest: String, media_type: &str) -> Pushed {
     let payload = serde_json::to_value(ArtefactIngested {
         repository: "library/debian".to_owned(),
@@ -137,12 +151,31 @@ fn ingested(store: MemoryStore, digest: String, media_type: &str) -> Pushed {
 }
 
 fn handler(store: Arc<MemoryStore>, pool: PgPool) -> impl Handler {
-    let traversal = StoredLayerTraversal::new(store.clone(), TraversalLimits::default());
+    handler_within(store, pool, TraversalLimits::default())
+}
+
+fn handler_within(store: Arc<MemoryStore>, pool: PgPool, limits: TraversalLimits) -> impl Handler {
+    composing(store, pool, limits, Held::As(IMAGE_MANIFEST))
+}
+
+/// The handler, with `held` answering which repositories still hold each artefact.
+fn holding(store: Arc<MemoryStore>, pool: PgPool, held: Held) -> impl Handler {
+    composing(store, pool, TraversalLimits::default(), held)
+}
+
+fn composing(
+    store: Arc<MemoryStore>,
+    pool: PgPool,
+    limits: TraversalLimits,
+    held: Held,
+) -> impl Handler {
+    let traversal = StoredLayerTraversal::new(store.clone(), limits);
     let extractor = Extractor::new(traversal, TemporaryRpmSqlite::default());
     let composer = Composer::new(
         StoredImageManifests::new(store),
         extractor,
         PostgresCompositionRecords::new(pool),
+        held,
     );
     ArtefactIngestedHandler::new(composer)
 }
@@ -613,7 +646,7 @@ async fn enqueued(pool: &PgPool, topic: &str, payload: &Value) {
 }
 
 #[tokio::test]
-async fn an_ingested_artefact_whose_manifest_is_gone_is_parked_and_later_events_are_delivered() {
+async fn a_held_artefact_whose_manifest_is_gone_is_parked_and_later_events_are_delivered() {
     let pool = pool().await;
     let (store, layers) = MemoryStore::of(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
     let kept = store.hold_manifest(image_manifest(&layers));
@@ -651,7 +684,7 @@ async fn an_ingested_artefact_whose_manifest_is_gone_is_parked_and_later_events_
 }
 
 #[tokio::test]
-async fn an_ingested_artefact_whose_layer_is_gone_is_parked_and_later_events_are_delivered() {
+async fn a_held_artefact_whose_layer_is_gone_is_parked_and_later_events_are_delivered() {
     let pool = pool().await;
     let (store, layers) = MemoryStore::of(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
     let kept = store.hold_manifest(image_manifest(&layers));
@@ -686,6 +719,86 @@ async fn an_ingested_artefact_whose_layer_is_gone_is_parked_and_later_events_are
             Some(vauban_outbox::Delivered::Parked),
             Some(vauban_outbox::Delivered::Handled)
         ]
+    );
+}
+
+#[tokio::test]
+async fn an_artefact_no_repository_holds_any_longer_whose_manifest_is_gone_is_handled() {
+    let pool = pool().await;
+    let gone = ingested(
+        MemoryStore::default(),
+        position_digest(13).to_string(),
+        IMAGE_MANIFEST,
+    );
+
+    let handled = holding(gone.store.clone(), pool.clone(), Held::Nowhere)
+        .handle(&gone.payload)
+        .await;
+
+    assert!(handled.is_ok());
+}
+
+#[tokio::test]
+async fn an_artefact_no_repository_holds_any_longer_whose_layer_is_gone_records_nothing() {
+    let pool = pool().await;
+    let store = MemoryStore::default();
+    let digest = store.hold_manifest(image_manifest(&[position_digest(15)]));
+    let gone = ingested(store, digest.to_string(), IMAGE_MANIFEST);
+
+    holding(gone.store.clone(), pool.clone(), Held::Nowhere)
+        .handle(&gone.payload)
+        .await
+        .expect("the delivery is handled");
+
+    assert_eq!(
+        compositions(&pool)
+            .quality(&gone.digest)
+            .await
+            .expect("readable"),
+        None
+    );
+}
+
+#[tokio::test]
+async fn an_artefact_deleted_from_one_repository_and_held_in_another_is_composed() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+
+    holding(pushed.store.clone(), pool.clone(), Held::As(IMAGE_MANIFEST))
+        .handle(&pushed.payload)
+        .await
+        .expect("the delivery is handled");
+
+    assert!(
+        compositions(&pool)
+            .quality(&pushed.digest)
+            .await
+            .expect("readable")
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn an_artefact_pushed_again_after_its_deletion_left_nothing_recorded_is_composed() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    holding(
+        Arc::new(MemoryStore::default()),
+        pool.clone(),
+        Held::Nowhere,
+    )
+    .handle(&pushed.payload)
+    .await
+    .expect("the deleted artefact's delivery is handled");
+
+    deliver(&pushed, &pool).await;
+
+    assert!(
+        compositions(&pool)
+            .quality(&pushed.digest)
+            .await
+            .expect("readable")
+            .is_some()
     );
 }
 
@@ -908,6 +1021,16 @@ async fn a_scoped_package_is_held_under_its_scope() {
 
 /// What `maintain` publishes for bytes held as `package@1.0.0`, delivered once.
 async fn held_as_delivered(pushed: &Pushed, pool: &PgPool, package: &str) -> Result<(), String> {
+    held_as_delivered_where(pushed, pool, package, Held::As(NPM_TARBALL)).await
+}
+
+/// The same, with `held` answering which repositories still hold the bytes.
+async fn held_as_delivered_where(
+    pushed: &Pushed,
+    pool: &PgPool,
+    package: &str,
+    held: Held,
+) -> Result<(), String> {
     let payload = serde_json::to_value(ArtefactHeldAs {
         repository: "npm/team".to_owned(),
         digest: pushed.digest.clone(),
@@ -920,6 +1043,7 @@ async fn held_as_delivered(pushed: &Pushed, pool: &PgPool, package: &str) -> Res
         StoredImageManifests::new(pushed.store.clone()),
         Extractor::new(traversal, TemporaryRpmSqlite::default()),
         PostgresCompositionRecords::new(pool.clone()),
+        held,
     );
     ArtefactHeldAsHandler::new(composer)
         .handle(&payload)
@@ -953,5 +1077,165 @@ async fn a_name_held_before_its_bytes_are_composed_is_added_once_they_are() {
             vec![("pkg:npm/left-pad@1.0.0".to_owned(), pushed.digest.clone())],
             1
         )
+    );
+}
+
+#[tokio::test]
+async fn a_name_held_for_bytes_no_repository_holds_any_longer_is_handled() {
+    let pool = pool().await;
+    let pushed = tarball_held_as_left_pad(&[]);
+
+    let delivered = held_as_delivered_where(&pushed, &pool, "left-pad", Held::Nowhere).await;
+
+    assert_eq!(delivered, Ok(()));
+}
+
+#[tokio::test]
+async fn a_deployed_jar_has_its_coordinates_recorded_at_its_own_digest() {
+    let pool = pool().await;
+    let pushed = deployed_jar(identified_jar());
+
+    deliver(&pushed, &pool).await;
+
+    let occurrences = compositions(&pool)
+        .occurrences(&pushed.digest)
+        .await
+        .expect("the read model is readable");
+    let found: Vec<(&str, &str)> = occurrences
+        .iter()
+        .map(|occurrence| (occurrence.component.purl.as_str(), occurrence.path.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [("pkg:maven/com.acme/app@1.0", pushed.digest.as_str())]
+    );
+}
+
+#[tokio::test]
+async fn a_jar_deployed_at_the_coordinates_it_names_has_them_recorded_once() {
+    let pool = pool().await;
+    let mut pushed = deployed_jar(identified_jar());
+    pushed.payload["held_as"] =
+        serde_json::to_value(HeldAs::maven("com.acme", "app", "1.0")).expect("a value");
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        found(&pool, &pushed.digest).await,
+        [(
+            "pkg:maven/com.acme/app@1.0".to_owned(),
+            pushed.digest.clone()
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_jar_deployed_at_coordinates_it_does_not_name_has_both_recorded() {
+    let pool = pool().await;
+    let mut pushed = deployed_jar(identified_jar());
+    pushed.payload["held_as"] =
+        serde_json::to_value(HeldAs::maven("com.acme", "other", "1.0")).expect("a value");
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        found(&pool, &pushed.digest).await,
+        [
+            (
+                "pkg:maven/com.acme/app@1.0".to_owned(),
+                pushed.digest.clone()
+            ),
+            (
+                "pkg:maven/com.acme/other@1.0".to_owned(),
+                pushed.digest.clone()
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_deployed_jar_that_names_its_coordinates_is_recorded_complete() {
+    let pool = pool().await;
+    let pushed = deployed_jar(identified_jar());
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        compositions(&pool)
+            .quality(&pushed.digest)
+            .await
+            .expect("readable"),
+        Some(CompositionQuality::Complete)
+    );
+}
+
+#[tokio::test]
+async fn a_deployed_jar_that_names_no_coordinates_is_recorded_partial() {
+    let pool = pool().await;
+    let pushed = deployed_jar(jar(&[("com/acme/App.class", b"class")]));
+
+    deliver(&pushed, &pool).await;
+
+    let quality = compositions(&pool)
+        .quality(&pushed.digest)
+        .await
+        .expect("readable");
+    assert!(
+        matches!(quality, Some(CompositionQuality::Partial { .. })),
+        "{quality:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_deployed_jar_that_is_no_archive_is_recorded_unknown_as_unreadable() {
+    let pool = pool().await;
+    let pushed = deployed_jar(b"not a zip".to_vec());
+
+    deliver(&pushed, &pool).await;
+
+    let quality = compositions(&pool)
+        .quality(&pushed.digest)
+        .await
+        .expect("readable");
+    assert!(
+        matches!(
+            quality,
+            Some(CompositionQuality::Unknown {
+                reason: UnknownReason::UnreadableLayer { .. }
+            })
+        ),
+        "{quality:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_deployed_jar_larger_than_is_read_is_recorded_unknown_past_that_limit() {
+    let pool = pool().await;
+    let pushed = deployed_jar(identified_jar());
+    let limits = TraversalLimits {
+        package_database_bytes: 16,
+        ..TraversalLimits::default()
+    };
+
+    handler_within(pushed.store.clone(), pool.clone(), limits)
+        .handle(&pushed.payload)
+        .await
+        .expect("the delivery is handled");
+
+    let quality = compositions(&pool)
+        .quality(&pushed.digest)
+        .await
+        .expect("readable");
+    assert!(
+        matches!(
+            quality,
+            Some(CompositionQuality::Unknown {
+                reason: UnknownReason::LimitCrossed {
+                    limit: Limit::PackageDatabaseBytes,
+                    ..
+                }
+            })
+        ),
+        "{quality:?}"
     );
 }

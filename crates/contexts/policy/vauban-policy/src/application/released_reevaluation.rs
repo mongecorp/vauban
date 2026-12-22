@@ -2,37 +2,43 @@ use time::OffsetDateTime;
 use vauban_registry::contract::{ArtefactHoldings, Holding};
 use vauban_storage::contract::Digest;
 
+use super::held_rejudging::leave_for_later;
 use super::port::{
     BecameNonCompliant, JudgeArtefact, ReevaluateReleased, Reevaluations, ReevaluationsError,
+    UnjudgedArtefacts,
 };
 use super::{HOLDINGS_AT_A_TIME, Rejudged, RejudgingError};
 use crate::domain::{Verdict, VerdictKey};
 
 /// Judges each released holding now, a page at a time, and keeps those that became non-compliant:
 /// refused now, where the latest earlier verdict did not refuse it. One whose inputs could not be
-/// read is counted as unjudged, and not in the set.
+/// read is not in the set, and is left to `unjudged`.
 pub async fn reevaluate_released(
     judging: &impl JudgeArtefact,
     reevaluations: &impl Reevaluations,
+    unjudged: &impl UnjudgedArtefacts,
     released: &[Holding],
     now: OffsetDateTime,
-) -> Result<Rejudged, ReevaluationsError> {
+) -> Result<Rejudged, RejudgingError> {
     let mut rejudged = Rejudged {
         judged: 0,
         unjudged: 0,
     };
     for page in released.chunks(HOLDINGS_AT_A_TIME) {
-        let mut refused = Vec::new();
+        let (mut refused, mut failed) = (Vec::new(), Vec::new());
         for (holding, judged) in page.iter().zip(judging.judge_among(page, now).await) {
             match judged {
                 Ok(verdict) => {
                     rejudged.judged += 1;
                     refused.extend(refusal_of(holding, verdict));
                 }
-                Err(_) => rejudged.unjudged += 1,
+                Err(error) => failed.push((holding, error)),
             }
         }
-        keep_newly_refused(reevaluations, refused).await?;
+        rejudged.unjudged += failed.len();
+        leave_for_later(unjudged, &failed).await?;
+        let kept = keep_newly_refused(reevaluations, refused).await;
+        kept.map_err(self::failed)?;
     }
     Ok(rejudged)
 }
@@ -76,14 +82,19 @@ async fn keep_newly_refused(
 }
 
 /// [`reevaluate_released`] for the released holdings of the artefacts whose findings changed.
-pub struct ReleasedReevaluation<H, J, R> {
+pub struct ReleasedReevaluation<H, J, U, R> {
     pub holdings: H,
     pub judging: J,
+    pub unjudged: U,
     pub reevaluations: R,
 }
 
-impl<H: ArtefactHoldings, J: JudgeArtefact, R: Reevaluations> ReevaluateReleased
-    for ReleasedReevaluation<H, J, R>
+impl<H, J, U, R> ReevaluateReleased for ReleasedReevaluation<H, J, U, R>
+where
+    H: ArtefactHoldings,
+    J: JudgeArtefact,
+    U: UnjudgedArtefacts,
+    R: Reevaluations,
 {
     async fn reevaluate_released_among(
         &self,
@@ -103,9 +114,14 @@ impl<H: ArtefactHoldings, J: JudgeArtefact, R: Reevaluations> ReevaluateReleased
             .into_iter()
             .filter(|holding| holding.is_released)
             .collect();
-        reevaluate_released(&self.judging, &self.reevaluations, &released, now)
-            .await
-            .map_err(failed)
+        reevaluate_released(
+            &self.judging,
+            &self.reevaluations,
+            &self.unjudged,
+            &released,
+            now,
+        )
+        .await
     }
 }
 

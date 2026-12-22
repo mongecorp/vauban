@@ -11,7 +11,7 @@ use crate::contract::{
     ClaimedLevels, ClaimedProvenance, HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged,
     ProvenanceClaims, ProvenanceRevisions, ReadModelError, SignatureStanding, SignatureStandings,
 };
-use crate::domain::{LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer};
+use crate::domain::{Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer};
 
 pub struct PostgresProvenance {
     pool: PgPool,
@@ -100,8 +100,8 @@ impl SignatureRecords for PostgresProvenance {
         let kept = sqlx::query!(
             "INSERT INTO signature_fact
                     (artefact_digest, signature_digest, bundle_digest, trusted_root, identity,
-                     issuer, log_id, integrated_at, refusal, detail)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8::bigint), $9, $10)
+                     issuer, log_id, integrated_at, refusal, detail, assurance)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8::bigint), $9, $10, $11)
              ON CONFLICT (artefact_digest, signature_digest) DO NOTHING",
             subject,
             signature.to_string(),
@@ -113,6 +113,7 @@ impl SignatureRecords for PostgresProvenance {
             verified.map(|verified| verified.integrated_time),
             refusal.map(refusal_text),
             refusal.and_then(refusal_detail),
+            assurance_text(check.assurance),
         )
         .execute(&mut *transaction)
         .await
@@ -136,7 +137,15 @@ fn refusal_text(refusal: &SignatureRefusal) -> &'static str {
         SignatureRefusal::OverAnotherArtefact(_) => "over-another-artefact",
         SignatureRefusal::AmbiguousSigner => "ambiguous-signer",
         SignatureRefusal::UntrustedSigner(_) => "untrusted-signer",
+        SignatureRefusal::SignedWithAKey => "signed-with-a-key",
         SignatureRefusal::Invalid(_) => "invalid",
+    }
+}
+
+fn assurance_text(assurance: Assurance) -> &'static str {
+    match assurance {
+        Assurance::InclusionProof => "inclusion-proof",
+        Assurance::SignedPromise => "signed-promise",
     }
 }
 
@@ -156,7 +165,7 @@ async fn revise(transaction: &mut PgConnection, digest: &str) -> Result<(), Reco
     sqlx::query!(
         "INSERT INTO provenance_recorded (artefact_digest, revision)
          VALUES ($1, nextval('provenance_revision'))
-         ON CONFLICT (artefact_digest) DO UPDATE SET revision = EXCLUDED.revision",
+         ON CONFLICT (artefact_digest) DO UPDATE SET revision = nextval('provenance_revision')",
         digest,
     )
     .execute(&mut *transaction)

@@ -1,8 +1,9 @@
 //! From `artefact.ingested` to a recorded composition: the analysis ingest never waits for.
 
 use vauban_identity_contract::PrincipalId;
+use vauban_registry::contract::HeldMediaTypes;
 use vauban_registry::contract::{
-    ArtefactHeldAs, ArtefactIngested, HeldAs, HeldEcosystem, NPM_TARBALL,
+    ArtefactHeldAs, ArtefactIngested, HeldAs, HeldEcosystem, MAVEN_JAR, NPM_TARBALL,
 };
 use vauban_storage::contract::Digest;
 
@@ -13,70 +14,41 @@ use crate::application::port::{
 };
 use crate::contract::Licence;
 
-pub struct Composer<M, E, R> {
+pub struct Composer<M, E, R, H> {
     manifests: M,
     extractor: E,
     records: R,
+    held: H,
 }
 
-impl<M, E, R> Composer<M, E, R> {
-    pub fn new(manifests: M, extractor: E, records: R) -> Self {
+impl<M, E, R, H> Composer<M, E, R, H> {
+    pub fn new(manifests: M, extractor: E, records: R, held: H) -> Self {
         Self {
             manifests,
             extractor,
             records,
+            held,
         }
     }
 }
 
-impl<M, E, R> ComposeArtefact for Composer<M, E, R>
+impl<M, E, R, H> ComposeArtefact for Composer<M, E, R, H>
 where
     M: ImageManifests,
     E: ExtractComposition,
     R: CompositionRecords,
+    H: HeldMediaTypes,
 {
+    /// An artefact no repository holds any longer, its documents gone, is left uncomposed.
     async fn compose(&self, ingested: &ArtefactIngested) -> Result<(), CompositionFailure> {
         let digest: Digest = ingested.digest.parse()?;
-        let held_as = ingested
-            .held_as
-            .as_ref()
-            .map(|held_as| held_as_occurrence(held_as, &digest));
-        let supplied = self
-            .manifests
-            .supplied_sbom(&digest, &ingested.media_type)
-            .await?;
-        if let Some(document) = supplied {
-            return self.record_supplied(ingested, &digest, document).await;
+        match self.composed(ingested, &digest).await {
+            Err(failure) if failure.is_permanent() && !self.is_held(&digest).await? => Ok(()),
+            outcome => outcome,
         }
-        if self.records.is_recorded(&digest).await? {
-            if let Some(held_as) = &held_as {
-                self.records
-                    .add_held_as(&ingested.repository, &ingested.media_type, &digest, held_as)
-                    .await?;
-            }
-            return Ok(());
-        }
-        let layers = match ingested.media_type == NPM_TARBALL {
-            true => vec![digest.clone()],
-            false => match self.manifests.layers(&digest, &ingested.media_type).await? {
-                Some(layers) => layers,
-                None => return Ok(()),
-            },
-        };
-        let composition = self.extractor.extract(&layers).await?;
-        let composition = composition.holding_as(held_as.clone());
-        self.records
-            .record(
-                &ingested.repository,
-                &ingested.media_type,
-                &digest,
-                &composition,
-                held_as.as_ref(),
-            )
-            .await?;
-        Ok(())
     }
 
+    /// A name held for bytes no repository holds any longer is let go, never composed.
     async fn hold_as(&self, held: &ArtefactHeldAs) -> Result<(), CompositionFailure> {
         let digest: Digest = held.digest.parse()?;
         let occurrence = held_as_occurrence(&held.held_as, &digest);
@@ -84,14 +56,71 @@ where
             .records
             .add_held_as(&held.repository, &held.media_type, &digest, &occurrence)
             .await?;
-        if !is_composed {
+        if !is_composed && self.is_held(&digest).await? {
             return Err(CompositionFailure::NotComposedYet);
         }
         Ok(())
     }
 }
 
-impl<M, E, R: CompositionRecords> Composer<M, E, R> {
+impl<M, E, R, H> Composer<M, E, R, H>
+where
+    M: ImageManifests,
+    E: ExtractComposition,
+    R: CompositionRecords,
+    H: HeldMediaTypes,
+{
+    async fn is_held(&self, digest: &Digest) -> Result<bool, CompositionFailure> {
+        Ok(!self.held.media_types_of(digest).await?.is_empty())
+    }
+
+    async fn composed(
+        &self,
+        ingested: &ArtefactIngested,
+        digest: &Digest,
+    ) -> Result<(), CompositionFailure> {
+        let held_as = ingested
+            .held_as
+            .as_ref()
+            .map(|held_as| held_as_occurrence(held_as, digest));
+        let supplied = self
+            .manifests
+            .supplied_sbom(digest, &ingested.media_type)
+            .await?;
+        if let Some(document) = supplied {
+            return self.record_supplied(ingested, digest, document).await;
+        }
+        if self.records.is_recorded(digest).await? {
+            if let Some(held_as) = &held_as {
+                self.records
+                    .add_held_as(&ingested.repository, &ingested.media_type, digest, held_as)
+                    .await?;
+            }
+            return Ok(());
+        }
+        let composition = match ingested.media_type.as_str() {
+            MAVEN_JAR => self.extractor.extract_java_archive(digest).await?,
+            NPM_TARBALL => self.extractor.extract(std::slice::from_ref(digest)).await?,
+            media_type => match self.manifests.layers(digest, media_type).await? {
+                Some(layers) => self.extractor.extract(&layers).await?,
+                None => return Ok(()),
+            },
+        };
+        let composition = composition.holding_as(held_as.clone());
+        self.records
+            .record(
+                &ingested.repository,
+                &ingested.media_type,
+                digest,
+                &composition,
+                held_as.as_ref(),
+            )
+            .await?;
+        Ok(())
+    }
+}
+
+impl<M, E, R: CompositionRecords, H> Composer<M, E, R, H> {
     /// An SBOM Vauban attached itself, or one nobody can be named for, supplies nothing; one
     /// that cannot be read claims nothing.
     async fn record_supplied(

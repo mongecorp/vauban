@@ -2,7 +2,7 @@
 //! image — its builder and its source — moving the revision of the image's provenance, and
 //! announcing that it changed.
 
-use crate::support::MemoryStore;
+use crate::support::{Held, MemoryStore, Untagged};
 
 use std::sync::Arc;
 
@@ -134,6 +134,19 @@ async fn deliver(attested: &Attested, pool: &PgPool, digest: &Digest) {
 }
 
 async fn deliver_as(attested: &Attested, pool: &PgPool, digest: &Digest, media_type: &str) {
+    handled(attested, pool, digest, media_type, Held::Somewhere)
+        .await
+        .expect("the delivery is handled");
+}
+
+/// Handles `artefact.ingested` for `digest`, with `held` answering which repositories hold it.
+async fn handled(
+    attested: &Attested,
+    pool: &PgPool,
+    digest: &Digest,
+    media_type: &str,
+    held: Held,
+) -> Result<(), vauban_outbox::Failure> {
     let ingested = serde_json::to_value(ArtefactIngested {
         repository: "library/app".to_owned(),
         digest: digest.to_string(),
@@ -143,15 +156,15 @@ async fn deliver_as(attested: &Attested, pool: &PgPool, digest: &Digest, media_t
     })
     .expect("a serialisable event");
     ArtefactIngestedHandler::new(
-        StoredAttestations::new(attested.store.clone()),
+        StoredAttestations::new(attested.store.clone(), Untagged),
         PostgresProvenance::new(pool.clone()),
         SigstoreSignatures::new(
             TrustRoot::from_json(SIGSTORE_PUBLIC_ROOT).expect("the root parses"),
         ),
+        held,
     )
     .handle(&ingested)
     .await
-    .expect("the delivery is handled");
 }
 
 /// An image as a repository nobody declared a trust policy for holds it.
@@ -278,7 +291,7 @@ async fn reads_each_image_s_revision_in_the_order_asked() {
 fn provenance_bundle_padded_past_the_bound(image: &Digest) -> Vec<u8> {
     let mut bundle = provenance_bundle(image);
     bundle.resize(
-        StoredAttestations::<MemoryStore>::BUNDLE_SIZE_BOUND + 1,
+        StoredAttestations::<MemoryStore, Untagged>::BUNDLE_SIZE_BOUND + 1,
         b' ',
     );
     bundle
@@ -395,4 +408,26 @@ async fn a_pushed_provenance_claims_no_level() {
     deliver(&attested, &pool, &attested.attestation).await;
 
     assert_eq!(levels(&pool, &attested.image).await, []);
+}
+
+#[tokio::test]
+async fn an_attestation_no_repository_holds_any_longer_whose_manifest_is_gone_is_handled() {
+    let pool = pool().await;
+    let attested = attested();
+    let gone = MemoryStore::default().hold(b"an attestation the store lost".to_vec());
+
+    let handled = handled(&attested, &pool, &gone, IMAGE_MANIFEST, Held::Nowhere).await;
+
+    assert!(handled.is_ok());
+}
+
+#[tokio::test]
+async fn a_held_attestation_whose_manifest_is_gone_fails_the_delivery() {
+    let pool = pool().await;
+    let attested = attested();
+    let gone = MemoryStore::default().hold(b"an attestation the store lost".to_vec());
+
+    let handled = handled(&attested, &pool, &gone, IMAGE_MANIFEST, Held::Somewhere).await;
+
+    assert!(handled.is_err());
 }

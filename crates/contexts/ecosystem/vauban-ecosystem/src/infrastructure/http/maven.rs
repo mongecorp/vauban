@@ -1,55 +1,86 @@
 //! A Maven repository at `/maven/<repository>`, its files addressed by Maven's repository layout.
 
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
-use axum::extract::{OriginalUri, Path, State};
+use axum::extract::rejection::ExtensionRejection;
+use axum::extract::{ConnectInfo, OriginalUri, Path, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
-use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use vauban_identity_contract::{
+    BasicCredentials, BasicSignIn, Caller, Identity, IdentityError, PrincipalId,
+};
+use vauban_public_origin::TrustedProxies;
 
 use super::maven_deploy::deploy;
+use super::maven_download::download;
 use crate::application::addressed_maven;
-use crate::application::port::{MavenDeployments, MavenRepositories};
-use crate::domain::MavenWrite;
+use crate::application::port::{MavenDeployments, MavenDownloads, MavenRepositories};
 
 pub const PREFIX: &str = "/maven";
 
 /// The methods a Maven repository answers.
 const ANSWERED: &str = "GET, HEAD, PUT";
 
-/// What the protocol answers from: who a token names, and the Maven repositories they may read.
-pub struct Maven<I, R, D> {
+/// What the protocol answers from: who a token names, the Maven repositories they may read, and
+/// where files are deployed and downloaded.
+pub struct Maven<I, B, R, D, L> {
     identity: I,
+    basic: B,
     repositories: R,
     deployments: D,
+    downloads: L,
+    proxies: TrustedProxies,
 }
 
-impl<I, R, D> Maven<I, R, D> {
-    pub fn new(identity: I, repositories: R, deployments: D) -> Self {
+impl<I, B, R, D, L> Maven<I, B, R, D, L> {
+    pub fn new(identity: I, basic: B, repositories: R, deployments: D, downloads: L) -> Self {
         Self {
             identity,
+            basic,
             repositories,
             deployments,
+            downloads,
+            proxies: TrustedProxies::default(),
         }
+    }
+
+    /// Reads the client's address through `proxies`, for refusals to be counted per client.
+    pub fn behind(self, proxies: TrustedProxies) -> Self {
+        Self { proxies, ..self }
     }
 }
 
-pub fn router<I, R, D>(maven: Maven<I, R, D>) -> Router
+type Shared<I, B, R, D, L> = Arc<Maven<I, B, R, D, L>>;
+
+pub fn router<I, B, R, D, L>(maven: Maven<I, B, R, D, L>) -> Router
 where
     I: Identity + 'static,
+    B: BasicCredentials + 'static,
     R: MavenRepositories + 'static,
     D: MavenDeployments + 'static,
+    L: MavenDownloads + 'static,
 {
     Router::new()
-        .route("/maven/{*path}", any(answer::<I, R, D>))
+        .route("/maven/{*path}", any(answer::<I, B, R, D, L>))
         .with_state(Arc::new(maven))
 }
 
-async fn answer<I: Identity, R: MavenRepositories, D: MavenDeployments>(
-    State(maven): State<Arc<Maven<I, R, D>>>,
+async fn answer<
+    I: Identity,
+    B: BasicCredentials,
+    R: MavenRepositories,
+    D: MavenDeployments,
+    L: MavenDownloads,
+>(
+    State(maven): State<Shared<I, B, R, D, L>>,
+    peer: Result<ConnectInfo<SocketAddr>, ExtensionRejection>,
     method: Method,
     headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
@@ -59,9 +90,13 @@ async fn answer<I: Identity, R: MavenRepositories, D: MavenDeployments>(
     if ![Method::GET, Method::HEAD, Method::PUT].contains(&method) {
         return not_allowed();
     }
-    let caller = match caller(&maven.identity, &headers).await {
-        Ok(Some(caller)) => caller,
-        Ok(None) => return unauthorized(),
+    let client = peer.map_or(IpAddr::V6(Ipv6Addr::UNSPECIFIED), |ConnectInfo(peer)| {
+        maven.proxies.client(peer.ip(), &headers)
+    });
+    let caller = match caller(&maven.identity, &maven.basic, &headers, client).await {
+        Ok(Presented::Caller(caller)) => caller,
+        Ok(Presented::Refused) => return unauthorized(),
+        Ok(Presented::Throttled(wait)) => return throttled(wait),
         Err(error) => {
             tracing::error!(%error, "identity failed a Maven request");
             return plain(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable");
@@ -93,10 +128,14 @@ async fn answer<I: Identity, R: MavenRepositories, D: MavenDeployments>(
         )
         .await;
     }
-    if MavenWrite::read(addressed.request).is_err() {
-        return malformed();
-    }
-    not_found()
+    download(
+        &maven.downloads,
+        &caller,
+        &addressed.repository,
+        addressed.request,
+        method == Method::HEAD,
+    )
+    .await
 }
 
 pub(super) fn malformed() -> Response {
@@ -106,24 +145,49 @@ pub(super) fn malformed() -> Response {
     )
 }
 
-/// The caller a request's bearer token names, anonymous without one; none for a token that
-/// names nobody.
-async fn caller(
-    identity: &impl Identity,
-    headers: &HeaderMap,
-) -> Result<Option<Caller>, IdentityError> {
-    match bearer(headers) {
-        Some(bearer) => identity.resolve(bearer).await,
-        None => Ok(Some(Caller::anonymous())),
-    }
+/// What a request's credentials come to.
+enum Presented {
+    Caller(Caller),
+    Refused,
+    Throttled(Duration),
 }
 
-fn bearer(headers: &HeaderMap) -> Option<&str> {
-    headers
-        .get(header::AUTHORIZATION)?
-        .to_str()
-        .ok()?
-        .strip_prefix("Bearer ")
+/// The caller a request's credentials name: a bearer token, or a name and a Vauban token sent as
+/// Basic credentials from `client`; anonymous without any.
+async fn caller(
+    identity: &impl Identity,
+    basic: &impl BasicCredentials,
+    headers: &HeaderMap,
+    client: IpAddr,
+) -> Result<Presented, IdentityError> {
+    let Some(authorization) = headers.get(header::AUTHORIZATION) else {
+        return Ok(Presented::Caller(Caller::anonymous()));
+    };
+    let authorization = authorization.to_str().unwrap_or_default();
+    let (scheme, credentials) = authorization.split_once(' ').unwrap_or_default();
+    if scheme.eq_ignore_ascii_case("Bearer") {
+        let resolved = identity.resolve(credentials).await?;
+        return Ok(resolved.map_or(Presented::Refused, Presented::Caller));
+    }
+    let basic_credentials = scheme
+        .eq_ignore_ascii_case("Basic")
+        .then(|| decoded(credentials))
+        .flatten();
+    let Some((name, token)) = basic_credentials else {
+        return Ok(Presented::Refused);
+    };
+    Ok(match basic.sign_in(&name, &token, client).await? {
+        BasicSignIn::Caller(caller) => Presented::Caller(caller),
+        BasicSignIn::Refused => Presented::Refused,
+        BasicSignIn::Throttled(wait) => Presented::Throttled(wait),
+    })
+}
+
+/// The name and the secret Basic credentials carry.
+fn decoded(encoded: &str) -> Option<(String, String)> {
+    let decoded = String::from_utf8(STANDARD.decode(encoded.trim()).ok()?).ok()?;
+    let (name, secret) = decoded.split_once(':')?;
+    Some((name.to_owned(), secret.to_owned()))
 }
 
 /// Whether a segment hides a `/` the decoded path would split it at.
@@ -139,11 +203,27 @@ pub(super) fn not_found() -> Response {
     plain(StatusCode::NOT_FOUND, "Not found")
 }
 
+/// Challenges for Basic credentials first, which Maven and Gradle answer, then for a bearer.
 pub(super) fn unauthorized() -> Response {
     let mut response = plain(StatusCode::UNAUTHORIZED, "Unauthorized");
+    let headers = response.headers_mut();
+    headers.append(
+        header::WWW_AUTHENTICATE,
+        HeaderValue::from_static("Basic realm=\"Vauban\""),
+    );
+    headers.append(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+    response
+}
+
+fn throttled(wait: Duration) -> Response {
+    let mut response = plain(
+        StatusCode::TOO_MANY_REQUESTS,
+        "Too many attempts; wait before trying again",
+    );
+    let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
     response
         .headers_mut()
-        .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+        .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
     response
 }
 

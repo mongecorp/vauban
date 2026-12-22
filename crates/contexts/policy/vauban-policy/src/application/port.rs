@@ -349,6 +349,14 @@ pub trait LapseWaivers: Send + Sync {
     ) -> impl Future<Output = Result<bool, WaiverError>> + Send;
 }
 
+/// Where the artefacts a re-judging could not judge are left, to be judged later.
+pub trait UnjudgedArtefacts: Send + Sync {
+    fn judge_later(
+        &self,
+        artefacts: &[String],
+    ) -> impl Future<Output = Result<(), RejudgingError>> + Send;
+}
+
 /// Where the next page of a re-judging is asked for.
 pub trait RejudgingPages: Send + Sync {
     fn continue_after(

@@ -20,7 +20,7 @@ pub use artefact_holdings::{
 pub use artefact_placements::{
     ArtefactPlacements, HeldMediaTypes, HeldPackage, Placement, PlacementsError,
 };
-pub use artefact_tags::ArtefactTags;
+pub use artefact_tags::{ArtefactTags, ManifestTags};
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
 pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable};
 pub use ingest_activity::{IngestActivity, IngestActivityUnavailable};
@@ -44,6 +44,12 @@ pub const OCI_MANIFEST_TYPES: [&str; 4] = [
     "application/vnd.oci.image.manifest.v1+json",
     "application/vnd.docker.distribution.manifest.list.v2+json",
     "application/vnd.docker.distribution.manifest.v2+json",
+];
+
+/// Those of them that list images: OCI's index and Docker's manifest list.
+pub const OCI_INDEX_TYPES: [&str; 2] = [
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
 ];
 
 /// The media type an npm version's tarball is ingested as: npm registers none of its own.
@@ -111,6 +117,16 @@ impl HeldAs {
             ecosystem: HeldEcosystem::Npm,
             namespace,
             name,
+            version: version.to_owned(),
+        }
+    }
+
+    /// A Maven artefact, its group as its namespace.
+    pub fn maven(group: &str, artifact: &str, version: &str) -> Self {
+        Self {
+            ecosystem: HeldEcosystem::Maven,
+            namespace: Some(group.to_owned()),
+            name: artifact.to_owned(),
             version: version.to_owned(),
         }
     }

@@ -2,14 +2,16 @@
 //! and kept as a fact about that image: who signed it, or why it does not hold. Whom to trust is
 //! policy's to decide.
 
-use crate::support::MemoryStore;
+use crate::support::{Held, MemoryStore, Untagged};
 
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use vauban_outbox::Handler;
+use vauban_provenance::application::port::{SignatureCheck, SignatureRecords};
 use vauban_provenance::contract::ProvenanceClaims;
+use vauban_provenance::domain::{Assurance, SignatureRefusal};
 use vauban_provenance::infrastructure::{
     ArtefactIngestedHandler, PostgresProvenance, SigstoreSignatures, StoredAttestations, TrustRoot,
 };
@@ -82,9 +84,10 @@ async fn deliver(signed: &Signed, pool: &PgPool) {
     })
     .expect("a serialisable event");
     ArtefactIngestedHandler::new(
-        StoredAttestations::new(signed.store.clone()),
+        StoredAttestations::new(signed.store.clone(), Untagged),
         PostgresProvenance::new(pool.clone()),
         SigstoreSignatures::new(TrustRoot::from_json(TRUSTED_ROOT).expect("the root parses")),
+        Held::Somewhere,
     )
     .handle(&ingested)
     .await
@@ -232,4 +235,63 @@ async fn a_refused_signature_is_kept_with_the_trusted_root_it_was_refused_agains
             "trusted_root": TRUSTED_ROOT_DIGEST,
         }))
     );
+}
+
+/// Keeps a signature refused over `subject`, as a writer of its facts does.
+async fn refused_signature_kept(pool: PgPool, subject: Digest) {
+    let check = SignatureCheck {
+        trusted_root: "sha256:root".to_owned(),
+        assurance: Assurance::InclusionProof,
+        outcome: Err(SignatureRefusal::NotInTheLog),
+    };
+    let signature: Digest = another_image().parse().expect("a well-formed digest");
+    PostgresProvenance::new(pool)
+        .keep_signature(&subject, &signature, &signature, &check)
+        .await
+        .expect("the signature is kept");
+}
+
+/// Waits until a writer waits on the lock `subject`'s revision is held under.
+async fn a_writer_waits_on(pool: &PgPool) {
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+              WHERE wait_event_type = 'Lock' AND query LIKE '%INSERT INTO provenance_recorded%'",
+        )
+        .fetch_one(pool)
+        .await
+        .expect("the activity is readable");
+        if waiting > 0 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn an_image_s_revision_only_rises_however_its_writers_interleave() {
+    let pool = pool().await;
+    let subject: Digest = another_image().parse().expect("a well-formed digest");
+    refused_signature_kept(pool.clone(), subject.clone()).await;
+    let mut other_writer = pool.begin().await.expect("a transaction");
+    sqlx::query("SELECT 1 FROM provenance_recorded WHERE artefact_digest = $1 FOR UPDATE")
+        .bind(subject.to_string())
+        .execute(&mut *other_writer)
+        .await
+        .expect("the revision is locked");
+    let waiting = tokio::spawn(refused_signature_kept(pool.clone(), subject.clone()));
+    a_writer_waits_on(&pool).await;
+    let moved_meanwhile: i64 = sqlx::query_scalar(
+        "UPDATE provenance_recorded SET revision = nextval('provenance_revision')
+          WHERE artefact_digest = $1 RETURNING revision",
+    )
+    .bind(subject.to_string())
+    .fetch_one(&mut *other_writer)
+    .await
+    .expect("the revision moves");
+    other_writer.commit().await.expect("the move is kept");
+
+    waiting.await.expect("the waiting writer finishes");
+
+    assert!(revision(&pool, &subject.to_string()).await > moved_meanwhile);
 }

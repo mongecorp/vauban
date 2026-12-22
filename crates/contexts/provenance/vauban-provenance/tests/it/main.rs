@@ -7,5 +7,7 @@ mod signature_standings;
 mod signature_verification;
 mod signatures_pushed;
 mod support;
+mod tag_signature_verification;
+mod tag_signatures_pushed;
 mod trust_policies;
 mod trusted_root_validity;

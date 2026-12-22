@@ -4,8 +4,12 @@ use sqlx::PgPool;
 use vauban_storage::contract::Digest;
 
 use super::repositories::{ecosystem_text, known_ecosystem};
-use crate::application::port::{ArtefactQuery, ListCursor, ListedPlacement, Placements};
-use crate::contract::{HeldMediaTypes, HeldPackage, NPM_TARBALL, Placement, PlacementsError};
+use crate::application::port::{
+    ArtefactQuery, ListCursor, ListedPlacement, ManifestHolder, ManifestHolders, Placements,
+};
+use crate::contract::{
+    HeldMediaTypes, HeldPackage, MAVEN_JAR, ManifestTags, NPM_TARBALL, Placement, PlacementsError,
+};
 
 pub struct PostgresPlacements {
     pool: PgPool,
@@ -38,9 +42,57 @@ impl HeldMediaTypes for PostgresPlacements {
                UNION
                SELECT $2
                  FROM artefact a JOIN package_version v ON v.artefact_id = a.id
-                WHERE a.digest = $1"#,
+                WHERE a.digest = $1
+               UNION
+               -- a release's main jar, as MavenCoordinates::is_main_jar reads it: the one ingested
+               SELECT $3
+                 FROM artefact a JOIN maven_file f ON f.artefact_id = a.id
+                WHERE a.digest = $1 AND f.classifier = '' AND f.extension = 'jar'"#,
             digest.to_string(),
             NPM_TARBALL,
+            MAVEN_JAR,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+}
+
+impl ManifestTags for PostgresPlacements {
+    async fn tags_ever_at(
+        &self,
+        repository: &str,
+        digest: &Digest,
+    ) -> Result<Vec<String>, PlacementsError> {
+        sqlx::query_scalar!(
+            "SELECT DISTINCT tag_move.tag
+             FROM tag_move
+             JOIN repository ON repository.id = tag_move.repository_id
+             JOIN artefact ON artefact.id = tag_move.artefact_id
+             WHERE repository.name = $1 AND artefact.digest = $2
+             ORDER BY tag_move.tag",
+            repository,
+            digest.to_string(),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+}
+
+impl ManifestHolders for PostgresPlacements {
+    async fn holders_of(&self, digests: &[Digest]) -> Result<Vec<ManifestHolder>, PlacementsError> {
+        let digests: Vec<String> = digests.iter().map(Digest::to_string).collect();
+        sqlx::query_as!(
+            ManifestHolder,
+            r#"SELECT artefact.digest, repository.name AS repository,
+                      coalesce(repository.declared_by, repository.id) AS "authority!"
+               FROM artefact
+               JOIN manifest ON manifest.artefact_id = artefact.id
+               JOIN repository ON repository.id = manifest.repository_id
+               WHERE artefact.digest = ANY($1)
+               ORDER BY repository.name COLLATE "C""#,
+            &digests,
         )
         .fetch_all(&self.pool)
         .await

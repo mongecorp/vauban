@@ -60,7 +60,7 @@ use vauban_identity::infrastructure::postgres::{
     PostgresSignInThrottle, PostgresSignUps, PostgresTokens, PostgresTotpFactors,
 };
 use vauban_identity::infrastructure::registry_token::{
-    InvalidSigningKeys, SecretBearerIdentity, SigningKeys, TokenIdentity,
+    InvalidSigningKeys, SecretBearerIdentity, SigningKeys, TokenBasicCredentials, TokenIdentity,
 };
 use vauban_identity_contract::{Action, Caller, Identity, IdentityError, Resource};
 use vauban_intel::application::port::Exposures;
@@ -72,6 +72,7 @@ use vauban_intel::contract::{
     EXPOSURE_REBUILD_REQUESTED, FINDINGS_CHANGED, FINDINGS_MATCHED, FINDINGS_REBUILT,
     REPOSITORY_EXPOSURE_PAGE,
 };
+use vauban_intel::domain::UnlistingLimit;
 use vauban_intel::infrastructure::authorised_feeds_access::AuthorisedFeedsAccess;
 use vauban_intel::infrastructure::components_extracted::{ComponentsExtractedHandler, INTEL};
 use vauban_intel::infrastructure::exposure_events::{
@@ -105,19 +106,20 @@ use vauban_policy::infrastructure::http::{
 use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresEnforcedRepositoryPages, PostgresPolicies, PostgresPolicyPreviews,
     PostgresReevaluations, PostgresRejudgingPages, PostgresReleasedJudgingPages,
-    PostgresUnevaluatedPulls, PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
+    PostgresUnevaluatedPulls, PostgresUnjudgedArtefacts, PostgresVerdictCache,
+    PostgresVersionsInForce, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
-    AnnouncedProgress, AuthorisedDenialAccess, AuthorisedWaiverAccess,
+    AnnouncedProgress, ArtefactsUnjudgedHandler, AuthorisedDenialAccess, AuthorisedWaiverAccess,
     CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler,
-    FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler,
+    FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, LeftToTheDelivery,
     PolicyPreviewPageHandler, ProvenanceChangedHandler, ReleasedJudgingHandler,
     RepositoryTrustChangedHandler, StandingSignatures, VerdictInputsChangedHandler,
     WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
-    ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE, RELEASED_JUDGING,
-    VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
+    ARTEFACTS_UNJUDGED, ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE,
+    RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_provenance::application::port::{RepositoriesUnavailable, RepositoryAuthorities};
@@ -136,9 +138,9 @@ use vauban_registry::application::port::{
     RepositoriesError,
 };
 use vauban_registry::application::{
-    FetchedImages, ListedImages, PackageDeprecation, PackageDownload, PackagePublication,
-    PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews, PulledManifests,
-    ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
+    FetchedImages, IndexedImages, ListedImages, PackageDeprecation, PackageDownload,
+    PackagePublication, PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews,
+    PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
     expire_idle_uploads, ingest_uncomposed_package_versions, keep_flushing,
     publish_what_versions_are_held_as, retire_undeclared_repositories,
 };
@@ -148,8 +150,10 @@ use vauban_registry::contract::{
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 
-use maven_repositories::RegistryMavenDeployments;
-use vauban_registry::application::{LARGEST_MAVEN_FILE, MavenDeployment, WITHDRAWAL_WINDOW};
+use maven_repositories::{RegistryMavenDeployments, RegistryMavenDownloads};
+use vauban_registry::application::{
+    LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, WITHDRAWAL_WINDOW,
+};
 use vauban_registry::infrastructure::postgres::PostgresMavenFiles;
 
 use vauban_registry::infrastructure::StoredJsonDocuments;
@@ -216,6 +220,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
         (
             POLICY,
             vec![
+                ARTEFACTS_UNJUDGED.to_owned(),
                 COMPOSITION_UNDETERMINED.to_owned(),
                 ENFORCED_REPOSITORY_JUDGING.to_owned(),
                 FINDINGS_CHANGED.to_owned(),
@@ -328,6 +333,10 @@ enum Cmd {
             value_name = "VAUBAN_DATABASE_STORAGE_BYTES"
         )]
         database_storage_bytes: Option<NonZeroU64>,
+        /// Seconds the run may be kept waiting in all by transactions open on the tables it alters, a
+        /// database backup's for instance, before it fails.
+        #[arg(long, env = "VAUBAN_MIGRATION_PATIENCE_SECONDS", default_value_t = 40)]
+        patience_seconds: u64,
     },
     /// Write the OpenAPI document to stdout.
     DumpOpenapi,
@@ -544,6 +553,10 @@ struct AdvisorySettings {
     /// them; unset, the bundle already there is imported.
     #[arg(long, env = "VAUBAN_ADVISORY_SOURCE")]
     advisory_source: Option<String>,
+    /// The share of a feed's advisories, in percent, one complete sync may find it no longer lists,
+    /// never fewer than ten, so 0 does not turn it off; a sync finding more drops none, and says so.
+    #[arg(long, env = "VAUBAN_ADVISORY_UNLISTED_PERCENT", default_value_t = 10, value_parser = clap::value_parser!(u8).range(0..=100))]
+    advisory_unlisted_percent: u8,
 }
 
 /// The keys TOTP secrets are kept encrypted under: read by serve to enrol and verify, by maintain
@@ -852,7 +865,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             database_url,
             store,
             database_storage_bytes,
-        } => migrate(&database_url, store, database_storage_bytes).await,
+            patience_seconds,
+        } => {
+            let patience = Duration::from_secs(patience_seconds);
+            migrate(&database_url, store, database_storage_bytes, patience).await
+        }
         Cmd::DumpOpenapi => dump_openapi(),
     }
 }
@@ -1029,9 +1046,10 @@ async fn work(
             ARTEFACT_INGESTED,
             PROVENANCE,
             ProvenanceRecordingHandler::new(
-                StoredAttestations::new(custody.clone()),
+                StoredAttestations::new(custody.clone(), PostgresPlacements::new(pool.clone())),
                 PostgresProvenance::new(pool.clone()),
                 SigstoreSignatures::new(TrustRoot::from_json(SIGSTORE_PUBLIC_ROOT)?),
+                PostgresPlacements::new(pool.clone()),
             ),
         )
         .subscribe(
@@ -1082,19 +1100,43 @@ async fn work(
             FINDINGS_CHANGED,
             POLICY,
             FindingsChangedHandler::new(
-                where_enforced_judging(pool.clone(), manifests.clone()),
-                released_reevaluation(pool.clone(), manifests.clone()),
+                where_enforced_judging(
+                    pool.clone(),
+                    manifests.clone(),
+                    PostgresUnjudgedArtefacts::new(pool.clone()),
+                ),
+                released_reevaluation(
+                    pool.clone(),
+                    manifests.clone(),
+                    PostgresUnjudgedArtefacts::new(pool.clone()),
+                ),
+            ),
+        )
+        .subscribe(
+            ARTEFACTS_UNJUDGED,
+            POLICY,
+            ArtefactsUnjudgedHandler::new(
+                where_enforced_judging(pool.clone(), manifests.clone(), LeftToTheDelivery),
+                released_reevaluation(pool.clone(), manifests.clone(), LeftToTheDelivery),
             ),
         )
         .subscribe(
             FINDINGS_MATCHED,
             POLICY,
-            FindingsMatchedHandler::new(where_enforced_judging(pool.clone(), manifests.clone())),
+            FindingsMatchedHandler::new(where_enforced_judging(
+                pool.clone(),
+                manifests.clone(),
+                PostgresUnjudgedArtefacts::new(pool.clone()),
+            )),
         )
         .subscribe(
             PROVENANCE_CHANGED,
             POLICY,
-            ProvenanceChangedHandler::new(where_enforced_judging(pool.clone(), manifests.clone())),
+            ProvenanceChangedHandler::new(where_enforced_judging(
+                pool.clone(),
+                manifests.clone(),
+                PostgresUnjudgedArtefacts::new(pool.clone()),
+            )),
         )
         .subscribe(
             FINDINGS_REBUILT,
@@ -1103,6 +1145,7 @@ async fn work(
                 HeldRejudging {
                     holdings: PostgresArtefactHoldings::new(pool.clone()),
                     judging: artefact_judging(pool.clone(), manifests.clone()),
+                    unjudged: PostgresUnjudgedArtefacts::new(pool.clone()),
                     pages: PostgresRejudgingPages::new(pool.clone(), VERDICT_INPUTS_CHANGED),
                 },
                 PostgresPolicies::new(pool.clone()),
@@ -1115,6 +1158,7 @@ async fn work(
             CompositionUndeterminedHandler::new(where_enforced_judging(
                 pool.clone(),
                 manifests.clone(),
+                PostgresUnjudgedArtefacts::new(pool.clone()),
             )),
         )
         .subscribe(
@@ -1123,6 +1167,7 @@ async fn work(
             VerdictInputsChangedHandler::new(HeldRejudging {
                 holdings: PostgresArtefactHoldings::new(pool.clone()),
                 judging: artefact_judging(pool.clone(), manifests.clone()),
+                unjudged: PostgresUnjudgedArtefacts::new(pool.clone()),
                 pages: PostgresRejudgingPages::new(pool.clone(), VERDICT_INPUTS_CHANGED),
             }),
         )
@@ -1132,6 +1177,7 @@ async fn work(
             VerdictInputsChangedHandler::new(HeldRejudging {
                 holdings: PostgresArtefactHoldings::new(pool.clone()),
                 judging: artefact_judging(pool.clone(), manifests.clone()),
+                unjudged: PostgresUnjudgedArtefacts::new(pool.clone()),
                 pages: PostgresRejudgingPages::new(pool.clone(), JUDGING_UPGRADED),
             }),
         )
@@ -1223,12 +1269,14 @@ fn composer(
     StoredImageManifests<DurableStore>,
     Extractor<StoredLayerTraversal<DurableStore>, TemporaryRpmSqlite>,
     PostgresCompositionRecords,
+    PostgresPlacements,
 > {
     let traversal = StoredLayerTraversal::new(store.clone(), limits);
     Composer::new(
         StoredImageManifests::new(store),
         Extractor::new(traversal, TemporaryRpmSqlite::default()),
-        PostgresCompositionRecords::new(pool),
+        PostgresCompositionRecords::new(pool.clone()),
+        PostgresPlacements::new(pool),
     )
 }
 
@@ -1333,6 +1381,7 @@ async fn oci_registry(
     let tagging_access = access();
     let deprecation_access = access();
     let deployment_access = access();
+    let maven_download_access = access();
     let access = access();
     let npm_identity = SecretBearerIdentity::new(
         TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
@@ -1349,7 +1398,7 @@ async fn oci_registry(
         tokens,
         PostgresSignInThrottle::new(pool.clone()),
         keys,
-        proxies,
+        proxies.clone(),
     ));
     let store = settings.durable.store()?;
     let cache = Arc::new(
@@ -1389,21 +1438,35 @@ async fn oci_registry(
         .waiting_at_most(settings.pulls_waiting_at_once)
         .counting_hours_in(unevaluated),
     );
-    let maven = maven::router(Maven::new(
-        maven_identity,
-        RegistryMavenRepositories::new(
-            PostgresRepositories::new(pool.clone()),
-            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
-        ),
-        RegistryMavenDeployments(MavenDeployment {
-            repositories: PostgresRepositories::new(pool.clone()),
-            access: deployment_access,
-            uploads: cache.clone(),
-            files: PostgresMavenFiles::new(pool.clone()),
-            largest: LARGEST_MAVEN_FILE,
-            withdrawal_window: WITHDRAWAL_WINDOW,
-        }),
-    ));
+    let maven = maven::router(
+        Maven::new(
+            maven_identity,
+            TokenBasicCredentials::new(
+                PostgresTokens::new(pool.clone()),
+                PostgresSignInThrottle::new(pool.clone()),
+            ),
+            RegistryMavenRepositories::new(
+                PostgresRepositories::new(pool.clone()),
+                CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+            ),
+            RegistryMavenDeployments(MavenDeployment {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: deployment_access,
+                uploads: cache.clone(),
+                files: PostgresMavenFiles::new(pool.clone()),
+                largest: LARGEST_MAVEN_FILE,
+                withdrawal_window: WITHDRAWAL_WINDOW,
+            }),
+            RegistryMavenDownloads(MavenDownload {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: maven_download_access,
+                files: PostgresMavenFiles::new(pool.clone()),
+                store: cache.clone(),
+                enforcement: enforcement.clone(),
+            }),
+        )
+        .behind(proxies),
+    );
     let npm = Npm::new(
         npm_identity,
         PostgresAuditNames::new(pool.clone()),
@@ -1544,6 +1607,7 @@ type Judging = ArtefactJudging<
 type RebuiltReleased = RebuiltReleasedJudging<
     PostgresArtefactHoldings,
     Judging,
+    PostgresUnjudgedArtefacts,
     PostgresReevaluations,
     PostgresReleasedJudgingPages,
 >;
@@ -1553,19 +1617,22 @@ fn rebuilt_released_judging(pool: PgPool, manifests: InstalledManifests) -> Rebu
     RebuiltReleasedJudging {
         holdings: PostgresArtefactHoldings::new(pool.clone()),
         judging: artefact_judging(pool.clone(), manifests.clone()),
+        unjudged: PostgresUnjudgedArtefacts::new(pool.clone()),
         reevaluations: PostgresReevaluations::new(pool.clone()),
         pages: PostgresReleasedJudgingPages::new(pool),
     }
 }
 
 /// The released holdings of artefacts whose findings changed, judged at once.
-fn released_reevaluation(
+fn released_reevaluation<U>(
     pool: PgPool,
     manifests: InstalledManifests,
-) -> ReleasedReevaluation<PostgresArtefactHoldings, Judging, PostgresReevaluations> {
+    unjudged: U,
+) -> ReleasedReevaluation<PostgresArtefactHoldings, Judging, U, PostgresReevaluations> {
     ReleasedReevaluation {
         holdings: PostgresArtefactHoldings::new(pool.clone()),
         judging: artefact_judging(pool.clone(), manifests.clone()),
+        unjudged,
         reevaluations: PostgresReevaluations::new(pool),
     }
 }
@@ -1594,24 +1661,31 @@ fn exposure_pages(pool: PgPool) -> Exposing {
     }
 }
 
-fn where_enforced_judging(
+fn where_enforced_judging<U>(
     pool: PgPool,
     manifests: InstalledManifests,
-) -> WhereEnforcedJudging<PostgresArtefactHoldings, Judging> {
+    unjudged: U,
+) -> WhereEnforcedJudging<PostgresArtefactHoldings, Judging, U> {
     WhereEnforcedJudging {
         holdings: PostgresArtefactHoldings::new(pool.clone()),
         judging: artefact_judging(pool, manifests),
+        unjudged,
     }
 }
 
-type NewlyEnforced =
-    NewlyEnforcedJudging<PostgresArtefactHoldings, Judging, PostgresEnforcedRepositoryPages>;
+type NewlyEnforced = NewlyEnforcedJudging<
+    PostgresArtefactHoldings,
+    Judging,
+    PostgresUnjudgedArtefacts,
+    PostgresEnforcedRepositoryPages,
+>;
 
 /// What a repository that began enforcing policy already holds, judged a page at a time.
 fn newly_enforced_judging(pool: PgPool, manifests: InstalledManifests) -> NewlyEnforced {
     NewlyEnforcedJudging {
         holdings: PostgresArtefactHoldings::new(pool.clone()),
         judging: artefact_judging(pool.clone(), manifests.clone()),
+        unjudged: PostgresUnjudgedArtefacts::new(pool.clone()),
         pages: PostgresEnforcedRepositoryPages::new(pool),
     }
 }
@@ -2172,6 +2246,18 @@ async fn web_session(
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             ),
         ))
+        .merge(oci::indexed_images_router(oci::IndexedImagesApi::new(
+            IndexedImages {
+                placements: ReadablePlacements::new(
+                    PostgresPlacements::new(pool.clone()),
+                    PostgresRepositories::new(pool.clone()),
+                    RegistryReading::new(authorisation()),
+                ),
+                holders: PostgresPlacements::new(pool.clone()),
+                documents: manifests.clone(),
+            },
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
         .merge(oci::artefacts_router(oci::ArtefactsApi::new(
             ReadablePlacements::new(
                 PostgresPlacements::new(pool.clone()),
@@ -2469,7 +2555,9 @@ async fn publish_what_versions_are_held_as_once(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let versions = PostgresPackageVersions::new(durable.pool().await?);
-    let published = publish_what_versions_are_held_as(&versions, HELD_AS_PER_BATCH).await?;
+    let published =
+        publish_what_versions_are_held_as(&versions, HELD_AS_PER_BATCH, OffsetDateTime::now_utc())
+            .await?;
     println!("vauban maintain: published what {published} npm versions are held as");
     Ok(())
 }
@@ -2623,8 +2711,10 @@ async fn sync_advisory_feeds(
     let sets = PostgresAdvisorySets::new(pool.clone());
     let report = sync_advisories(
         &sets,
+        &sets,
         &MirrorBundle::new(mirror),
         &settings.advisory_feeds,
+        UnlistingLimit::new(settings.advisory_unlisted_percent),
         OffsetDateTime::now_utc(),
     )
     .await?;
@@ -2659,9 +2749,13 @@ async fn reevaluate_released_artefacts(
     manifests: InstalledManifests,
     touched: &[String],
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let reevaluated = released_reevaluation(pool, manifests)
-        .reevaluate_released_among(touched, OffsetDateTime::now_utc())
-        .await?;
+    let reevaluated = released_reevaluation(
+        pool.clone(),
+        manifests,
+        PostgresUnjudgedArtefacts::new(pool),
+    )
+    .reevaluate_released_among(touched, OffsetDateTime::now_utc())
+    .await?;
     println!(
         "vauban maintain: {} released artefacts judged, {} could not be judged",
         reevaluated.judged, reevaluated.unjudged
@@ -2708,6 +2802,7 @@ async fn migrate(
     database_url: &str,
     store: StoreSettings,
     database_storage_bytes: Option<NonZeroU64>,
+    patience: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = PgPoolOptions::new()
         .max_connections(1)
@@ -2738,9 +2833,10 @@ async fn migrate(
     }
     let before = migration_timings::applied_versions(&mut connection).await?;
     let started = Instant::now();
-    sqlx::migrate!("../../migrations")
-        .run(&mut *connection)
-        .await?;
+    let migrations = sqlx::migrate!("../../migrations");
+    migration_runs::migrate(&mut connection, &migrations, &before, patience)
+        .await
+        .map_err(|error| error.to_string())?;
     let applied = migration_timings::applied_since(&mut connection, &before).await?;
     for line in migration_timings::report(&applied, started.elapsed()) {
         println!("{line}");

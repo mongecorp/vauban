@@ -4,20 +4,26 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use time::OffsetDateTime;
+use time::macros::datetime;
+
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use serde_json::Value;
 use tower::ServiceExt;
 use vauban_ecosystem::application::port::{
-    DeprecateRefused, FoundRepository, MavenDeployRefused, MavenDeployments, MavenRepository,
-    NpmAdvisories, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
+    ArtifactVersions, DeprecateRefused, FoundRepository, MavenDeployRefused, MavenDeployed,
+    MavenDeployments, MavenDownloads, MavenDownloadsUnavailable, MavenFileDownload,
+    MavenRepository, NpmAdvisories, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
     NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
 use vauban_ecosystem::domain::{
     ChecksumAlgorithm, Deprecation, MavenPath, NpmVersion, Publication, TagName,
 };
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
-use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, PrincipalNames};
+use vauban_identity_contract::{
+    BasicCredentials, BasicSignIn, Caller, Identity, IdentityError, PrincipalId, PrincipalNames,
+};
 use vauban_intel_contract::{AskedPackage, PackageAdvisoriesUnavailable, PackageAdvisory};
 
 /// A reader's token: it may write `writable` too, and nothing else.
@@ -37,6 +43,23 @@ impl Identity for Tokens {
                 uuid::Uuid::from_u128(2),
             ))),
             _ => None,
+        })
+    }
+}
+
+/// Basic credentials: `sam` with the reader's token signs the reader in, `throttled` waits seven
+/// seconds, and anything else is refused.
+impl BasicCredentials for Tokens {
+    async fn sign_in(
+        &self,
+        name: &str,
+        token: &str,
+        _: std::net::IpAddr,
+    ) -> Result<BasicSignIn, IdentityError> {
+        Ok(match (name, token) {
+            ("sam", TOKEN) => BasicSignIn::Caller(reader()),
+            ("throttled", _) => BasicSignIn::Throttled(Duration::from_secs(7)),
+            _ => BasicSignIn::Refused,
         })
     }
 }
@@ -396,17 +419,19 @@ impl MavenDeployments for Deployments {
         _: &MavenRepository,
         file: &MavenPath,
         mut body: impl tokio::io::AsyncRead + Unpin + Send,
-    ) -> Result<(), MavenDeployRefused> {
+    ) -> Result<MavenDeployed, MavenDeployRefused> {
         let mut bytes = Vec::new();
         tokio::io::AsyncReadExt::read_to_end(&mut body, &mut bytes)
             .await
             .expect("the body reads");
         self.answer()?;
-        self.deployed
-            .lock()
-            .expect("the deployed")
-            .push((file.clone(), bytes));
-        Ok(())
+        let mut deployed = self.deployed.lock().expect("the deployed");
+        let file = (file.clone(), bytes);
+        if deployed.contains(&file) {
+            return Ok(MavenDeployed::AlreadyHeld);
+        }
+        deployed.push(file);
+        Ok(MavenDeployed::Created)
     }
 
     async fn verify(
@@ -426,6 +451,115 @@ impl MavenDeployments for Deployments {
 
     async fn may_deploy(&self, _: &Caller, _: &MavenRepository) -> Result<(), MavenDeployRefused> {
         self.answer()
+    }
+}
+
+/// The bytes of the one file [`Downloads`] holds.
+pub const FILE_BYTES: &[u8] = b"a jar's bytes";
+
+/// The SHA-1 [`Downloads`] states for the one file it holds.
+pub const FILE_SHA1: &str = "a9993e364706816aba3e25717850c26c9cd0d89d";
+
+/// The versions [`Downloads`] holds of any artifact it holds the file of, in deploy order.
+pub const HELD_VERSIONS: [&str; 2] = ["1.0", "1.1"];
+
+/// When [`Downloads`] last had a file of any artifact deployed.
+pub const LAST_UPDATED: OffsetDateTime = datetime!(2026-12-22 09:05:07 UTC);
+
+/// What [`Downloads`] answers for the one file it holds, whatever its path.
+#[derive(Clone, Copy, Default)]
+pub enum Holding {
+    #[default]
+    Nothing,
+    Served,
+    Refused,
+    Unjudgeable,
+    BeingEvaluated,
+    CompositionGivenUp,
+    PolicyUnavailable,
+    Unavailable,
+}
+
+/// Maven downloads holding one file, [`FILE_BYTES`], decided as `holding` says.
+#[derive(Clone, Copy, Default)]
+pub struct Downloads {
+    pub holding: Holding,
+}
+
+impl Downloads {
+    pub fn holding(holding: Holding) -> Self {
+        Self { holding }
+    }
+
+    fn is_kept(self) -> Result<bool, MavenDownloadsUnavailable> {
+        match self.holding {
+            Holding::Unavailable => Err(MavenDownloadsUnavailable("the database is down".into())),
+            Holding::Nothing => Ok(false),
+            _ => Ok(true),
+        }
+    }
+}
+
+impl MavenDownloads for Downloads {
+    async fn file(
+        &self,
+        _: &Caller,
+        _: &MavenRepository,
+        _: &MavenPath,
+    ) -> Result<MavenFileDownload, MavenDownloadsUnavailable> {
+        self.is_kept()?;
+        Ok(match self.holding {
+            Holding::Served => MavenFileDownload::Served {
+                size: FILE_BYTES.len() as u64,
+                content: Box::pin(FILE_BYTES),
+            },
+            Holding::Refused => MavenFileDownload::Refused {
+                rule: "no-critical".to_owned(),
+                denial: "dn_0000".to_owned(),
+            },
+            Holding::Unjudgeable => MavenFileDownload::Unjudgeable,
+            Holding::BeingEvaluated => MavenFileDownload::BeingEvaluated {
+                retry_after: Some(Duration::from_secs(5)),
+            },
+            Holding::CompositionGivenUp => MavenFileDownload::CompositionGivenUp,
+            Holding::PolicyUnavailable => MavenFileDownload::PolicyUnavailable {
+                retry_after: Some(Duration::from_secs(30)),
+            },
+            Holding::Nothing | Holding::Unavailable => MavenFileDownload::NotKept,
+        })
+    }
+
+    async fn size(
+        &self,
+        _: &Caller,
+        _: &MavenRepository,
+        _: &MavenPath,
+    ) -> Result<Option<u64>, MavenDownloadsUnavailable> {
+        Ok(self.is_kept()?.then_some(FILE_BYTES.len() as u64))
+    }
+
+    async fn checksum(
+        &self,
+        _: &Caller,
+        _: &MavenRepository,
+        _: &MavenPath,
+        algorithm: ChecksumAlgorithm,
+    ) -> Result<Option<String>, MavenDownloadsUnavailable> {
+        let is_sha1 = algorithm == ChecksumAlgorithm::Sha1;
+        Ok((self.is_kept()? && is_sha1).then(|| FILE_SHA1.to_owned()))
+    }
+
+    async fn artifact_versions(
+        &self,
+        _: &Caller,
+        _: &MavenRepository,
+        _: &str,
+        _: &str,
+    ) -> Result<Option<ArtifactVersions>, MavenDownloadsUnavailable> {
+        Ok(self.is_kept()?.then(|| ArtifactVersions {
+            versions: HELD_VERSIONS.map(str::to_owned).to_vec(),
+            last_updated: LAST_UPDATED,
+        }))
     }
 }
 
