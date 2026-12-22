@@ -21,18 +21,18 @@ use vauban_storage::contract::Digest;
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 const BUNDLE_MEDIA_TYPE: &str = "application/vnd.dev.sigstore.bundle.v0.3+json";
-const BUNDLE: &[u8] = include_bytes!("../signatures/cosign-keyless.sigstore.json");
-const TRUSTED_ROOT: &[u8] = include_bytes!("../signatures/trusted_root.json");
-const SIGNED_IMAGE: &str =
+pub(crate) const BUNDLE: &[u8] = include_bytes!("../signatures/cosign-keyless.sigstore.json");
+pub(crate) const TRUSTED_ROOT: &[u8] = include_bytes!("../signatures/trusted_root.json");
+pub(crate) const SIGNED_IMAGE: &str =
     "sha256:c0a27beac000421ab241a3e6e5a26e2abf4a1b33b984303f32712903a120b9d5";
-const COSIGN_RELEASE: &str = "keyless@projectsigstore.iam.gserviceaccount.com";
-const GOOGLE: &str = "https://accounts.google.com";
+pub(crate) const COSIGN_RELEASE: &str = "keyless@projectsigstore.iam.gserviceaccount.com";
+pub(crate) const GOOGLE: &str = "https://accounts.google.com";
 const REKOR: &str = "c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d";
 const INTEGRATED_TIME: i64 = 1_796_309_699;
-const TRUSTED_ROOT_DIGEST: &str =
+pub(crate) const TRUSTED_ROOT_DIGEST: &str =
     "sha256:6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66";
 
-async fn pool() -> PgPool {
+pub(crate) async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
     PgPool::connect(&url)
         .await
@@ -40,13 +40,13 @@ async fn pool() -> PgPool {
 }
 
 /// A signature pushed as a referrer of `subject`, in a store of its own.
-struct Signed {
-    store: Arc<MemoryStore>,
+pub(crate) struct Signed {
+    pub(crate) store: Arc<MemoryStore>,
     bundle: Digest,
-    signature: Digest,
+    pub(crate) signature: Digest,
 }
 
-fn signed(subject: &str, bundle: &[u8]) -> Signed {
+pub(crate) fn signed(subject: &str, bundle: &[u8]) -> Signed {
     let store = MemoryStore::default();
     let bundle = store.hold(bundle.to_vec());
     let signature = store.hold(
@@ -70,11 +70,16 @@ fn signed(subject: &str, bundle: &[u8]) -> Signed {
 }
 
 /// A subject of its own, so that no other spec's signature is kept against it.
-fn another_image() -> String {
+pub(crate) fn another_image() -> String {
     format!("sha256:{}", uuid::Uuid::now_v7().simple()).replace('-', "") + &"0".repeat(32)
 }
 
 async fn deliver(signed: &Signed, pool: &PgPool) {
+    deliver_under(signed, pool, TRUSTED_ROOT).await;
+}
+
+/// Delivers the signature to a `work` that checks it against `trusted_root`.
+pub(crate) async fn deliver_under(signed: &Signed, pool: &PgPool, trusted_root: &[u8]) {
     let ingested = serde_json::to_value(ArtefactIngested {
         repository: "library/app".to_owned(),
         digest: signed.signature.to_string(),
@@ -86,7 +91,7 @@ async fn deliver(signed: &Signed, pool: &PgPool) {
     ArtefactIngestedHandler::new(
         StoredAttestations::new(signed.store.clone(), Untagged),
         PostgresProvenance::new(pool.clone()),
-        SigstoreSignatures::new(TrustRoot::from_json(TRUSTED_ROOT).expect("the root parses")),
+        SigstoreSignatures::new(TrustRoot::from_json(trusted_root).expect("the root parses")),
         Held::Somewhere,
     )
     .handle(&ingested)
@@ -95,7 +100,7 @@ async fn deliver(signed: &Signed, pool: &PgPool) {
 }
 
 /// What is kept of the signature `signature` over `subject`: its signer, or why it does not hold.
-async fn kept(pool: &PgPool, subject: &str, signature: &Digest) -> Option<Value> {
+pub(crate) async fn kept(pool: &PgPool, subject: &str, signature: &Digest) -> Option<Value> {
     sqlx::query_scalar::<_, Value>(
         "SELECT jsonb_build_object('identity', identity, 'issuer', issuer, 'refusal', refusal)
            FROM signature_fact WHERE artefact_digest = $1 AND signature_digest = $2",
@@ -108,7 +113,11 @@ async fn kept(pool: &PgPool, subject: &str, signature: &Digest) -> Option<Value>
 }
 
 /// What the signature `signature` over `subject` was checked against.
-async fn checked_against(pool: &PgPool, subject: &str, signature: &Digest) -> Option<Value> {
+pub(crate) async fn checked_against(
+    pool: &PgPool,
+    subject: &str,
+    signature: &Digest,
+) -> Option<Value> {
     sqlx::query_scalar::<_, Value>(
         "SELECT jsonb_build_object('bundle', bundle_digest, 'log', log_id,
                                    'integrated_time', extract(epoch FROM integrated_at)::bigint,

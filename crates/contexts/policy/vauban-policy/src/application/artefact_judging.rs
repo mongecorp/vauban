@@ -84,13 +84,10 @@ where
         } = self
             .judged(key, repository, authority, digest, pushed_at, now)
             .await?;
-        if !verdict.is_provisional() {
-            self.cache
-                .keep(&verdict, valid_until)
-                .await
-                .map_err(failed)?;
+        if verdict.is_provisional() {
+            return Ok(verdict);
         }
-        Ok(verdict)
+        self.cache.keep(&verdict, valid_until).await.map_err(failed)
     }
 
     async fn judged(
@@ -132,9 +129,10 @@ where
                 pushed_at,
             )
             .await?;
+        let verdict = inherited.judge(key, &facts, now);
         Ok(Reached {
-            verdict: inherited.judge(key, &facts, now),
-            valid_until: facts.waived_until(now),
+            valid_until: inherited.holds_until(&verdict, &facts, now),
+            verdict,
             findings: facts.judged_findings(now),
             signature: Some(facts.signature),
         })

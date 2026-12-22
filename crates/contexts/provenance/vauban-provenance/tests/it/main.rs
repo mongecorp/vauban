@@ -5,6 +5,7 @@ mod provenance_claims;
 mod repository_trust_api;
 mod signature_standings;
 mod signature_verification;
+mod signatures_checked_again;
 mod signatures_pushed;
 mod support;
 mod tag_signature_verification;

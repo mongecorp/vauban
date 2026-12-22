@@ -849,3 +849,118 @@ fn a_refusal_by_another_rule_names_no_signature_shortfall() {
         (Some("the-rule".to_owned()), None)
     );
 }
+
+fn held_until(policy: &Policy, facts: &ArtefactFacts) -> Option<OffsetDateTime> {
+    let verdict = policy.judge(key(), facts, NOW);
+    policy.holds_until(&verdict, facts, NOW)
+}
+
+fn pushed_ten_days_ago() -> ArtefactFacts {
+    ArtefactFacts {
+        pushed_at: NOW - Duration::days(10),
+        ..clean_facts()
+    }
+}
+
+#[test]
+fn a_verdict_holds_until_the_artefact_reaches_its_maximum_age() {
+    let policy = only(Rule::ArtefactStaleness {
+        maximum_age_days: 30,
+    });
+
+    let held_until = held_until(&policy, &pushed_ten_days_ago());
+
+    assert_eq!(held_until, Some(NOW + Duration::days(20)));
+}
+
+#[test]
+fn a_verdict_holds_until_the_advisory_data_reaches_its_maximum_age() {
+    let facts = ArtefactFacts {
+        advisories_refreshed_at: NOW - Duration::hours(1),
+        ..clean_facts()
+    };
+    let policy = only(Rule::AdvisoryDataStaleness {
+        maximum_age_hours: 24,
+    });
+
+    assert_eq!(held_until(&policy, &facts), Some(NOW + Duration::hours(23)));
+}
+
+#[test]
+fn a_verdict_holds_until_the_earliest_of_its_waivers_and_time_rules() {
+    let facts = ArtefactFacts {
+        waivers: vec![waived_until(NOW + Duration::days(7))],
+        findings: vec![finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical)],
+        ..pushed_ten_days_ago()
+    };
+    let aged_out_after = |maximum_age_days| only(Rule::ArtefactStaleness { maximum_age_days });
+
+    assert_eq!(
+        [
+            held_until(&aged_out_after(12), &facts),
+            held_until(&aged_out_after(30), &facts)
+        ],
+        [Some(NOW + Duration::days(2)), Some(NOW + Duration::days(7))]
+    );
+}
+
+#[test]
+fn a_verdict_under_no_time_rule_holds_until_its_inputs_change() {
+    assert_eq!(
+        held_until(&only(Rule::SignatureRequired), &pushed_ten_days_ago()),
+        None
+    );
+}
+
+#[test]
+fn an_artefact_refused_for_its_age_stays_refused() {
+    let policy = only(Rule::ArtefactStaleness {
+        maximum_age_days: 5,
+    });
+
+    assert_eq!(held_until(&policy, &pushed_ten_days_ago()), None);
+}
+
+#[test]
+fn a_refusal_for_stale_advisory_data_is_judged_again_after_five_minutes() {
+    let facts = ArtefactFacts {
+        advisories_refreshed_at: NOW - Duration::hours(25),
+        ..clean_facts()
+    };
+    let policy = only(Rule::AdvisoryDataStaleness {
+        maximum_age_hours: 24,
+    });
+
+    assert_eq!(
+        held_until(&policy, &facts),
+        Some(NOW + Duration::minutes(5))
+    );
+}
+
+#[test]
+fn a_time_rule_after_the_one_that_refuses_does_not_bound_the_verdict() {
+    let policy = policy_of(vec![
+        authored("signed", Rule::SignatureRequired),
+        authored(
+            "recent",
+            Rule::ArtefactStaleness {
+                maximum_age_days: 30,
+            },
+        ),
+    ]);
+    let unsigned = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+        ..pushed_ten_days_ago()
+    };
+
+    assert_eq!(held_until(&policy, &unsigned), None);
+}
+
+#[test]
+fn a_maximum_age_past_the_last_date_there_is_never_ends_a_verdict() {
+    let policy = only(Rule::ArtefactStaleness {
+        maximum_age_days: u32::MAX,
+    });
+
+    assert_eq!(held_until(&policy, &pushed_ten_days_ago()), None);
+}

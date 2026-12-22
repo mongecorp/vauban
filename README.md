@@ -409,6 +409,31 @@ the `publish` or `release` job on a GitHub-hosted runner. Level 2 asks the build
 generate it from the build itself: the job builds the images and signs the provenance, but the
 provenance is written by the job's own recipe, not by the platform.
 
+### Renewing the trusted root
+
+Signatures attached to images are verified offline, against a trusted root built into each release.
+When Sigstore starts a new log or authority, what it signs is refused as unknown until Vauban has a
+root that names it. Give it one without waiting for a release: on a machine that reaches Sigstore,
+
+```sh
+cosign initialize
+cp ~/.sigstore/root/tuf-repo-cdn.sigstore.dev/targets/trusted_root.json .
+```
+
+then, where the cluster is, from a copy of that file if it has no network access:
+
+```sh
+kubectl -n vauban create configmap vauban-trusted-root --from-file=trusted_root.json \
+  --dry-run=client -o yaml | kubectl apply -f -
+helm upgrade … --set registry.trustedRootConfigMap.name=vauban-trusted-root
+kubectl -n vauban rollout restart deployment/vauban-work   # after each later change of the file
+```
+
+The next `maintain` run checks again the signatures refused only because their log or authority was
+unknown, and the images whose signatures it accepts are judged again. Every other signature stays as
+it was judged, one accepted under an earlier root included. The file replaces the root built in, so
+renew it, or stop naming it, when a release brings a newer one.
+
 ### S3 compatibility
 
 The durable store is any S3-compatible endpoint, as far as the store's suite has shown
@@ -454,6 +479,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously. An upstream that takes no connection for 10 seconds, or sends nothing for 30, or less than 1 KiB over 30 seconds of waiting for a layer, is given up on; a download that goes on faster has no limit |
 | `VAUBAN_UPSTREAM_DOWNLOADS` | `serve` | How many layers each `serve` downloads at once from one upstream registry, 8 by default, shared by every pull and promotion. Several upstreams share these too, but for one place kept for each, so a slow one never holds up another: each upstream beyond the first can add one, up to four in all. Each download takes about 20 MiB of memory on S3, so raise the memory limit with it. `registry.upstreamDownloads` in the chart |
+| `VAUBAN_TRUSTED_ROOT` | `work` · `maintain` | The Sigstore `trusted_root.json` signatures are checked against, in place of the one built in; neither command starts on one it cannot use. Unset, the one built in. `registry.trustedRootConfigMap` in the chart — see [Renewing the trusted root](#renewing-the-trusted-root) |
 | `VAUBAN_NPM_UPSTREAM_CREDENTIALS` | `serve` · `work` | An `.npmrc` whose `//host/:_authToken=` tokens remote npm repositories send their upstreams, each only to its host and only over HTTPS; the chart mounts it from the Secret `registry.npmUpstreamCredentialsSecret` names. Unset, every npm upstream is read anonymously |
 | `VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS` | `serve` · `work` | How long a remote npm repository answers from a package's kept upstream document before `work` reads it again, 600 by default; `serve` answers at once from the kept one meanwhile. `registry.npmPackumentRefreshSeconds` in the chart |
 | `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
@@ -493,6 +519,12 @@ Where a repository enforces policy, it is enforced on an image's manifest, howev
 Its layers may be shared with other images, so they're served to anyone who may read a repository
 holding them: through a virtual repository, a member they may read.
 
+A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
+(`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull
+is judged again. An artefact refused for its age stays refused. One refused for old advisory data is
+judged again by the first pull five minutes later, so pulls resume at most five minutes after the
+feeds do.
+
 An upstream is declared as a host and a path, without credentials: those go only in the file
 `VAUBAN_UPSTREAM_CREDENTIALS` or `VAUBAN_NPM_UPSTREAM_CREDENTIALS` names. A declaration that states
 a name or a password in an upstream is refused, and none of it is applied.
@@ -531,7 +563,8 @@ The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `se
 `releases;read=jordan+ci;write=ci;promote=lead`. These are a repository's grants, made exactly
 what is declared each time the list is applied: a grant no longer declared is taken back, and a name no principal
 holds is skipped and logged. A grant on a remote or virtual repository covers everything reached
-below it.
+below it. Reading through a virtual repository takes the right to read both the virtual repository
+and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
 
 A registry client signs in with a token minted at `/api/tokens` (a person's own) or
 `/api/service-accounts/{name}/tokens` (a service account's, by an install administrator), sent as

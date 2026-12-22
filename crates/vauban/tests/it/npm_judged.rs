@@ -195,16 +195,21 @@ fn advised_against_left_pad(database: &OwnDatabase) {
 
 /// Puts in force one rule, refusing what has a critical finding.
 async fn critical_is_refused(pool: &PgPool) {
+    let rule = Rule::SeverityThreshold {
+        minimum: Severity::Critical,
+    };
+    only_in_force(pool, "no-critical", rule).await;
+}
+
+async fn only_in_force(pool: &PgPool, id: &str, rule: Rule) {
     let policies = PostgresPolicies::new(pool.clone());
     let (version, _) = policies.current().await.expect("a policy is in force");
     let refusing = Policy::new(vec![AuthoredRule {
-        id: "no-critical".to_owned(),
+        id: id.to_owned(),
         author: "alice".to_owned(),
         modified_at: OffsetDateTime::now_utc(),
         disabled_for: vec![],
-        rule: Rule::SeverityThreshold {
-            minimum: Severity::Critical,
-        },
+        rule,
     }])
     .expect("one rule");
     policies
@@ -268,23 +273,8 @@ fn integrity_of(bytes: &[u8]) -> String {
     )
 }
 
-/// The judged download of `package@1.0.0`, published into an enforcing repository as `bytes`.
-async fn published_as(package: &str, bytes: Vec<u8>) -> String {
-    let database = OwnDatabase::migrated().await;
-    let pool = database.pool().await;
-    advised_against_left_pad(&database);
-    critical_is_refused(&pool).await;
-    let (publisher, bearer) = token_holder(&pool).await;
-    let repository = enforcing(&pool, "local", None, &publisher).await;
-    let (_serve, address) = serving(&database);
-    let _work = working(&database);
-    let tarball = published(&address, &repository, &bearer, package, &bytes);
-
-    judged(&address, &tarball, &bearer).await
-}
-
-/// Publishes `package@1.0.0` as `bytes` into `repository`, and the path of its tarball.
-fn published(address: &str, repository: &str, bearer: &str, package: &str, bytes: &[u8]) -> String {
+/// Publishes `package@1.0.0` as `bytes`, and names the path its tarball is downloaded from.
+fn publish(address: &str, repository: &str, bearer: &str, package: &str, bytes: &[u8]) -> String {
     let publication = serde_json::json!({
         "name": package,
         "versions": { "1.0.0": {
@@ -306,6 +296,33 @@ fn published(address: &str, repository: &str, bearer: &str, package: &str, bytes
     );
     assert!(published.starts_with("HTTP/1.1 201"), "{published}");
     format!("/npm/{repository}/{package}/-/{package}-1.0.0.tgz")
+}
+
+/// The judged download of `package@1.0.0`, published into an enforcing repository as `bytes`.
+async fn published_as(package: &str, bytes: Vec<u8>) -> String {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    advised_against_left_pad(&database);
+    critical_is_refused(&pool).await;
+    let (publisher, bearer) = token_holder(&pool).await;
+    let repository = enforcing(&pool, "local", None, &publisher).await;
+    let (_serve, address) = serving(&database);
+    let _work = working(&database);
+    let tarball = publish(&address, &repository, &bearer, package, &bytes);
+    judged(&address, &tarball, &bearer).await
+}
+
+/// Moves what was published and the verdicts kept 31 days into the past.
+async fn a_month_passes(pool: &PgPool) {
+    for moved in [
+        "UPDATE package_version SET published_at = published_at - interval '31 days'",
+        "UPDATE verdict SET valid_until = valid_until - interval '31 days'",
+    ] {
+        sqlx::query(moved)
+            .execute(pool)
+            .await
+            .expect("instants are movable");
+    }
 }
 
 /// An npm upstream serving `package@1.0.0` as `bytes`.
@@ -696,7 +713,7 @@ async fn a_version_signed_by_whom_its_repository_trusts_is_served_until_that_tru
     signed_by_release(&pool, &bytes).await;
     let (_serve, address) = serving(&database);
     let _work = working(&database);
-    let tarball = published(&address, &repository, &bearer, "right-pad", &bytes);
+    let tarball = publish(&address, &repository, &bearer, "right-pad", &bytes);
     let before = judged(&address, &tarball, &bearer).await;
 
     trusting(&pool, &repository, Vec::new()).await;
@@ -727,7 +744,7 @@ async fn an_unsigned_version_is_refused_as_unsigned() {
     let bytes = naming_another_package();
     let (_serve, address) = serving(&database);
     let _work = working(&database);
-    let tarball = published(&address, &repository, &bearer, "right-pad", &bytes);
+    let tarball = publish(&address, &repository, &bearer, "right-pad", &bytes);
 
     let download = judged(&address, &tarball, &bearer).await;
 
@@ -742,4 +759,28 @@ async fn an_unsigned_version_is_refused_as_unsigned() {
         )),
         "{download}"
     );
+}
+
+#[tokio::test]
+async fn a_version_served_once_is_refused_when_it_outlives_the_age_policy_allows() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let within_30_days = Rule::ArtefactStaleness {
+        maximum_age_days: 30,
+    };
+    only_in_force(&pool, "recent", within_30_days).await;
+    let (publisher, bearer) = token_holder(&pool).await;
+    let repository = enforcing(&pool, "local", None, &publisher).await;
+    let (_serve, address) = serving(&database);
+    let _work = working(&database);
+    let bytes = naming_another_version();
+    let tarball = publish(&address, &repository, &bearer, "left-pad", &bytes);
+    let young = judged(&address, &tarball, &bearer).await;
+    assert!(young.starts_with("HTTP/1.1 200"), "{young}");
+
+    a_month_passes(&pool).await;
+
+    let old = judged(&address, &tarball, &bearer).await;
+    assert!(old.starts_with("HTTP/1.1 403"), "{old}");
+    assert!(old.contains("recent"), "{old}");
 }
