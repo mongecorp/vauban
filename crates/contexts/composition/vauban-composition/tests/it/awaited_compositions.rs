@@ -199,3 +199,38 @@ async fn an_artefact_whose_config_is_too_large_to_read_is_awaited_as_an_image() 
     let large = awaited_with_config("application/vnd.example.settings+json", &large).await;
     assert_eq!(large, Uncomposed::Awaited);
 }
+
+#[tokio::test]
+async fn an_artefact_whose_config_names_its_root_filesystem_in_other_letters_is_awaited_as_an_image()
+ {
+    for config in [
+        r#"{"RootFS":{"type":"layers","diff_ids":[]}}"#,
+        r#"{"ROOTFS":{}}"#,
+        "{\"rootf\u{17f}\":{}}",
+    ] {
+        let config =
+            awaited_with_config("application/vnd.example.settings+json", config.as_bytes());
+        assert_eq!(config.await, Uncomposed::Awaited);
+    }
+}
+
+#[tokio::test]
+async fn an_artefact_whose_config_repeats_its_root_filesystem_in_other_letters_is_awaited_as_an_image()
+ {
+    let twice = br#"{"rootfs":null,"RootFS":{"type":"layers","diff_ids":[]}}"#;
+    let twice = awaited_with_config("application/vnd.example.settings+json", twice).await;
+    assert_eq!(twice, Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn an_artefact_whose_config_is_not_utf_8_is_awaited_as_an_image() {
+    let invalid = b"{\"name\":\"\xff\xfe\"}";
+    let invalid = awaited_with_config("application/vnd.example.settings+json", invalid).await;
+    assert_eq!(invalid, Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn an_artefact_whose_config_is_not_an_object_is_awaited_as_an_image() {
+    let listed = awaited_with_config("application/vnd.example.settings+json", b"[]").await;
+    assert_eq!(listed, Uncomposed::Awaited);
+}

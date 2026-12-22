@@ -120,15 +120,9 @@ impl<S: BlobStore> ImageManifests for StoredImageManifests<S> {
     }
 }
 
-/// A config read only for whether it names a root filesystem; a key it repeats fails the read.
-#[derive(Deserialize)]
-struct Config {
-    rootfs: Option<serde::de::IgnoredAny>,
-}
-
 impl<S: BlobStore> StoredImageManifests<S> {
-    /// Whether `config` is an image's: declared so, or whatever it declares, naming the root
-    /// filesystem a container is built from, or too large or malformed to tell it does not.
+    /// Whether `config` is an image's: declared so, or whatever it declares, unless it is read
+    /// whole and names no root filesystem.
     async fn is_an_image(
         &self,
         manifest: &Digest,
@@ -144,7 +138,7 @@ impl<S: BlobStore> StoredImageManifests<S> {
         let Some(bytes) = self.read_at_most(&digest, LARGEST_CONFIG_READ).await? else {
             return Ok(true);
         };
-        Ok(serde_json::from_slice::<Config>(&bytes).map_or(true, |config| config.rootfs.is_some()))
+        Ok(!names_no_root_filesystem(&bytes))
     }
 
     /// The blob's bytes, `None` past `most`.
@@ -183,6 +177,23 @@ impl<S: BlobStore> StoredImageManifests<S> {
             .map_err(|error| ManifestError::StoreUnavailable(Box::new(error)))?;
         Ok(bytes)
     }
+}
+
+/// Whether `config` is read whole as an object none of whose keys a runtime would take for
+/// `rootfs`, matching keys as leniently as it does.
+fn names_no_root_filesystem(config: &[u8]) -> bool {
+    let Ok(serde_json::Value::Object(config)) = serde_json::from_slice(config) else {
+        return false;
+    };
+    !config.keys().any(|key| folds_to("rootfs", key))
+}
+
+/// Whether `key` equals `name` with letters folded as a runtime's JSON decoder folds them.
+fn folds_to(name: &str, key: &str) -> bool {
+    key.chars()
+        .map(|letter| if letter == '\u{17f}' { 's' } else { letter })
+        .flat_map(char::to_lowercase)
+        .eq(name.chars())
 }
 
 fn unreadable(digest: &Digest, error: impl ToString) -> ManifestError {
