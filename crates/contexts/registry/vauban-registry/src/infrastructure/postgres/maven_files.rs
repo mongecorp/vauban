@@ -231,7 +231,7 @@ async fn hold(transaction: &mut PgConnection, file: &HeldMavenFile) -> Result<()
     {
         return Err(MavenFilesError::QuotaExceeded);
     }
-    if file.coordinates.is_main_jar() {
+    if file.coordinates.is_main_archive() {
         let ingested = ArtefactIngested {
             repository,
             digest,

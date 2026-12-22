@@ -74,10 +74,13 @@ pub struct HeldMavenFile {
     pub deployed_by: PrincipalId,
 }
 
+/// The extensions of the archives a release's packaging makes its main one.
+pub const MAIN_ARCHIVES: [&str; 4] = ["jar", "war", "ear", "aar"];
+
 impl MavenCoordinates {
-    /// Whether the file is a release's main jar, the one whose composition is the release's.
-    pub fn is_main_jar(&self) -> bool {
-        self.classifier.is_none() && self.extension == "jar"
+    /// Whether the file is a release's main archive, the one whose composition is the release's.
+    pub fn is_main_archive(&self) -> bool {
+        self.classifier.is_none() && MAIN_ARCHIVES.contains(&self.extension.as_str())
     }
 
     /// Whether the file is a release's pom or a signature of it: no code for policy to judge.
@@ -107,6 +110,27 @@ mod tests {
             classifier: classifier.map(str::to_owned),
             extension: extension.to_owned(),
         }
+    }
+
+    #[test]
+    fn takes_a_classifier_less_jar_war_ear_or_aar_for_a_release_s_main_archive() {
+        assert_eq!(
+            ["jar", "war", "ear", "aar"].map(|extension| file(None, extension).is_main_archive()),
+            [true; 4]
+        );
+    }
+
+    #[test]
+    fn takes_no_classified_archive_pom_or_other_file_for_a_release_s_main_archive() {
+        let others = [
+            file(Some("sources"), "jar"),
+            file(Some("classes"), "war"),
+            file(None, "pom"),
+            file(None, "zip"),
+            file(None, "jar.asc"),
+        ];
+
+        assert_eq!(others.map(|file| file.is_main_archive()), [false; 5]);
     }
 
     #[test]
