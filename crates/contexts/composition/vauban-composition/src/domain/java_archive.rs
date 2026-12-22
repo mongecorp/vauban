@@ -68,6 +68,18 @@ impl Crossed {
 enum Inflated {
     Read(Vec<u8>),
     PastTheEntryLimit,
+    Unreadable,
+}
+
+impl Inflated {
+    fn reason(&self) -> &'static str {
+        match self {
+            Self::Unreadable => "an entry is not readable",
+            Self::PastTheEntryLimit | Self::Read(_) => {
+                "an entry inflates past the package database size limit"
+            }
+        }
+    }
 }
 
 fn read_archive(
@@ -111,13 +123,13 @@ fn read_archive(
         if !is_pom_properties && !is_nested_jar {
             continue;
         }
-        let Inflated::Read(inflated) = inflate(&mut entry, limits.entry_bytes, budget)? else {
-            reading.push_unreadable(
-                path,
-                "an entry inflates past the package database size limit".to_owned(),
-            );
-            is_unreadable = true;
-            continue;
+        let inflated = match inflate(&mut entry, limits.entry_bytes, budget)? {
+            Inflated::Read(inflated) => inflated,
+            unread => {
+                reading.push_unreadable(path, unread.reason().to_owned());
+                is_unreadable = true;
+                continue;
+            }
         };
         if is_nested_jar {
             let nested = format!("{path}{NESTED_SEPARATOR}{name}");
@@ -129,26 +141,25 @@ fn read_archive(
             is_identified = true;
         }
     }
-    if !is_identified
-        && !is_unreadable
-        && let Some(manifest) = manifest
+    if is_identified || is_unreadable {
+        return Ok(());
+    }
+    if let Some(manifest) = manifest
         && let Some(package) =
             jar_manifest::coordinates(&manifest).map_err(|_| Crossed::ManifestLine)?
     {
         reading.packages.push((path.to_owned(), package));
-        is_identified = true;
+        return Ok(());
     }
-    if !is_identified && !is_unreadable {
-        reading.push_unreadable(
-            path,
-            "a jar without Maven coordinates is not identified".to_owned(),
-        );
-    }
+    reading.push_unreadable(
+        path,
+        "a jar without Maven coordinates is not identified".to_owned(),
+    );
     Ok(())
 }
 
-/// The entry's bytes, spent from `budget`; past the entry's limit, none; past the budget, the
-/// whole archive is left unread.
+/// The entry's bytes, spent from `budget`; past the entry's limit or unreadable, none; past the
+/// budget, the whole archive is left unread.
 fn inflate(entry: &mut impl Read, entry_bytes: u64, budget: &mut u64) -> Result<Inflated, Crossed> {
     let limit = entry_bytes.min(*budget);
     let mut inflated = Vec::new();
@@ -157,7 +168,7 @@ fn inflate(entry: &mut impl Read, entry_bytes: u64, budget: &mut u64) -> Result<
         .read_to_end(&mut inflated)
         .is_err()
     {
-        return Ok(Inflated::PastTheEntryLimit);
+        return Ok(Inflated::Unreadable);
     }
     let size = inflated.len() as u64;
     if size > limit {
@@ -206,6 +217,30 @@ mod tests {
             writer.write_all(contents).expect("writing to memory");
         }
         writer.finish().expect("finishing the archive").into_inner()
+    }
+
+    fn archive_storing(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, contents) in entries {
+            writer
+                .start_file(*name, options)
+                .expect("starting a zip entry");
+            writer.write_all(contents).expect("writing to memory");
+        }
+        writer.finish().expect("finishing the archive").into_inner()
+    }
+
+    /// The archive with the first byte of `contents`, stored as they are, changed.
+    fn corrupted(archive: &[u8], contents: &[u8]) -> Vec<u8> {
+        let at = archive
+            .windows(contents.len())
+            .position(|window| window == contents)
+            .expect("the contents stored as they are");
+        let mut corrupt = archive.to_vec();
+        corrupt[at] ^= 0x01;
+        corrupt
     }
 
     fn pom_properties(artifact: &str) -> Vec<u8> {
@@ -276,6 +311,20 @@ mod tests {
         assert_eq!(
             reasons(&reading),
             vec![("app.jar", "a manifest is larger than is read")]
+        );
+    }
+
+    #[test]
+    fn names_an_entry_whose_bytes_do_not_match_its_checksum_unreadable() {
+        let shop = pom_properties("shop");
+        let jar = archive_storing(&[("META-INF/maven/com.acme/shop/pom.properties", &shop)]);
+        let corrupt = corrupted(&jar, &shop);
+
+        let reading = read("app.jar", &corrupt, ArchiveLimits::within(1 << 20));
+
+        assert_eq!(
+            reasons(&reading),
+            vec![("app.jar", "an entry is not readable")]
         );
     }
 
