@@ -106,6 +106,18 @@ fn maven_orders_strings_no_version_spells_in_a_cycle_as_comparable_version_does(
 }
 
 #[test]
+fn maven_orders_a_release_word_before_another_qualifier_in_a_cycle_as_comparable_version_does() {
+    assert_eq!(
+        [
+            PackageEcosystem::Maven.compare_versions("5", "5jre"),
+            PackageEcosystem::Maven.compare_versions("5jre", "5ga-alpha"),
+            PackageEcosystem::Maven.compare_versions("5ga-alpha", "5"),
+        ],
+        [Ordering::Less, Ordering::Less, Ordering::Less]
+    );
+}
+
+#[test]
 fn maven_orders_a_version_too_long_to_order_without_exhausting_the_stack() {
     let nested = "1-".repeat(512 * 1024);
     assert_eq!(
