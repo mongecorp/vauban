@@ -18,7 +18,7 @@ pub use artefact_holdings::{
     HoldingsError, ReleasedHoldings, RepositoryHoldings,
 };
 pub use artefact_placements::{
-    ArtefactPlacements, HeldMediaTypes, HeldPackage, Placement, PlacementsError,
+    ArtefactPlacements, HeldMediaTypes, HeldPackage, Placement, PlacementsError, PulledPlacements,
 };
 pub use artefact_tags::ArtefactTags;
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};

@@ -16,6 +16,19 @@ pub trait ArtefactPlacements: Send + Sync {
     ) -> impl Future<Output = Result<Vec<Placement>, PlacementsError>> + Send;
 }
 
+/// What a pull reads, as far as a caller may read.
+pub trait PulledPlacements: Send + Sync {
+    /// The digest a pull of `reference`, a tag or a digest, from `repository` reads, and where it
+    /// reads it from, named `repository` and on its authority; none alike when nothing answers
+    /// and when the caller may not read what does.
+    fn pulled(
+        &self,
+        caller: &Caller,
+        repository: &str,
+        reference: &str,
+    ) -> impl Future<Output = Result<Option<(Digest, Placement)>, PlacementsError>> + Send;
+}
+
 /// What an artefact is held as, whoever asks: for a context deciding about it, never for an answer
 /// to a caller.
 pub trait HeldMediaTypes: Send + Sync {

@@ -18,8 +18,7 @@ use vauban_policy::application::port::{
 use vauban_policy::domain::{Finding, JudgedFinding, Severity, Verdict, VerdictKey};
 use vauban_policy::infrastructure::http::{VerdictByReferenceApi, verdict_by_reference_router};
 use vauban_registry::contract::{
-    ArtefactPlacements, ArtefactTags, Placement, PlacementsError, PromotionTargets,
-    PromotionTargetsError,
+    Placement, PlacementsError, PromotionTargets, PromotionTargetsError, PulledPlacements,
 };
 use vauban_storage::contract::Digest;
 
@@ -56,37 +55,25 @@ fn compliant(repository: &str) -> Verdict {
     }
 }
 
-/// Where the caller may read the artefact, anonymous read reaching nothing: the registry's
-/// check, as a double.
+/// What a pull reads where the caller may read it, anonymous read reaching nothing: the
+/// registry's resolution, as a double.
 struct Held(Vec<Placement>);
 
-impl ArtefactPlacements for Held {
-    async fn readable(
+impl PulledPlacements for Held {
+    async fn pulled(
         &self,
         caller: &Caller,
-        digest: &Digest,
-    ) -> Result<Vec<Placement>, PlacementsError> {
-        Ok(
-            if digest.to_string() == DIGEST && caller.principal() != PrincipalId::ANONYMOUS {
-                self.0.clone()
-            } else {
-                Vec::new()
-            },
-        )
-    }
-}
-
-impl ArtefactTags for Held {
-    async fn tagged(
-        &self,
-        _: &Caller,
         repository: &str,
-        tag: &str,
-    ) -> Result<Option<Digest>, PlacementsError> {
-        let is_tagged = self.0.iter().any(|placement| {
-            placement.repository == repository && placement.tags.contains(&tag.to_owned())
+        reference: &str,
+    ) -> Result<Option<(Digest, Placement)>, PlacementsError> {
+        if caller.principal() == PrincipalId::ANONYMOUS {
+            return Ok(None);
+        }
+        let held = self.0.iter().find(|placement| {
+            placement.repository == repository
+                && (reference == DIGEST || placement.tags.iter().any(|tag| tag == reference))
         });
-        Ok(is_tagged.then(|| DIGEST.parse().expect("a digest")))
+        Ok(held.map(|placement| (DIGEST.parse().expect("a digest"), placement.clone())))
     }
 }
 
