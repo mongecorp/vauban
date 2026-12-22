@@ -1894,12 +1894,6 @@ impl Registry {
         Some(content)
     }
 
-    /// Loses `digest` from this registry's store, whatever still references it.
-    pub async fn lost_blob(&self, digest: &str) {
-        let digest: Digest = digest.parse().expect("a digest");
-        self.store.delete(&digest).await.expect("the store answers");
-    }
-
     pub fn documents(&self) -> StoredJsonDocuments<MemoryStore> {
         StoredJsonDocuments(self.store.clone())
     }
