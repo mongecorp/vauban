@@ -67,6 +67,11 @@ serve_pods() {
   kubectl -n "$namespace" get pods -l app.kubernetes.io/component=serve -o json
 }
 
+# An evicted pod stays listed until it is deleted, where its event expires within the hour.
+evicted_pods() {
+  serve_pods | jq -c '[.items[] | select(.status.reason == "Evicted") | .metadata.name]'
+}
+
 # The peak each serve pod's ephemeral storage reached, as a fraction of its limit, once a minute.
 watch_ephemeral_storage() {
   while true; do
@@ -84,6 +89,7 @@ watch_ephemeral_storage() {
 
 if [[ -n $namespace ]]; then
   restarts_before=$(serve_pods | jq '[.items[].status.containerStatuses[0].restartCount] | add')
+  evicted_before=$(evicted_pods)
   watch_ephemeral_storage &
 fi
 
@@ -100,8 +106,7 @@ done
 echo "     $rounds rounds of $blob_size-byte layers, every pull checked by digest"
 
 if [[ -n $namespace ]]; then
-  evictions=$(kubectl -n "$namespace" get events --field-selector reason=Evicted -o json |
-    jq '[.items[] | select(.involvedObject.name | test("-serve-"))] | length')
+  evictions=$(evicted_pods | jq --argjson before "$evicted_before" '. - $before | length')
   restarts_after=$(serve_pods | jq '[.items[].status.containerStatuses[0].restartCount] | add')
   if ((evictions > 0)); then echo "FAIL $evictions serve pods evicted"; failures=$((failures + 1)); fi
   if ((restarts_after > restarts_before)); then
