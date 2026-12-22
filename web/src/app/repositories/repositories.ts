@@ -5,6 +5,7 @@ import { HlmLabelImports } from '@spartan-ng/helm/label';
 import { Refusal } from '@shared/refusal';
 import { TableImports } from '@shared/table';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
+import { RepositorySource } from './components/repository-source';
 import { DeclaredRepositories } from './declared-repositories';
 import { ECOSYSTEMS, ecosystemSaid } from '@shared/ecosystem';
 import { keepInAddress } from '@shared/filters-in-address';
@@ -18,6 +19,7 @@ import { kindSaid } from './words';
     HlmLabelImports,
     HlmSkeletonImports,
     Refusal,
+    RepositorySource,
     RouterLink,
     TableImports,
   ],
@@ -26,7 +28,7 @@ import { kindSaid } from './words';
   template: `
     <section class="flex max-w-4xl flex-col gap-6 p-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>Repositories</h1>
+        <h1 id="repositories" class="text-2xl font-semibold" i18n>Repositories</h1>
         <p class="text-muted-foreground" i18n>
           The repositories you may read, and how each is set.
         </p>
@@ -103,50 +105,53 @@ import { kindSaid } from './words';
           </div>
         }
         @if (declared.repositories(); as repositories) {
-          <table vbTable>
-            <thead vbTableHead>
-              <tr>
-                <th vbHeaderCell scope="col" i18n>Name</th>
-                <th vbHeaderCell scope="col" class="w-30" i18n>Kind</th>
-                <th vbHeaderCell scope="col" class="w-30" i18n>Ecosystem</th>
-                <th vbHeaderCell scope="col" class="w-40" i18n>Enforcement</th>
-              </tr>
-            </thead>
-            <tbody vbTableBody>
-              @for (repository of repositories; track repository.name) {
+          <div class="overflow-x-auto" role="region" aria-labelledby="repositories" tabindex="0">
+            <table vbTable class="min-w-160">
+              <thead vbTableHead>
                 <tr>
-                  <td vbCell>
-                    <a
-                      class="underline-offset-4 hover:underline"
-                      [routerLink]="'/supply/repositories/' + repository.name"
-                    >
-                      {{ repository.name }}
-                    </a>
-                    @if (repository.isRetired) {
-                      <span class="text-muted-foreground ml-2 rounded border px-1.5 text-xs" i18n>
-                        No longer declared
-                      </span>
-                    }
-                  </td>
-                  <td vbCell>{{ kindSaid(repository.kind) }}</td>
-                  <td vbCell>{{ ecosystemSaid(repository.ecosystem) }}</td>
-                  <td vbCell>
-                    @if (repository.isEnforcementEnabled) {
-                      <ng-container i18n>Enforced</ng-container>
-                    } @else {
-                      <ng-container i18n>Not enforced</ng-container>
-                    }
-                  </td>
+                  <th vbHeaderCell scope="col" i18n>Name</th>
+                  <th vbHeaderCell scope="col" class="w-30" i18n>Kind</th>
+                  <th vbHeaderCell scope="col" class="w-30" i18n>Ecosystem</th>
+                  <th vbHeaderCell scope="col" class="w-40" i18n>Enforcement</th>
                 </tr>
-              } @empty {
-                <tr>
-                  <td vbCell colspan="4" class="text-muted-foreground" i18n>
-                    No repository matches.
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
+              </thead>
+              <tbody vbTableBody>
+                @for (repository of repositories; track repository.name) {
+                  <tr>
+                    <td vbCell>
+                      <a
+                        class="underline-offset-4 hover:underline"
+                        [routerLink]="'/supply/repositories/' + repository.name"
+                      >
+                        {{ repository.name }}
+                      </a>
+                      @if (repository.isRetired) {
+                        <span class="text-muted-foreground ml-2 rounded border px-1.5 text-xs" i18n>
+                          No longer declared
+                        </span>
+                      }
+                      <vb-repository-source [repository]="repository" />
+                    </td>
+                    <td vbCell>{{ kindSaid(repository.kind) }}</td>
+                    <td vbCell>{{ ecosystemSaid(repository.ecosystem) }}</td>
+                    <td vbCell>
+                      @if (repository.isEnforcementEnabled) {
+                        <ng-container i18n>Enforced</ng-container>
+                      } @else {
+                        <ng-container i18n>Not enforced</ng-container>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td vbCell colspan="4" class="text-muted-foreground" i18n>
+                      No repository matches.
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         }
       }
     </section>
