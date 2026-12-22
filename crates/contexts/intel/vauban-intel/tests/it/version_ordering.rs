@@ -154,6 +154,18 @@ fn maven_orders_a_release_word_inside_a_qualifier_in_a_cycle_as_comparable_versi
 }
 
 #[test]
+fn maven_orders_a_number_after_a_zero_release_in_a_cycle_as_comparable_version_does() {
+    assert_eq!(
+        [
+            PackageEcosystem::Maven.compare_versions("0", "0-1"),
+            PackageEcosystem::Maven.compare_versions("0-1", "0.alpha-0"),
+            PackageEcosystem::Maven.compare_versions("0.alpha-0", "0"),
+        ],
+        [Ordering::Less, Ordering::Less, Ordering::Less]
+    );
+}
+
+#[test]
 fn maven_orders_a_version_too_long_to_order_without_exhausting_the_stack() {
     let nested = "1-".repeat(512 * 1024);
     assert_eq!(
