@@ -10,6 +10,9 @@ use vauban_provenance::infrastructure::{MAX_BUNDLE_BYTES, TrustRoot, verify_sign
 use vauban_storage::contract::Digest;
 
 const BUNDLE: &[u8] = include_bytes!("../signatures/cosign-keyless.sigstore.json");
+/// A signature cosign 2 stored under another image's tag, and the payload it signs.
+const TAG_SIGNATURES: &[u8] = include_bytes!("../signatures/cosign2-tag-signature.manifest.json");
+const TAG_PAYLOAD: &[u8] = include_bytes!("../signatures/cosign2-tag-signature.payload.json");
 const TRUSTED_ROOT: &[u8] = include_bytes!("../signatures/trusted_root.json");
 /// A self-signed certificate naming `release@example.com` and Google as its OIDC issuer.
 const IMPOSTOR_CERTIFICATE: &[u8] = include_bytes!("../signatures/impostor-certificate.der");
@@ -121,6 +124,45 @@ async fn refuses_a_bundle_whose_log_entry_carries_only_the_log_s_promise() {
     assert_eq!(
         verdict,
         SignatureVerdict::Refused(SignatureRefusal::NotInTheLog)
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_bundle_whose_logged_entry_records_another_signature() {
+    let manifest: serde_json::Value = serde_json::from_slice(TAG_SIGNATURES).expect("a manifest");
+    let keyless = &manifest["layers"][1]["annotations"];
+    let certificate = x509_der(
+        keyless["dev.sigstore.cosign/certificate"]
+            .as_str()
+            .expect("a certificate"),
+    );
+    let bundle = edited(|bundle| {
+        let bundle = bundle.as_object_mut().expect("a bundle");
+        bundle.remove("dsseEnvelope");
+        bundle["verificationMaterial"]["certificate"] =
+            serde_json::json!({ "rawBytes": STANDARD.encode(certificate) });
+        bundle.insert(
+            "messageSignature".to_owned(),
+            serde_json::json!({
+                "messageDigest": { "algorithm": "SHA2_256",
+                                   "digest": STANDARD.encode(sha256(TAG_PAYLOAD)) },
+                "signature": keyless["dev.cosignproject.cosign/signature"],
+            }),
+        );
+    });
+
+    let verdict = verify_signature(
+        &bundle,
+        &image(&format!("sha256:{}", hex(&sha256(TAG_PAYLOAD)))),
+        &[cosign_release()],
+        &root(),
+    )
+    .await;
+
+    assert!(
+        matches!(&verdict, SignatureVerdict::Refused(SignatureRefusal::Invalid(reason))
+            if reason.contains("transparency")),
+        "{verdict:?}"
     );
 }
 
@@ -353,4 +395,20 @@ async fn refuses_a_certificate_from_an_authority_the_root_does_not_know_as_such(
         verdict,
         SignatureVerdict::Refused(SignatureRefusal::UnknownAuthority)
     );
+}
+
+fn x509_der(pem: &str) -> Vec<u8> {
+    use x509_cert::der::{DecodePem, Encode};
+    x509_cert::Certificate::from_pem(pem)
+        .and_then(|certificate| certificate.to_der())
+        .expect("a PEM certificate")
+}
+
+fn sha256(bytes: &[u8]) -> Vec<u8> {
+    use sha2::Digest as _;
+    sha2::Sha256::digest(bytes).to_vec()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

@@ -95,7 +95,7 @@ async fn refuses_a_signature_whose_payload_names_another_image() {
 }
 
 #[tokio::test]
-async fn refuses_a_signature_whose_promise_the_log_made_for_another_entry() {
+async fn refuses_a_signature_whose_promise_vouches_for_an_entry_recording_another_signature() {
     let manifest: Value = serde_json::from_slice(SIGNATURES).expect("a JSON manifest");
     let others = manifest["layers"][KEYED]["annotations"]["dev.sigstore.cosign/bundle"].clone();
     let swapped = with_keyless_annotations(|annotations| {
@@ -105,7 +105,7 @@ async fn refuses_a_signature_whose_promise_the_log_made_for_another_entry() {
     let verified = verified(&swapped, KEYLESS, SIGNED_IMAGE).await;
 
     assert!(
-        matches!(verified, Err(SignatureRefusal::Invalid(_))),
+        matches!(&verified, Err(SignatureRefusal::Invalid(reason)) if reason.contains("transparency")),
         "{verified:?}"
     );
 }
