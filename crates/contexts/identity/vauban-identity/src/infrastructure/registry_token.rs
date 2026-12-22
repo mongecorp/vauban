@@ -13,9 +13,13 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use tokio::time::Instant;
-use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
+use vauban_identity_contract::{
+    BasicCredentials, BasicSignIn, Caller, Identity, IdentityError, PrincipalId,
+};
 
-use crate::application::{LiveToken, Tokens};
+use crate::application::{
+    ExchangeAttempt, ExchangeError, LiveToken, SignInThrottle, Tokens, exchange_token,
+};
 use crate::domain::{TokenScope, TokenSecret};
 
 /// How long a bearer token is good for; revocation binds sooner, through the token it names.
@@ -281,6 +285,40 @@ impl<I: Identity, K: Tokens> Identity for SecretBearerIdentity<I, K> {
         match TokenSecret::from_text(bearer) {
             Some(secret) => self.caller_of(&secret).await,
             None => self.bearer_tokens.resolve(bearer).await,
+        }
+    }
+}
+
+/// Basic credentials checked as the registry's token endpoint checks them: the name and a Vauban
+/// token through the same exchange, throttled alike.
+pub struct TokenBasicCredentials<K, T> {
+    tokens: K,
+    throttle: T,
+}
+
+impl<K, T> TokenBasicCredentials<K, T> {
+    pub fn new(tokens: K, throttle: T) -> Self {
+        Self { tokens, throttle }
+    }
+}
+
+impl<K: Tokens, T: SignInThrottle> BasicCredentials for TokenBasicCredentials<K, T> {
+    async fn sign_in(
+        &self,
+        name: &str,
+        token: &str,
+        address: std::net::IpAddr,
+    ) -> Result<BasicSignIn, IdentityError> {
+        let attempt = ExchangeAttempt {
+            name,
+            secret: token,
+            address,
+        };
+        match exchange_token(&self.tokens, &self.throttle, attempt).await {
+            Ok(live) => Ok(BasicSignIn::Caller(caller_through(live))),
+            Err(ExchangeError::Refused) => Ok(BasicSignIn::Refused),
+            Err(ExchangeError::Throttled(wait)) => Ok(BasicSignIn::Throttled(wait)),
+            Err(ExchangeError::Store(error)) => Err(IdentityError::Unavailable(Box::new(error))),
         }
     }
 }

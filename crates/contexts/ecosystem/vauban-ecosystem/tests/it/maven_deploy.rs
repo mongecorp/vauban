@@ -21,6 +21,7 @@ async fn put(deployments: Deployments, path: &str, token: Option<&str>, body: &s
     answered(
         router(Maven::new(
             Tokens,
+            Tokens,
             Declared,
             deployments,
             Downloads::default(),

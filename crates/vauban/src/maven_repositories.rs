@@ -3,9 +3,9 @@
 
 use tokio::io::AsyncRead;
 use vauban_ecosystem::application::port::{
-    FoundMavenRepository, MavenDeployRefused, MavenDeployed, MavenDeployments, MavenDownloads,
-    MavenDownloadsUnavailable, MavenFileDownload, MavenRepositories, MavenRepositoriesUnavailable,
-    MavenRepository,
+    ArtifactVersions, FoundMavenRepository, MavenDeployRefused, MavenDeployed, MavenDeployments,
+    MavenDownloads, MavenDownloadsUnavailable, MavenFileDownload, MavenRepositories,
+    MavenRepositoriesUnavailable, MavenRepository,
 };
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_ecosystem::domain::{ChecksumAlgorithm, MavenPath};
@@ -200,6 +200,24 @@ where
             )
             .await
             .map_err(download_unavailable)
+    }
+
+    async fn artifact_versions(
+        &self,
+        caller: &Caller,
+        repository: &MavenRepository,
+        group: &str,
+        artifact: &str,
+    ) -> Result<Option<ArtifactVersions>, MavenDownloadsUnavailable> {
+        let held = self
+            .0
+            .artifact_versions(caller, &readable_name(repository)?, group, artifact)
+            .await
+            .map_err(download_unavailable)?;
+        Ok(held.map(|held| ArtifactVersions {
+            versions: held.versions,
+            last_updated: held.last_updated,
+        }))
     }
 }
 

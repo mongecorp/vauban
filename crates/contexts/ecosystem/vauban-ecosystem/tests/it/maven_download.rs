@@ -3,12 +3,16 @@
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use tower::ServiceExt;
+use vauban_ecosystem::domain::{ChecksumAlgorithm, artifact_metadata};
 use vauban_ecosystem::infrastructure::http::maven::{Maven, router};
 
 use crate::maven::Declared;
-use crate::support::{Deployments, Downloads, FILE_BYTES, FILE_SHA1, Holding, TOKEN, Tokens};
+use crate::support::{
+    Deployments, Downloads, FILE_BYTES, FILE_SHA1, HELD_VERSIONS, Holding, LAST_UPDATED, TOKEN,
+    Tokens,
+};
 
-const RELEASE: &str = "/maven/team/java/com/acme/app/1.0";
+const ARTIFACT: &str = "/maven/team/java/com/acme/app";
 
 struct Download {
     status: StatusCode,
@@ -29,13 +33,18 @@ impl Download {
 }
 
 async fn send(holding: Holding, method: Method, file: &str) -> Download {
+    send_to(holding, method, &format!("{ARTIFACT}/1.0/{file}")).await
+}
+
+async fn send_to(holding: Holding, method: Method, uri: &str) -> Download {
     let request = Request::builder()
         .method(method)
-        .uri(format!("{RELEASE}/{file}"))
+        .uri(uri)
         .header("authorization", format!("Bearer {TOKEN}"))
         .body(Body::empty())
         .expect("a request");
     let maven = Maven::new(
+        Tokens,
         Tokens,
         Declared,
         Deployments::default(),
@@ -215,4 +224,90 @@ async fn answers_a_checksum_of_a_file_it_does_not_keep_as_not_found() {
     let download = get(Holding::Nothing, "app-1.0.jar.sha1").await;
 
     assert_eq!(download.status, StatusCode::NOT_FOUND);
+}
+
+async fn get_metadata(holding: Holding, file: &str) -> Download {
+    send_to(holding, Method::GET, &format!("{ARTIFACT}/{file}")).await
+}
+
+fn held_metadata() -> String {
+    let versions = HELD_VERSIONS.map(str::to_owned);
+    artifact_metadata("com.acme", "app", &versions, LAST_UPDATED)
+}
+
+#[tokio::test]
+async fn serves_an_artifact_s_metadata_listing_the_versions_it_holds_as_xml() {
+    let download = get_metadata(Holding::Served, "maven-metadata.xml").await;
+
+    assert_eq!(
+        (
+            download.status,
+            download.header(header::CONTENT_TYPE),
+            download.text(),
+        ),
+        (StatusCode::OK, Some("application/xml"), held_metadata())
+    );
+}
+
+#[tokio::test]
+async fn serves_each_checksum_of_the_metadata_as_the_hex_of_the_bytes_it_serves() {
+    let algorithms = [
+        ("sha1", ChecksumAlgorithm::Sha1),
+        ("md5", ChecksumAlgorithm::Md5),
+        ("sha256", ChecksumAlgorithm::Sha256),
+        ("sha512", ChecksumAlgorithm::Sha512),
+    ];
+    for (extension, algorithm) in algorithms {
+        let file = format!("maven-metadata.xml.{extension}");
+        let download = get_metadata(Holding::Served, &file).await;
+
+        assert_eq!(
+            (download.status, download.text()),
+            (StatusCode::OK, algorithm.digest(held_metadata().as_bytes())),
+            "{file}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn answers_the_metadata_of_an_artifact_it_holds_nothing_of_as_not_found() {
+    let download = get_metadata(Holding::Nothing, "maven-metadata.xml").await;
+
+    assert_eq!(download.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn answers_a_checksum_of_the_metadata_of_an_artifact_it_holds_nothing_of_as_not_found() {
+    let download = get_metadata(Holding::Nothing, "maven-metadata.xml.sha1").await;
+
+    assert_eq!(download.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn answers_a_head_of_the_metadata_with_its_type_and_length_and_no_bytes() {
+    let uri = format!("{ARTIFACT}/maven-metadata.xml");
+    let download = send_to(Holding::Served, Method::HEAD, &uri).await;
+
+    let length = held_metadata().len().to_string();
+    assert_eq!(
+        (
+            download.status,
+            download.header(header::CONTENT_TYPE),
+            download.header(header::CONTENT_LENGTH),
+            download.body.len(),
+        ),
+        (
+            StatusCode::OK,
+            Some("application/xml"),
+            Some(length.as_str()),
+            0
+        )
+    );
+}
+
+#[tokio::test]
+async fn answers_unavailable_while_the_versions_cannot_be_read() {
+    let download = get_metadata(Holding::Unavailable, "maven-metadata.xml").await;
+
+    assert_eq!(download.status, StatusCode::SERVICE_UNAVAILABLE);
 }

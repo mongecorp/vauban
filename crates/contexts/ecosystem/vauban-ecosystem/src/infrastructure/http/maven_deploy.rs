@@ -48,7 +48,7 @@ pub(super) async fn deploy(
                 .await
                 .map(|()| MavenDeployed::Created)
         }
-        MavenWrite::ArtifactMetadata => {
+        MavenWrite::ArtifactMetadata { .. } => {
             if to_bytes(body, LARGEST_METADATA_BYTES).await.is_err() {
                 return plain(StatusCode::PAYLOAD_TOO_LARGE, "The metadata is too large");
             }

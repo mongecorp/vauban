@@ -55,6 +55,14 @@ pub struct KeptMavenFile {
     pub deployed_at: time::OffsetDateTime,
 }
 
+/// The versions of an artifact a repository holds, in the order they were first deployed, and
+/// when a file of it was last deployed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtifactVersions {
+    pub versions: Vec<String>,
+    pub last_updated: time::OffsetDateTime,
+}
+
 /// A deployed file to hold: its bytes stored as the blob `digest`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldMavenFile {
