@@ -2,6 +2,7 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use axum::extract::rejection::ExtensionRejection;
@@ -12,15 +13,17 @@ use axum::routing::any;
 use axum::{Json, Router};
 use serde_json::json;
 use tokio_util::io::ReaderStream;
-use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
+use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, PrincipalNames};
 use vauban_public_origin::PublicOrigin;
 
 use crate::application::addressed;
 use crate::application::port::{
-    NpmPackages, NpmRepositories, NpmRepository, NpmTarball, PublishRefused, TagRefused,
+    DeprecateRefused, NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepository,
+    NpmTarball, PublishRefused, TagRefused,
 };
 use crate::domain::{
-    PackageName, Publication, TagName, abbreviated_packument, packument, tarball_version,
+    Deprecation, InvalidPublication, PackageName, Publication, TagName, abbreviated_packument,
+    packument, tarball_version,
 };
 
 pub const PREFIX: &str = "/npm";
@@ -29,6 +32,9 @@ pub const PREFIX: &str = "/npm";
 pub const MAX_PUBLICATION_BYTES: usize = 64 * 1024 * 1024 / 3 * 4 + 1024 * 1024;
 
 const PING: &str = "-/ping";
+
+/// What `npm whoami` asks.
+const WHOAMI: &str = "-/whoami";
 
 /// The packument npm's installers ask for: only what installing a version needs.
 const ABBREVIATED: &str = "application/vnd.npm.install-v1+json";
@@ -41,20 +47,35 @@ const LATEST: &str = "latest";
 /// The largest dist-tag request body accepted: a version, as a JSON string.
 const MAX_TAG_BYTES: usize = 1024;
 
+/// Where npm writes a package's revision: `npm unpublish` removing it, a version or a tarball, and
+/// `npm owner` changing its maintainers.
+const REVISION: &str = "/-rev/";
+
+/// Where `npm owner` looks up the user it adds or removes, before it writes a revision.
+const USER: &str = "-/user/org.couchdb.user:";
+
+/// Why npm changes no published package here, whether by a revision or by its owners.
+const IMMUTABLE: &str = "this registry changes no published package through a revision: a \
+                         published version is immutable, and access is granted by declaration, \
+                         not by npm owner";
+
 /// What the protocol answers from: who a token names, the npm repositories they may read, and
 /// where what they publish is kept.
-pub struct Npm<I, R, P> {
+pub struct Npm<I, N, R, P> {
     identity: I,
+    /// What each principal is called now, as `npm whoami` answers it.
+    names: N,
     repositories: R,
     packages: P,
     /// Where a client reached this install, as the tarballs it is pointed at are addressed.
     origin: PublicOrigin,
 }
 
-impl<I, R, P> Npm<I, R, P> {
-    pub fn new(identity: I, repositories: R, packages: P) -> Self {
+impl<I, N, R, P> Npm<I, N, R, P> {
+    pub fn new(identity: I, names: N, repositories: R, packages: P) -> Self {
         Self {
             identity,
+            names,
             repositories,
             packages,
             origin: PublicOrigin::default(),
@@ -67,25 +88,32 @@ impl<I, R, P> Npm<I, R, P> {
     }
 }
 
-pub fn router<I, R, P>(npm: Npm<I, R, P>) -> Router
+pub fn router<I, N, R, P>(npm: Npm<I, N, R, P>) -> Router
 where
     I: Identity + 'static,
+    N: PrincipalNames + 'static,
     R: NpmRepositories + 'static,
     P: NpmPackages + 'static,
 {
     Router::new()
-        .route("/npm/{*path}", any(answer::<I, R, P>))
+        .route("/npm/{*path}", any(answer::<I, N, R, P>))
         .with_state(Arc::new(npm))
 }
 
-async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
-    State(npm): State<Arc<Npm<I, R, P>>>,
+async fn answer<I: Identity, N: PrincipalNames, R: NpmRepositories, P: NpmPackages>(
+    State(npm): State<Arc<Npm<I, N, R, P>>>,
     peer: Result<ConnectInfo<SocketAddr>, ExtensionRejection>,
     method: Method,
     headers: HeaderMap,
     Path(path): Path<String>,
     body: Body,
 ) -> Response {
+    if method == Method::GET && is_asking(&path, PING) {
+        return Json(json!({})).into_response();
+    }
+    if method == Method::GET && is_user_lookup(&path) {
+        return error(StatusCode::METHOD_NOT_ALLOWED, IMMUTABLE);
+    }
     let caller = match caller(&npm.identity, &headers).await {
         Ok(Some(caller)) => caller,
         Ok(None) => return unauthorized(),
@@ -94,6 +122,9 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
             return unavailable();
         }
     };
+    if is_asking(&path, WHOAMI) {
+        return whoami(&npm.names, &caller).await;
+    }
     let addressed = match addressed(&npm.repositories, &caller, &path).await {
         Ok(addressed) => addressed,
         Err(error) => {
@@ -107,8 +138,8 @@ async fn answer<I: Identity, R: NpmRepositories, P: NpmPackages>(
             false => not_found(),
         };
     };
-    if method == Method::GET && addressed.request == PING {
-        return Json(json!({})).into_response();
+    if is_revision_write(&method, addressed.request) {
+        return error(StatusCode::METHOD_NOT_ALLOWED, IMMUTABLE);
     }
     if method == Method::GET
         && let Some((package, version)) = tarball_request(addressed.request)
@@ -162,10 +193,6 @@ async fn publish(
     package: PackageName,
     body: Body,
 ) -> Response {
-    let package = match package.for_publication() {
-        Ok(package) => package,
-        Err(invalid) => return error(StatusCode::BAD_REQUEST, &invalid.to_string()),
-    };
     let Ok(document) = to_bytes(body, MAX_PUBLICATION_BYTES).await else {
         return error(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -174,8 +201,14 @@ async fn publish(
     };
     let publication = match Publication::read(&package.to_string(), &document) {
         Ok(publication) => publication,
+        Err(InvalidPublication::Deprecation) => {
+            return deprecate(packages, caller, repository, &package, &document).await;
+        }
         Err(invalid) => return error(StatusCode::BAD_REQUEST, &invalid.to_string()),
     };
+    if let Err(invalid) = package.for_publication() {
+        return error(StatusCode::BAD_REQUEST, &invalid.to_string());
+    }
     let version = publication.version.clone();
     match packages.publish(caller, repository, publication).await {
         Ok(()) => (StatusCode::CREATED, Json(json!({}))).into_response(),
@@ -184,6 +217,9 @@ async fn publish(
             StatusCode::FORBIDDEN,
             &format!("You cannot publish over the previously published versions: {version}."),
         ),
+        Err(refused @ PublishRefused::PullsThrough) => {
+            error(StatusCode::METHOD_NOT_ALLOWED, &refused.to_string())
+        }
         Err(PublishRefused::Unavailable(error)) => {
             tracing::error!(%error, "the npm packages failed a publication");
             unavailable()
@@ -229,9 +265,9 @@ async fn dist_tags(
             .await
         {
             Ok(tags) => Json(tags).into_response(),
-            Err(error) => {
-                tracing::error!(%error, "the npm packages failed a dist-tag listing");
-                unavailable()
+            Err(failed) => {
+                tracing::error!(%failed, "the npm packages failed a dist-tag listing");
+                packages_failed(&failed)
             }
         };
     };
@@ -262,6 +298,9 @@ async fn dist_tags(
         Ok(status) => (status, Json(json!({}))).into_response(),
         Err(TagRefused::NotPermitted) if is_anonymous(asked.caller) => unauthorized(),
         Err(TagRefused::VersionNotKept | TagRefused::TagNotKept) => not_found(),
+        Err(refused @ TagRefused::PullsThrough) => {
+            error(StatusCode::METHOD_NOT_ALLOWED, &refused.to_string())
+        }
         Err(TagRefused::Unavailable(error)) => {
             tracing::error!(%error, "the npm packages failed a dist-tag change");
             unavailable()
@@ -326,12 +365,45 @@ async fn download(
                 &format!("the download is refused by policy: rule `{rule}`, denial {denial}"),
             )
         }
+        Ok(NpmTarball::BeingEvaluated { retry_after }) => undecided(
+            "the version is being evaluated by policy; retry shortly",
+            retry_after,
+        ),
+        Ok(NpmTarball::PolicyUnavailable { retry_after }) => {
+            undecided("policy cannot be asked right now; retry later", retry_after)
+        }
         Ok(NpmTarball::NotKept) if is_anonymous(asked.caller) => unauthorized(),
         Ok(NpmTarball::NotKept) => not_found(),
-        Err(error) => {
-            tracing::error!(%error, "the npm packages failed a download");
+        Err(failed) => {
+            tracing::error!(%failed, "the npm packages failed a download");
+            packages_failed(&failed)
+        }
+    }
+}
+
+/// Deprecates the versions `document` sends with their messages, as `npm deprecate` asks.
+async fn deprecate(
+    packages: &impl NpmPackages,
+    caller: &Caller,
+    repository: &NpmRepository,
+    package: &PackageName,
+    document: &[u8],
+) -> Response {
+    let deprecation = match Deprecation::read(&package.to_string(), document) {
+        Ok(deprecation) => deprecation,
+        Err(invalid) => return error(StatusCode::BAD_REQUEST, &invalid.to_string()),
+    };
+    match packages.deprecate(caller, repository, &deprecation).await {
+        Ok(()) => Json(json!({})).into_response(),
+        Err(DeprecateRefused::NotPermitted) if is_anonymous(caller) => unauthorized(),
+        Err(refused @ DeprecateRefused::PullsThrough) => {
+            error(StatusCode::METHOD_NOT_ALLOWED, &refused.to_string())
+        }
+        Err(DeprecateRefused::Unavailable(error)) => {
+            tracing::error!(%error, "the npm packages failed a deprecation");
             unavailable()
         }
+        Err(refused) => error(StatusCode::FORBIDDEN, &refused.to_string()),
     }
 }
 
@@ -356,9 +428,9 @@ async fn serve_packument(
     );
     let (versions, tags) = match read {
         Ok(read) => read,
-        Err(error) => {
-            tracing::error!(%error, "the npm packages failed a packument");
-            return unavailable();
+        Err(failed) => {
+            tracing::error!(%failed, "the npm packages failed a packument");
+            return packages_failed(&failed);
         }
     };
     let (served, content_type) = match asked.is_abbreviated {
@@ -404,6 +476,39 @@ async fn caller(
     }
 }
 
+/// The name of the caller's principal now, as `npm whoami` prints it; an anonymous caller, or one
+/// nobody is named after any more, is asked to authenticate.
+async fn whoami(names: &impl PrincipalNames, caller: &Caller) -> Response {
+    if is_anonymous(caller) {
+        return unauthorized();
+    }
+    let principal = caller.principal();
+    match names.names(&[principal]).await {
+        Ok(mut named) => match named.remove(&principal) {
+            Some(name) => Json(json!({ "username": name })).into_response(),
+            None => unauthorized(),
+        },
+        Err(error) => {
+            tracing::error!(%error, "the principal names failed npm whoami");
+            unavailable()
+        }
+    }
+}
+
+/// Whether `path` asks `endpoint` of the registry, under a repository or not.
+fn is_asking(path: &str, endpoint: &str) -> bool {
+    path == endpoint || path.ends_with(&format!("/{endpoint}"))
+}
+
+/// Whether `path` looks a user up, as `npm owner` does first, under a repository or not.
+fn is_user_lookup(path: &str) -> bool {
+    path.starts_with(USER) || path.contains(&format!("/{USER}"))
+}
+
+fn is_revision_write(method: &Method, request: &str) -> bool {
+    (method == Method::DELETE || method == Method::PUT) && request.contains(REVISION)
+}
+
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)?
@@ -429,6 +534,24 @@ fn unauthorized() -> Response {
     response
 }
 
+/// Unavailable until policy decides, asked again after `retry_after`.
+fn undecided(message: &str, retry_after: Duration) -> Response {
+    let mut response = error(StatusCode::SERVICE_UNAVAILABLE, message);
+    response.headers_mut().insert(
+        header::RETRY_AFTER,
+        header::HeaderValue::from(retry_after.as_secs()),
+    );
+    response
+}
+
 fn unavailable() -> Response {
     error(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable")
+}
+
+/// A bad gateway where a remote's upstream failed the read, unavailable where Vauban did.
+fn packages_failed(failed: &NpmPackagesUnavailable) -> Response {
+    match failed {
+        NpmPackagesUnavailable::UpstreamFailed(_) => error(StatusCode::BAD_GATEWAY, "Bad gateway"),
+        NpmPackagesUnavailable::Unavailable(_) => unavailable(),
+    }
 }

@@ -1,4 +1,5 @@
 use sqlx::PgPool;
+use sqlx::postgres::PgConnectOptions;
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_policy::application::port::{CachedVerdictStates, Denials, VerdictCache};
@@ -36,9 +37,14 @@ async fn key_of_a_new_artefact(pool: &PgPool) -> VerdictKey {
 }
 
 const CHECK_VIOLATION: &str = "23514";
+const FOREIGN_KEY_VIOLATION: &str = "23503";
+
+fn is_violation<T>(result: Result<T, sqlx::Error>, code: &str) -> bool {
+    matches!(result, Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some(code))
+}
 
 fn is_check_violation<T>(result: Result<T, sqlx::Error>) -> bool {
-    matches!(result, Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some(CHECK_VIOLATION))
+    is_violation(result, CHECK_VIOLATION)
 }
 
 fn denial() -> Denial {
@@ -72,6 +78,61 @@ async fn finds_a_non_compliant_verdict_with_its_denial() {
     let verdict = Verdict::NonCompliant {
         key: key.clone(),
         denial: Box::new(denial()),
+    };
+    cache.keep(&verdict, None).await.unwrap();
+    assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+}
+
+fn a_denial_with_every_field_set(key: &VerdictKey) -> Denial {
+    Denial {
+        advisory: Some("CVE-2026-1234".to_owned()),
+        component: Some("pkg:deb/debian/openssl@3.0.1".to_owned()),
+        path: Some("/var/lib/dpkg/status".to_owned()),
+        authority: Some(Uuid::now_v7()),
+        judged: Some(Judged {
+            repository: key.repository.clone(),
+            artefact: key.artefact_digest.clone(),
+            advisory_set: key.advisory_set_version,
+        }),
+        severity: Some(Severity::Critical),
+        fixed_version: Some("3.0.2".to_owned()),
+        ..Denial::mint(
+            "severity_threshold".to_owned(),
+            "alice".to_owned(),
+            OffsetDateTime::from_unix_timestamp_nanos(1_796_400_000_123_456_000)
+                .expect("a valid instant"),
+        )
+    }
+}
+
+#[tokio::test]
+async fn finds_a_non_compliant_verdict_with_every_field_of_its_denial() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let verdict = Verdict::NonCompliant {
+        key: key.clone(),
+        denial: Box::new(a_denial_with_every_field_set(&key)),
+    };
+    cache.keep(&verdict, None).await.unwrap();
+    assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+}
+
+#[tokio::test]
+async fn finds_the_same_denial_whatever_time_zone_the_session_reads_in() {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    let options = url
+        .parse::<PgConnectOptions>()
+        .expect("a database URL")
+        .options([("TimeZone", "Europe/Paris")]);
+    let pool = PgPool::connect_with(options)
+        .await
+        .expect("the migrated database `just up` starts");
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let verdict = Verdict::NonCompliant {
+        key: key.clone(),
+        denial: Box::new(a_denial_with_every_field_set(&key)),
     };
     cache.keep(&verdict, None).await.unwrap();
     assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
@@ -312,6 +373,22 @@ async fn the_store_refuses_an_unevaluable_row_without_a_reason() {
     .execute(&pool)
     .await;
     assert!(is_check_violation(refused));
+}
+
+#[tokio::test]
+async fn the_store_refuses_a_verdict_naming_a_denial_never_kept() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let refused = sqlx::query(
+        "INSERT INTO verdict (repository, artefact_digest, artefact_facts_version, policy_version,
+                              advisory_set_version, waiver_set_version, state, denial_ref)
+         VALUES ($1, $2, 3, 5, 7, 11, 'non_compliant', 'dn_never_minted')",
+    )
+    .bind(&key.repository)
+    .bind(&key.artefact_digest)
+    .execute(&pool)
+    .await;
+    assert!(is_violation(refused, FOREIGN_KEY_VIOLATION));
 }
 
 #[tokio::test]

@@ -22,6 +22,7 @@ vauban-api.workspace = true
 vauban-composition.workspace = true
 vauban-ecosystem.workspace = true
 vauban-intel.workspace = true
+vauban-provenance.workspace = true
 vauban-openapi.workspace = true
 vauban-outbox.workspace = true
 vauban-policy.workspace = true
@@ -36,6 +37,7 @@ vauban-telemetry.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+flate2 = "1"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
 rustls = "0.23"
 serde_json.workspace = true

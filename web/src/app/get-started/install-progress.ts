@@ -33,7 +33,9 @@ export class InstallProgress {
 
   readonly steps = computed(() => this.read()?.steps);
 
-  readonly isNothingToSetUp = computed(() => !this.home.affordances().gettingStarted);
+  readonly isNothingToSetUp = computed(
+    () => !this.home.affordances().gettingStarted && !this.home.isUnreadable(),
+  );
 
   readonly isReading = computed(() => !this.isNothingToSetUp() && !this.read() && !this.refusal());
 
@@ -74,6 +76,9 @@ export class InstallProgress {
   async load(): Promise<void> {
     const offered = this.home.affordances().gettingStarted;
     if (!offered) {
+      if (this.home.isUnreadable()) {
+        this.refusal.set(UNAVAILABLE);
+      }
       return;
     }
     try {

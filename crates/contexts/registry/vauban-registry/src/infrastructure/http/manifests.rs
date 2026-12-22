@@ -56,7 +56,7 @@ where
     let pushed = match pushed.await {
         Err(OciError::TagImmutable) => {
             oci.trail
-                .tag_move_refused(&who.caller(), &repository, &digest_of(&bytes))
+                .tag_move_refused(&who.caller(), &repository, &digest_of(&bytes), reference)
                 .await;
             return Err(OciError::TagImmutable);
         }
@@ -282,14 +282,8 @@ async fn judged<R, M: Manifests, S, T, G, E: Enforcement>(
             tracing::warn!(repository = %repository.name(), %digest, "pull served unevaluated");
             Ok(())
         }
-        PullDecision::RefuseUnjudged => {
-            tracing::warn!(repository = %repository.name(), %digest, "pull refused while being evaluated");
-            Err(OciError::BeingEvaluated)
-        }
-        PullDecision::RefuseCompositionNotRecorded => {
-            tracing::warn!(repository = %repository.name(), %digest, "pull refused until its composition is recorded");
-            Err(OciError::CompositionNotRecorded)
-        }
+        PullDecision::RefuseUnjudged => Err(OciError::BeingEvaluated),
+        PullDecision::RefuseCompositionNotRecorded => Err(OciError::CompositionNotRecorded),
         PullDecision::RefuseUnavailable => {
             tracing::warn!(repository = %repository.name(), %digest, "pull refused as policy cannot be asked");
             Err(OciError::PolicyUnavailable)

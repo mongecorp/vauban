@@ -4,7 +4,7 @@ use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use time::format_description::well_known::Rfc3339;
-use vauban_policy_contract::Refusal;
+use vauban_policy_contract::{Refusal, Undecided};
 
 #[derive(Debug)]
 pub(super) enum OciError {
@@ -32,6 +32,8 @@ pub(super) enum OciError {
     Unsupported,
     TooManyRequests(Option<String>),
     AccessUndecidable,
+    /// A remote's upstream could not answer: a fault of the registry it relies on, not its own.
+    UpstreamUnreachable,
     Unavailable,
     /// A repository that enforces policy has no verdict on the artefact yet: a retry passes once
     /// it is judged.
@@ -41,11 +43,6 @@ pub(super) enum OciError {
     /// A repository that enforces policy could not ask it.
     PolicyUnavailable,
 }
-
-/// Seconds a client waits before pulling again an artefact being evaluated.
-const EVALUATED_WITHIN: &str = "5";
-/// Seconds a client waits before pulling again while policy cannot be asked.
-const POLICY_BACK_WITHIN: &str = "30";
 
 impl OciError {
     fn code(&self) -> (StatusCode, &'static str, &'static str) {
@@ -140,6 +137,11 @@ impl OciError {
                 "UNKNOWN",
                 "who may do this cannot be decided right now; retry later",
             ),
+            Self::UpstreamUnreachable => (
+                StatusCode::BAD_GATEWAY,
+                "UNKNOWN",
+                "the upstream registry could not be reached",
+            ),
             Self::Unavailable => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "UNKNOWN",
@@ -188,13 +190,15 @@ impl IntoResponse for OciError {
                 .insert(axum::http::header::WWW_AUTHENTICATE, value);
         }
         let retry_after = match &self {
-            Self::TooManyRequests(retry_after) => retry_after.as_deref(),
-            Self::BeingEvaluated | Self::CompositionNotRecorded => Some(EVALUATED_WITHIN),
-            Self::PolicyUnavailable => Some(POLICY_BACK_WITHIN),
+            Self::TooManyRequests(retry_after) => retry_after.clone(),
+            Self::BeingEvaluated | Self::CompositionNotRecorded => {
+                Some(seconds(Undecided::BeingEvaluated))
+            }
+            Self::PolicyUnavailable => Some(seconds(Undecided::PolicyUnavailable)),
             _ => None,
         };
         if let Some(retry_after) = retry_after
-            && let Ok(value) = axum::http::HeaderValue::from_str(retry_after)
+            && let Ok(value) = axum::http::HeaderValue::from_str(&retry_after)
         {
             response
                 .headers_mut()
@@ -202,6 +206,11 @@ impl IntoResponse for OciError {
         }
         response
     }
+}
+
+/// How long a client waits before pulling again, in seconds.
+fn seconds(undecided: Undecided) -> String {
+    undecided.retry_after().as_secs().to_string()
 }
 
 /// Why policy refused, for a client to act on.

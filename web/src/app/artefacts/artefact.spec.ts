@@ -32,6 +32,8 @@ function placement(repository: string, overrides: object = {}) {
   };
 }
 
+type Placement = { repository: string; links: { promotionTargets?: { href: string } } };
+
 function artefact(overrides: object = {}) {
   return {
     digest: DIGEST,
@@ -74,11 +76,13 @@ describe('Artefact', () => {
     fixture.detectChanges();
     server.expectOne({ method: 'GET', url: READ }).flush(answer, status);
     await settled(fixture);
-    for (const held of (answer as { placements?: ReturnType<typeof placement>[] }).placements ??
-      []) {
-      server
-        .expectOne({ method: 'GET', url: held.links.promotionTargets.href })
-        .flush({ targets: targets[held.repository] ?? [] }, OK);
+    const held = (answer as { placements?: Placement[] }).placements ?? [];
+    for (const { repository, links } of held) {
+      if (links.promotionTargets) {
+        server
+          .expectOne({ method: 'GET', url: links.promotionTargets.href })
+          .flush({ targets: targets[repository] ?? [] }, OK);
+      }
     }
     await settled(fixture);
     return fixture;
@@ -673,6 +677,12 @@ describe('Artefact', () => {
     await settled(fixture);
     return server.expectOne({ method: 'POST', url: PROMOTE.href });
   }
+
+  it('asks where it could be promoted from nowhere the server offers no promotion', async () => {
+    const fixture = await opened(artefact({ placements: [placement('npm/team', { links: {} })] }));
+
+    expect(section(fixture, 'promotion')).not.toContain('npm/team');
+  });
 
   it('offers a promotion where the server offers one', async () => {
     const fixture = await offeredPromotion();

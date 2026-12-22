@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::time::Duration;
 
 use tokio::io::AsyncRead;
 use vauban_identity_contract::Caller;
 
-use crate::domain::{NpmVersion, Publication, TagName};
+use crate::domain::{Deprecation, NpmVersion, Publication, TagName};
 
 /// A declared npm repository, by the name its requests address it under.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +39,16 @@ pub trait NpmPackages: Send + Sync {
         repository: &NpmRepository,
         publication: Publication,
     ) -> impl Future<Output = Result<(), PublishRefused>> + Send;
+
+    /// Deprecates each version `deprecation` sends that `repository` keeps, with its message, or
+    /// deprecates it no more without one, on `caller`'s account; a version it does not keep is
+    /// ignored.
+    fn deprecate(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        deprecation: &Deprecation,
+    ) -> impl Future<Output = Result<(), DeprecateRefused>> + Send;
 
     /// Every version of `package` in `repository`, in the order they were published; none alike
     /// for a package never published and one the caller may not read.
@@ -87,6 +98,19 @@ pub trait NpmPackages: Send + Sync {
     ) -> impl Future<Output = Result<(), TagRefused>> + Send;
 }
 
+/// Why versions could not be deprecated.
+#[derive(Debug, thiserror::Error)]
+pub enum DeprecateRefused {
+    #[error("the caller may not deprecate in the repository")]
+    NotPermitted,
+    #[error("the repository is retired")]
+    Retired,
+    #[error("the repository holds only what it pulls through from its upstream")]
+    PullsThrough,
+    #[error("deprecating is unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
 /// Why a dist-tag could not be set or removed.
 #[derive(Debug, thiserror::Error)]
 pub enum TagRefused {
@@ -94,6 +118,8 @@ pub enum TagRefused {
     NotPermitted,
     #[error("the repository is retired")]
     Retired,
+    #[error("the repository holds only what it pulls through from its upstream")]
+    PullsThrough,
     #[error("the repository holds no such version")]
     VersionNotKept,
     #[error("the package has no such tag")]
@@ -110,13 +136,23 @@ pub enum NpmTarball {
     },
     /// Refused by policy, under `rule`; `denial` is the reference people look the refusal up by.
     Refused { rule: String, denial: String },
+    /// Not decided by policy yet, as it is still evaluating the version; asked again after
+    /// `retry_after`.
+    BeingEvaluated { retry_after: Duration },
+    /// Not decided by policy yet, as it cannot be asked; asked again after `retry_after`.
+    PolicyUnavailable { retry_after: Duration },
     /// Alike for a repository the caller may not read and a version it does not hold.
     NotKept,
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the npm packages are unavailable: {0}")]
-pub struct NpmPackagesUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+pub enum NpmPackagesUnavailable {
+    #[error("the npm packages are unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// The upstream a remote repository pulls through from failed it.
+    #[error("the upstream failed: {0}")]
+    UpstreamFailed(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum PublishRefused {
@@ -124,6 +160,8 @@ pub enum PublishRefused {
     NotPermitted,
     #[error("the repository is retired")]
     Retired,
+    #[error("the repository holds only what it pulls through from its upstream")]
+    PullsThrough,
     #[error("the version is already published")]
     VersionTaken,
     #[error("the version would take the repository past its quota")]

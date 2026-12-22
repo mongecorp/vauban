@@ -7,7 +7,7 @@ use vauban_storage::contract::{BlobStore, Digest};
 use super::port::{
     Access, AuditTrail, PackageVersions, PackageVersionsError, Repositories, RepositoryAccess,
 };
-use crate::domain::{HeldVersion, PublishedVersion, RepositoryName};
+use crate::domain::{HeldVersion, PublishedVersion, Repository, RepositoryKind, RepositoryName};
 
 /// Publishes package versions into the repositories that hold them.
 pub struct PackagePublication<R, G, S, V, T> {
@@ -26,6 +26,8 @@ pub enum PublishRefused {
     NotPermitted(RepositoryName),
     #[error("`{0}` is retired")]
     Retired(RepositoryName),
+    #[error("`{0}` holds only what it pulls through from its upstream")]
+    PullsThrough(RepositoryName),
     #[error("{package}@{version} is already published")]
     VersionTaken { package: String, version: String },
     #[error("the version would take its repository past its quota")]
@@ -67,6 +69,9 @@ where
         if kept.is_retired() {
             return Err(PublishRefused::Retired(repository.clone()));
         }
+        if kept.kind() == RepositoryKind::Remote {
+            return Err(PublishRefused::PullsThrough(repository.clone()));
+        }
         let already = self
             .versions
             .kept(repository, &published.package, &published.version)
@@ -74,7 +79,7 @@ where
             .map_err(unavailable)?;
         if let Some(already) = already {
             self.trail
-                .package_republish_refused(caller, &kept, &already.tarball)
+                .package_republish_refused(caller, &kept, &published.package, &already.tarball)
                 .await;
             return Err(PublishRefused::VersionTaken {
                 package: published.package,
@@ -95,24 +100,45 @@ where
             metadata: published.metadata,
             published_by: caller.principal(),
             tags: published.tags,
+            published_at: None,
         };
-        self.versions
-            .hold(&held)
-            .await
-            .map_err(|error| match error {
-                PackageVersionsError::VersionTaken => PublishRefused::VersionTaken {
-                    package: held.package.clone(),
-                    version: held.version.clone(),
-                },
-                PackageVersionsError::QuotaExceeded => PublishRefused::QuotaExceeded,
-                other => unavailable(other),
-            })?;
-        for _ in &held.tags {
+        match self.versions.hold(&held).await {
+            Ok(()) => {}
+            Err(PackageVersionsError::VersionTaken) => {
+                return Err(self.overtaken(caller, &kept, held).await);
+            }
+            Err(PackageVersionsError::QuotaExceeded) => return Err(PublishRefused::QuotaExceeded),
+            Err(other) => return Err(unavailable(other)),
+        }
+        for tag in &held.tags {
             self.trail
-                .package_tag_set(caller, &kept, &held.tarball)
+                .package_tag_set(caller, &kept, &held.package, tag, &held.tarball)
                 .await;
         }
         Ok(())
+    }
+
+    /// Refuses `held`, whose version another publication held first, accounting for it against
+    /// the tarball that one kept.
+    async fn overtaken(
+        &self,
+        caller: &Caller,
+        kept: &Repository,
+        held: HeldVersion,
+    ) -> PublishRefused {
+        let already = self
+            .versions
+            .kept(&held.repository, &held.package, &held.version)
+            .await;
+        if let Ok(Some(already)) = already {
+            self.trail
+                .package_republish_refused(caller, kept, &held.package, &already.tarball)
+                .await;
+        }
+        PublishRefused::VersionTaken {
+            package: held.package,
+            version: held.version,
+        }
     }
 }
 
@@ -120,7 +146,7 @@ where
 #[error("authorisation could not decide whether the caller may publish")]
 struct Undecidable;
 
-fn digest_of(content: &[u8]) -> Digest {
+pub(super) fn digest_of(content: &[u8]) -> Digest {
     let encoded: String = Sha256::digest(content)
         .iter()
         .map(|byte| format!("{byte:02x}"))

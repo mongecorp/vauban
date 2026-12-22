@@ -10,7 +10,7 @@ use serde_json::json;
 use time::macros::datetime;
 use vauban_identity_contract::Action;
 use vauban_policy_contract::{
-    DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind,
+    DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind, Undecided,
 };
 use vauban_registry::application::Downloaded;
 use vauban_registry::domain::PublishedVersion;
@@ -170,7 +170,10 @@ async fn leaves_undecided_a_tarball_policy_is_still_judging_in_a_repository_that
         )
         .await;
 
-    assert!(matches!(downloaded, Downloaded::Undecided));
+    assert!(matches!(
+        downloaded,
+        Downloaded::Undecided(Undecided::BeingEvaluated)
+    ));
 }
 
 #[tokio::test]
@@ -188,7 +191,10 @@ async fn leaves_undecided_a_tarball_policy_cannot_be_asked_about_in_a_repository
         )
         .await;
 
-    assert!(matches!(downloaded, Downloaded::Undecided));
+    assert!(matches!(
+        downloaded,
+        Downloaded::Undecided(Undecided::PolicyUnavailable)
+    ));
 }
 
 #[tokio::test]
@@ -206,7 +212,10 @@ async fn leaves_undecided_a_tarball_whose_composition_is_not_recorded_yet_in_a_r
         )
         .await;
 
-    assert!(matches!(downloaded, Downloaded::Undecided));
+    assert!(matches!(
+        downloaded,
+        Downloaded::Undecided(Undecided::BeingEvaluated)
+    ));
 }
 
 #[tokio::test]
