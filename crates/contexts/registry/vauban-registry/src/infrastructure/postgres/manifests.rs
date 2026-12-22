@@ -571,12 +571,27 @@ async fn count_references(
     Ok(())
 }
 
+/// Removes the manifest and all kept with it, once however many ask at the same time: its row is
+/// taken first, and whoever finds it gone changes nothing.
 async fn delete(
     transaction: &mut PgConnection,
     repository: &RepositoryName,
     digest: &Digest,
 ) -> Result<bool, ManifestsError> {
     let (repository, digest) = (repository.to_string(), digest.to_string());
+    let deleted = sqlx::query!(
+        "DELETE FROM manifest USING repository, artefact
+         WHERE manifest.repository_id = repository.id AND manifest.artefact_id = artefact.id
+           AND repository.name = $1 AND artefact.digest = $2",
+        repository,
+        digest,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    if deleted.rows_affected() == 0 {
+        return Ok(false);
+    }
     sqlx::query!(
         "DELETE FROM tag USING repository, artefact
          WHERE tag.repository_id = repository.id AND tag.artefact_id = artefact.id
@@ -623,21 +638,8 @@ async fn delete(
     .execute(&mut *transaction)
     .await
     .map_err(unavailable)?;
-    let deleted = sqlx::query!(
-        "DELETE FROM manifest USING repository, artefact
-         WHERE manifest.repository_id = repository.id AND manifest.artefact_id = artefact.id
-           AND repository.name = $1 AND artefact.digest = $2",
-        repository,
-        digest,
-    )
-    .execute(&mut *transaction)
-    .await
-    .map_err(unavailable)?;
-    let is_deleted = deleted.rows_affected() > 0;
-    if is_deleted {
-        publish_holdings_changed(transaction, &digest).await?;
-    }
-    Ok(is_deleted)
+    publish_holdings_changed(transaction, &digest).await?;
+    Ok(true)
 }
 
 async fn publish_holdings_changed(
