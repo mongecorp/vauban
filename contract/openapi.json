@@ -2133,6 +2133,36 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many attempts from the client",
             "headers": {
@@ -2199,6 +2229,26 @@
           },
           "404": {
             "description": "No such link, or one used, expired or withdrawn",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2359,6 +2409,26 @@
           },
           "404": {
             "description": "Nobody of that name signs in with a password here",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
             "content": {
               "application/problem+json": {
                 "schema": {
