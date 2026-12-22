@@ -117,6 +117,29 @@ describe('Artefact', () => {
     expect(heading(fixture)).toBe('app:1.4.2');
   });
 
+  function announced(fixture: ComponentFixture<Artefact>): string {
+    return (
+      (fixture.nativeElement as HTMLElement)
+        .querySelector('[role="status"].sr-only')
+        ?.textContent?.trim() ?? ''
+    );
+  }
+
+  it('announces its title once it is read, the heading having been focused before it', async () => {
+    const fixture = await opened();
+
+    expect(announced(fixture)).toBe('app:1.4.2');
+  });
+
+  it('announces no title when it cannot be read', async () => {
+    const fixture = await opened(
+      { type: 'about:blank', detail: 'No artefact you may read is known by this digest.' },
+      NOT_FOUND,
+    );
+
+    expect(announced(fixture)).toBe('');
+  });
+
   it('is titled by the repository’s last segment when it carries no tag', async () => {
     const fixture = await opened(artefact({ placements: [placement('team/web', { tags: [] })] }));
 
