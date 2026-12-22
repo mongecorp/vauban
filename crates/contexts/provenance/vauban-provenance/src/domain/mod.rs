@@ -1,5 +1,15 @@
+mod attestation;
+mod fields_named_once;
+mod levels_claim;
 mod provenance_claim;
 mod signature;
+mod statement;
 
-pub use provenance_claim::{ProvenanceClaim, UnreadableProvenance};
+pub use attestation::{
+    Attestation, AttestationVerdict, InTotoStatement, LONGEST_SUBJECT_NAMED, MOST_SUBJECTS_NAMED,
+};
+pub use fields_named_once::{names_each_field_once, names_each_field_once_in_either_spelling};
+pub use levels_claim::LevelsClaim;
+pub use provenance_claim::ProvenanceClaim;
 pub use signature::{SignatureRefusal, SignatureVerdict, Signer, is_cosign_signature};
+pub use statement::UnreadableProvenance;

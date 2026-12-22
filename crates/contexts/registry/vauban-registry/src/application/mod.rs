@@ -5,6 +5,8 @@ mod deploy_maven_file;
 mod deprecate_package_versions;
 mod download_package_version;
 mod enforce_policy;
+mod expire_idle_uploads;
+mod fetched_images;
 mod ingest_uncomposed_package_versions;
 pub mod port;
 mod preview_promotion;
@@ -30,6 +32,10 @@ pub use download_package_version::{Downloaded, PackageDownload};
 pub use enforce_policy::{
     EnforcePolicyError, Enforcing, disable_enforcement, enable_enforcement, enforcement_impact,
 };
+pub use expire_idle_uploads::{
+    IdleSweep, IdleUploadsError, UPLOAD_IDLE_LIMIT, expire_idle_uploads,
+};
+pub use fetched_images::FetchedImages;
 pub use ingest_uncomposed_package_versions::{BackfillError, ingest_uncomposed_package_versions};
 pub use preview_promotion::{Foreseen, PromotionPreviewError, PromotionPreviews};
 pub use promote_artefact::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};

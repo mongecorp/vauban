@@ -4,7 +4,7 @@ use vauban_registry::contract::ArtefactIngested;
 use vauban_storage::contract::Digest;
 
 use super::port::{Attestations, ProvenanceFailure, ProvenanceRecords, RecordProvenance};
-use crate::domain::ProvenanceClaim;
+use crate::domain::{LevelsClaim, ProvenanceClaim};
 
 pub struct ProvenanceRecording<A, R> {
     attestations: A,
@@ -21,7 +21,8 @@ impl<A, R> ProvenanceRecording<A, R> {
 }
 
 impl<A: Attestations, R: ProvenanceRecords> RecordProvenance for ProvenanceRecording<A, R> {
-    /// An attestation of anything but SLSA v1 provenance about its subject is kept unread.
+    /// An attestation of anything but SLSA v1 provenance or a verification summary about its
+    /// subject is kept unread.
     async fn record(&self, ingested: &ArtefactIngested) -> Result<(), ProvenanceFailure> {
         let attestation: Digest = ingested.digest.parse()?;
         let Some(bundle) = self
@@ -31,12 +32,15 @@ impl<A: Attestations, R: ProvenanceRecords> RecordProvenance for ProvenanceRecor
         else {
             return Ok(());
         };
-        let Ok(claim) = ProvenanceClaim::read(&bundle.content, &bundle.subject) else {
-            return Ok(());
-        };
-        self.records
-            .keep(&bundle.subject, &attestation, &claim)
-            .await?;
+        if let Ok(claim) = ProvenanceClaim::read(&bundle.content, &bundle.subject) {
+            self.records
+                .keep(&bundle.subject, &attestation, &claim)
+                .await?;
+        } else if let Ok(claim) = LevelsClaim::read(&bundle.content, &bundle.subject) {
+            self.records
+                .keep_levels(&bundle.subject, &attestation, &claim)
+                .await?;
+        }
         Ok(())
     }
 }

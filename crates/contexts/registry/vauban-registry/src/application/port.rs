@@ -398,6 +398,25 @@ pub trait JsonDocuments: Send + Sync {
 #[error("a document cannot be read back: {0}")]
 pub struct JsonDocumentError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
+/// Manifests a remote repository's indexes list and it does not hold.
+pub trait MissingManifests: Send + Sync {
+    /// Starts fetching `digest` into `repository` with all it needs, or joins the fetch already
+    /// running, which goes on even when nobody waits for it any more.
+    fn fetch(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<(), NotFetched>> + Send + 'static;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum NotFetched {
+    #[error("the repository has no upstream to fetch from")]
+    NoUpstream,
+    #[error("the upstream did not give the manifest")]
+    NotGiven,
+}
+
 /// What an artefact's promotion is decided by.
 pub trait PromotedImages: Send + Sync {
     /// The images promoting `digest` out of `source` is decided by, never none.
@@ -411,7 +430,7 @@ pub trait PromotedImages: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 pub enum PromotedImagesError {
     #[error("the artefact cannot be judged: {0:?}")]
-    Unjudgeable(Unjudgeable),
+    Unjudgeable(Box<Unjudgeable>),
     #[error("what the artefact lists could not be read: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -474,6 +493,18 @@ pub trait Manifests: Send + Sync {
         repository: &RepositoryName,
         principal: PrincipalId,
     ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Records that `upload` just received bytes.
+    fn touch_upload(
+        &self,
+        upload: UploadId,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// The uploads that have received no bytes for longer than `idle`, the longest idle first.
+    fn idle_uploads(
+        &self,
+        idle: std::time::Duration,
+    ) -> impl Future<Output = Result<Vec<UploadId>, ManifestsError>> + Send;
 
     /// Forgets who started `upload`, once it is finished or cancelled.
     fn end_upload(
