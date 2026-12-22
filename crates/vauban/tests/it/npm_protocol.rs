@@ -936,3 +936,28 @@ async fn answers_head_for_a_tarball_never_published_as_get_does() {
 
     assert_eq!(head.lines().next(), get.lines().next(), "{head}\n{get}");
 }
+
+#[tokio::test]
+async fn answers_head_at_once_for_a_tarball_policy_has_not_judged_in_a_repository_that_enforces_it()
+{
+    let serving = serving();
+    let repository = holding_left_pad(&serving).await;
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database `just up` starts");
+    sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
+        .bind(&repository)
+        .execute(&pool)
+        .await
+        .expect("the repository enforces policy");
+    let started = std::time::Instant::now();
+
+    let answer = head_of_left_pad(&serving, &repository);
+
+    assert!(is_served_without_its_bytes(&answer), "{answer}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "held {:?}",
+        started.elapsed()
+    );
+}
