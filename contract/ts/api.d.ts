@@ -1791,6 +1791,11 @@ export interface components {
             standing?: components["schemas"]["DenialStandingView"] | null;
         };
         /**
+         * @description The packaging world an artefact or a repository belongs to.
+         * @enum {string}
+         */
+        EcosystemView: "oci" | "npm";
+        /**
          * @description What enforcing policy would do to what the repository holds now. `pulledRecently`, `released`
          *     and `neither` split `refused`, each refused artefact counted once, in that order.
          */
@@ -2102,8 +2107,7 @@ export interface components {
         ListedArtefactView: {
             /** @example sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e */
             digest: string;
-            /** @example oci */
-            ecosystem: string;
+            ecosystem: components["schemas"]["EcosystemView"];
             /** @description Held by a repository declared immutable. */
             isReleased: boolean;
             links: components["schemas"]["ListedArtefactLinks"];
@@ -2597,8 +2601,7 @@ export interface components {
         };
         /** @description One repository in the list. */
         RepositorySummaryView: {
-            /** @example oci */
-            ecosystem: string;
+            ecosystem: components["schemas"]["EcosystemView"];
             isEnforcementEnabled: boolean;
             /** @description No longer declared: kept as it was, read-only, until declared again. */
             isRetired: boolean;
@@ -2636,8 +2639,7 @@ export interface components {
         };
         /** @description One repository's settings. */
         RepositoryView: {
-            /** @example oci */
-            ecosystem: string;
+            ecosystem: components["schemas"]["EcosystemView"];
             enforcementSwitchNeeds?: components["schemas"]["MissingPermission"] | null;
             /**
              * @description Whether the repository's configuration says if it enforces policy, which the screen then
@@ -5124,7 +5126,7 @@ export interface operations {
             query?: {
                 /** @description `local`, `remote` or `virtual`. */
                 kind?: string;
-                /** @description `oci`. */
+                /** @description `oci` or `npm`. */
                 ecosystem?: string;
                 /** @description `enabled` or `disabled`. */
                 enforcement?: string;

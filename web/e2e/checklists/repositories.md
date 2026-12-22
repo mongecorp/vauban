@@ -20,6 +20,7 @@ does yet.
 | Refused            | the server's words, or "The repositories are unavailable for now…" | `scenarios/repository-states.spec.ts` › "repositories that cannot be read are said to be unavailable for now"               |
 | No match           | "No repository matches."                                           | `scenarios/repository-states.spec.ts` › "a name no repository starts with says no repository matches"                       |
 | Narrowed           | "Showing repositories whose name starts with “…”."                 | `journeys/repositories.spec.ts` › "a person finds a repository…"                                                            |
+| Narrowed to npm    | "Showing repositories npm.", kept when reloaded                    | `journeys/repositories.spec.ts` › "a person narrows the list to npm repositories…"                                          |
 | No longer declared | "No longer declared"                                               | `scenarios/repository-states.spec.ts` › "a repository its configuration no longer declares is listed as no longer declared" |
 
 ## Checks

@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Artefacts } from './artefacts';
 import { AvailableArtefacts, NO_FILTERS } from './available-artefacts';
@@ -173,6 +173,12 @@ describe('Artefacts', () => {
     expect([down, document.activeElement]).toEqual([links()[1], links()[0]]);
   });
 
+  it('shows an artefact of an ecosystem this page has no name for, as the server names it', async () => {
+    await opened(page({ artefacts: [{ ...RELEASED, ecosystem: 'conda' }] }));
+
+    expect(rows()[0]).toContain('· conda');
+  });
+
   it('marks an artefact held by an immutable repository as released', async () => {
     await opened(page({ artefacts: [RELEASED, PENDING] }));
 
@@ -218,6 +224,73 @@ describe('Artefacts', () => {
     expect((document.getElementById('artefacts-verdict') as HTMLSelectElement | null)?.value).toBe(
       'pending',
     );
+  });
+
+  it('offers each ecosystem in the case it writes its own name', async () => {
+    await opened();
+
+    expect(Array.from(field('Ecosystem').options, (option) => option.textContent?.trim())).toEqual([
+      'Any',
+      'OCI',
+      'npm',
+    ]);
+  });
+
+  it('narrows the list to npm versions, and says so', async () => {
+    const fixture = await opened();
+    type('Ecosystem', 'npm');
+    await filtered(fixture);
+
+    const asked = server.expectOne((request) => request.url === ARTEFACTS.href);
+    expect(asked.request.params.get('ecosystem')).toBe('npm');
+    asked.flush(page({ artefacts: [NPM] }), OK);
+    await settled(fixture);
+    expect(text(fixture)).toContain('Showing artefacts npm, newest push first.');
+  });
+
+  it('names npm on the button that clears it', async () => {
+    const fixture = await opened();
+    type('Ecosystem', 'npm');
+    await filtered(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(page({ artefacts: [] }), OK);
+    await settled(fixture);
+
+    expect(control('Clear npm')).toBeDefined();
+  });
+
+  it('opens narrowed to the ecosystem the address names', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.componentRef.setInput('ecosystem', 'npm');
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await settled(fixture);
+
+    const asked = server.expectOne((request) => request.url === ARTEFACTS.href);
+    expect(asked.request.params.get('ecosystem')).toBe('npm');
+    asked.flush(page({ artefacts: [NPM] }), OK);
+    await settled(fixture);
+    expect(field('Ecosystem').value).toBe('npm');
+  });
+
+  it('keeps the filters in force in the address, and takes out one cleared', async () => {
+    const fixture = await opened();
+    type('Search', 'ui');
+    type('Ecosystem', 'npm');
+    await filtered(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(page({ artefacts: [] }), OK);
+    await settled(fixture);
+    const narrowed = TestBed.inject(Router).url;
+
+    control('Clear npm')!.click();
+    await settled(fixture);
+    server.expectOne((request) => request.url === ARTEFACTS.href).flush(page(), OK);
+    await settled(fixture);
+
+    expect([narrowed, TestBed.inject(Router).url]).toEqual(['/?q=ui&ecosystem=npm', '/?q=ui']);
   });
 
   it('opens narrowed to the artefacts of undetermined composition when the address names them', async () => {
