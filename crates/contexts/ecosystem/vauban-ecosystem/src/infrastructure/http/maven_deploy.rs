@@ -9,7 +9,9 @@ use tokio_util::io::StreamReader;
 use vauban_identity_contract::{Caller, PrincipalId};
 
 use super::maven::{malformed, not_found, plain, unauthorized};
-use crate::application::port::{MavenDeployRefused, MavenDeployments, MavenRepository};
+use crate::application::port::{
+    MavenDeployRefused, MavenDeployed, MavenDeployments, MavenRepository,
+};
 use crate::domain::MavenWrite;
 
 /// The largest checksum body read: a digest, and the file name some tools write after it.
@@ -44,16 +46,21 @@ pub(super) async fn deploy(
             deployments
                 .verify(caller, repository, &file, algorithm, stated)
                 .await
+                .map(|()| MavenDeployed::Created)
         }
         MavenWrite::ArtifactMetadata { .. } => {
             if to_bytes(body, LARGEST_METADATA_BYTES).await.is_err() {
                 return plain(StatusCode::PAYLOAD_TOO_LARGE, "The metadata is too large");
             }
-            deployments.may_deploy(caller, repository).await
+            deployments
+                .may_deploy(caller, repository)
+                .await
+                .map(|()| MavenDeployed::Created)
         }
     };
     match deployed {
-        Ok(()) => plain(StatusCode::CREATED, "Created"),
+        Ok(MavenDeployed::Created) => plain(StatusCode::CREATED, "Created"),
+        Ok(MavenDeployed::AlreadyHeld) => plain(StatusCode::OK, "Already held with the same bytes"),
         Err(refused) => refusal(caller, refused),
     }
 }

@@ -22,7 +22,7 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::application::port::{MavenFiles, PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
-    ChecksumRefused, DeployRefused, Downloaded, FetchedImages, IdleSweep, ListedImages,
+    ChecksumRefused, DeployRefused, Deployed, Downloaded, FetchedImages, IdleSweep, ListedImages,
     MavenDeployment, MavenDownload, MavenDownloaded, PackageDeprecation, PackageDownload,
     PackagePublication, PackagePullThrough, PackageReading, PackageReadingUnavailable,
     PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment, WITHDRAWAL_WINDOW,
@@ -1700,7 +1700,7 @@ impl Registry {
         coordinates: MavenCoordinates,
         bytes: &[u8],
         largest: u64,
-    ) -> Result<(), DeployRefused> {
+    ) -> Result<Deployed, DeployRefused> {
         let caller = self.deployer(bearer).await;
         self.maven(largest, WITHDRAWAL_WINDOW)
             .deploy(&caller, &self.repository(), coordinates, bytes)
@@ -1713,7 +1713,7 @@ impl Registry {
         bearer: Option<&str>,
         coordinates: MavenCoordinates,
         bytes: &[u8],
-    ) -> Result<(), DeployRefused> {
+    ) -> Result<Deployed, DeployRefused> {
         self.deployed_at_most(bearer, coordinates, bytes, u64::MAX)
             .await
     }

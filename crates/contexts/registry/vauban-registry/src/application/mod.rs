@@ -26,7 +26,8 @@ pub use apply_retention::{RetentionError, apply_retention};
 pub use attach_referrer::ReferrerAttachment;
 pub use declare_repositories::{DeclarationError, declare_repositories};
 pub use deploy_maven_file::{
-    ChecksumRefused, DeployRefused, LARGEST_MAVEN_FILE, MavenDeployment, WITHDRAWAL_WINDOW,
+    ChecksumRefused, DeployRefused, Deployed, LARGEST_MAVEN_FILE, MavenDeployment,
+    WITHDRAWAL_WINDOW,
 };
 pub use deprecate_package_versions::{DeprecationRefused, PackageDeprecation};
 pub use download_maven_file::{MavenDownload, MavenDownloaded};

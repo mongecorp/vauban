@@ -7,7 +7,7 @@ use md5::Md5;
 use sha1::Sha1;
 use sha2::{Digest as _, Sha256, Sha512};
 use vauban_identity_contract::Action;
-use vauban_registry::application::{ChecksumRefused, DeployRefused};
+use vauban_registry::application::{ChecksumRefused, DeployRefused, Deployed};
 use vauban_registry::contract::{HeldMediaTypes, MAVEN_JAR, ReferencedBlobs};
 use vauban_registry::domain::{FileChecksums, MavenChecksum, MavenCoordinates};
 use vauban_registry::infrastructure::postgres::{PostgresPlacements, PostgresReferencedBlobs};
@@ -54,6 +54,15 @@ fn checksums_of(bytes: &[u8]) -> FileChecksums {
 }
 
 #[tokio::test]
+async fn answers_a_first_deploy_as_held() {
+    let registry = maven_registry().await;
+
+    let deployed = registry.deployed(None, jar(), &jar_bytes()).await;
+
+    assert!(matches!(deployed, Ok(Deployed::Held)), "{deployed:?}");
+}
+
+#[tokio::test]
 async fn holds_a_deployed_file_with_its_bytes_checksums() {
     let jar_bytes = jar_bytes();
     let registry = maven_registry().await;
@@ -78,7 +87,7 @@ async fn counts_a_reference_on_the_deployed_file_s_blob() {
 }
 
 #[tokio::test]
-async fn refuses_a_file_deployed_again_whatever_its_bytes() {
+async fn refuses_other_bytes_deployed_under_a_released_coordinate() {
     let jar_bytes = jar_bytes();
     let registry = maven_registry().await;
     registry.deployed(None, jar(), &jar_bytes).await.unwrap();
@@ -90,6 +99,74 @@ async fn refuses_a_file_deployed_again_whatever_its_bytes() {
         registry.kept_file(&jar()).await,
         Some(checksums_of(&jar_bytes))
     );
+}
+
+#[tokio::test]
+async fn accepts_the_same_bytes_deployed_again_under_a_released_coordinate() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+
+    let retried = registry.deployed(None, jar(), &jar_bytes).await;
+
+    assert!(matches!(retried, Ok(Deployed::AlreadyHeld)), "{retried:?}");
+}
+
+#[tokio::test]
+async fn keeps_the_first_deploy_of_bytes_deployed_again() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+    let deployed_at = registry.deployed_at(&jar()).await;
+
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+
+    assert_eq!(registry.deployed_at(&jar()).await, deployed_at);
+}
+
+#[tokio::test]
+async fn counts_bytes_deployed_again_once_in_usage_and_on_their_blob() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+
+    let digest = format!("sha256:{}", checksums_of(&jar_bytes).sha256);
+    assert_eq!(
+        (
+            registry.usage().await,
+            registry.reference_count(&digest).await
+        ),
+        (jar_bytes.len() as u64, Some(1))
+    );
+}
+
+#[tokio::test]
+async fn ingests_a_main_jar_deployed_again_with_the_same_bytes_once() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+
+    let digest = format!("sha256:{}", checksums_of(&jar_bytes).sha256);
+    assert_eq!(registry.ingested(&digest).await.len(), 1);
+}
+
+#[tokio::test]
+async fn accepts_the_same_bytes_deployed_twice_at_once() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+
+    let (first, second) = tokio::join!(
+        registry.deployed(None, jar(), &jar_bytes),
+        registry.deployed(None, jar(), &jar_bytes)
+    );
+
+    let mut outcomes = [first.unwrap(), second.unwrap()];
+    outcomes.sort_by_key(|outcome| *outcome == Deployed::AlreadyHeld);
+    assert_eq!(outcomes, [Deployed::Held, Deployed::AlreadyHeld]);
 }
 
 #[tokio::test]
@@ -139,6 +216,26 @@ async fn refuses_a_caller_who_may_only_read_the_repository() {
     let name = maven_repository();
     let registry = Registry::guarded(&[format!("{name};ecosystem=maven")], &[]).await;
     let reader = registry.holder(&[Action::Read], &[&name]).await;
+
+    let refused = registry.deployed(Some(&reader), jar(), &jar_bytes).await;
+
+    assert!(
+        matches!(refused, Err(DeployRefused::NotPermitted(_))),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_caller_who_may_only_read_the_repository_the_bytes_it_holds() {
+    let jar_bytes = jar_bytes();
+    let name = maven_repository();
+    let registry = Registry::guarded(&[format!("{name};ecosystem=maven")], &[]).await;
+    let deployer = registry.holder(&[Action::Write], &[&name]).await;
+    let reader = registry.holder(&[Action::Read], &[&name]).await;
+    registry
+        .deployed(Some(&deployer), jar(), &jar_bytes)
+        .await
+        .unwrap();
 
     let refused = registry.deployed(Some(&reader), jar(), &jar_bytes).await;
 

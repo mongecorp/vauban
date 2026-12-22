@@ -3,9 +3,9 @@
 
 use tokio::io::AsyncRead;
 use vauban_ecosystem::application::port::{
-    ArtifactVersions, FoundMavenRepository, MavenDeployRefused, MavenDeployments, MavenDownloads,
-    MavenDownloadsUnavailable, MavenFileDownload, MavenRepositories, MavenRepositoriesUnavailable,
-    MavenRepository,
+    ArtifactVersions, FoundMavenRepository, MavenDeployRefused, MavenDeployed, MavenDeployments,
+    MavenDownloads, MavenDownloadsUnavailable, MavenFileDownload, MavenRepositories,
+    MavenRepositoriesUnavailable, MavenRepository,
 };
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_ecosystem::domain::{ChecksumAlgorithm, MavenPath};
@@ -15,7 +15,7 @@ use vauban_registry::application::port::{
     MavenFiles, Repositories, RepositoryAccess, RepositoryReading,
 };
 use vauban_registry::application::{
-    ChecksumRefused, DeployRefused, MavenDeployment, MavenDownload, MavenDownloaded,
+    ChecksumRefused, DeployRefused, Deployed, MavenDeployment, MavenDownload, MavenDownloaded,
     PackageReadingUnavailable,
 };
 use vauban_registry::domain::{MavenChecksum, MavenCoordinates, RepositoryName};
@@ -81,11 +81,16 @@ where
         repository: &MavenRepository,
         file: &MavenPath,
         body: impl AsyncRead + Unpin + Send,
-    ) -> Result<(), MavenDeployRefused> {
-        self.0
+    ) -> Result<MavenDeployed, MavenDeployRefused> {
+        let deployed = self
+            .0
             .deploy(caller, &named(repository)?, coordinates(file), body)
             .await
-            .map_err(refused)
+            .map_err(refused)?;
+        Ok(match deployed {
+            Deployed::Held => MavenDeployed::Created,
+            Deployed::AlreadyHeld => MavenDeployed::AlreadyHeld,
+        })
     }
 
     async fn verify(
