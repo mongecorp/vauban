@@ -3,7 +3,7 @@ use std::future::Future;
 use vauban_registry::contract::ArtefactIngested;
 use vauban_storage::contract::{Digest, DigestError};
 
-use crate::domain::{ProvenanceClaim, TrustPolicy};
+use crate::domain::{LevelsClaim, ProvenanceClaim, TrustPolicy};
 
 /// Keeps what an ingested attestation claims of its subject's provenance, once however often
 /// it is delivered.
@@ -50,6 +50,14 @@ pub trait ProvenanceRecords: Send + Sync {
         subject: &Digest,
         attestation: &Digest,
         claim: &ProvenanceClaim,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+
+    /// As `keep`, for the levels a verification summary claims.
+    fn keep_levels(
+        &self,
+        subject: &Digest,
+        attestation: &Digest,
+        claim: &LevelsClaim,
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 }
 
