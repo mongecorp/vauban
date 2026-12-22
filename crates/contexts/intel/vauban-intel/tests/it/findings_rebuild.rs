@@ -716,3 +716,46 @@ async fn matching_at_ingest_and_a_rebuild_find_a_maven_release_candidate_before_
         (vec![advisory.clone()], vec![advisory])
     );
 }
+
+/// A version of `artifact` past what is ordered, ending in `last`.
+fn too_long_to_order(artifact: &str, last: char) -> Component {
+    let version = format!("{}{last}", "1.".repeat(200));
+    Component {
+        purl: format!("pkg:maven/com.acme/{artifact}@{version}"),
+        version,
+        ..release_candidate_of(artifact)
+    }
+}
+
+async fn found_purls(pool: &PgPool, artefact: &str) -> Vec<String> {
+    sqlx::query_scalar("SELECT component_purl FROM finding WHERE artefact_digest = $1")
+        .bind(artefact)
+        .fetch_all(pool)
+        .await
+        .expect("findings are readable")
+}
+
+#[tokio::test]
+async fn two_versions_alike_in_what_is_ordered_are_found_apart_each_under_its_own_purl() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let artifact = unique("app");
+    let (first, second) = (
+        too_long_to_order(&artifact, '1'),
+        too_long_to_order(&artifact, '2'),
+    );
+    kept_affecting_maven(&app, &unique("GHSA"), &artifact).await;
+    let holding_first = recorded_holding(&app, &first).await;
+    let holding_second = recorded_holding(&app, &second).await;
+    requested(&migration).await;
+
+    rebuilt(&app, &migration).await;
+
+    assert_eq!(
+        (
+            found_purls(&app, &holding_first).await,
+            found_purls(&app, &holding_second).await
+        ),
+        (vec![first.purl], vec![second.purl])
+    );
+}

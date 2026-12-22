@@ -104,3 +104,30 @@ fn maven_orders_strings_no_version_spells_in_a_cycle_as_comparable_version_does(
         [Ordering::Less, Ordering::Less, Ordering::Less]
     );
 }
+
+#[test]
+fn maven_orders_a_version_too_long_to_order_without_exhausting_the_stack() {
+    let nested = "1-".repeat(512 * 1024);
+    assert_eq!(
+        PackageEcosystem::Maven.compare_versions(&nested, "1"),
+        Ordering::Greater
+    );
+}
+
+#[test]
+fn maven_orders_versions_too_long_to_order_by_their_first_characters() {
+    let prefix = "1.".repeat(128);
+    assert_eq!(
+        PackageEcosystem::Maven.compare_versions(&format!("{prefix}1"), &format!("{prefix}2")),
+        Ordering::Equal
+    );
+}
+
+#[test]
+fn maven_bounds_a_long_multibyte_version_by_its_characters() {
+    let multibyte = "é".repeat(1024);
+    assert_eq!(
+        PackageEcosystem::Maven.compare_versions(&multibyte, &multibyte),
+        Ordering::Equal
+    );
+}

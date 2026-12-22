@@ -18,10 +18,22 @@ enum Item {
 
 pub struct Maven;
 
+/// The characters of a version that are ordered: past them, a version is ordered by its first
+/// ones, which bounds how deeply its lists nest.
+pub const MAX_ORDERED_VERSION_LENGTH: usize = 256;
+
 impl VersionOrdering for Maven {
     fn compare(&self, left: &str, right: &str) -> Ordering {
-        compare_lists(&parse(left), &parse(right))
+        compare_lists(&parse(ordered_part(left)), &parse(ordered_part(right)))
     }
+}
+
+/// The part of `version` that is ordered, cut on a character, never inside one.
+fn ordered_part(version: &str) -> &str {
+    version
+        .char_indices()
+        .nth(MAX_ORDERED_VERSION_LENGTH)
+        .map_or(version, |(end, _)| &version[..end])
 }
 
 /// An item while parsing: a list is named by its place among the lists opened so far.
