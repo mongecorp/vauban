@@ -2537,7 +2537,7 @@
           {
             "name": "ecosystem",
             "in": "query",
-            "description": "`oci`.",
+            "description": "`oci` or `npm`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -7517,6 +7517,14 @@
           }
         }
       },
+      "EcosystemView": {
+        "type": "string",
+        "description": "The packaging world an artefact or a repository belongs to.",
+        "enum": [
+          "oci",
+          "npm"
+        ]
+      },
       "EnforcementImpactView": {
         "type": "object",
         "description": "What enforcing policy would do to what the repository holds now. `pulledRecently`, `released`\nand `neither` split `refused`, each refused artefact counted once, in that order.",
@@ -8422,8 +8430,7 @@
             "example": "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e"
           },
           "ecosystem": {
-            "type": "string",
-            "example": "oci"
+            "$ref": "#/components/schemas/EcosystemView"
           },
           "isReleased": {
             "type": "boolean",
@@ -9848,8 +9855,7 @@
         ],
         "properties": {
           "ecosystem": {
-            "type": "string",
-            "example": "oci"
+            "$ref": "#/components/schemas/EcosystemView"
           },
           "isEnforcementEnabled": {
             "type": "boolean"
@@ -9941,8 +9947,7 @@
         ],
         "properties": {
           "ecosystem": {
-            "type": "string",
-            "example": "oci"
+            "$ref": "#/components/schemas/EcosystemView"
           },
           "enforcementSwitchNeeds": {
             "oneOf": [
