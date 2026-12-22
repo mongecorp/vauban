@@ -2474,7 +2474,9 @@ async fn publish_what_versions_are_held_as_once(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let versions = PostgresPackageVersions::new(durable.pool().await?);
-    let published = publish_what_versions_are_held_as(&versions, HELD_AS_PER_BATCH).await?;
+    let published =
+        publish_what_versions_are_held_as(&versions, HELD_AS_PER_BATCH, OffsetDateTime::now_utc())
+            .await?;
     println!("vauban maintain: published what {published} npm versions are held as");
     Ok(())
 }

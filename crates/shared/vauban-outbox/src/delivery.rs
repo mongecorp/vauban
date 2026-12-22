@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use sqlx::PgPool;
@@ -23,6 +23,9 @@ pub const PARKED_AFTER: i32 = 10;
 const FIRST_RETRY_AFTER: Duration = Duration::from_secs(10);
 const LONGEST_RETRY_WAIT: Duration = Duration::from_secs(60 * 60);
 const IDLE_POLL: Duration = Duration::from_secs(1);
+/// How often deliveries are opened while others go out: what a new event waits at most to be seen.
+const OPENED_EVERY: Duration = Duration::from_secs(1);
+const PARKED_EVERY: Duration = Duration::from_secs(60);
 const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 const LONGEST_BACKOFF: Duration = Duration::from_secs(30);
 /// How long an event waits for a subscriber before it is parked: longer than any rollout.
@@ -74,6 +77,33 @@ pub struct Worker {
     lease: Duration,
     handlers: HashMap<(String, &'static str), Arc<dyn Handler>>,
     unreachable: AtomicU64,
+    opening: Round,
+    parking: Round,
+}
+
+/// Work done every so often, however many deliveries go out meanwhile.
+struct Round {
+    every: Duration,
+    last: Mutex<Option<Instant>>,
+}
+
+impl Round {
+    fn new(every: Duration) -> Self {
+        Self {
+            every,
+            last: Mutex::new(None),
+        }
+    }
+
+    /// Whether it is time again, which starts the next wait.
+    fn is_due(&self) -> bool {
+        let mut last = self.last.lock().expect("no thread panics holding it");
+        let is_due = last.is_none_or(|last| last.elapsed() >= self.every);
+        if is_due {
+            *last = Some(Instant::now());
+        }
+        is_due
+    }
 }
 
 struct Claimed {
@@ -92,6 +122,8 @@ impl Worker {
             lease,
             handlers: HashMap::new(),
             unreachable: AtomicU64::new(0),
+            opening: Round::new(OPENED_EVERY),
+            parking: Round::new(PARKED_EVERY),
         }
     }
 
@@ -190,9 +222,18 @@ impl Worker {
         self.deliver_traced(&claimed).await.map(Some)
     }
 
+    /// Claims the delivery due first. The whole outbox is looked over only every so often or when
+    /// nothing is due, never for each delivery.
     async fn claim_next(&self) -> Result<Option<Claimed>, OutboxError> {
+        if self.parking.is_due() {
+            self.park_unsubscribed().await?;
+        }
+        if !self.opening.is_due()
+            && let Some(claimed) = self.claim().await?
+        {
+            return Ok(Some(claimed));
+        }
         self.open_deliveries().await?;
-        self.park_unsubscribed().await?;
         self.claim().await
     }
 
