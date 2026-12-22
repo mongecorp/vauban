@@ -283,7 +283,7 @@ enforcement:
 
 # What a team meets, end to end with real clients: a released image an advisory flips, its next
 # promotion refused, and nothing of it read again from storage.
-acceptance:
+acceptance: empty-outbox
     ./tests/acceptance/run.sh
 
 provider-journey:

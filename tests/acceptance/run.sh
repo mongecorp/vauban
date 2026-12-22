@@ -55,13 +55,15 @@ psql_as() {
   docker run --rm --network host -i "${PSQL_IMAGE}" psql "$1" -v ON_ERROR_STOP=1 -qtA "${@:2}"
 }
 
-# Waits until work has delivered everything due, so the store's count holds still.
+# Waits until work has composed everything pushed, the only delivery that reads from the store, so
+# its count holds still; an earlier suite's events it cannot finish are left to it.
 until_work_has_caught_up() {
   for _ in $(seq 120); do
-    [[ "$(psql_as "${DATABASE_URL}" -c "SELECT count(*) FROM outbox WHERE available_at <= now()")" == 0 ]] && return
+    [[ "$(psql_as "${DATABASE_URL}" -c "SELECT count(*) FROM outbox
+          WHERE topic = 'artefact.ingested' AND available_at <= now()")" == 0 ]] && return
     sleep 0.5
   done
-  fail "work did not deliver what was due within a minute"
+  fail "work did not compose what was pushed within a minute"
 }
 
 # Every object the store has handed out so far, as the store itself counts them.
@@ -83,9 +85,10 @@ session="$(curl -sf -i -H 'content-type: application/json' -H 'sec-fetch-site: s
   | sed -n 's/^set-cookie: \([^;]*\).*/\1/Ip' | tr -d '\r')"
 api() { curl -s -H "cookie: ${session}" -H 'sec-fetch-site: same-origin' "$@"; }
 
-echo "→ a policy refusing what has a critical finding, which an advisory stating no severity is"
+echo "→ a policy of one rule, refusing what has a critical finding, which an advisory stating no severity is"
 etag="$(api -o "${WORK}/policy.json" -D - "${BASE}/api/policy" | tr -d '\r' | sed -n 's/^etag: //Ip')"
-{ jq -r .text "${WORK}/policy.json"; printf '\n[[rules]]\nid = "acceptance-critical-%s"\nauthor = "%s"\nmodified_at = "2026-12-22T00:00:00Z"\n\n[rules.rule]\nkind = "severity_threshold"\nminimum = "critical"\n' "${STAMP}" "${PRINCIPAL}"; } > "${WORK}/policy.toml"
+# The suite's own policy for its run, whatever an earlier suite left in force: put back on exit.
+{ printf '\n[[rules]]\nid = "acceptance-critical-%s"\nauthor = "%s"\nmodified_at = "2026-12-22T00:00:00Z"\n\n[rules.rule]\nkind = "severity_threshold"\nminimum = "critical"\n' "${STAMP}" "${PRINCIPAL}"; } > "${WORK}/policy.toml"
 status="$(api -o /dev/null -w '%{http_code}' -X PUT -H "if-match: ${etag}" -H 'content-type: text/plain' \
   --data-binary "@${WORK}/policy.toml" "${BASE}/api/policy")"
 [[ "${status}" == 204 ]] || fail "the policy was not saved: ${status}"
